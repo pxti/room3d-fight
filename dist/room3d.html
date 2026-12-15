@@ -49,7 +49,7 @@ body.debug #fps{opacity:1}
   backdrop-filter:blur(6px);opacity:0;transition:opacity .18s,transform .18s;pointer-events:none;white-space:nowrap}
 #prompt.show{opacity:1;transform:translateX(-50%) translateY(0)}
 
-#mp{position:absolute;left:16px;top:14px;width:246px;padding:12px 12px 11px;border-radius:16px;
+#mp{position:absolute;left:16px;top:14px;width:246px;padding:12px 12px 11px;border-radius:16px;touch-action:pan-y;
   background:linear-gradient(180deg,rgba(20,17,30,.9),rgba(10,9,15,.8));
   border:1px solid rgba(255,255,255,.11);backdrop-filter:blur(10px);font-size:12px;color:#cfc9dc;pointer-events:auto;z-index:20;
   box-shadow:0 16px 44px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06)}
@@ -66,6 +66,10 @@ body.debug #fps{opacity:1}
 #mp button:hover{background:linear-gradient(180deg,rgba(255,140,100,.42),rgba(255,80,55,.24));border-color:rgba(255,150,115,.75);box-shadow:0 4px 14px rgba(255,80,50,.15)}
 #mp button:active{transform:translateY(1px)}
 #mp button#mp-social-toggle{background:transparent;border-color:transparent;color:#ffa38e;font-size:9px;letter-spacing:.14em;padding:4px 6px;border-radius:6px;box-shadow:none}
+#mp button.mp-half{flex:1;min-width:0;padding-left:4px;padding-right:4px;font-size:9.5px;letter-spacing:.04em}
+#mp button#mp-quality{color:#cfe6ff;border-color:rgba(130,180,255,.36);background:linear-gradient(180deg,rgba(90,140,220,.18),rgba(40,60,100,.12))}
+#mp button.mp-wide{width:100%;margin-top:7px;display:none}
+body.mobile #mp button#mp-landscape{display:block;color:#d7e6ff;border-color:rgba(140,185,255,.34);background:linear-gradient(180deg,rgba(70,110,180,.22),rgba(30,45,80,.14))}
 #mp button#mp-social-toggle:hover{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.12);box-shadow:none}
 #mp-status{margin-top:9px;font-size:10.5px;color:#9d97b0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #mp input[readonly]{color:#bfe0ff;font-size:10.5px;border-style:dashed;letter-spacing:.01em}
@@ -91,6 +95,7 @@ audio{display:none}
 #toast{position:absolute;left:50%;top:150px;transform:translate(-50%,-8px);padding:8px 18px;border-radius:999px;background:rgba(12,10,17,.72);border:1px solid rgba(255,255,255,.12);color:#e9e5f2;font-size:11px;letter-spacing:.16em;font-weight:600;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;backdrop-filter:blur(6px);z-index:5}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #toast.rare{border-color:rgba(255,200,95,.7);color:#ffe2a1;background:linear-gradient(180deg,rgba(62,42,10,.78),rgba(20,14,8,.74));box-shadow:0 0 28px rgba(255,175,50,.22);text-shadow:0 0 14px rgba(255,190,70,.35)}
+#toast.heal{border-color:rgba(255,90,105,.7);color:#ffe0e2;background:linear-gradient(180deg,rgba(60,16,24,.82),rgba(22,8,12,.78));box-shadow:0 0 28px rgba(255,60,80,.24);text-shadow:0 0 14px rgba(255,90,100,.32)}
 #hpbars{position:absolute;left:50%;top:14px;transform:translateX(-50%);display:flex;align-items:center;gap:8px}
 #hpbars:empty{display:none}
 .hpc{min-width:134px;padding:7px 9px 7px;border-radius:11px;background:linear-gradient(180deg,rgba(18,15,26,.78),rgba(9,8,13,.64));border:1px solid rgba(255,255,255,.1);border-left:3px solid var(--pc,#fff);backdrop-filter:blur(7px);box-shadow:0 8px 22px rgba(0,0,0,.22)}
@@ -116,6 +121,12 @@ audio{display:none}
 #selfwpn{color:#9fd0ff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #selfwpn.rare{color:#ffd166;text-shadow:0 0 12px rgba(255,190,70,.35)}
 #selfammo{display:none;align-items:center;justify-content:center;min-width:18px;height:17px;padding:0 5px;border-radius:6px;background:rgba(255,190,80,.16);border:1px solid rgba(255,205,120,.55);color:#ffe2a2;font:700 10px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:0;flex:0 0 auto}
+.sc-en{display:flex;align-items:center;gap:6px;margin-top:5px}
+.sc-en>span{font-size:8px;letter-spacing:.13em;color:#8fc7e8;font-weight:700;min-width:44px}
+.enbar{flex:1;height:4px;border-radius:3px;background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.06));overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,0,0,.32)}
+.enbar i{display:block;height:100%;border-radius:3px;transition:width .14s linear;box-shadow:0 0 8px rgba(95,210,255,.25)}
+#selfcard.tired{border-color:rgba(255,170,80,.55)}
+#selfcard.tired #selfact{color:#ffcf6b}
 .sc-act{display:flex;justify-content:space-between;gap:8px;margin-top:7px;font-size:9.5px;letter-spacing:.14em;color:#a8a2b8;font-weight:600}
 #selfact{color:#ffb39f}
 #selfcard.guard #selfact{color:#9cc8ff}
@@ -154,7 +165,7 @@ body.mobile.lobby #m-lobby-btn{border-color:rgba(255,120,90,.7);background:rgba(
 #m-grid button[data-act="jump"]{border-color:rgba(200,160,255,.65);color:#eadbff}
 #m-actions button.active{background:rgba(255,255,255,.22);transform:scale(.96)}
 #mp{transition:opacity .2s}
-body.mobile #mp{display:none;left:calc(10px + env(safe-area-inset-left,0px));top:calc(54px + env(safe-area-inset-top,0px));width:198px;z-index:30;max-height:calc(100vh - 68px - env(safe-area-inset-top,0px));overflow-y:auto}
+body.mobile #mp{display:none;left:calc(10px + env(safe-area-inset-left,0px));top:calc(54px + env(safe-area-inset-top,0px));width:198px;z-index:30;max-height:calc(100vh - 68px - env(safe-area-inset-top,0px));overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 body.mobile.lobby #mp{display:block}
 body.mobile #hint{display:none}
 body.mobile #minimap{width:88px;height:88px;top:calc(10px + env(safe-area-inset-top,0px));right:calc(10px + env(safe-area-inset-right,0px))}
@@ -184,6 +195,105 @@ body.mobile #toast{top:calc(116px + env(safe-area-inset-top,0px));max-width:calc
   #m-knob{width:49px;height:49px;margin:-24.5px 0 0 -24.5px}
   #m-actions button{height:48px}
   #m-extra button{height:30px}
+}
+
+/* ================= MODALS: CHARACTER CUSTOMIZER + BOOMBOX ================= */
+.modal-root{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:22px;
+  background:radial-gradient(ellipse at 50% 28%,rgba(48,26,38,.52),rgba(4,4,9,.88) 74%);backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);pointer-events:auto;cursor:default;touch-action:pan-y}
+.modal-root.hidden{display:none}
+.modal-card{width:min(700px,94vw);max-height:92vh;overflow:auto;border-radius:20px;padding:18px 18px 16px;
+  background:linear-gradient(180deg,rgba(27,23,39,.98),rgba(12,10,18,.97));border:1px solid rgba(255,255,255,.13);
+  box-shadow:0 30px 90px rgba(0,0,0,.58),inset 0 1px 0 rgba(255,255,255,.07);position:relative;scrollbar-width:thin;touch-action:pan-y}
+.modal-root input{user-select:text;-webkit-user-select:text}
+body.lowquality .modal-root{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(5,4,9,.94)}
+.modal-card::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:radial-gradient(ellipse at 20% 0%,rgba(255,130,90,.10),transparent 55%)}
+.modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:14px;position:relative;z-index:1}
+.modal-kicker{font-size:9px;letter-spacing:.28em;text-transform:uppercase;color:#ff9a7c;font-weight:700}
+.modal-title{margin-top:5px;font-size:26px;line-height:1;font-weight:800;letter-spacing:-.01em;color:#f4effb}
+.modal-x{width:32px;height:32px;flex:0 0 32px;border-radius:50%;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);
+  color:#d7d0e4;font-size:14px;line-height:1;cursor:pointer;transition:background .15s,border-color .15s}
+.modal-x:hover{background:rgba(255,255,255,.11);border-color:rgba(255,255,255,.24)}
+.primary-btn,.ghost-btn{height:38px;padding:0 18px;border-radius:11px;font:700 10px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.16em;
+  text-transform:uppercase;cursor:pointer;transition:transform .12s,background .16s,border-color .16s,box-shadow .16s}
+.primary-btn{background:linear-gradient(180deg,#ff9a70,#ff5c40);border:1px solid rgba(255,190,160,.55);color:#210c08;
+  box-shadow:0 8px 22px rgba(255,80,50,.25),inset 0 1px 0 rgba(255,255,255,.28)}
+.primary-btn:hover{filter:brightness(1.06)}
+.ghost-btn{background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.16);color:#dfd9eb}
+.ghost-btn:hover{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.26)}
+.primary-btn:active,.ghost-btn:active{transform:translateY(1px)}
+.modal-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:15px;position:relative;z-index:1}
+
+.cust-body{display:flex;gap:18px;align-items:stretch;position:relative;z-index:1}
+.cust-stage{position:relative;flex:0 0 255px;height:clamp(220px,42vh,340px);border-radius:16px;overflow:hidden;
+  background:radial-gradient(ellipse at 50% 26%,rgba(255,140,95,.14),rgba(15,12,24,.82) 66%);
+  border:1px solid rgba(255,255,255,.10);box-shadow:inset 0 0 40px rgba(0,0,0,.42)}
+.cust-stage canvas{width:100%;height:100%;display:block}
+.cust-stage::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 50%,transparent 48%,rgba(3,2,7,.36) 100%)}
+.cust-stage-label{position:absolute;left:12px;bottom:10px;z-index:2;font-size:8px;letter-spacing:.2em;color:#bcaed2;opacity:.72}
+.cust-fields{flex:1;min-width:0;display:grid;grid-template-columns:1fr 1fr;gap:9px;align-content:start}
+.cust-field{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px 8px 12px;border-radius:11px;
+  background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.09);font-size:9px;letter-spacing:.15em;color:#c9c0d9;font-weight:700}
+.cust-field input[type=color]{width:44px;height:28px;padding:0;border:1px solid rgba(255,255,255,.2);border-radius:8px;background:transparent;cursor:pointer}
+.cust-field input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+.cust-field input[type=color]::-webkit-color-swatch{border:0;border-radius:6px}
+.cust-checks{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:9px 16px;padding:9px 2px 2px}
+.cust-check{display:flex;align-items:center;gap:8px;font-size:10px;letter-spacing:.04em;color:#d3cbe2;cursor:pointer}
+.cust-check input{appearance:none;-webkit-appearance:none;width:30px;height:17px;border-radius:999px;background:rgba(255,255,255,.12);
+  border:1px solid rgba(255,255,255,.22);position:relative;cursor:pointer;padding:0;flex:0 0 auto;transition:background .16s,border-color .16s}
+.cust-check input::after{content:"";position:absolute;top:2px;left:2px;width:11px;height:11px;border-radius:50%;background:#c9c1d8;transition:left .16s,background .16s}
+.cust-check input:checked{background:linear-gradient(180deg,#ff9a70,#ff5c40);border-color:rgba(255,195,165,.7)}
+.cust-check input:checked::after{left:15px;background:#fff}
+.cust-check input:focus-visible{outline:2px solid rgba(255,150,110,.65);outline-offset:2px}
+.cust-saved{grid-column:1/-1;padding-top:3px;font-size:10px;line-height:1.45;color:#9188a5;letter-spacing:.01em}
+
+.boom-card{width:min(530px,93vw)}
+.boom-body{position:relative;z-index:1;text-align:center;padding:2px 4px 2px}
+.boom-icon{width:60px;height:60px;margin:0 auto 13px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:28px;color:#ffbd8d;background:radial-gradient(circle at 35% 30%,rgba(255,150,95,.28),rgba(35,25,38,.85));
+  border:1px solid rgba(255,155,105,.35);box-shadow:0 0 35px rgba(255,95,50,.16)}
+.boom-label{display:block;font-size:9px;letter-spacing:.22em;color:#c5b9d5;font-weight:700;text-align:left;margin-bottom:7px}
+.boom-inputrow{display:flex;gap:8px}
+#boom-url{flex:1;min-width:0;height:40px;padding:0 13px;border-radius:10px;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.14);
+  color:#f1edf8;font:12px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.01em;outline:none}
+#boom-url:focus{border-color:rgba(255,140,95,.78);box-shadow:0 0 0 3px rgba(255,110,70,.10);background:rgba(255,255,255,.075)}
+#boom-url::placeholder{color:#817990}
+.boom-inputrow .primary-btn{height:40px;flex:0 0 auto}
+.boom-hint{margin-top:9px;font-size:10px;line-height:1.4;color:#9188a5}
+.boom-status{margin-top:12px;min-height:38px;display:flex;align-items:center;justify-content:center;padding:7px 12px;border-radius:10px;
+  background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);font-size:11px;line-height:1.35;color:#d6cde6}
+
+body.modal-open #prompt,body.modal-open #hint{opacity:0 !important}
+body.modal-open #m-look,body.modal-open #m-stick,body.modal-open #m-actions,body.modal-open #m-extra{opacity:0 !important;pointer-events:none !important}
+body.modal-open #crosshair{opacity:0 !important}
+
+@media (max-width:760px){
+  .modal-root{padding:12px}
+  .modal-card{padding:15px 14px 13px;border-radius:17px}
+  .modal-title{font-size:22px}
+  .cust-body{flex-direction:column;gap:12px}
+  .cust-stage{flex:0 0 auto;width:100%;height:clamp(210px,38vh,300px)}
+  .cust-fields{grid-template-columns:1fr 1fr}
+  .cust-saved{font-size:9px}
+}
+@media (max-width:430px){
+  .cust-fields{grid-template-columns:1fr 1fr}
+  .cust-field{font-size:8px;padding:7px 8px 7px 10px}
+  .cust-field input[type=color]{width:38px;height:26px}
+  .boom-inputrow{flex-direction:column}
+  .boom-inputrow .primary-btn{width:100%}
+  .modal-foot{position:sticky;bottom:0;padding-top:8px;background:linear-gradient(180deg,transparent,rgba(12,10,18,.96) 35%)}
+}
+@media (max-height:520px){
+  .modal-root{padding:10px}
+  .modal-head{margin-bottom:9px}
+  .modal-title{font-size:21px}
+  .cust-stage{height:190px}
+  .cust-body{gap:12px}
+  .modal-foot{margin-top:9px;position:sticky;bottom:0;padding-top:8px;z-index:3;background:linear-gradient(180deg,rgba(12,10,18,0),rgba(12,10,18,.97) 38%)}
+  .boom-icon{width:46px;height:46px;font-size:22px;margin-bottom:9px}
 }
 
 </style>
@@ -1224,7 +1334,7 @@ ui.innerHTML = `
 <div id="prompt"></div>
 <canvas id="minimap" width="340" height="340"></canvas>
 <div id="fps"></div>
-<div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>LMB</b> light attack</span><span><b>RMB</b> heavy attack</span><span><b>Q</b> block</span><span><b>V</b> kick</span><span><b>X</b> dodge</span><span><b>Space</b> jump</span><span><b>Shift</b> sprint</span><span><b>T</b> third person</span><span><b>B</b> talk</span><span><b>Enter</b> chat</span><span><b>E</b> sit</span><span><b>C</b> crouch</span><span><b>F</b> red LED</span><span><b>L</b> lamp</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
+<div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>LMB</b> light attack</span><span><b>RMB</b> heavy attack</span><span><b>Q</b> block</span><span><b>V</b> kick</span><span><b>X</b> dodge</span><span><b>Space</b> jump</span><span><b>Shift</b> sprint</span><span><b>T</b> third person</span><span><b>B</b> talk</span><span><b>Enter</b> chat</span><span><b>E</b> use</span><span><b>C</b> crouch</span><span><b>F</b> red LED</span><span><b>L</b> lamp</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
 <div id="overlay">
   <div class="kicker">1V1 ARENA</div>
   <h1>THE ROOM<small>1v1 Death Battle...</small></h1>
@@ -1628,6 +1738,9 @@ const lampLight = new THREE.PointLight(0xffe6d8, 0.30, 4.2, 2); lampLight.positi
 ;
 /* ================= FURNITURE & PROPS ================= */
 
+const BOTTLE_PROPS = [];
+const BOOMBOX = { group: null, led: null, ledMat: null };
+
 /* ---------- small reusable builders ---------- */
 function zeroBottle(x, y, z, s = 1, parent = scene) {
   const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s); parent.add(g);
@@ -1637,6 +1750,7 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
   cyl(0.017, 0.017, 0.03, mat({ color: 0xd5281e, roughness: 0.45 }), 0, 0.218, 0, { parent: g });
   const lab = canvasTex(128, 64, (c, w, h) => { c.fillStyle = '#f4f1ea'; c.fillRect(0, 0, w, h); c.fillStyle = '#d5281e'; c.fillRect(0, 0, w, 14); c.fillStyle = '#20242c'; c.font = 'bold 30px Arial'; c.textAlign = 'center'; c.fillText('ZERO', w / 2, 50); });
   mesh(new THREE.CylinderGeometry(0.0345, 0.0355, 0.07, 14, 1, true), mat({ map: lab, roughness: 0.5 }), 0, 0.10, 0, { parent: g, cast: false });
+  BOTTLE_PROPS.push(g);
   return g;
 }
 
@@ -1694,6 +1808,48 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
   tube([[0.51, 0.545, -1.21], [0.56, 0.56, -1.12], [0.64, 0.545, -1.08], [0.68, 0.535, -0.98]], 0.006, whitePlastic, { seg: 30 });
   tube([[0.68, 0.535, -0.98], [0.80, 0.60, -0.92], [0.74, 0.60, -0.82]], 0.006, whitePlastic, { seg: 24 });
   addCol(0.31, -1.78, 1.80, 0.36, 0.57);
+})();
+
+/* ---------- PADDED HEADBOARD + BOOMBOX ON THE BACK OF THE BED ---------- */
+(() => {
+  const wood = mat({ color: 0x281c18, roughness: 0.62 });
+  const leather = mat({ color: 0x1d1b21, roughness: 0.86, bumpMap: fabricBump, bumpScale: 0.01 });
+  const stitching = mat({ color: 0x7d5a44, roughness: 0.75 });
+  const hx = 1.075, hz = -1.748;
+  rbox(1.48, 0.78, 0.072, 0.035, wood, hx, 0.68, hz);
+  rbox(1.32, 0.60, 0.045, 0.055, leather, hx, 0.715, hz + 0.052);
+  rbox(1.52, 0.055, 0.10, 0.025, wood, hx, 1.085, hz);
+  rbox(1.34, 0.012, 0.048, 0.005, stitching, hx, 1.012, hz + 0.052, { cast: false });
+  for (let ix = 0; ix < 5; ix++) for (let iy = 0; iy < 2; iy++) {
+    sph(0.012, mat({ color: 0x0d0c10, roughness: 0.55 }), 0.70 + ix * 0.19, 0.645 + iy * 0.16, hz + 0.081, { cast: false, ws: 8, hs: 6 });
+  }
+
+  const B = new THREE.Group(); B.position.set(1.15, 1.2375, -1.70); scene.add(B); BOOMBOX.group = B;
+  const bBody = mat({ color: 0x1a1b21, roughness: 0.42, metalness: 0.35 });
+  const bPanel = mat({ color: 0x2c303a, roughness: 0.5, metalness: 0.25 });
+  const bGrille = mat({ color: 0x08090c, roughness: 0.88 });
+  const bMetal = mat({ color: 0x858b96, roughness: 0.25, metalness: 0.82 });
+  const bOrange = mat({ color: 0xd65b24, roughness: 0.35, metalness: 0.4 });
+  const bLedMat = new THREE.MeshStandardMaterial({ color: 0x16354f, emissive: 0x2b8fff, emissiveIntensity: 0.12, roughness: 0.24, metalness: 0.2 });
+  BOOMBOX.ledMat = bLedMat;
+  rbox(0.50, 0.25, 0.14, 0.045, bBody, 0, 0, 0, { parent: B });
+  rbox(0.53, 0.035, 0.15, 0.02, bPanel, 0, 0.132, 0, { parent: B, cast: false });
+  rbox(0.53, 0.03, 0.15, 0.02, bPanel, 0, -0.132, 0, { parent: B, cast: false });
+  rbox(0.45, 0.205, 0.012, 0.025, bPanel, 0, 0, 0.071, { parent: B, cast: false });
+  for (const sx of [-1, 1]) {
+    const gx = sx * 0.148;
+    mesh(new THREE.TorusGeometry(0.082, 0.012, 6, 24), bMetal, gx, 0.005, 0.083, { parent: B, cast: false });
+    cyl(0.071, 0.071, 0.009, bGrille, gx, 0.005, 0.083, { rx: Math.PI / 2, parent: B, cast: false });
+    cyl(0.026, 0.04, 0.018, bPanel, gx, 0.005, 0.09, { rx: Math.PI / 2, parent: B, cast: false });
+    cyl(0.012, 0.012, 0.02, bMetal, gx, 0.005, 0.096, { rx: Math.PI / 2, parent: B, cast: false });
+  }
+  rbox(0.16, 0.085, 0.014, 0.025, bGrille, 0, 0.02, 0.08, { parent: B, cast: false });
+  for (const sx of [-1, 1]) mesh(new THREE.TorusGeometry(0.017, 0.004, 6, 16), bMetal, sx * 0.038, 0.02, 0.09, { parent: B, cast: false });
+  for (let i = 0; i < 4; i++) box(0.026, 0.022, 0.012, i === 2 ? bOrange : bMetal, -0.075 + i * 0.05, -0.078, 0.083, { parent: B, cast: false });
+  box(0.18, 0.01, 0.005, bLedMat, 0, 0.098, 0.081, { parent: B, cast: false });
+  mesh(new THREE.TorusGeometry(0.135, 0.014, 6, 20, Math.PI), bMetal, 0, 0.122, 0, { parent: B, cast: false, sc: [1, 0.55, 1] });
+  cyl(0.004, 0.004, 0.22, bMetal, -0.22, 0.25, 0.03, { parent: B, cast: false, rz: 0.25 });
+  cyl(0.015, 0.015, 0.02, bMetal, -0.22, 0.14, 0.03, { parent: B, cast: false });
 })();
 
 /* ---------- NIGHTSTAND CART (window wall, west of bed) ---------- */
@@ -2313,6 +2469,7 @@ function applyPose() {
     camera.rotateZ(rollK * 0.42);
     if (selfBodyReady) selfBody.visible = camDist > 0.58;
   } else {
+    if (selfBodyReady) selfBody.visible = false;
     let px = player.x, pz = player.z;
     let py = player.y + eyeH + Math.sin(player.bob) * 0.013 * bobAmp * (1 - 0.6 * crouchAmt) - landSquash * 0.05 - rollK * 0.42;
     if (sitBlend > 0.001) {
@@ -2344,7 +2501,7 @@ function setThirdPerson(v) {
   document.body.classList.toggle('thirdperson', thirdPerson);
   if (selfBodyReady) {
     if (selfBody.userData.setHeadVisible) selfBody.userData.setHeadVisible(thirdPerson);
-    selfBody.visible = true;
+    selfBody.visible = thirdPerson;
   }
 }
 
@@ -2399,8 +2556,18 @@ function setPlaying(v) {
   $('#overlay').classList.toggle('hidden', v);
   if (v) { hintTimer = 0; document.body.classList.remove('hintfade'); }
 }
+async function enterMobileLandscape(manual = false) {
+  try { if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) { }
+  try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); }
+  catch (e) { if (manual && typeof showToast === 'function') showToast('ROTATE YOUR PHONE TO LANDSCAPE', false); }
+}
 function requestPlay() {
-  if (IS_MOBILE || QS.get('nolock') === '1') { setPlaying(true); return; }
+  if (IS_MOBILE) {
+    setPlaying(true);
+    if (QS.get('nolandscape') !== '1') enterMobileLandscape();
+    return;
+  }
+  if (QS.get('nolock') === '1') { setPlaying(true); return; }
   const p = renderer.domElement.requestPointerLock && renderer.domElement.requestPointerLock();
   if (p && p.catch) p.catch(() => setPlaying(true));
   setTimeout(() => { if (!document.pointerLockElement && !playing) setPlaying(true); }, 450);
@@ -2508,7 +2675,10 @@ if (IS_MOBILE) {
       else if (act === 'roll') startRoll();
       else if (act === 'jump') doJump();
       else if (act === 'view') setThirdPerson(!thirdPerson);
-      else if (act === 'sit') { if (seated) standUp(); else if (canSit()) sitDown(); }
+      else if (act === 'sit') {
+        if (typeof interactBoombox === 'function' && interactBoombox()) { }
+        else if (seated) standUp(); else if (canSit()) sitDown();
+      }
       else if (act === 'block') keys.KeyQ = true;
       else if (act === 'run') TOUCH.run = true;
       else if (act === 'talk') voiceTalk(true);
@@ -2523,6 +2693,7 @@ if (IS_MOBILE) {
 }
 
 addEventListener('keydown', e => {
+  if (document.body.classList.contains('modal-open')) return;
   if (e.code === 'Enter' && playing && !IS_MOBILE) {
     if (document.pointerLockElement) document.exitPointerLock();
     setTimeout(() => { if (typeof openChatPanel === 'function') openChatPanel(); }, 60);
@@ -2535,7 +2706,10 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyR') resetPlayer();
   if (e.code === 'KeyT' && !e.repeat) setThirdPerson(!thirdPerson);
   if (e.code === 'KeyP' && document.pointerLockElement) document.exitPointerLock();
-  if (e.code === 'KeyE' && playing) { if (seated) standUp(); else if (canSit()) sitDown(); }
+  if (e.code === 'KeyE' && playing) {
+    if (typeof interactBoombox === 'function' && interactBoombox()) { e.preventDefault(); return; }
+    if (seated) standUp(); else if (canSit()) sitDown();
+  }
   if (e.code === 'Space' && playing) { doJump(); e.preventDefault(); }
   if (e.code === 'KeyV' && playing && !e.repeat && typeof triggerAttack === 'function') triggerAttack('kick');
   if (e.code === 'KeyX' && playing && !e.repeat) startRoll();
@@ -2648,7 +2822,11 @@ function frame(now) {
   applyPose();
 
   // --- prompts ---
-  const wantPrompt = !playing ? '' : seated ? 'E — stand up' : (canSit() ? 'E — sit in the chair' : '');
+  let wantPrompt = '';
+  if (playing) {
+    if (typeof boomboxPrompt === 'function') wantPrompt = boomboxPrompt();
+    if (!wantPrompt) wantPrompt = seated ? (IS_MOBILE ? 'TAP STAND — STAND UP' : 'E — stand up') : (canSit() ? (IS_MOBILE ? 'TAP SIT — SIT' : 'E — sit in the chair') : '');
+  }
   if (wantPrompt !== promptText) {
     promptText = wantPrompt; const el = $('#prompt');
     el.textContent = wantPrompt; el.classList.toggle('show', !!wantPrompt);
@@ -2694,7 +2872,17 @@ requestAnimationFrame(frame);
 ;
 /* ================= POST-PROCESSING (bloom + grade + grain + CA + vignette) + IBL ================= */
 let composer = null, bloomPass = null, finalPass = null;
-const POST = { on: QS.get('nopost') !== '1' && typeof THREE.EffectComposer === 'function' };
+const POST = { available: QS.get('nopost') !== '1' && typeof THREE.EffectComposer === 'function', on: false };
+const QUALITY = { high: true };
+(() => {
+  let pref = '';
+  try { pref = localStorage.getItem('room3d-quality') || ''; } catch (e) { }
+  if (QS.get('low') === '1') QUALITY.high = false;
+  else if (QS.get('high') === '1') QUALITY.high = true;
+  else if (pref === 'low' || pref === 'high') QUALITY.high = pref === 'high';
+  else QUALITY.high = !IS_MOBILE;
+  POST.on = POST.available && QUALITY.high;
+})();
 
 /* --- image-based lighting: capture the finished room into a cube map once, PMREM it for PBR reflections --- */
 try {
@@ -2754,7 +2942,7 @@ const FinalGradeShader = {
     }`
 };
 
-if (POST.on) {
+if (POST.available) {
   const dbs = renderer.getDrawingBufferSize(new THREE.Vector2());
   const rt = new THREE.WebGLRenderTarget(dbs.x, dbs.y, {
     type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
@@ -2771,13 +2959,34 @@ if (POST.on) {
   composer.addPass(finalPass);
 }
 
+function applyQuality(high, persist = true, quiet = false) {
+  high = !!high;
+  QUALITY.high = high;
+  if (POST.available) POST.on = high;
+  const cap = high ? (IS_MOBILE ? 1.5 : 2) : 1;
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, cap));
+  renderer.setSize(innerWidth, innerHeight);
+  if (composer) {
+    const s = renderer.getDrawingBufferSize(new THREE.Vector2());
+    composer.setPixelRatio(1); composer.setSize(s.x, s.y);
+    if (finalPass) finalPass.uniforms.uRes.value.set(s.x, s.y);
+  }
+  sun.castShadow = high;
+  if (typeof dustPts !== 'undefined') dustPts.visible = high;
+  document.body.classList.toggle('lowquality', !high);
+  const btn = document.getElementById('mp-quality');
+  if (btn) btn.textContent = 'QUALITY · ' + (high ? 'HIGH' : 'LOW');
+  if (persist) { try { localStorage.setItem('room3d-quality', high ? 'high' : 'low'); } catch (e) { } }
+  if (!quiet && typeof showToast === 'function') showToast(high ? 'QUALITY · HIGH' : 'QUALITY · LOW', false);
+}
+if (POST.available) applyQuality(QUALITY.high, false, true);
 renderFn = () => {
   if (POST.on && composer) {
     finalPass.uniforms.uTime.value = totalT;
     composer.render();
   } else renderer.render(scene, camera);
 };
-globalThis.__post = { get on() { return POST.on; }, get composer() { return composer; }, get bloom() { return bloomPass; }, get final() { return finalPass; } };
+globalThis.__post = { get on() { return POST.on; }, get available() { return POST.available; }, get quality() { return QUALITY.high; }, get composer() { return composer; }, get bloom() { return bloomPass; }, get final() { return finalPass; }, setQuality: (h) => applyQuality(h) };
 addEventListener('resize', () => {
   if (!(POST.on && composer)) return;
   const s = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -2793,114 +3002,152 @@ function dummyNoop() { /* keeps closure ordering explicit */ }
 /* ================= CHARACTER MODELS + ONLINE MULTIPLAYER (PeerJS / WebRTC) ================= */
 
 /* ---------- stylised humanoid (about 1.8 m tall, origin at the feet, faces -z) ---------- */
+function capsule(r, len, m, x, y, z, o = {}) {
+  return mesh(new THREE.CapsuleGeometry(r, len, o.cap || 6, o.seg || 12), m, x, y, z, o);
+}
 function makeCharacter(opt = {}) {
   const skin = opt.skin ?? 0xd7a07e, shirt = opt.shirt ?? 0x3b6ea8, pants = opt.pants ?? 0x23252e, shoes = opt.shoes ?? 0x14151a, hairC = opt.hair ?? 0x2a1c14;
   const g = new THREE.Group();
-  const mSkin = mat({ color: skin, roughness: 0.66 });
-  const mSkinDk = mat({ color: new THREE.Color(skin).multiplyScalar(0.82).getHex(), roughness: 0.7 });
-  const mShirt = mat({ color: shirt, roughness: 0.86, bumpMap: fabricBump, bumpScale: 0.012 });
-  const mShirtDk = mat({ color: new THREE.Color(shirt).multiplyScalar(0.68).getHex(), roughness: 0.9, bumpMap: fabricBump, bumpScale: 0.008 });
-  const mPants = mat({ color: pants, roughness: 0.9, bumpMap: fabricBump, bumpScale: 0.012 });
-  const mPantsDk = mat({ color: new THREE.Color(pants).multiplyScalar(0.72).getHex(), roughness: 0.94 });
-  const mShoes = mat({ color: shoes, roughness: 0.5 });
-  const mSole = mat({ color: 0x8b8d94, roughness: 0.85 });
+  const mSkin = mat({ color: skin, roughness: 0.62 });
+  const mSkinDk = mat({ color: new THREE.Color(skin).multiplyScalar(0.80).getHex(), roughness: 0.68 });
+  const mShirt = mat({ color: shirt, roughness: 0.86, bumpMap: fabricBump, bumpScale: 0.008 });
+  const mShirtDk = mat({ color: new THREE.Color(shirt).multiplyScalar(0.66).getHex(), roughness: 0.9, bumpMap: fabricBump, bumpScale: 0.006 });
+  const mCuff = mat({ color: new THREE.Color(shirt).multiplyScalar(0.78).getHex(), roughness: 0.94, bumpMap: fabricBump, bumpScale: 0.005 });
+  const mPants = mat({ color: pants, roughness: 0.9, bumpMap: fabricBump, bumpScale: 0.01 });
+  const mPantsDk = mat({ color: new THREE.Color(pants).multiplyScalar(0.68).getHex(), roughness: 0.94 });
+  const mShoes = mat({ color: shoes, roughness: 0.48 });
+  const mSole = mat({ color: 0x9a9da5, roughness: 0.85 });
   const mSock = mat({ color: 0xc9cbd0, roughness: 0.95 });
-  const mHair = mat({ color: hairC, roughness: 0.68 });
-  const mHairHi = mat({ color: new THREE.Color(hairC).offsetHSL(0.01, 0.05, 0.08).getHex(), roughness: 0.58 });
-  const mDark = mat({ color: 0x14131a, roughness: 0.48 });
-  const mWhite = mat({ color: 0xf1ede8, roughness: 0.38 });
+  const mHair = mat({ color: hairC, roughness: 0.64 });
+  const mHairHi = mat({ color: new THREE.Color(hairC).offsetHSL(0.01, 0.05, 0.08).getHex(), roughness: 0.55 });
+  const mDark = mat({ color: 0x14131a, roughness: 0.46 });
+  const mWhite = mat({ color: 0xf1ede8, roughness: 0.36 });
   const mLip = mat({ color: 0x8a4a44, roughness: 0.78 });
-  const mCuff = mat({ color: new THREE.Color(shirt).multiplyScalar(0.8).getHex(), roughness: 0.95, bumpMap: fabricBump, bumpScale: 0.006 });
+  const mFrame = mat({ color: 0x15161c, roughness: 0.3, metalness: 0.5 });
+  const mBuckle = mat({ color: 0xb9bcc4, roughness: 0.3, metalness: 0.8 });
 
   const HIP = 0.88, TH = 0.43, SH = 0.41;
   const mkLeg = (sx) => {
     const thigh = new THREE.Group(); thigh.position.set(sx * 0.105, HIP, 0); g.add(thigh);
-    rbox(0.155, TH + 0.075, 0.185, 0.06, mPants, 0, -TH / 2 + 0.025, 0, { parent: thigh });
-    // outer cargo pocket + seam
-    rbox(0.042, 0.115, 0.10, 0.018, mPantsDk, sx * 0.075, -0.16, 0.015, { parent: thigh, cast: false });
-    box(0.006, TH - 0.10, 0.008, mPantsDk, sx * 0.079, -TH / 2, 0.045, { parent: thigh, cast: false });
+    capsule(0.074, 0.25, mPants, 0, -TH / 2 + 0.015, 0, { parent: thigh, seg: 14 });
+    rbox(0.042, 0.115, 0.10, 0.018, mPantsDk, sx * 0.074, -0.17, 0.015, { parent: thigh, cast: false });
+    box(0.005, TH - 0.12, 0.006, mPantsDk, sx * 0.079, -TH / 2, 0.047, { parent: thigh, cast: false });
     const knee = new THREE.Group(); knee.position.set(0, -TH, 0); thigh.add(knee);
-    sph(0.058, mPants, 0, -0.015, -0.068, { parent: knee, sc: [1.0, 1.0, 0.65] });
-    rbox(0.128, SH * 0.56, 0.15, 0.045, mPants, 0, -SH * 0.28, 0, { parent: knee });
-    rbox(0.112, SH * 0.47, 0.132, 0.04, mPants, 0, -SH * 0.72, 0, { parent: knee });
-    cyl(0.052, 0.058, 0.075, mSock, 0, -SH + 0.08, 0, { parent: knee });
-    // trainer: sole, upper, toe cap and laces
-    rbox(0.148, 0.03, 0.30, 0.02, mSole, 0, -SH - 0.025, -0.045, { parent: knee });
-    rbox(0.142, 0.085, 0.275, 0.04, mShoes, 0, -SH + 0.02, -0.04, { parent: knee });
-    rbox(0.134, 0.06, 0.11, 0.035, mShoes, 0, -SH + 0.005, -0.155, { parent: knee });
-    rbox(0.148, 0.032, 0.10, 0.016, mSole, 0, -SH - 0.012, -0.16, { parent: knee });
+    sph(0.06, mPants, 0, 0, 0, { parent: knee, sc: [1, 1, 0.95], cast: false });
+    capsule(0.053, 0.27, mPants, 0, -SH / 2 + 0.01, 0, { parent: knee, seg: 14 });
+    cyl(0.055, 0.06, 0.06, mSock, 0, -SH + 0.085, 0, { parent: knee, seg: 14, cast: false });
+    // trainer: sole, rounded upper, toe cap and laces
+    rbox(0.145, 0.03, 0.30, 0.02, mSole, 0, -SH - 0.02, -0.045, { parent: knee });
+    rbox(0.14, 0.09, 0.26, 0.05, mShoes, 0, -SH + 0.022, -0.035, { parent: knee });
+    mesh(new THREE.SphereGeometry(0.07, 16, 10), mShoes, 0, -SH + 0.015, -0.16, { parent: knee, sc: [0.95, 0.6, 1.0] });
+    rbox(0.148, 0.03, 0.11, 0.015, mSole, 0, -SH - 0.012, -0.16, { parent: knee });
     for (let i = 0; i < 3; i++) box(0.065, 0.006, 0.009, mSock, 0, -SH + 0.062, -0.125 + i * 0.038, { parent: knee, cast: false });
     return { thigh, knee };
   };
   const L = mkLeg(1), R = mkLeg(-1);
-  rbox(0.355, 0.20, 0.235, 0.07, mPants, 0, HIP + 0.03, 0, { parent: g });
-  // belt + buckle
-  rbox(0.37, 0.045, 0.245, 0.02, mDark, 0, HIP + 0.115, 0, { parent: g });
-  box(0.055, 0.035, 0.012, mat({ color: 0xb9bcc4, roughness: 0.3, metalness: 0.8 }), 0, HIP + 0.115, -0.128, { parent: g, cast: false });
+  rbox(0.355, 0.20, 0.235, 0.075, mPants, 0, HIP + 0.03, 0, { parent: g });
+  rbox(0.365, 0.044, 0.245, 0.018, mDark, 0, HIP + 0.115, 0, { parent: g, cast: false });
+  box(0.055, 0.035, 0.012, mBuckle, 0, HIP + 0.115, -0.128, { parent: g, cast: false });
 
   const torso = new THREE.Group(); torso.position.set(0, HIP + 0.10, 0); g.add(torso);
-  // layered torso: waist + chest + short jacket panels
-  rbox(0.365, 0.20, 0.23, 0.06, mShirt, 0, 0.085, 0, { parent: torso });
-  rbox(0.42, 0.32, 0.255, 0.075, mShirt, 0, 0.335, 0, { parent: torso });
-  rbox(0.34, 0.055, 0.22, 0.03, mCuff, 0, 0.495, -0.012, { parent: torso });
-  box(0.006, 0.40, 0.006, mShirtDk, 0, 0.25, -0.133, { parent: torso, cast: false }); // zipper
+  mesh(new THREE.CapsuleGeometry(0.155, 0.19, 6, 18), mShirt, 0, 0.26, 0, { parent: torso, sc: [1.25, 0.95, 0.74] });
+  mesh(new THREE.TorusGeometry(0.066, 0.014, 6, 18), mCuff, 0, 0.495, 0, { parent: torso, rx: Math.PI / 2, cast: false });
+  rbox(0.085, 0.125, 0.03, 0.02, mDark, 0, 0.415, -0.098, { parent: torso, cast: false });
   for (const sx of [-1, 1]) {
-    rbox(0.095, 0.14, 0.025, 0.02, mCuff, sx * 0.115, 0.40, -0.126, { parent: torso, ry: sx * 0.10 }); // collar panel
-    rbox(0.075, 0.06, 0.018, 0.012, mShirtDk, sx * 0.115, 0.18, -0.124, { parent: torso, cast: false }); // pocket flap
+    rbox(0.10, 0.16, 0.025, 0.02, mCuff, sx * 0.12, 0.39, -0.10, { parent: torso, ry: sx * 0.15, cast: false });
+    rbox(0.075, 0.055, 0.02, 0.012, mShirtDk, sx * 0.12, 0.18, -0.115, { parent: torso, cast: false });
   }
-  // inner shirt
-  rbox(0.13, 0.15, 0.016, 0.015, mDark, 0, 0.415, -0.133, { parent: torso, cast: false });
+  box(0.006, 0.35, 0.006, mShirtDk, 0, 0.24, -0.117, { parent: torso, cast: false });
+
   const mkArm = (sx) => {
     const arm = new THREE.Group(); arm.position.set(sx * 0.245, 0.43, 0); torso.add(arm);
-    sph(0.072, mShirt, sx * 0.008, 0.0, 0, { parent: arm, sc: [1, 0.95, 1] }); // shoulder cap
-    rbox(0.118, 0.295, 0.145, 0.045, mShirt, sx * 0.012, -0.16, 0, { parent: arm });
+    sph(0.075, mShirt, sx * 0.004, 0, 0, { parent: arm, sc: [1, 0.95, 1] });
+    capsule(0.057, 0.16, mShirt, sx * 0.008, -0.15, 0, { parent: arm, seg: 14 });
     const elbow = new THREE.Group(); elbow.position.set(0, -0.30, 0); arm.add(elbow);
-    sph(0.056, mShirt, 0, 0.0, 0, { parent: elbow, sc: [1, 0.85, 0.95] });
-    rbox(0.102, 0.245, 0.125, 0.04, mShirt, sx * 0.008, -0.13, 0, { parent: elbow });
-    rbox(0.112, 0.038, 0.132, 0.018, mCuff, sx * 0.008, -0.255, 0, { parent: elbow }); // rolled cuff
+    sph(0.054, mShirt, 0, 0, 0, { parent: elbow, sc: [1, 0.88, 0.95], cast: false });
+    capsule(0.048, 0.16, mShirt, sx * 0.006, -0.14, 0, { parent: elbow, seg: 14 });
+    mesh(new THREE.TorusGeometry(0.05, 0.012, 5, 16), mCuff, sx * 0.006, -0.258, 0, { parent: elbow, rx: Math.PI / 2, cast: false });
     const hand = new THREE.Group(); hand.position.set(0, -0.285, 0); elbow.add(hand);
-    rbox(0.086, 0.08, 0.098, 0.03, mSkin, sx * 0.004, -0.045, 0, { parent: hand });
-    for (let i = 0; i < 4; i++) rbox(0.019, 0.055, 0.028, 0.008, mSkin, -0.028 + i * 0.019, -0.098, -0.012, { parent: hand, cast: false });
-    rbox(0.028, 0.052, 0.032, 0.01, mSkinDk, sx * 0.048, -0.05, -0.018, { parent: hand, rz: sx * 0.22, cast: false });
+    sph(0.045, mSkin, sx * 0.004, -0.048, 0, { parent: hand, sc: [0.92, 1.02, 1.0], cast: false });
+    for (let i = 0; i < 4; i++) capsule(0.0105, 0.032, mSkin, -0.028 + i * 0.019, -0.095, -0.009, { parent: hand, cast: false, seg: 8, cap: 4 });
+    capsule(0.012, 0.036, mSkinDk, sx * 0.046, -0.053, -0.016, { parent: hand, rz: sx * 0.35, cast: false, seg: 8, cap: 4 });
     arm.rotation.z = sx * 0.07;
     return { arm, elbow, hand };
   };
   const AL = mkArm(1), AR = mkArm(-1);
-  const neck = cyl(0.052, 0.062, 0.11, mSkin, 0, 0.535, 0, { parent: torso });
+
+  const neck = cyl(0.05, 0.06, 0.11, mSkin, 0, 0.53, 0, { parent: torso, seg: 14 });
   const head = new THREE.Group(); head.position.set(0, 0.65, 0); torso.add(head);
-  rbox(0.205, 0.225, 0.22, 0.072, mSkin, 0, 0.01, 0, { parent: head });
-  rbox(0.165, 0.10, 0.175, 0.05, mSkin, 0, -0.085, -0.008, { parent: head }); // jaw / chin
+  mesh(new THREE.SphereGeometry(0.105, 24, 18), mSkin, 0, 0.02, 0, { parent: head, sc: [0.96, 1.12, 0.96] });
+  sph(0.075, mSkin, 0, -0.07, -0.006, { parent: head, sc: [0.92, 0.8, 0.94], cast: false });
   for (const sx of [-1, 1]) {
-    rbox(0.032, 0.075, 0.052, 0.016, mSkinDk, sx * 0.106, -0.02, 0.002, { parent: head }); // ears
-    rbox(0.048, 0.024, 0.014, 0.007, mWhite, sx * 0.052, 0.018, -0.112, { parent: head, cast: false }); // eye whites
-    sph(0.011, mDark, sx * 0.052, 0.018, -0.122, { parent: head, cast: false }); // pupils
-    box(0.008, 0.008, 0.006, mWhite, sx * 0.048, 0.025, -0.131, { parent: head, cast: false }); // glint
-    box(0.052, 0.012, 0.012, mHair, sx * 0.053, 0.058, -0.113, { parent: head, ry: sx * -0.12, cast: false }); // brows
+    sph(0.032, mSkinDk, sx * 0.102, -0.012, 0.002, { parent: head, sc: [0.55, 1.0, 0.8], cast: false });
+    sph(0.024, mWhite, sx * 0.052, 0.027, -0.096, { parent: head, sc: [1.0, 0.76, 0.55], cast: false });
+    sph(0.011, mDark, sx * 0.052, 0.027, -0.109, { parent: head, sc: [1, 1, 0.65], cast: false });
+    sph(0.004, mWhite, sx * 0.048, 0.032, -0.115, { parent: head, ws: 8, hs: 6, cast: false });
+    rbox(0.05, 0.012, 0.014, mHair, sx * 0.052, 0.06, -0.096, { parent: head, ry: sx * -0.12, cast: false });
   }
-  rbox(0.032, 0.052, 0.058, 0.014, mSkinDk, 0, -0.005, -0.128, { parent: head, cast: false }); // nose
-  rbox(0.058, 0.012, 0.014, 0.006, mLip, 0, -0.063, -0.118, { parent: head, cast: false }); // mouth
-  // hair: top, back, fringe and sideburn layers
-  rbox(0.228, 0.10, 0.25, 0.052, mHair, 0, 0.108, 0.006, { parent: head });
-  rbox(0.235, 0.185, 0.10, 0.042, mHair, 0, 0.015, 0.084, { parent: head });
-  rbox(0.20, 0.062, 0.07, 0.03, mHair, 0, 0.082, -0.102, { parent: head, rx: 0.12 });
-  for (const sx of [-1, 1]) rbox(0.036, 0.11, 0.085, 0.02, mHair, sx * 0.104, 0.035, 0.01, { parent: head });
-  rbox(0.17, 0.035, 0.054, 0.018, mHairHi, 0.01, 0.145, -0.065, { parent: head, rx: -0.2, cast: false }); // swept top highlight
-  if (opt.headphones) {
+  sph(0.018, mSkinDk, 0, -0.012, -0.109, { parent: head, sc: [0.8, 1.15, 0.75], cast: false });
+  rbox(0.058, 0.012, 0.014, mLip, 0, -0.062, -0.099, { parent: head, cast: false });
+  // hair volume, cap, swept fringe and sideburns
+  mesh(new THREE.SphereGeometry(0.112, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.42), mHair, 0, 0.045, 0, { parent: head, cast: false });
+  mesh(new THREE.SphereGeometry(0.108, 18, 14), mHair, 0, 0.025, 0.035, { parent: head, sc: [1.0, 1.02, 0.95], cast: false });
+  rbox(0.18, 0.045, 0.06, 0.025, mHair, 0, 0.095, -0.088, { parent: head, rx: 0.1, cast: false });
+  for (const sx of [-1, 1]) rbox(0.03, 0.10, 0.08, 0.02, mHair, sx * 0.101, 0.03, 0.01, { parent: head, cast: false });
+  sph(1, mHairHi, 0.01, 0.14, -0.05, { parent: head, sc: [0.075, 0.032, 0.06], cast: false });
+
+  const headphoneG = new THREE.Group(); head.add(headphoneG);
+  {
     const hp = mat({ color: 0x17171c, roughness: 0.48 });
     const hpTrim = mat({ color: 0x353a46, roughness: 0.28, metalness: 0.55 });
     for (const sx of [-1, 1]) {
-      cyl(0.048, 0.048, 0.038, hp, sx * 0.122, -0.008, 0, { rz: Math.PI / 2, parent: head });
-      cyl(0.038, 0.038, 0.042, hpTrim, sx * 0.133, -0.008, 0, { rz: Math.PI / 2, parent: head, cast: false });
+      cyl(0.047, 0.047, 0.038, hp, sx * 0.119, -0.008, 0, { rz: Math.PI / 2, parent: headphoneG, cast: false });
+      cyl(0.037, 0.037, 0.042, hpTrim, sx * 0.134, -0.008, 0, { rz: Math.PI / 2, parent: headphoneG, cast: false });
     }
-    mesh(new THREE.TorusGeometry(0.122, 0.013, 6, 20, Math.PI), hp, 0, 0.01, 0, { parent: head, ry: Math.PI / 2 });
+    mesh(new THREE.TorusGeometry(0.119, 0.012, 6, 22, Math.PI), hp, 0, 0.03, 0, { parent: headphoneG, cast: false });
   }
+  const glassesG = new THREE.Group(); head.add(glassesG);
+  for (const sx of [-1, 1]) {
+    mesh(new THREE.TorusGeometry(0.027, 0.0035, 6, 18), mFrame, sx * 0.052, 0.027, -0.111, { parent: glassesG, cast: false });
+    box(0.006, 0.006, 0.12, mFrame, sx * 0.079, 0.028, -0.06, { parent: glassesG, cast: false });
+  }
+  box(0.018, 0.004, 0.006, mFrame, 0, 0.03, -0.116, { parent: glassesG, cast: false });
+  const capG = new THREE.Group(); head.add(capG);
+  mesh(new THREE.SphereGeometry(0.116, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), mShirtDk, 0, 0.055, 0, { parent: capG, sc: [1.03, 0.88, 1.03], cast: false });
+  rbox(0.18, 0.014, 0.12, 0.04, mShirtDk, 0, 0.04, -0.14, { parent: capG, rx: 0.1, cast: false });
+  sph(0.012, mShirtDk, 0, 0.16, 0, { parent: capG, ws: 10, hs: 8, cast: false });
+  headphoneG.visible = !!opt.headphones;
+  glassesG.visible = !!opt.glasses;
+  capG.visible = !!opt.cap;
+
   g.rotation.order = 'YXZ';
   g.userData.parts = { legL: L.thigh, legR: R.thigh, kneeL: L.knee, kneeR: R.knee, armL: AL.arm, armR: AR.arm, forearmL: AL.elbow, forearmR: AR.elbow, handL: AL.hand, handR: AR.hand, torso, head, neck };
+  g.userData.lookKit = { mSkin, mSkinDk, mShirt, mShirtDk, mCuff, mPants, mPantsDk, mShoes, mHair, mHairHi, headphones: headphoneG, glasses: glassesG, cap: capG };
   g.userData.hideHead = () => { head.visible = false; neck.visible = false; };
   g.userData.setHeadVisible = (v) => { head.visible = !!v; neck.visible = !!v; };
   g.castShadow = true;
-  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  // Keep small facial/clothing details out of the shadow pass; only the major forms cast (rbox/mesh default).
+  g.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
   return g;
+}
+
+function applyCharacterLook(g, look) {
+  const K = g.userData.lookKit; if (!K) return;
+  const L = look || {};
+  const skin = L.skin ?? 0xd7a07e, shirt = L.shirt ?? 0x3b6ea8, pants = L.pants ?? 0x23252e, shoes = L.shoes ?? 0x14151a, hair = L.hair ?? 0x2a1c14;
+  K.mSkin.color.setHex(skin);
+  K.mSkinDk.color.setHex(new THREE.Color(skin).multiplyScalar(0.80).getHex());
+  K.mShirt.color.setHex(shirt);
+  K.mShirtDk.color.setHex(new THREE.Color(shirt).multiplyScalar(0.66).getHex());
+  K.mCuff.color.setHex(new THREE.Color(shirt).multiplyScalar(0.78).getHex());
+  K.mPants.color.setHex(pants);
+  K.mPantsDk.color.setHex(new THREE.Color(pants).multiplyScalar(0.68).getHex());
+  K.mShoes.color.setHex(shoes);
+  K.mHair.color.setHex(hair);
+  K.mHairHi.color.setHex(new THREE.Color(hair).offsetHSL(0.01, 0.05, 0.08).getHex());
+  K.headphones.visible = !!L.headphones;
+  K.glasses.visible = !!L.glasses;
+  K.cap.visible = !!L.cap;
 }
 
 /* sets limb rotations for a pose; returns the vertical offset (to add to the character's floor y) */
@@ -2932,10 +3179,27 @@ function poseCharacter(g, s) {
   return dy;
 }
 
-/* ---------- your own body (head hidden in first person so the camera never clips inside it) ---------- */
-const selfBody = makeCharacter({ shirt: 0x30456b, pants: 0x1d1f27, hair: 0x241812, headphones: false, shoes: 0x111216 });
+/* ---------- player look: saved locally and synced with the room ---------- */
+const LOOK_COLOR_KEYS = ['skin', 'shirt', 'pants', 'shoes', 'hair'];
+const DEFAULT_LOOK = { skin: 0xd7a07e, shirt: 0x3b6ea8, pants: 0x23252e, shoes: 0x14151a, hair: 0x2a1c14, headphones: false, glasses: false, cap: false };
+function sanitizeLook(l) {
+  const out = { ...DEFAULT_LOOK };
+  if (!l || typeof l !== 'object') return out;
+  for (const k of LOOK_COLOR_KEYS) if (typeof l[k] === 'number') out[k] = (l[k] >>> 0) & 0xffffff;
+  for (const k of ['headphones', 'glasses', 'cap']) out[k] = !!l[k];
+  return out;
+}
+function loadPlayerLook() {
+  try { return sanitizeLook(JSON.parse(localStorage.getItem('room3d-look') || 'null')); }
+  catch (e) { return { ...DEFAULT_LOOK }; }
+}
+const PLAYER_LOOK = loadPlayerLook();
+
+/* ---------- your own body (hidden in first person; only shown by the third-person camera) ---------- */
+const selfBody = makeCharacter(PLAYER_LOOK);
 selfBody.userData.hideHead();
 selfBodyReady = true;
+selfBody.visible = false;   // first-person view uses only the view model; third-person toggles this body on
 scene.add(selfBody);
 const bodyShadowGeo = new THREE.PlaneGeometry(1.05, 1.05);
 const bodyShadowMat = new THREE.MeshBasicMaterial({ map: shadowBlobTex, color: 0x000000, transparent: true, opacity: 0.5, depthWrite: false, fog: false });
@@ -2944,6 +3208,7 @@ selfShadow.rotation.x = -Math.PI / 2; selfShadow.renderOrder = 2; scene.add(self
 
 /* ---------- remote players + networking ---------- */
 const MP = { peer: null, hostConn: null, conns: new Map(), isHost: false, code: '', myId: '', name: '', color: 0x3b6ea8, status: 'solo · offline', lastSend: 0, remotes: new Map(), autoJoinCode: '', autoJoinTries: 0,
+  look: PLAYER_LOOK,
   voice: { enabled: false, stream: null, calls: new Map(), audios: new Map(), talking: false, wantTalk: false } };
 const MP_PALETTE = [0x3b6ea8, 0xc0504d, 0x9bbb59, 0x8064a2, 0x4bacc6, 0xf79646, 0x2e8b57, 0xd16a9a];
 const mpColor = id => MP_PALETTE[Math.abs([...String(id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7)) % MP_PALETTE.length];
@@ -2957,6 +3222,8 @@ mpEl.innerHTML = `
   <div class="mp-row"><button id="mp-join">Join</button><input id="mp-code" maxlength="6" placeholder="CODE"></div>
   <div id="mp-status">solo · offline</div>
   <div class="mp-row"><input id="mp-link" readonly placeholder="invite link appears when hosting"><button id="mp-copy">Copy</button></div>
+  <div class="mp-row"><button id="mp-customize" class="mp-half">CUSTOMIZE</button><button id="mp-quality" class="mp-half">QUALITY · ${QUALITY.high ? 'HIGH' : 'LOW'}</button></div>
+  <button id="mp-landscape" class="mp-wide">FULLSCREEN · LANDSCAPE</button>
   <div id="mp-social">
     <div class="mp-row"><button id="mp-voice">Enable voice</button><span id="mp-voice-status">mic off</span></div>
     <div class="mp-row"><input id="mp-chat" maxlength="80" placeholder="say something…"><button id="mp-send">Say</button></div>
@@ -2972,6 +3239,9 @@ $('#mp-host').addEventListener('click', e => { e.stopPropagation(); mpHost(); })
 $('#mp-join').addEventListener('click', e => { e.stopPropagation(); mpJoin(); });
 for (const id of ['#mp-name', '#mp-code']) $(id).addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') mpJoin(); });
 $('#mp-copy').addEventListener('click', e => { e.stopPropagation(); mpCopyInvite(); });
+$('#mp-customize').addEventListener('click', e => { e.stopPropagation(); if (typeof openCustomizer === 'function') openCustomizer(); });
+$('#mp-quality').addEventListener('click', e => { e.stopPropagation(); applyQuality(!QUALITY.high); });
+$('#mp-landscape').addEventListener('click', e => { e.stopPropagation(); if (typeof enterMobileLandscape === 'function') enterMobileLandscape(true); });
 $('#mp-voice').addEventListener('click', e => { e.stopPropagation(); if (MP.voice.enabled) voiceDisable(); else voiceEnable(); });
 $('#mp-send').addEventListener('click', e => { e.stopPropagation(); mpSendChat($('#mp-chat').value); });
 $('#mp-chat').addEventListener('keydown', e => {
@@ -3323,17 +3593,18 @@ addEventListener('beforeunload', () => { try { mpLeave(true); } catch (e) { } })
 function mpUpdateRemote(d) {
   let r = MP.remotes.get(d.i);
   if (!r) {
-    const ch = makeCharacter({ shirt: d.c || mpColor(d.i), pants: 0x23252e, headphones: true });
+    const lk = d.lk ? sanitizeLook(d.lk) : { ...DEFAULT_LOOK, shirt: d.c || mpColor(d.i) };
+    const ch = makeCharacter(lk);
     const tag = makeNameTag(d.n || 'Player'); tag.position.set(0, 2.05, 0); ch.add(tag);
     scene.add(ch);
     const shadow = new THREE.Mesh(bodyShadowGeo, bodyShadowMat); shadow.rotation.x = -Math.PI / 2; shadow.renderOrder = 2; scene.add(shadow);
-    r = { char: ch, tag, shadow, cur: { x: d.x, y: d.y || 0, z: d.z, yaw: d.yaw || 0, se: d.se || 0, cr: d.cr || 0, v: 0, g: d.g !== 0 }, tgt: null, phase: 0, seen: 0, name: d.n, color: d.c || 0x3b6ea8, curAc: 0, curHc: 0, wpnKey: '\u0000', atk: null, flinch: 0, dead: false, deathK: 0, handItem: null };
+    r = { char: ch, tag, shadow, lookSig: JSON.stringify(lk), cur: { x: d.x, y: d.y || 0, z: d.z, yaw: d.yaw || 0, se: d.se || 0, cr: d.cr || 0, v: 0, g: d.g !== 0 }, tgt: null, phase: 0, seen: 0, name: d.n, color: d.c || 0x3b6ea8, curAc: 0, curHc: 0, wpnKey: '\u0000', atk: null, flinch: 0, dead: false, deathK: 0, handItem: null };
     MP.remotes.set(d.i, r);
     if (MP.voice.enabled && MP.myId && MP.myId < d.i) voiceCall(d.i);
   }
   r.tgt = { x: d.x, y: d.y || 0, z: d.z, yaw: d.yaw || 0, se: d.se || 0, cr: d.cr || 0, v: d.v || 0, g: d.g !== 0,
     hp: d.hp === undefined ? 100 : d.hp, dead: !!d.d, w: d.w || '', ac: d.ac || 0, ak: d.ak || 'light', hc: d.hc || 0,
-    bl: d.bl ? 1 : 0, rl: d.rl ? 1 : 0, am: d.am || 0, pt: d.pt || 0 };
+    bl: d.bl ? 1 : 0, rl: d.rl ? 1 : 0, am: d.am || 0, pt: d.pt || 0, lk: d.lk ? sanitizeLook(d.lk) : null };
   r.seen = totalT;
   if (d.n && d.n !== r.name) {
     r.name = d.n; r.char.remove(r.tag);
@@ -3345,7 +3616,7 @@ function mpSendState() {
   if (!mpNetActive()) return;
   const sp = Math.hypot(player.vx, player.vz);
   const msg = {
-    t: 's', i: MP.myId, n: MP.name, c: MP.color,
+    t: 's', i: MP.myId, n: MP.name, c: MP.color, lk: PLAYER_LOOK,
     x: +player.x.toFixed(2), y: +player.y.toFixed(2), z: +player.z.toFixed(2),
     yaw: +player.yaw.toFixed(2), se: seated ? 1 : 0, cr: +crouchAmt.toFixed(2), v: +sp.toFixed(2), g: player.onGround ? 1 : 0
   };
@@ -3361,19 +3632,21 @@ function mpSendState() {
 
 /* ---------- per-frame hook: own body + remote avatar interpolation + net send ---------- */
 frameHooks.push((dt) => {
-  // own body
-  let e = 0;
-  if (sitBlend > 0.001) e = sitBlend * sitBlend * (3 - 2 * sitBlend);
-  const bx = player.x + (SIT.x - player.x) * e, bz = player.z + (SIT.z - player.z) * e;
-  const bv = Math.hypot(player.vx, player.vz);
-  const dy = poseCharacter(selfBody, { v: bv, phase: player.bob * 1.6, seated: sitBlend > 0.5, crouch: crouchAmt, grounded: player.onGround, block: MOVE.blocking });
-  selfBody.position.set(bx, yVis + dy, bz);
-  selfBody.rotation.y = player.yaw;
-  selfBody.rotation.z = MOVE.rollT > 0 ? Math.sin((1 - MOVE.rollT / 0.42) * Math.PI) * 0.55 : 0;
-  selfShadow.visible = thirdPerson;
+  // own body: only animate and draw it in third person. First person is the view model only.
   if (thirdPerson) {
+    let e = 0;
+    if (sitBlend > 0.001) e = sitBlend * sitBlend * (3 - 2 * sitBlend);
+    const bx = player.x + (SIT.x - player.x) * e, bz = player.z + (SIT.z - player.z) * e;
+    const bv = Math.hypot(player.vx, player.vz);
+    const dy = poseCharacter(selfBody, { v: bv, phase: player.bob * 1.6, seated: sitBlend > 0.5, crouch: crouchAmt, grounded: player.onGround, block: MOVE.blocking });
+    selfBody.position.set(bx, yVis + dy, bz);
+    selfBody.rotation.y = player.yaw;
+    selfBody.rotation.z = MOVE.rollT > 0 ? Math.sin((1 - MOVE.rollT / 0.42) * Math.PI) * 0.55 : 0;
+    selfShadow.visible = selfBody.visible;
     const sy = supportAt(player.x, player.z);
     selfShadow.position.set(player.x, sy + 0.014, player.z);
+  } else {
+    selfShadow.visible = false;
   }
 
   // remote avatars
@@ -3382,6 +3655,10 @@ frameHooks.push((dt) => {
     MP.remotes.forEach((r, id) => {
       if (totalT - r.seen > 8) { mpRemoveRemote(id); return; }
       const c = r.cur, t = r.tgt || c;
+      if (t.lk) {
+        const sig = JSON.stringify(t.lk);
+        if (sig !== r.lookSig) { r.lookSig = sig; applyCharacterLook(r.char, t.lk); }
+      }
       c.x += (t.x - c.x) * k; c.y += (t.y - c.y) * k; c.z += (t.z - c.z) * k;
       let d = t.yaw - c.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
       c.yaw += d * k;
@@ -3519,6 +3796,7 @@ const ACTIONS = {
   heavy: { name: 'HEAVY', dmgMul: 1.60, durMul: 1.55, cdMul: 1.65, rangeMul: 1.12, knock: 4.2, heavy: true },
   kick:  { name: 'KICK',  dmgMul: 1.00, durMul: 1.00, cdMul: 1.00, rangeMul: 1.00, knock: 3.6, heavy: false }
 };
+const ENERGY = { max: 100, regen: 16, costs: { light: 10, heavy: 26, kick: 18, roll: 22 } };
 function attackSpec(wpn, action = 'light') {
   const a = action || 'light';
   if (a === 'kick') return { key: 'kick', name: 'KICK', action: 'kick', dmg: 18, range: 1.04, cd: 0.74, dur: 0.46, hitT: 0.16, knock: 3.6, color: 0xffffff, heavy: false };
@@ -3536,7 +3814,7 @@ const SPAWNS = [[-0.55, -0.25, -2.18], [0.85, 0.72, 0.965], [-0.95, 0.75, -1.124
 const WSPOTS = [[-0.45, -0.70], [0.05, -1.02], [0.02, 0.20], [-0.62, 0.72], [0.90, 0.62], [1.05, 0.80]].map(([x, z]) => [x * WORLD_SCALE, z * WORLD_SCALE]);
 
 var FIGHT = {
-  hp: 100, dead: false, deadAt: -99, deathK: 0, wpn: '', ammo: 0, cd: 0, hitFlash: 0, hitMark: 0, hitCount: 0,
+  hp: 100, dead: false, deadAt: -99, deathK: 0, wpn: '', ammo: 0, en: 100, noEnT: 0, cd: 0, hitFlash: 0, hitMark: 0, hitCount: 0,
   atk: { on: false, t: 0, def: attackSpec('', 'light'), ac: 0, hitDone: false, kind: 'light', action: 'light' },
   weapons: new Map(), round: { st: 'idle', t: 0, seq: 0, order: [], winner: null, wpnSpawned: false }
 };
@@ -3681,6 +3959,22 @@ const viewSleeveM = mat({ color: 0x30456b, roughness: 0.9, bumpMap: fabricBump, 
 const viewSkinM = mat({ color: 0xd7a07e, roughness: 0.68 });
 const viewSkinDk = mat({ color: 0xb88362, roughness: 0.72 });
 const viewCuffM = mat({ color: 0x243753, roughness: 0.94, bumpMap: fabricBump, bumpScale: 0.006 });
+const kickPantsM = mat({ color: 0x1d1f27, roughness: 0.92, bumpMap: fabricBump, bumpScale: 0.012 });
+const kickShoeM = mat({ color: 0x111216, roughness: 0.48 });
+const kickSoleM = mat({ color: 0x8b8d94, roughness: 0.85 });
+const kickBandM = mat({ color: 0x303b55, roughness: 0.95 });
+const kickLaceM = mat({ color: 0xc9cbd0, roughness: 0.9 });
+function applyPlayerLookToView() {
+  const L = (typeof PLAYER_LOOK !== 'undefined') ? PLAYER_LOOK : null; if (!L) return;
+  const skin = L.skin ?? 0xd7a07e, shirt = L.shirt ?? 0x3b6ea8, pants = L.pants ?? 0x23252e, shoes = L.shoes ?? 0x14151a;
+  viewSleeveM.color.setHex(shirt);
+  viewCuffM.color.setHex(new THREE.Color(shirt).multiplyScalar(0.76).getHex());
+  viewSkinM.color.setHex(skin);
+  viewSkinDk.color.setHex(new THREE.Color(skin).multiplyScalar(0.82).getHex());
+  kickPantsM.color.setHex(pants);
+  kickShoeM.color.setHex(shoes);
+  kickBandM.color.setHex(new THREE.Color(pants).multiplyScalar(0.72).getHex());
+}
 const fistR = new THREE.Group(); viewG.add(fistR);
 {
   rbox(0.092, 0.092, 0.30, 0.035, viewSleeveM, 0, -0.01, 0.10, { parent: fistR });
@@ -3708,16 +4002,17 @@ const wpnArmG = new THREE.Group(); wpnHand.add(wpnArmG);
 const VIEW_SCALE = { bat: 0.9, crowbar: 0.9, dumbbell: 0.66, knife: 1.0, pan: 0.7, katana: 0.82, sledge: 0.66, wrench: 0.84, golf: 0.8, gun: 0.9 };
 const kickLeg = new THREE.Group(); camera.add(kickLeg); kickLeg.visible = false;
 {
-  const kPants = mat({ color: 0x1d1f27, roughness: 0.92, bumpMap: fabricBump, bumpScale: 0.012 });
-  const kShoe = mat({ color: 0x111216, roughness: 0.48 });
-  const kSole = mat({ color: 0x8b8d94, roughness: 0.85 });
-  rbox(0.125, 0.50, 0.15, 0.045, kPants, 0, -0.25, 0, { parent: kickLeg });
-  rbox(0.115, 0.06, 0.135, 0.02, mat({ color: 0x303b55, roughness: 0.95 }), 0, -0.52, 0, { parent: kickLeg });
-  rbox(0.15, 0.03, 0.31, 0.02, kSole, 0, -0.575, -0.07, { parent: kickLeg });
-  rbox(0.145, 0.098, 0.29, 0.045, kShoe, 0, -0.53, -0.07, { parent: kickLeg });
-  rbox(0.138, 0.06, 0.11, 0.035, kShoe, 0, -0.545, -0.19, { parent: kickLeg });
-  for (let i = 0; i < 3; i++) box(0.07, 0.006, 0.009, mat({ color: 0xc9cbd0, roughness: 0.9 }), 0, -0.477, -0.15 + i * 0.035, { parent: kickLeg, cast: false });
+  rbox(0.125, 0.50, 0.15, 0.045, kickPantsM, 0, -0.25, 0, { parent: kickLeg });
+  rbox(0.115, 0.06, 0.135, 0.02, kickBandM, 0, -0.52, 0, { parent: kickLeg });
+  rbox(0.15, 0.03, 0.31, 0.02, kickSoleM, 0, -0.575, -0.07, { parent: kickLeg });
+  rbox(0.145, 0.098, 0.29, 0.045, kickShoeM, 0, -0.53, -0.07, { parent: kickLeg });
+  rbox(0.138, 0.06, 0.11, 0.035, kickShoeM, 0, -0.545, -0.19, { parent: kickLeg });
+  for (let i = 0; i < 3; i++) box(0.07, 0.006, 0.009, kickLaceM, 0, -0.477, -0.15 + i * 0.035, { parent: kickLeg, cast: false });
 }
+applyPlayerLookToView();
+// the camera-space view model never needs to enter the shadow pass
+viewG.traverse(o => { if (o.isMesh) o.castShadow = false; });
+kickLeg.traverse(o => { if (o.isMesh) o.castShadow = false; });
 let viewWeaponKey = '', viewWeaponMesh = null, bodyWeaponMesh = null;
 function refreshViewWeapon() {
   if (FIGHT.wpn === viewWeaponKey) return;
@@ -3726,6 +4021,7 @@ function refreshViewWeapon() {
   if (bodyWeaponMesh) { selfBody.userData.parts.handR.remove(bodyWeaponMesh); bodyWeaponMesh = null; }
   if (viewWeaponKey && WEAPONS[viewWeaponKey]) {
     viewWeaponMesh = makeWeapon(viewWeaponKey); viewWeaponMesh.scale.setScalar(VIEW_SCALE[viewWeaponKey] || 0.9); wpnHand.add(viewWeaponMesh);
+    viewWeaponMesh.traverse(o => { if (o.isMesh) o.castShadow = false; });
     bodyWeaponMesh = makeWeapon(viewWeaponKey); bodyWeaponMesh.position.set(0, -0.05, -0.02);
     bodyWeaponMesh.rotation.set(viewWeaponKey === 'gun' ? -2.78 : -1.18, 0, 0.12); bodyWeaponMesh.scale.setScalar(0.92);
     selfBody.userData.parts.handR.add(bodyWeaponMesh);
@@ -3768,9 +4064,10 @@ function teleportPlayer(x, z, yaw) {
   MOVE.blocking = false; MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.invuln = 0; MOVE.guardBreak = 0;
 }
 function resetSelf() {
-  FIGHT.hp = 100; FIGHT.dead = false; FIGHT.deathK = 0; FIGHT.wpn = ''; FIGHT.ammo = 0; FIGHT.cd = 0; FIGHT.hitFlash = 0; FIGHT.hitMark = 0;
+  FIGHT.hp = 100; FIGHT.dead = false; FIGHT.deathK = 0; FIGHT.wpn = ''; FIGHT.ammo = 0; FIGHT.en = ENERGY.max; FIGHT.noEnT = 0; FIGHT.cd = 0; FIGHT.hitFlash = 0; FIGHT.hitMark = 0;
   FIGHT.atk.on = false; FIGHT.atk.t = 0; FIGHT.atk.action = 'light'; FIGHT.atk.kind = 'light'; FIGHT.atk.def = attackSpec('', 'light');
   MOVE.blocking = false; MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.invuln = 0; MOVE.guardBreak = 0;
+  if (typeof resetHeal === 'function') resetHeal();
   refreshViewWeapon();
 }
 function applyRound(msg) {
@@ -3836,12 +4133,16 @@ function onFightMsg(d) {
   else if (d.t === 'take') { removeWeaponModel(d.k); }
   else if (d.t === 'round') { if (!MP.isHost) applyRound(d); }
   else if (d.t === 'toast') { showToast(d.text || '', !!d.rare); }
+  else if (typeof handleExtraMsg === 'function') handleExtraMsg(d);
 }
 let toastTimer = 0;
 function showToast(text, rare) {
   const el = $('#toast'); if (!el) return;
   el.textContent = text;
-  el.classList.toggle('rare', !!rare);
+  const isRare = rare === true || rare === 'rare';
+  const isHeal = rare === 'heal';
+  el.classList.toggle('rare', isRare);
+  el.classList.toggle('heal', isHeal);
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
@@ -3854,6 +4155,7 @@ function roundAllowsFight() {
 /* ---------- attack / damage ---------- */
 function startRoll() {
   if (!playing || seated || (FIGHT && FIGHT.dead) || MOVE.rollT > 0 || MOVE.rollCd > 0) return;
+  if (FIGHT.en < ENERGY.costs.roll) { FIGHT.noEnT = 0.35; return; }
   let mf = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
   let ms = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
   if (typeof TOUCH !== 'undefined' && TOUCH.joyActive) { mf = TOUCH.joyY; ms = TOUCH.joyX; }
@@ -3863,6 +4165,7 @@ function startRoll() {
   const L = Math.hypot(dx, dz) || 1;
   MOVE.rollDirX = dx / L; MOVE.rollDirZ = dz / L;
   MOVE.rollT = 0.42; MOVE.rollCd = 0.86; MOVE.invuln = 0.30; MOVE.blocking = false;
+  FIGHT.en = Math.max(0, FIGHT.en - ENERGY.costs.roll);
   if (FIGHT.atk.on) FIGHT.atk.on = false;
   if (mpNetActive()) mpSendState();
 }
@@ -3876,8 +4179,11 @@ function triggerAttack(action = 'light') {
     if (mpNetActive()) mpSendState();
     return;
   }
+  const cost = ENERGY.costs[action] || ENERGY.costs.light;
+  if (FIGHT.en < cost) { FIGHT.noEnT = 0.35; return; }
   if (seated) standUp();
   const spec = attackSpec(FIGHT.wpn, action);
+  FIGHT.en = Math.max(0, FIGHT.en - cost);
   if (FIGHT.wpn === 'gun' && spec.key === 'gun') FIGHT.ammo = Math.max(0, FIGHT.ammo - 1);
   FIGHT.atk.on = true; FIGHT.atk.t = 0; FIGHT.atk.def = spec; FIGHT.atk.hitDone = false;
   FIGHT.atk.kind = spec.action; FIGHT.atk.action = spec.action; FIGHT.atk.ac++;
@@ -4041,7 +4347,7 @@ const fightEl = document.createElement('div'); fightEl.id = 'fight';
 fightEl.innerHTML = `
   <div id="banner"><div id="banner-main"></div><div id="banner-sub"></div></div>
   <div id="hpbars"></div>
-  <div id="selfcard"><div class="sc-top"><span id="selfname">YOU</span><span class="sc-wpn"><span id="selfwpn">FISTS</span><span id="selfammo"></span></span></div><div class="hpbar"><i id="selfbar"></i></div><div class="sc-act"><span id="selfact">READY</span><span id="selfroll">${IS_MOBILE ? 'DODGE' : 'X DODGE'}</span></div></div>`;
+  <div id="selfcard"><div class="sc-top"><span id="selfname">YOU</span><span class="sc-wpn"><span id="selfwpn">FISTS</span><span id="selfammo"></span></span></div><div class="hpbar"><i id="selfbar"></i></div><div class="sc-en"><span>ENERGY</span><div class="enbar"><i id="selfen"></i></div></div><div class="sc-act"><span id="selfact">READY</span><span id="selfroll">${IS_MOBILE ? 'DODGE' : 'X DODGE'}</span></div></div>`;
 ui.appendChild(fightEl);
 const dmgEl = document.createElement('div'); dmgEl.id = 'dmgflash'; ui.appendChild(dmgEl);
 const hmEl = document.createElement('div'); hmEl.id = 'hitmark'; ui.appendChild(hmEl);
@@ -4054,6 +4360,9 @@ function updateFightUI(dt) {
   // own card
   const sb = $('#selfbar'); sb.style.width = FIGHT.hp + '%';
   sb.style.background = FIGHT.hp > 55 ? '#4dd47a' : FIGHT.hp > 25 ? '#f0b040' : '#f04a3a';
+  const se = $('#selfen'); se.style.width = FIGHT.en + '%';
+  se.style.background = FIGHT.en > 35 ? '#65d8ff' : FIGHT.en > 15 ? '#f0b040' : '#f04a3a';
+  $('#selfcard').classList.toggle('tired', FIGHT.noEnT > 0 || FIGHT.en < 18);
   const wDef = FIGHT.wpn ? WEAPONS[FIGHT.wpn] : null;
   const wpnName = wDef ? wDef.name : 'FISTS';
   if ($('#selfwpn').textContent !== wpnName) $('#selfwpn').textContent = wpnName;
@@ -4066,6 +4375,7 @@ function updateFightUI(dt) {
   else if (MOVE.guardBreak > 0) act = 'GUARD BROKEN';
   else if (MOVE.blocking) act = 'BLOCK';
   else if (FIGHT.atk.on) act = FIGHT.atk.action === 'heavy' ? 'HEAVY' : (FIGHT.atk.action === 'kick' ? 'KICK' : 'LIGHT');
+  else if (FIGHT.noEnT > 0) act = 'NO ENERGY';
   if ($('#selfact').textContent !== act) $('#selfact').textContent = act;
   const rollTxt = MOVE.rollCd > 0.02 ? 'ROLL ' + MOVE.rollCd.toFixed(1) : (IS_MOBILE ? 'DODGE' : 'X DODGE');
   if ($('#selfroll').textContent !== rollTxt) $('#selfroll').textContent = rollTxt;
@@ -4118,6 +4428,10 @@ frameHooks.push((dt) => {
   FIGHT.cd = Math.max(0, FIGHT.cd - dt);
   FIGHT.hitFlash = Math.max(0, FIGHT.hitFlash - dt * 2.2);
   FIGHT.hitMark = Math.max(0, FIGHT.hitMark - dt);
+  FIGHT.noEnT = Math.max(0, FIGHT.noEnT - dt);
+  if (!FIGHT.dead && !FIGHT.atk.on && !MOVE.blocking && MOVE.rollT <= 0 && MOVE.guardBreak <= 0) {
+    FIGHT.en = Math.min(ENERGY.max, FIGHT.en + dt * ENERGY.regen);
+  }
   // own death fall
   FIGHT.deathK = Math.min(1, Math.max(0, FIGHT.deathK + (FIGHT.dead ? dt * 3.2 : -dt * 6)));
   if (typeof selfBody !== 'undefined') { const dk = FIGHT.deathK * FIGHT.deathK * (3 - 2 * FIGHT.deathK); selfBody.rotation.x = 1.45 * dk; }
@@ -4254,7 +4568,497 @@ frameHooks.push((dt) => {
 
 window.__fight = {
   WEAPONS, PUNCH, ACTIONS, FIGHT, attack: triggerAttack, roll: startRoll, applyHit, killSelf, resetSelf, hostSpawnWeapons, setWeapons, attackSpec, pickDropKey, showToast,
-  state: () => ({ hp: FIGHT.hp, dead: FIGHT.dead, wpn: FIGHT.wpn, ammo: FIGHT.ammo, round: { ...FIGHT.round }, weapons: [...FIGHT.weapons.keys()], atk: { on: FIGHT.atk.on, t: +FIGHT.atk.t.toFixed(2), kind: FIGHT.atk.kind, action: FIGHT.atk.action }, block: MOVE.blocking, rollT: +MOVE.rollT.toFixed(2), rollCd: +MOVE.rollCd.toFixed(2), invuln: +MOVE.invuln.toFixed(2), hitMark: FIGHT.hitMark, gunFx: gunFx.length, doHit })
+  state: () => ({ hp: FIGHT.hp, dead: FIGHT.dead, wpn: FIGHT.wpn, ammo: FIGHT.ammo, en: +FIGHT.en.toFixed(1), noEnT: +FIGHT.noEnT.toFixed(2), round: { ...FIGHT.round }, weapons: [...FIGHT.weapons.keys()], atk: { on: FIGHT.atk.on, t: +FIGHT.atk.t.toFixed(2), kind: FIGHT.atk.kind, action: FIGHT.atk.action }, block: MOVE.blocking, rollT: +MOVE.rollT.toFixed(2), rollCd: +MOVE.rollCd.toFixed(2), invuln: +MOVE.invuln.toFixed(2), hitMark: FIGHT.hitMark, gunFx: gunFx.length, doHit })
+};
+
+;
+/* ================= EXTRA INTERACTIONS: CHARACTER CUSTOMIZER, BOOMBOX, HEALTH BOTTLE ================= */
+
+/* ---------- customizer modal ---------- */
+const custWrap = document.createElement('div');
+custWrap.id = 'customizer'; custWrap.className = 'modal-root hidden';
+custWrap.innerHTML = `
+  <div class="modal-card cust-card">
+    <div class="modal-head">
+      <div><div class="modal-kicker">CHARACTER</div><div class="modal-title">Make it yours</div></div>
+      <button class="modal-x" id="cust-close" aria-label="Close character editor">✕</button>
+    </div>
+    <div class="cust-body">
+      <div class="cust-stage">
+        <canvas id="cust-preview"></canvas>
+        <div class="cust-stage-label">LIVE PREVIEW</div>
+      </div>
+      <div class="cust-fields">
+        <label class="cust-field"><span>SHIRT</span><input type="color" id="cust-shirt"></label>
+        <label class="cust-field"><span>PANTS</span><input type="color" id="cust-pants"></label>
+        <label class="cust-field"><span>SHOES</span><input type="color" id="cust-shoes"></label>
+        <label class="cust-field"><span>HAIR</span><input type="color" id="cust-hair"></label>
+        <label class="cust-field"><span>SKIN</span><input type="color" id="cust-skin"></label>
+        <div class="cust-checks">
+          <label class="cust-check"><input type="checkbox" id="cust-headphones"><span>Headphones</span></label>
+          <label class="cust-check"><input type="checkbox" id="cust-glasses"><span>Glasses</span></label>
+          <label class="cust-check"><input type="checkbox" id="cust-cap"><span>Cap</span></label>
+        </div>
+        <div class="cust-saved">Saved on this device and shared with everyone in the room.</div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="ghost-btn" id="cust-random">SHUFFLE</button>
+      <button class="primary-btn" id="cust-done">DONE</button>
+    </div>
+  </div>`;
+document.body.appendChild(custWrap);
+
+let custOpen = false, custPreviewReady = false, custPreviewFailed = false;
+let custRenderer = null, custScene = null, custCam = null, custChar = null, custRAF = 0;
+let custSendTimer = 0;
+const custColorInputs = { shirt: $('#cust-shirt'), pants: $('#cust-pants'), shoes: $('#cust-shoes'), hair: $('#cust-hair'), skin: $('#cust-skin') };
+const custChecks = { headphones: $('#cust-headphones'), glasses: $('#cust-glasses'), cap: $('#cust-cap') };
+
+function colorHex(v) { return '#' + (v >>> 0 & 0xffffff).toString(16).padStart(6, '0'); }
+function syncCustInputs() {
+  for (const k of LOOK_COLOR_KEYS) { const el = custColorInputs[k]; if (el) el.value = colorHex(PLAYER_LOOK[k]); }
+  for (const k of ['headphones', 'glasses', 'cap']) { const el = custChecks[k]; if (el) el.checked = !!PLAYER_LOOK[k]; }
+}
+function savePlayerLook() { try { localStorage.setItem('room3d-look', JSON.stringify(PLAYER_LOOK)); } catch (e) { } }
+function pushCustLook() {
+  applyCharacterLook(selfBody, PLAYER_LOOK);
+  if (typeof applyPlayerLookToView === 'function') applyPlayerLookToView();
+  if (custChar) applyCharacterLook(custChar, PLAYER_LOOK);
+  savePlayerLook();
+  clearTimeout(custSendTimer);
+  custSendTimer = setTimeout(() => { if (mpNetActive()) mpSendState(); }, 80);
+}
+function applyLookFromInputs() {
+  for (const k of LOOK_COLOR_KEYS) {
+    const el = custColorInputs[k]; if (!el) continue;
+    const v = parseInt(String(el.value).replace('#', ''), 16);
+    if (Number.isFinite(v)) PLAYER_LOOK[k] = v & 0xffffff;
+  }
+  for (const k of ['headphones', 'glasses', 'cap']) { const el = custChecks[k]; if (el) PLAYER_LOOK[k] = !!el.checked; }
+  pushCustLook();
+}
+for (const k in custColorInputs) custColorInputs[k].addEventListener('input', applyLookFromInputs);
+for (const k in custChecks) custChecks[k].addEventListener('change', applyLookFromInputs);
+
+function initCustPreview() {
+  if (custPreviewReady || custPreviewFailed) return;
+  try {
+    const canvas = $('#cust-preview');
+    custRenderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    custRenderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
+    custRenderer.setClearColor(0x000000, 0);
+    custRenderer.outputEncoding = THREE.sRGBEncoding;
+    custRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+    custRenderer.toneMappingExposure = 1.0;
+    custScene = new THREE.Scene();
+    custScene.environment = null;
+    const hemi = new THREE.HemisphereLight(0xfff2e2, 0x2a2030, 0.62); custScene.add(hemi);
+    const key = new THREE.DirectionalLight(0xfff0dc, 1.2); key.position.set(2.2, 3.4, 2.7); custScene.add(key);
+    const fill = new THREE.DirectionalLight(0xa8bcff, 0.24); fill.position.set(-2.4, 2.1, 1.7); custScene.add(fill);
+    const rim = new THREE.DirectionalLight(0xffa06a, 0.65); rim.position.set(0.2, 2.7, -2.5); custScene.add(rim);
+    // dark turntable disc + warm ring
+    mesh(new THREE.CylinderGeometry(0.59, 0.59, 0.035, 40), new THREE.MeshStandardMaterial({ color: 0x17141e, roughness: 0.34, metalness: 0.48 }), 0, 0.0175, 0, { parent: custScene, cast: false });
+    mesh(new THREE.TorusGeometry(0.63, 0.006, 6, 48), new THREE.MeshBasicMaterial({ color: 0xff9361 }), 0, 0.041, 0, { parent: custScene, rx: Math.PI / 2, cast: false });
+    const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0), new THREE.MeshBasicMaterial({ map: shadowBlobTex, transparent: true, opacity: 0.5, depthWrite: false }));
+    blob.rotation.x = -Math.PI / 2; blob.position.y = 0.043; custScene.add(blob);
+    custChar = makeCharacter(PLAYER_LOOK);
+    custChar.traverse(o => {
+      if (!o.isMesh) return;
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      ms.forEach(m => { if (m && m.isMeshStandardMaterial) m.envMapIntensity = 0.3; });
+    });
+    custChar.rotation.y = Math.PI;
+    custChar.position.y = 0.037;
+    custScene.add(custChar);
+    custCam = new THREE.PerspectiveCamera(32, 0.78, 0.1, 10);
+    custCam.position.set(0, 1.15, 4.2);
+    custCam.lookAt(0, 0.95, 0);
+    custPreviewReady = true;
+  } catch (err) {
+    custPreviewFailed = true;
+    console.warn('Character preview unavailable', err);
+    const stage = $('#cust-preview'); if (stage) stage.style.display = 'none';
+    const label = custWrap.querySelector('.cust-stage-label'); if (label) label.textContent = 'PREVIEW UNAVAILABLE';
+  }
+}
+function resizeCustPreview() {
+  if (!custPreviewReady || !custRenderer) return;
+  const c = $('#cust-preview'); if (!c) return;
+  const w = c.clientWidth, h = c.clientHeight;
+  if (w < 2 || h < 2) return;
+  custRenderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
+  custRenderer.setSize(w, h, false);
+  custCam.aspect = w / h; custCam.updateProjectionMatrix();
+}
+function custLoop(now) {
+  if (!custOpen) { custRAF = 0; return; }
+  const t = now / 1000;
+  if (custChar) {
+    custChar.rotation.y = Math.PI + Math.sin(t * 0.58) * 0.52;
+    custChar.position.y = 0.037 + Math.sin(t * 1.08) * 0.004;
+  }
+  if (custRenderer && custScene && custCam) custRenderer.render(custScene, custCam);
+  custRAF = requestAnimationFrame(custLoop);
+}
+function openCustomizer() {
+  if (!boomWrap.classList.contains('hidden')) closeBoombox();
+  custOpen = true;
+  syncCustInputs();
+  custWrap.classList.remove('hidden');
+  updateModalClass();
+  initCustPreview();
+  if (custPreviewFailed) { const c = $('#cust-preview'); if (c) c.style.display = 'none'; }
+  requestAnimationFrame(() => { resizeCustPreview(); if (!custRAF) custRAF = requestAnimationFrame(custLoop); });
+  if (!IS_MOBILE) setTimeout(() => { const d = $('#cust-done'); if (d) d.focus(); }, 80);
+}
+function closeCustomizer() {
+  custOpen = false;
+  custWrap.classList.add('hidden');
+  updateModalClass();
+  if (custRAF) { cancelAnimationFrame(custRAF); custRAF = 0; }
+}
+function randomizeLook() {
+  const shirt = [0x3b6ea8, 0x2e8b57, 0xc0504d, 0x8064a2, 0xe07b39, 0x1f8a9e, 0xd8b64a, 0xd16a9a, 0x2d3038, 0xf2efe9];
+  const pants = [0x23252e, 0x1a1c24, 0x32343e, 0x3d4656, 0x4c3b2e, 0x232c23, 0x2f2a38, 0x3a3a3a];
+  const skins = [0xf1c6a4, 0xd7a07e, 0xb77a56, 0x8a583c, 0x5f3c2a, 0xe8b894];
+  const hairs = [0x1a1310, 0x2a1c14, 0x4a3020, 0x6d4b2c, 0x9a6b3a, 0x1f242a, 0x6b6b6b, 0xd9b06a];
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  PLAYER_LOOK.shirt = pick(shirt); PLAYER_LOOK.pants = pick(pants); PLAYER_LOOK.shoes = pick([0x14151a, 0x2a2c33, 0x3e2b20, 0xdddad2, 0x5c2e2e, 0x2f4a3a]);
+  PLAYER_LOOK.skin = pick(skins); PLAYER_LOOK.hair = pick(hairs);
+  PLAYER_LOOK.headphones = Math.random() < 0.55; PLAYER_LOOK.glasses = Math.random() < 0.3; PLAYER_LOOK.cap = Math.random() < 0.35;
+  syncCustInputs(); pushCustLook();
+}
+$('#cust-close').addEventListener('click', closeCustomizer);
+$('#cust-done').addEventListener('click', closeCustomizer);
+$('#cust-random').addEventListener('click', randomizeLook);
+custWrap.addEventListener('pointerdown', e => { if (e.target === custWrap) closeCustomizer(); });
+addEventListener('resize', () => { if (custOpen) resizeCustPreview(); });
+
+/* ---------- boombox modal + audio ---------- */
+const boomWrap = document.createElement('div');
+boomWrap.id = 'boombox-modal'; boomWrap.className = 'modal-root hidden';
+boomWrap.innerHTML = `
+  <div class="modal-card boom-card">
+    <div class="modal-head">
+      <div><div class="modal-kicker">BOOMBOX</div><div class="modal-title">Sixty seconds of noise</div></div>
+      <button class="modal-x" id="boom-close" aria-label="Close boombox">✕</button>
+    </div>
+    <div class="boom-body">
+      <div class="boom-icon">♫</div>
+      <label class="boom-label" for="boom-url">AUDIO LINK</label>
+      <div class="boom-inputrow"><input id="boom-url" type="url" placeholder="https://example.com/song.mp3" autocomplete="off" spellcheck="false"><button class="primary-btn" id="boom-play">PLAY 60s</button></div>
+      <div class="boom-hint">Use a direct audio link (mp3, ogg, wav, m4a). The room hears it for 60 seconds.</div>
+      <div id="boom-status" class="boom-status">No music playing.</div>
+    </div>
+    <div class="modal-foot">
+      <button class="ghost-btn" id="boom-stop">STOP</button>
+      <button class="primary-btn" id="boom-done">CLOSE</button>
+    </div>
+  </div>`;
+document.body.appendChild(boomWrap);
+
+const MUSIC = { audio: null, timer: 0, playing: false, loading: false, url: '', by: '', byMe: false, endAt: 0 };
+let boomNotice = '', musicUiT = 0, lastSitLabel = '';
+const boomInput = $('#boom-url'), boomStatus = $('#boom-status');
+
+function extraSend(msg) {
+  if (!mpNetActive()) return false;
+  if (MP.isHost) mpRelay(msg, null);
+  else if (MP.hostConn && MP.hostConn.open) { try { MP.hostConn.send(msg); } catch (e) { } }
+  return true;
+}
+function sanitizeAudioUrl(raw) {
+  let v = String(raw || '').trim();
+  if (!v || v.length > 600) return '';
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(v) && v[0] !== '/') v = 'https://' + v;
+  try {
+    const u = new URL(v, location.href);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    return u.href;
+  } catch (e) { return ''; }
+}
+function trackLabel(url) {
+  try {
+    const u = new URL(url);
+    const p = decodeURIComponent((u.pathname.split('/').filter(Boolean).pop() || '')).replace(/\.[a-z0-9]{2,5}$/i, '');
+    return p || u.hostname;
+  } catch (e) { return 'audio'; }
+}
+function setBoomNotice(text) { boomNotice = text || ''; updateBoomUI(); }
+function updateBoomUI() {
+  const el = boomStatus; if (!el) return;
+  if (MUSIC.loading) { el.textContent = 'Starting…'; return; }
+  if (MUSIC.playing) {
+    const secs = Math.max(0, Math.ceil((MUSIC.endAt - performance.now()) / 1000));
+    const who = MUSIC.byMe ? 'you' : (MUSIC.by || 'someone');
+    el.textContent = `Now playing: ${trackLabel(MUSIC.url)} · by ${who} · ${secs}s left`;
+    return;
+  }
+  el.textContent = boomNotice || 'No music playing.';
+}
+function setLedMode(playing) {
+  const m = BOOMBOX.ledMat; if (!m) return;
+  if (playing) { m.color.setHex(0x4a1b0b); m.emissive.setHex(0xff6b2e); }
+  else { m.color.setHex(0x16354f); m.emissive.setHex(0x2b8fff); }
+  m.emissiveIntensity = playing ? 1.0 : 0.12;
+}
+function stopMusic(announce) {
+  const was = MUSIC.playing || MUSIC.loading || !!MUSIC.audio;
+  clearTimeout(MUSIC.timer); MUSIC.timer = 0;
+  const audio = MUSIC.audio;
+  MUSIC.audio = null; MUSIC.playing = false; MUSIC.loading = false; MUSIC.url = ''; MUSIC.byMe = false; MUSIC.endAt = 0;
+  if (audio) {
+    audio.onended = null; audio.onerror = null;
+    try { audio.pause(); } catch (e) { }
+    try { audio.removeAttribute('src'); audio.load(); } catch (e) { }
+  }
+  boomNotice = ''; setLedMode(false); updateBoomUI();
+  if (announce && was) extraSend({ t: 'music', act: 'stop' });
+}
+function startMusicFromInput() {
+  const clean = sanitizeAudioUrl(boomInput.value);
+  if (!clean) { setBoomNotice('Paste a direct audio link first (mp3, ogg, wav, m4a).'); return; }
+  try { localStorage.setItem('room3d-music-url', clean); } catch (e) { }
+  boomInput.value = clean;
+  boomNotice = '';
+  const by = (($('#mp-name') && $('#mp-name').value.trim()) || MP.name || 'Player').slice(0, 12);
+  startMusicLocal(clean, by, true);
+}
+async function startMusicLocal(url, by, announce) {
+  const clean = sanitizeAudioUrl(url);
+  if (!clean) {
+    if (!announce) setBoomNotice('That music link was not valid.');
+    return false;
+  }
+  stopMusic(false);
+  const audio = new Audio(clean);
+  audio.preload = 'auto'; audio.volume = 0.55;
+  MUSIC.audio = audio; MUSIC.url = clean; MUSIC.by = by || 'Someone'; MUSIC.byMe = !!announce; MUSIC.loading = true; MUSIC.endAt = 0;
+  updateBoomUI();
+  let failed = false;
+  audio.addEventListener('error', () => {
+    if (MUSIC.audio !== audio) return;
+    failed = true;
+    const msg = 'MUSIC LINK FAILED — TRY A DIRECT AUDIO FILE';
+    stopMusic(false); setBoomNotice(msg); showToast(msg, false);
+  }, { once: true });
+  audio.onended = () => { if (MUSIC.audio === audio && !failed) stopMusic(false); };
+  try { await audio.play(); }
+  catch (err) {
+    if (MUSIC.audio === audio) {
+      stopMusic(false);
+      const blocked = err && (err.name === 'NotAllowedError' || err.name === 'AbortError');
+      const msg = blocked ? 'MUSIC BLOCKED — TAP THE ROOM TO ALLOW AUDIO' : 'MUSIC LINK FAILED — TRY A DIRECT AUDIO FILE';
+      setBoomNotice(msg);
+      showToast(msg, false);
+    }
+    return false;
+  }
+  if (MUSIC.audio !== audio || failed) return false;
+  MUSIC.loading = false; MUSIC.playing = true; MUSIC.endAt = performance.now() + 60000;
+  clearTimeout(MUSIC.timer);
+  MUSIC.timer = setTimeout(() => { if (MUSIC.audio === audio) stopMusic(false); }, 60000);
+  setLedMode(true); updateBoomUI();
+  if (announce) extraSend({ t: 'music', act: 'play', url: clean, by: MUSIC.by });
+  return true;
+}
+function handleMusicMsg(d) {
+  if (d.act === 'play') {
+    boomNotice = '';
+    startMusicLocal(d.url, d.by || 'Someone', false);
+  } else if (d.act === 'stop') {
+    stopMusic(false);
+  }
+}
+function openBoombox() {
+  if (custOpen) closeCustomizer();
+  if (!boomInput.value) { try { boomInput.value = localStorage.getItem('room3d-music-url') || ''; } catch (e) { } }
+  boomWrap.classList.remove('hidden');
+  updateModalClass();
+  if (document.pointerLockElement) document.exitPointerLock();
+  updateBoomUI();
+  if (!IS_MOBILE) setTimeout(() => boomInput.focus(), 80);
+}
+function closeBoombox() { boomWrap.classList.add('hidden'); updateModalClass(); }
+$('#boom-close').addEventListener('click', closeBoombox);
+$('#boom-done').addEventListener('click', closeBoombox);
+$('#boom-play').addEventListener('click', startMusicFromInput);
+$('#boom-stop').addEventListener('click', () => { stopMusic(true); setBoomNotice('No music playing.'); });
+boomInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); startMusicFromInput(); } });
+boomWrap.addEventListener('pointerdown', e => { if (e.target === boomWrap) closeBoombox(); });
+
+let boomWorld = null;
+function boomboxWorldPos() {
+  if (!BOOMBOX.group) return null;
+  if (!boomWorld) { boomWorld = new THREE.Vector3(); BOOMBOX.group.getWorldPosition(boomWorld); }
+  return boomWorld;
+}
+function nearBoombox() {
+  const p = boomboxWorldPos(); if (!p) return false;
+  const dx = player.x - p.x, dy = (player.y + eyeH) - p.y, dz = player.z - p.z;
+  return Math.hypot(dx, dy, dz) < 1.9;
+}
+function boomboxPrompt() {
+  if (!nearBoombox()) return '';
+  return IS_MOBILE ? 'TAP MUSIC — BOOMBOX' : 'E — BOOMBOX';
+}
+function interactBoombox() {
+  if (!nearBoombox()) return false;
+  openBoombox();
+  return true;
+}
+
+/* ---------- once-per-round health bottle ---------- */
+const HEAL = { spawned: false, used: false, active: false, idx: -1, x: 0, y: 0, z: 0, liquid: null, liquidMat: null, visual: null, glowMat: null, glow: null, tag: null };
+function bottleWorldPos(idx) {
+  const g = BOTTLE_PROPS[idx]; if (!g) return null;
+  const p = new THREE.Vector3(); g.getWorldPosition(p); return p;
+}
+function removeHealVisual() {
+  if (HEAL.liquid) {
+    if (HEAL.liquid.parent) HEAL.liquid.parent.remove(HEAL.liquid);
+    try { HEAL.liquid.geometry.dispose(); } catch (e) { }
+    HEAL.liquid = null;
+  }
+  if (HEAL.liquidMat) { try { HEAL.liquidMat.dispose(); } catch (e) { } HEAL.liquidMat = null; }
+  if (HEAL.visual) {
+    scene.remove(HEAL.visual);
+    if (HEAL.glowMat) { try { HEAL.glowMat.dispose(); } catch (e) { } }
+    if (HEAL.tag && HEAL.tag.material) {
+      try { if (HEAL.tag.material.map) HEAL.tag.material.map.dispose(); } catch (e) { }
+      try { HEAL.tag.material.dispose(); } catch (e) { }
+    }
+  }
+  HEAL.visual = null; HEAL.glowMat = null; HEAL.glow = null; HEAL.tag = null; HEAL.active = false;
+}
+function resetHeal() {
+  removeHealVisual();
+  HEAL.spawned = false; HEAL.used = false; HEAL.idx = -1; HEAL.x = 0; HEAL.y = 0; HEAL.z = 0;
+}
+function hideHealBottle() { removeHealVisual(); }
+function drawHealBottle(msg) {
+  removeHealVisual();
+  const idx = msg.idx | 0, bottle = BOTTLE_PROPS[idx]; if (!bottle) return;
+  const pos = bottleWorldPos(idx); if (!pos) return;
+  const lm = mat({ color: 0xff2633, roughness: 0.22, metalness: 0.04, transparent: true, opacity: 0.92, emissive: 0x7a0000, emissiveIntensity: 0.9 });
+  const liquid = mesh(new THREE.CylinderGeometry(0.029, 0.031, 0.13, 14), lm, 0, 0.082, 0, { parent: bottle, cast: false });
+  const vis = new THREE.Group(); vis.position.set(pos.x, pos.y + 0.26, pos.z); scene.add(vis);
+  const glowMat = new THREE.SpriteMaterial({ map: dustTex, color: 0xff4958, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const glow = new THREE.Sprite(glowMat); glow.scale.set(0.55, 0.55, 1); vis.add(glow);
+  const tag = weaponTag('HEALTH +50', 0xff5a5a); tag.position.set(0, 0.42, 0); tag.scale.multiplyScalar(0.84); vis.add(tag);
+  HEAL.used = false; HEAL.idx = idx; HEAL.x = pos.x; HEAL.y = pos.y; HEAL.z = pos.z; HEAL.active = true;
+  HEAL.liquid = liquid; HEAL.liquidMat = lm; HEAL.visual = vis; HEAL.glowMat = glowMat; HEAL.glow = glow; HEAL.tag = tag;
+}
+function applyHealMsg(d) {
+  if (!d || d.t !== 'heal') return;
+  if (d.act === 'spawn') {
+    HEAL.spawned = true; HEAL.used = false;
+    drawHealBottle(d);
+    showToast('HEALTH BOTTLE — GRAB IT!', 'heal');
+  } else if (d.act === 'take') {
+    if (HEAL.used) return;
+    HEAL.used = true;
+    hideHealBottle();
+    if (d.i === MP.myId) {
+      if (!FIGHT.dead) {
+        const before = FIGHT.hp;
+        FIGHT.hp = Math.min(100, FIGHT.hp + 50);
+        showToast(FIGHT.hp > before ? 'HEALTH BOTTLE · +50 HP' : 'HEALTH BOTTLE · ALREADY FULL', 'heal');
+        if (FIGHT.hp > before && mpNetActive()) mpSendState();
+      }
+    } else if (d.n) {
+      showToast(String(d.n).toUpperCase() + ' GRABBED THE HEALTH BOTTLE', false);
+    }
+  }
+}
+function hostHealTick() {
+  if (!HEAL.spawned) {
+    let low = (!FIGHT.dead && FIGHT.hp > 0 && FIGHT.hp <= 10);
+    if (!low) MP.remotes.forEach(r => { const t = r.tgt; if (t && !t.dead && t.hp > 0 && t.hp <= 10) low = true; });
+    if (!low || !BOTTLE_PROPS.length) return;
+    const idx = Math.floor(Math.random() * BOTTLE_PROPS.length);
+    const p = bottleWorldPos(idx); if (!p) return;
+    const msg = { t: 'heal', act: 'spawn', idx, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2) };
+    extraSend(msg);
+    applyHealMsg(msg);
+    return;
+  }
+  if (!HEAL.active) return;
+  let winner = null, best = 0.98;
+  if (!FIGHT.dead && FIGHT.hp > 0) {
+    const d = Math.hypot(player.x - HEAL.x, player.z - HEAL.z);
+    if (d < best) { best = d; winner = MP.myId; }
+  }
+  MP.remotes.forEach((r, id) => {
+    if (!r.tgt || r.tgt.dead) return;
+    const d = Math.hypot(r.cur.x - HEAL.x, r.cur.z - HEAL.z);
+    if (d < best) { best = d; winner = id; }
+  });
+  if (!winner) return;
+  const name = winner === MP.myId ? (MP.name || 'Player') : ((MP.remotes.get(winner) || {}).name || 'Player');
+  const msg = { t: 'heal', act: 'take', i: winner, n: name };
+  extraSend(msg);
+  applyHealMsg(msg);
+}
+function debugSpawnHeal() {
+  if (!BOTTLE_PROPS.length) return null;
+  const idx = Math.floor(Math.random() * BOTTLE_PROPS.length);
+  const p = bottleWorldPos(idx); if (!p) return null;
+  const msg = { t: 'heal', act: 'spawn', idx, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2) };
+  HEAL.spawned = true; HEAL.used = false;
+  applyHealMsg(msg);
+  return msg;
+}
+function handleExtraMsg(d) {
+  if (!d || typeof d !== 'object') return false;
+  if (d.t === 'heal') { applyHealMsg(d); return true; }
+  if (d.t === 'music') { handleMusicMsg(d); return true; }
+  return false;
+}
+
+/* ---------- modal state + keyboard ---------- */
+function anyModalOpen() {
+  return !custWrap.classList.contains('hidden') || !boomWrap.classList.contains('hidden');
+}
+function updateModalClass() { document.body.classList.toggle('modal-open', anyModalOpen()); }
+addEventListener('keydown', e => {
+  if (!anyModalOpen()) return;
+  if (e.key === 'Escape') { closeCustomizer(); closeBoombox(); }
+});
+
+/* ---------- per-frame extra tick ---------- */
+const mSitBtn = IS_MOBILE ? document.querySelector('#m-actions button[data-act="sit"]') : null;
+frameHooks.push((dt) => {
+  // boombox LED pulse
+  if (BOOMBOX.ledMat) {
+    if (MUSIC.playing || MUSIC.loading) {
+      BOOMBOX.ledMat.emissiveIntensity = 0.85 + Math.abs(Math.sin(totalT * 8.2)) * 0.7;
+    }
+  }
+  // boombox modal countdown
+  if ((MUSIC.playing || MUSIC.loading) && !boomWrap.classList.contains('hidden')) {
+    musicUiT -= dt;
+    if (musicUiT <= 0) { musicUiT = 0.25; updateBoomUI(); }
+  }
+  // mobile chair button label (and context-sensitive boombox use)
+  if (mSitBtn) {
+    const label = nearBoombox() ? 'MUSIC' : (seated ? 'STAND' : 'SIT');
+    if (label !== lastSitLabel) { lastSitLabel = label; mSitBtn.textContent = label; }
+  }
+  // health bottle pulse and teardown outside live rounds
+  if (HEAL.active) {
+    if (HEAL.glowMat) HEAL.glowMat.opacity = 0.42 + 0.18 * Math.sin(totalT * 5.2);
+    if (HEAL.visual) HEAL.visual.position.y = HEAL.y + 0.26 + Math.sin(totalT * 2.1) * 0.008;
+    if (FIGHT.round.st !== 'live') hideHealBottle();
+  }
+  if (MP.isHost && mpNetActive() && FIGHT.round.st === 'live') hostHealTick();
+});
+
+/* ---------- debug hooks ---------- */
+window.__extras = {
+  openCustomizer, closeCustomizer, openBoombox, closeBoombox, PLAYER_LOOK, MUSIC, HEAL, BOTTLE_PROPS,
+  startMusicLocal, stopMusic, applyHealMsg, debugSpawnHeal, hostHealTick, anyModalOpen
 };
 
 </script>

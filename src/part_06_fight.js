@@ -17,6 +17,7 @@ const ACTIONS = {
   heavy: { name: 'HEAVY', dmgMul: 1.60, durMul: 1.55, cdMul: 1.65, rangeMul: 1.12, knock: 4.2, heavy: true },
   kick:  { name: 'KICK',  dmgMul: 1.00, durMul: 1.00, cdMul: 1.00, rangeMul: 1.00, knock: 3.6, heavy: false }
 };
+const ENERGY = { max: 100, regen: 16, costs: { light: 10, heavy: 26, kick: 18, roll: 22 } };
 function attackSpec(wpn, action = 'light') {
   const a = action || 'light';
   if (a === 'kick') return { key: 'kick', name: 'KICK', action: 'kick', dmg: 18, range: 1.04, cd: 0.74, dur: 0.46, hitT: 0.16, knock: 3.6, color: 0xffffff, heavy: false };
@@ -34,7 +35,7 @@ const SPAWNS = [[-0.55, -0.25, -2.18], [0.85, 0.72, 0.965], [-0.95, 0.75, -1.124
 const WSPOTS = [[-0.45, -0.70], [0.05, -1.02], [0.02, 0.20], [-0.62, 0.72], [0.90, 0.62], [1.05, 0.80]].map(([x, z]) => [x * WORLD_SCALE, z * WORLD_SCALE]);
 
 var FIGHT = {
-  hp: 100, dead: false, deadAt: -99, deathK: 0, wpn: '', ammo: 0, cd: 0, hitFlash: 0, hitMark: 0, hitCount: 0,
+  hp: 100, dead: false, deadAt: -99, deathK: 0, wpn: '', ammo: 0, en: 100, noEnT: 0, cd: 0, hitFlash: 0, hitMark: 0, hitCount: 0,
   atk: { on: false, t: 0, def: attackSpec('', 'light'), ac: 0, hitDone: false, kind: 'light', action: 'light' },
   weapons: new Map(), round: { st: 'idle', t: 0, seq: 0, order: [], winner: null, wpnSpawned: false }
 };
@@ -179,6 +180,22 @@ const viewSleeveM = mat({ color: 0x30456b, roughness: 0.9, bumpMap: fabricBump, 
 const viewSkinM = mat({ color: 0xd7a07e, roughness: 0.68 });
 const viewSkinDk = mat({ color: 0xb88362, roughness: 0.72 });
 const viewCuffM = mat({ color: 0x243753, roughness: 0.94, bumpMap: fabricBump, bumpScale: 0.006 });
+const kickPantsM = mat({ color: 0x1d1f27, roughness: 0.92, bumpMap: fabricBump, bumpScale: 0.012 });
+const kickShoeM = mat({ color: 0x111216, roughness: 0.48 });
+const kickSoleM = mat({ color: 0x8b8d94, roughness: 0.85 });
+const kickBandM = mat({ color: 0x303b55, roughness: 0.95 });
+const kickLaceM = mat({ color: 0xc9cbd0, roughness: 0.9 });
+function applyPlayerLookToView() {
+  const L = (typeof PLAYER_LOOK !== 'undefined') ? PLAYER_LOOK : null; if (!L) return;
+  const skin = L.skin ?? 0xd7a07e, shirt = L.shirt ?? 0x3b6ea8, pants = L.pants ?? 0x23252e, shoes = L.shoes ?? 0x14151a;
+  viewSleeveM.color.setHex(shirt);
+  viewCuffM.color.setHex(new THREE.Color(shirt).multiplyScalar(0.76).getHex());
+  viewSkinM.color.setHex(skin);
+  viewSkinDk.color.setHex(new THREE.Color(skin).multiplyScalar(0.82).getHex());
+  kickPantsM.color.setHex(pants);
+  kickShoeM.color.setHex(shoes);
+  kickBandM.color.setHex(new THREE.Color(pants).multiplyScalar(0.72).getHex());
+}
 const fistR = new THREE.Group(); viewG.add(fistR);
 {
   rbox(0.092, 0.092, 0.30, 0.035, viewSleeveM, 0, -0.01, 0.10, { parent: fistR });
@@ -206,16 +223,17 @@ const wpnArmG = new THREE.Group(); wpnHand.add(wpnArmG);
 const VIEW_SCALE = { bat: 0.9, crowbar: 0.9, dumbbell: 0.66, knife: 1.0, pan: 0.7, katana: 0.82, sledge: 0.66, wrench: 0.84, golf: 0.8, gun: 0.9 };
 const kickLeg = new THREE.Group(); camera.add(kickLeg); kickLeg.visible = false;
 {
-  const kPants = mat({ color: 0x1d1f27, roughness: 0.92, bumpMap: fabricBump, bumpScale: 0.012 });
-  const kShoe = mat({ color: 0x111216, roughness: 0.48 });
-  const kSole = mat({ color: 0x8b8d94, roughness: 0.85 });
-  rbox(0.125, 0.50, 0.15, 0.045, kPants, 0, -0.25, 0, { parent: kickLeg });
-  rbox(0.115, 0.06, 0.135, 0.02, mat({ color: 0x303b55, roughness: 0.95 }), 0, -0.52, 0, { parent: kickLeg });
-  rbox(0.15, 0.03, 0.31, 0.02, kSole, 0, -0.575, -0.07, { parent: kickLeg });
-  rbox(0.145, 0.098, 0.29, 0.045, kShoe, 0, -0.53, -0.07, { parent: kickLeg });
-  rbox(0.138, 0.06, 0.11, 0.035, kShoe, 0, -0.545, -0.19, { parent: kickLeg });
-  for (let i = 0; i < 3; i++) box(0.07, 0.006, 0.009, mat({ color: 0xc9cbd0, roughness: 0.9 }), 0, -0.477, -0.15 + i * 0.035, { parent: kickLeg, cast: false });
+  rbox(0.125, 0.50, 0.15, 0.045, kickPantsM, 0, -0.25, 0, { parent: kickLeg });
+  rbox(0.115, 0.06, 0.135, 0.02, kickBandM, 0, -0.52, 0, { parent: kickLeg });
+  rbox(0.15, 0.03, 0.31, 0.02, kickSoleM, 0, -0.575, -0.07, { parent: kickLeg });
+  rbox(0.145, 0.098, 0.29, 0.045, kickShoeM, 0, -0.53, -0.07, { parent: kickLeg });
+  rbox(0.138, 0.06, 0.11, 0.035, kickShoeM, 0, -0.545, -0.19, { parent: kickLeg });
+  for (let i = 0; i < 3; i++) box(0.07, 0.006, 0.009, kickLaceM, 0, -0.477, -0.15 + i * 0.035, { parent: kickLeg, cast: false });
 }
+applyPlayerLookToView();
+// the camera-space view model never needs to enter the shadow pass
+viewG.traverse(o => { if (o.isMesh) o.castShadow = false; });
+kickLeg.traverse(o => { if (o.isMesh) o.castShadow = false; });
 let viewWeaponKey = '', viewWeaponMesh = null, bodyWeaponMesh = null;
 function refreshViewWeapon() {
   if (FIGHT.wpn === viewWeaponKey) return;
@@ -224,6 +242,7 @@ function refreshViewWeapon() {
   if (bodyWeaponMesh) { selfBody.userData.parts.handR.remove(bodyWeaponMesh); bodyWeaponMesh = null; }
   if (viewWeaponKey && WEAPONS[viewWeaponKey]) {
     viewWeaponMesh = makeWeapon(viewWeaponKey); viewWeaponMesh.scale.setScalar(VIEW_SCALE[viewWeaponKey] || 0.9); wpnHand.add(viewWeaponMesh);
+    viewWeaponMesh.traverse(o => { if (o.isMesh) o.castShadow = false; });
     bodyWeaponMesh = makeWeapon(viewWeaponKey); bodyWeaponMesh.position.set(0, -0.05, -0.02);
     bodyWeaponMesh.rotation.set(viewWeaponKey === 'gun' ? -2.78 : -1.18, 0, 0.12); bodyWeaponMesh.scale.setScalar(0.92);
     selfBody.userData.parts.handR.add(bodyWeaponMesh);
@@ -266,9 +285,10 @@ function teleportPlayer(x, z, yaw) {
   MOVE.blocking = false; MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.invuln = 0; MOVE.guardBreak = 0;
 }
 function resetSelf() {
-  FIGHT.hp = 100; FIGHT.dead = false; FIGHT.deathK = 0; FIGHT.wpn = ''; FIGHT.ammo = 0; FIGHT.cd = 0; FIGHT.hitFlash = 0; FIGHT.hitMark = 0;
+  FIGHT.hp = 100; FIGHT.dead = false; FIGHT.deathK = 0; FIGHT.wpn = ''; FIGHT.ammo = 0; FIGHT.en = ENERGY.max; FIGHT.noEnT = 0; FIGHT.cd = 0; FIGHT.hitFlash = 0; FIGHT.hitMark = 0;
   FIGHT.atk.on = false; FIGHT.atk.t = 0; FIGHT.atk.action = 'light'; FIGHT.atk.kind = 'light'; FIGHT.atk.def = attackSpec('', 'light');
   MOVE.blocking = false; MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.invuln = 0; MOVE.guardBreak = 0;
+  if (typeof resetHeal === 'function') resetHeal();
   refreshViewWeapon();
 }
 function applyRound(msg) {
@@ -334,12 +354,16 @@ function onFightMsg(d) {
   else if (d.t === 'take') { removeWeaponModel(d.k); }
   else if (d.t === 'round') { if (!MP.isHost) applyRound(d); }
   else if (d.t === 'toast') { showToast(d.text || '', !!d.rare); }
+  else if (typeof handleExtraMsg === 'function') handleExtraMsg(d);
 }
 let toastTimer = 0;
 function showToast(text, rare) {
   const el = $('#toast'); if (!el) return;
   el.textContent = text;
-  el.classList.toggle('rare', !!rare);
+  const isRare = rare === true || rare === 'rare';
+  const isHeal = rare === 'heal';
+  el.classList.toggle('rare', isRare);
+  el.classList.toggle('heal', isHeal);
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
@@ -352,6 +376,7 @@ function roundAllowsFight() {
 /* ---------- attack / damage ---------- */
 function startRoll() {
   if (!playing || seated || (FIGHT && FIGHT.dead) || MOVE.rollT > 0 || MOVE.rollCd > 0) return;
+  if (FIGHT.en < ENERGY.costs.roll) { FIGHT.noEnT = 0.35; return; }
   let mf = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
   let ms = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
   if (typeof TOUCH !== 'undefined' && TOUCH.joyActive) { mf = TOUCH.joyY; ms = TOUCH.joyX; }
@@ -361,6 +386,7 @@ function startRoll() {
   const L = Math.hypot(dx, dz) || 1;
   MOVE.rollDirX = dx / L; MOVE.rollDirZ = dz / L;
   MOVE.rollT = 0.42; MOVE.rollCd = 0.86; MOVE.invuln = 0.30; MOVE.blocking = false;
+  FIGHT.en = Math.max(0, FIGHT.en - ENERGY.costs.roll);
   if (FIGHT.atk.on) FIGHT.atk.on = false;
   if (mpNetActive()) mpSendState();
 }
@@ -374,8 +400,11 @@ function triggerAttack(action = 'light') {
     if (mpNetActive()) mpSendState();
     return;
   }
+  const cost = ENERGY.costs[action] || ENERGY.costs.light;
+  if (FIGHT.en < cost) { FIGHT.noEnT = 0.35; return; }
   if (seated) standUp();
   const spec = attackSpec(FIGHT.wpn, action);
+  FIGHT.en = Math.max(0, FIGHT.en - cost);
   if (FIGHT.wpn === 'gun' && spec.key === 'gun') FIGHT.ammo = Math.max(0, FIGHT.ammo - 1);
   FIGHT.atk.on = true; FIGHT.atk.t = 0; FIGHT.atk.def = spec; FIGHT.atk.hitDone = false;
   FIGHT.atk.kind = spec.action; FIGHT.atk.action = spec.action; FIGHT.atk.ac++;
@@ -539,7 +568,7 @@ const fightEl = document.createElement('div'); fightEl.id = 'fight';
 fightEl.innerHTML = `
   <div id="banner"><div id="banner-main"></div><div id="banner-sub"></div></div>
   <div id="hpbars"></div>
-  <div id="selfcard"><div class="sc-top"><span id="selfname">YOU</span><span class="sc-wpn"><span id="selfwpn">FISTS</span><span id="selfammo"></span></span></div><div class="hpbar"><i id="selfbar"></i></div><div class="sc-act"><span id="selfact">READY</span><span id="selfroll">${IS_MOBILE ? 'DODGE' : 'X DODGE'}</span></div></div>`;
+  <div id="selfcard"><div class="sc-top"><span id="selfname">YOU</span><span class="sc-wpn"><span id="selfwpn">FISTS</span><span id="selfammo"></span></span></div><div class="hpbar"><i id="selfbar"></i></div><div class="sc-en"><span>ENERGY</span><div class="enbar"><i id="selfen"></i></div></div><div class="sc-act"><span id="selfact">READY</span><span id="selfroll">${IS_MOBILE ? 'DODGE' : 'X DODGE'}</span></div></div>`;
 ui.appendChild(fightEl);
 const dmgEl = document.createElement('div'); dmgEl.id = 'dmgflash'; ui.appendChild(dmgEl);
 const hmEl = document.createElement('div'); hmEl.id = 'hitmark'; ui.appendChild(hmEl);
@@ -552,6 +581,9 @@ function updateFightUI(dt) {
   // own card
   const sb = $('#selfbar'); sb.style.width = FIGHT.hp + '%';
   sb.style.background = FIGHT.hp > 55 ? '#4dd47a' : FIGHT.hp > 25 ? '#f0b040' : '#f04a3a';
+  const se = $('#selfen'); se.style.width = FIGHT.en + '%';
+  se.style.background = FIGHT.en > 35 ? '#65d8ff' : FIGHT.en > 15 ? '#f0b040' : '#f04a3a';
+  $('#selfcard').classList.toggle('tired', FIGHT.noEnT > 0 || FIGHT.en < 18);
   const wDef = FIGHT.wpn ? WEAPONS[FIGHT.wpn] : null;
   const wpnName = wDef ? wDef.name : 'FISTS';
   if ($('#selfwpn').textContent !== wpnName) $('#selfwpn').textContent = wpnName;
@@ -564,6 +596,7 @@ function updateFightUI(dt) {
   else if (MOVE.guardBreak > 0) act = 'GUARD BROKEN';
   else if (MOVE.blocking) act = 'BLOCK';
   else if (FIGHT.atk.on) act = FIGHT.atk.action === 'heavy' ? 'HEAVY' : (FIGHT.atk.action === 'kick' ? 'KICK' : 'LIGHT');
+  else if (FIGHT.noEnT > 0) act = 'NO ENERGY';
   if ($('#selfact').textContent !== act) $('#selfact').textContent = act;
   const rollTxt = MOVE.rollCd > 0.02 ? 'ROLL ' + MOVE.rollCd.toFixed(1) : (IS_MOBILE ? 'DODGE' : 'X DODGE');
   if ($('#selfroll').textContent !== rollTxt) $('#selfroll').textContent = rollTxt;
@@ -616,6 +649,10 @@ frameHooks.push((dt) => {
   FIGHT.cd = Math.max(0, FIGHT.cd - dt);
   FIGHT.hitFlash = Math.max(0, FIGHT.hitFlash - dt * 2.2);
   FIGHT.hitMark = Math.max(0, FIGHT.hitMark - dt);
+  FIGHT.noEnT = Math.max(0, FIGHT.noEnT - dt);
+  if (!FIGHT.dead && !FIGHT.atk.on && !MOVE.blocking && MOVE.rollT <= 0 && MOVE.guardBreak <= 0) {
+    FIGHT.en = Math.min(ENERGY.max, FIGHT.en + dt * ENERGY.regen);
+  }
   // own death fall
   FIGHT.deathK = Math.min(1, Math.max(0, FIGHT.deathK + (FIGHT.dead ? dt * 3.2 : -dt * 6)));
   if (typeof selfBody !== 'undefined') { const dk = FIGHT.deathK * FIGHT.deathK * (3 - 2 * FIGHT.deathK); selfBody.rotation.x = 1.45 * dk; }
@@ -752,5 +789,5 @@ frameHooks.push((dt) => {
 
 window.__fight = {
   WEAPONS, PUNCH, ACTIONS, FIGHT, attack: triggerAttack, roll: startRoll, applyHit, killSelf, resetSelf, hostSpawnWeapons, setWeapons, attackSpec, pickDropKey, showToast,
-  state: () => ({ hp: FIGHT.hp, dead: FIGHT.dead, wpn: FIGHT.wpn, ammo: FIGHT.ammo, round: { ...FIGHT.round }, weapons: [...FIGHT.weapons.keys()], atk: { on: FIGHT.atk.on, t: +FIGHT.atk.t.toFixed(2), kind: FIGHT.atk.kind, action: FIGHT.atk.action }, block: MOVE.blocking, rollT: +MOVE.rollT.toFixed(2), rollCd: +MOVE.rollCd.toFixed(2), invuln: +MOVE.invuln.toFixed(2), hitMark: FIGHT.hitMark, gunFx: gunFx.length, doHit })
+  state: () => ({ hp: FIGHT.hp, dead: FIGHT.dead, wpn: FIGHT.wpn, ammo: FIGHT.ammo, en: +FIGHT.en.toFixed(1), noEnT: +FIGHT.noEnT.toFixed(2), round: { ...FIGHT.round }, weapons: [...FIGHT.weapons.keys()], atk: { on: FIGHT.atk.on, t: +FIGHT.atk.t.toFixed(2), kind: FIGHT.atk.kind, action: FIGHT.atk.action }, block: MOVE.blocking, rollT: +MOVE.rollT.toFixed(2), rollCd: +MOVE.rollCd.toFixed(2), invuln: +MOVE.invuln.toFixed(2), hitMark: FIGHT.hitMark, gunFx: gunFx.length, doHit })
 };

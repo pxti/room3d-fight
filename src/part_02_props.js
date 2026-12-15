@@ -1,5 +1,8 @@
 /* ================= FURNITURE & PROPS ================= */
 
+const BOTTLE_PROPS = [];
+const BOOMBOX = { group: null, led: null, ledMat: null };
+
 /* ---------- small reusable builders ---------- */
 function zeroBottle(x, y, z, s = 1, parent = scene) {
   const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s); parent.add(g);
@@ -9,6 +12,7 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
   cyl(0.017, 0.017, 0.03, mat({ color: 0xd5281e, roughness: 0.45 }), 0, 0.218, 0, { parent: g });
   const lab = canvasTex(128, 64, (c, w, h) => { c.fillStyle = '#f4f1ea'; c.fillRect(0, 0, w, h); c.fillStyle = '#d5281e'; c.fillRect(0, 0, w, 14); c.fillStyle = '#20242c'; c.font = 'bold 30px Arial'; c.textAlign = 'center'; c.fillText('ZERO', w / 2, 50); });
   mesh(new THREE.CylinderGeometry(0.0345, 0.0355, 0.07, 14, 1, true), mat({ map: lab, roughness: 0.5 }), 0, 0.10, 0, { parent: g, cast: false });
+  BOTTLE_PROPS.push(g);
   return g;
 }
 
@@ -66,6 +70,48 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
   tube([[0.51, 0.545, -1.21], [0.56, 0.56, -1.12], [0.64, 0.545, -1.08], [0.68, 0.535, -0.98]], 0.006, whitePlastic, { seg: 30 });
   tube([[0.68, 0.535, -0.98], [0.80, 0.60, -0.92], [0.74, 0.60, -0.82]], 0.006, whitePlastic, { seg: 24 });
   addCol(0.31, -1.78, 1.80, 0.36, 0.57);
+})();
+
+/* ---------- PADDED HEADBOARD + BOOMBOX ON THE BACK OF THE BED ---------- */
+(() => {
+  const wood = mat({ color: 0x281c18, roughness: 0.62 });
+  const leather = mat({ color: 0x1d1b21, roughness: 0.86, bumpMap: fabricBump, bumpScale: 0.01 });
+  const stitching = mat({ color: 0x7d5a44, roughness: 0.75 });
+  const hx = 1.075, hz = -1.748;
+  rbox(1.48, 0.78, 0.072, 0.035, wood, hx, 0.68, hz);
+  rbox(1.32, 0.60, 0.045, 0.055, leather, hx, 0.715, hz + 0.052);
+  rbox(1.52, 0.055, 0.10, 0.025, wood, hx, 1.085, hz);
+  rbox(1.34, 0.012, 0.048, 0.005, stitching, hx, 1.012, hz + 0.052, { cast: false });
+  for (let ix = 0; ix < 5; ix++) for (let iy = 0; iy < 2; iy++) {
+    sph(0.012, mat({ color: 0x0d0c10, roughness: 0.55 }), 0.70 + ix * 0.19, 0.645 + iy * 0.16, hz + 0.081, { cast: false, ws: 8, hs: 6 });
+  }
+
+  const B = new THREE.Group(); B.position.set(1.15, 1.2375, -1.70); scene.add(B); BOOMBOX.group = B;
+  const bBody = mat({ color: 0x1a1b21, roughness: 0.42, metalness: 0.35 });
+  const bPanel = mat({ color: 0x2c303a, roughness: 0.5, metalness: 0.25 });
+  const bGrille = mat({ color: 0x08090c, roughness: 0.88 });
+  const bMetal = mat({ color: 0x858b96, roughness: 0.25, metalness: 0.82 });
+  const bOrange = mat({ color: 0xd65b24, roughness: 0.35, metalness: 0.4 });
+  const bLedMat = new THREE.MeshStandardMaterial({ color: 0x16354f, emissive: 0x2b8fff, emissiveIntensity: 0.12, roughness: 0.24, metalness: 0.2 });
+  BOOMBOX.ledMat = bLedMat;
+  rbox(0.50, 0.25, 0.14, 0.045, bBody, 0, 0, 0, { parent: B });
+  rbox(0.53, 0.035, 0.15, 0.02, bPanel, 0, 0.132, 0, { parent: B, cast: false });
+  rbox(0.53, 0.03, 0.15, 0.02, bPanel, 0, -0.132, 0, { parent: B, cast: false });
+  rbox(0.45, 0.205, 0.012, 0.025, bPanel, 0, 0, 0.071, { parent: B, cast: false });
+  for (const sx of [-1, 1]) {
+    const gx = sx * 0.148;
+    mesh(new THREE.TorusGeometry(0.082, 0.012, 6, 24), bMetal, gx, 0.005, 0.083, { parent: B, cast: false });
+    cyl(0.071, 0.071, 0.009, bGrille, gx, 0.005, 0.083, { rx: Math.PI / 2, parent: B, cast: false });
+    cyl(0.026, 0.04, 0.018, bPanel, gx, 0.005, 0.09, { rx: Math.PI / 2, parent: B, cast: false });
+    cyl(0.012, 0.012, 0.02, bMetal, gx, 0.005, 0.096, { rx: Math.PI / 2, parent: B, cast: false });
+  }
+  rbox(0.16, 0.085, 0.014, 0.025, bGrille, 0, 0.02, 0.08, { parent: B, cast: false });
+  for (const sx of [-1, 1]) mesh(new THREE.TorusGeometry(0.017, 0.004, 6, 16), bMetal, sx * 0.038, 0.02, 0.09, { parent: B, cast: false });
+  for (let i = 0; i < 4; i++) box(0.026, 0.022, 0.012, i === 2 ? bOrange : bMetal, -0.075 + i * 0.05, -0.078, 0.083, { parent: B, cast: false });
+  box(0.18, 0.01, 0.005, bLedMat, 0, 0.098, 0.081, { parent: B, cast: false });
+  mesh(new THREE.TorusGeometry(0.135, 0.014, 6, 20, Math.PI), bMetal, 0, 0.122, 0, { parent: B, cast: false, sc: [1, 0.55, 1] });
+  cyl(0.004, 0.004, 0.22, bMetal, -0.22, 0.25, 0.03, { parent: B, cast: false, rz: 0.25 });
+  cyl(0.015, 0.015, 0.02, bMetal, -0.22, 0.14, 0.03, { parent: B, cast: false });
 })();
 
 /* ---------- NIGHTSTAND CART (window wall, west of bed) ---------- */

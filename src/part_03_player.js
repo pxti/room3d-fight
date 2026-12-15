@@ -89,6 +89,7 @@ function applyPose() {
     camera.rotateZ(rollK * 0.42);
     if (selfBodyReady) selfBody.visible = camDist > 0.58;
   } else {
+    if (selfBodyReady) selfBody.visible = false;
     let px = player.x, pz = player.z;
     let py = player.y + eyeH + Math.sin(player.bob) * 0.013 * bobAmp * (1 - 0.6 * crouchAmt) - landSquash * 0.05 - rollK * 0.42;
     if (sitBlend > 0.001) {
@@ -120,7 +121,7 @@ function setThirdPerson(v) {
   document.body.classList.toggle('thirdperson', thirdPerson);
   if (selfBodyReady) {
     if (selfBody.userData.setHeadVisible) selfBody.userData.setHeadVisible(thirdPerson);
-    selfBody.visible = true;
+    selfBody.visible = thirdPerson;
   }
 }
 
@@ -175,8 +176,18 @@ function setPlaying(v) {
   $('#overlay').classList.toggle('hidden', v);
   if (v) { hintTimer = 0; document.body.classList.remove('hintfade'); }
 }
+async function enterMobileLandscape(manual = false) {
+  try { if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) { }
+  try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); }
+  catch (e) { if (manual && typeof showToast === 'function') showToast('ROTATE YOUR PHONE TO LANDSCAPE', false); }
+}
 function requestPlay() {
-  if (IS_MOBILE || QS.get('nolock') === '1') { setPlaying(true); return; }
+  if (IS_MOBILE) {
+    setPlaying(true);
+    if (QS.get('nolandscape') !== '1') enterMobileLandscape();
+    return;
+  }
+  if (QS.get('nolock') === '1') { setPlaying(true); return; }
   const p = renderer.domElement.requestPointerLock && renderer.domElement.requestPointerLock();
   if (p && p.catch) p.catch(() => setPlaying(true));
   setTimeout(() => { if (!document.pointerLockElement && !playing) setPlaying(true); }, 450);
@@ -284,7 +295,10 @@ if (IS_MOBILE) {
       else if (act === 'roll') startRoll();
       else if (act === 'jump') doJump();
       else if (act === 'view') setThirdPerson(!thirdPerson);
-      else if (act === 'sit') { if (seated) standUp(); else if (canSit()) sitDown(); }
+      else if (act === 'sit') {
+        if (typeof interactBoombox === 'function' && interactBoombox()) { }
+        else if (seated) standUp(); else if (canSit()) sitDown();
+      }
       else if (act === 'block') keys.KeyQ = true;
       else if (act === 'run') TOUCH.run = true;
       else if (act === 'talk') voiceTalk(true);
@@ -299,6 +313,7 @@ if (IS_MOBILE) {
 }
 
 addEventListener('keydown', e => {
+  if (document.body.classList.contains('modal-open')) return;
   if (e.code === 'Enter' && playing && !IS_MOBILE) {
     if (document.pointerLockElement) document.exitPointerLock();
     setTimeout(() => { if (typeof openChatPanel === 'function') openChatPanel(); }, 60);
@@ -311,7 +326,10 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyR') resetPlayer();
   if (e.code === 'KeyT' && !e.repeat) setThirdPerson(!thirdPerson);
   if (e.code === 'KeyP' && document.pointerLockElement) document.exitPointerLock();
-  if (e.code === 'KeyE' && playing) { if (seated) standUp(); else if (canSit()) sitDown(); }
+  if (e.code === 'KeyE' && playing) {
+    if (typeof interactBoombox === 'function' && interactBoombox()) { e.preventDefault(); return; }
+    if (seated) standUp(); else if (canSit()) sitDown();
+  }
   if (e.code === 'Space' && playing) { doJump(); e.preventDefault(); }
   if (e.code === 'KeyV' && playing && !e.repeat && typeof triggerAttack === 'function') triggerAttack('kick');
   if (e.code === 'KeyX' && playing && !e.repeat) startRoll();
@@ -424,7 +442,11 @@ function frame(now) {
   applyPose();
 
   // --- prompts ---
-  const wantPrompt = !playing ? '' : seated ? 'E — stand up' : (canSit() ? 'E — sit in the chair' : '');
+  let wantPrompt = '';
+  if (playing) {
+    if (typeof boomboxPrompt === 'function') wantPrompt = boomboxPrompt();
+    if (!wantPrompt) wantPrompt = seated ? (IS_MOBILE ? 'TAP STAND — STAND UP' : 'E — stand up') : (canSit() ? (IS_MOBILE ? 'TAP SIT — SIT' : 'E — sit in the chair') : '');
+  }
   if (wantPrompt !== promptText) {
     promptText = wantPrompt; const el = $('#prompt');
     el.textContent = wantPrompt; el.classList.toggle('show', !!wantPrompt);

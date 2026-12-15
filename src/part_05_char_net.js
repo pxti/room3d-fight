@@ -1,114 +1,152 @@
 /* ================= CHARACTER MODELS + ONLINE MULTIPLAYER (PeerJS / WebRTC) ================= */
 
 /* ---------- stylised humanoid (about 1.8 m tall, origin at the feet, faces -z) ---------- */
+function capsule(r, len, m, x, y, z, o = {}) {
+  return mesh(new THREE.CapsuleGeometry(r, len, o.cap || 6, o.seg || 12), m, x, y, z, o);
+}
 function makeCharacter(opt = {}) {
   const skin = opt.skin ?? 0xd7a07e, shirt = opt.shirt ?? 0x3b6ea8, pants = opt.pants ?? 0x23252e, shoes = opt.shoes ?? 0x14151a, hairC = opt.hair ?? 0x2a1c14;
   const g = new THREE.Group();
-  const mSkin = mat({ color: skin, roughness: 0.66 });
-  const mSkinDk = mat({ color: new THREE.Color(skin).multiplyScalar(0.82).getHex(), roughness: 0.7 });
-  const mShirt = mat({ color: shirt, roughness: 0.86, bumpMap: fabricBump, bumpScale: 0.012 });
-  const mShirtDk = mat({ color: new THREE.Color(shirt).multiplyScalar(0.68).getHex(), roughness: 0.9, bumpMap: fabricBump, bumpScale: 0.008 });
-  const mPants = mat({ color: pants, roughness: 0.9, bumpMap: fabricBump, bumpScale: 0.012 });
-  const mPantsDk = mat({ color: new THREE.Color(pants).multiplyScalar(0.72).getHex(), roughness: 0.94 });
-  const mShoes = mat({ color: shoes, roughness: 0.5 });
-  const mSole = mat({ color: 0x8b8d94, roughness: 0.85 });
+  const mSkin = mat({ color: skin, roughness: 0.62 });
+  const mSkinDk = mat({ color: new THREE.Color(skin).multiplyScalar(0.80).getHex(), roughness: 0.68 });
+  const mShirt = mat({ color: shirt, roughness: 0.86, bumpMap: fabricBump, bumpScale: 0.008 });
+  const mShirtDk = mat({ color: new THREE.Color(shirt).multiplyScalar(0.66).getHex(), roughness: 0.9, bumpMap: fabricBump, bumpScale: 0.006 });
+  const mCuff = mat({ color: new THREE.Color(shirt).multiplyScalar(0.78).getHex(), roughness: 0.94, bumpMap: fabricBump, bumpScale: 0.005 });
+  const mPants = mat({ color: pants, roughness: 0.9, bumpMap: fabricBump, bumpScale: 0.01 });
+  const mPantsDk = mat({ color: new THREE.Color(pants).multiplyScalar(0.68).getHex(), roughness: 0.94 });
+  const mShoes = mat({ color: shoes, roughness: 0.48 });
+  const mSole = mat({ color: 0x9a9da5, roughness: 0.85 });
   const mSock = mat({ color: 0xc9cbd0, roughness: 0.95 });
-  const mHair = mat({ color: hairC, roughness: 0.68 });
-  const mHairHi = mat({ color: new THREE.Color(hairC).offsetHSL(0.01, 0.05, 0.08).getHex(), roughness: 0.58 });
-  const mDark = mat({ color: 0x14131a, roughness: 0.48 });
-  const mWhite = mat({ color: 0xf1ede8, roughness: 0.38 });
+  const mHair = mat({ color: hairC, roughness: 0.64 });
+  const mHairHi = mat({ color: new THREE.Color(hairC).offsetHSL(0.01, 0.05, 0.08).getHex(), roughness: 0.55 });
+  const mDark = mat({ color: 0x14131a, roughness: 0.46 });
+  const mWhite = mat({ color: 0xf1ede8, roughness: 0.36 });
   const mLip = mat({ color: 0x8a4a44, roughness: 0.78 });
-  const mCuff = mat({ color: new THREE.Color(shirt).multiplyScalar(0.8).getHex(), roughness: 0.95, bumpMap: fabricBump, bumpScale: 0.006 });
+  const mFrame = mat({ color: 0x15161c, roughness: 0.3, metalness: 0.5 });
+  const mBuckle = mat({ color: 0xb9bcc4, roughness: 0.3, metalness: 0.8 });
 
   const HIP = 0.88, TH = 0.43, SH = 0.41;
   const mkLeg = (sx) => {
     const thigh = new THREE.Group(); thigh.position.set(sx * 0.105, HIP, 0); g.add(thigh);
-    rbox(0.155, TH + 0.075, 0.185, 0.06, mPants, 0, -TH / 2 + 0.025, 0, { parent: thigh });
-    // outer cargo pocket + seam
-    rbox(0.042, 0.115, 0.10, 0.018, mPantsDk, sx * 0.075, -0.16, 0.015, { parent: thigh, cast: false });
-    box(0.006, TH - 0.10, 0.008, mPantsDk, sx * 0.079, -TH / 2, 0.045, { parent: thigh, cast: false });
+    capsule(0.074, 0.25, mPants, 0, -TH / 2 + 0.015, 0, { parent: thigh, seg: 14 });
+    rbox(0.042, 0.115, 0.10, 0.018, mPantsDk, sx * 0.074, -0.17, 0.015, { parent: thigh, cast: false });
+    box(0.005, TH - 0.12, 0.006, mPantsDk, sx * 0.079, -TH / 2, 0.047, { parent: thigh, cast: false });
     const knee = new THREE.Group(); knee.position.set(0, -TH, 0); thigh.add(knee);
-    sph(0.058, mPants, 0, -0.015, -0.068, { parent: knee, sc: [1.0, 1.0, 0.65] });
-    rbox(0.128, SH * 0.56, 0.15, 0.045, mPants, 0, -SH * 0.28, 0, { parent: knee });
-    rbox(0.112, SH * 0.47, 0.132, 0.04, mPants, 0, -SH * 0.72, 0, { parent: knee });
-    cyl(0.052, 0.058, 0.075, mSock, 0, -SH + 0.08, 0, { parent: knee });
-    // trainer: sole, upper, toe cap and laces
-    rbox(0.148, 0.03, 0.30, 0.02, mSole, 0, -SH - 0.025, -0.045, { parent: knee });
-    rbox(0.142, 0.085, 0.275, 0.04, mShoes, 0, -SH + 0.02, -0.04, { parent: knee });
-    rbox(0.134, 0.06, 0.11, 0.035, mShoes, 0, -SH + 0.005, -0.155, { parent: knee });
-    rbox(0.148, 0.032, 0.10, 0.016, mSole, 0, -SH - 0.012, -0.16, { parent: knee });
+    sph(0.06, mPants, 0, 0, 0, { parent: knee, sc: [1, 1, 0.95], cast: false });
+    capsule(0.053, 0.27, mPants, 0, -SH / 2 + 0.01, 0, { parent: knee, seg: 14 });
+    cyl(0.055, 0.06, 0.06, mSock, 0, -SH + 0.085, 0, { parent: knee, seg: 14, cast: false });
+    // trainer: sole, rounded upper, toe cap and laces
+    rbox(0.145, 0.03, 0.30, 0.02, mSole, 0, -SH - 0.02, -0.045, { parent: knee });
+    rbox(0.14, 0.09, 0.26, 0.05, mShoes, 0, -SH + 0.022, -0.035, { parent: knee });
+    mesh(new THREE.SphereGeometry(0.07, 16, 10), mShoes, 0, -SH + 0.015, -0.16, { parent: knee, sc: [0.95, 0.6, 1.0] });
+    rbox(0.148, 0.03, 0.11, 0.015, mSole, 0, -SH - 0.012, -0.16, { parent: knee });
     for (let i = 0; i < 3; i++) box(0.065, 0.006, 0.009, mSock, 0, -SH + 0.062, -0.125 + i * 0.038, { parent: knee, cast: false });
     return { thigh, knee };
   };
   const L = mkLeg(1), R = mkLeg(-1);
-  rbox(0.355, 0.20, 0.235, 0.07, mPants, 0, HIP + 0.03, 0, { parent: g });
-  // belt + buckle
-  rbox(0.37, 0.045, 0.245, 0.02, mDark, 0, HIP + 0.115, 0, { parent: g });
-  box(0.055, 0.035, 0.012, mat({ color: 0xb9bcc4, roughness: 0.3, metalness: 0.8 }), 0, HIP + 0.115, -0.128, { parent: g, cast: false });
+  rbox(0.355, 0.20, 0.235, 0.075, mPants, 0, HIP + 0.03, 0, { parent: g });
+  rbox(0.365, 0.044, 0.245, 0.018, mDark, 0, HIP + 0.115, 0, { parent: g, cast: false });
+  box(0.055, 0.035, 0.012, mBuckle, 0, HIP + 0.115, -0.128, { parent: g, cast: false });
 
   const torso = new THREE.Group(); torso.position.set(0, HIP + 0.10, 0); g.add(torso);
-  // layered torso: waist + chest + short jacket panels
-  rbox(0.365, 0.20, 0.23, 0.06, mShirt, 0, 0.085, 0, { parent: torso });
-  rbox(0.42, 0.32, 0.255, 0.075, mShirt, 0, 0.335, 0, { parent: torso });
-  rbox(0.34, 0.055, 0.22, 0.03, mCuff, 0, 0.495, -0.012, { parent: torso });
-  box(0.006, 0.40, 0.006, mShirtDk, 0, 0.25, -0.133, { parent: torso, cast: false }); // zipper
+  mesh(new THREE.CapsuleGeometry(0.155, 0.19, 6, 18), mShirt, 0, 0.26, 0, { parent: torso, sc: [1.25, 0.95, 0.74] });
+  mesh(new THREE.TorusGeometry(0.066, 0.014, 6, 18), mCuff, 0, 0.495, 0, { parent: torso, rx: Math.PI / 2, cast: false });
+  rbox(0.085, 0.125, 0.03, 0.02, mDark, 0, 0.415, -0.098, { parent: torso, cast: false });
   for (const sx of [-1, 1]) {
-    rbox(0.095, 0.14, 0.025, 0.02, mCuff, sx * 0.115, 0.40, -0.126, { parent: torso, ry: sx * 0.10 }); // collar panel
-    rbox(0.075, 0.06, 0.018, 0.012, mShirtDk, sx * 0.115, 0.18, -0.124, { parent: torso, cast: false }); // pocket flap
+    rbox(0.10, 0.16, 0.025, 0.02, mCuff, sx * 0.12, 0.39, -0.10, { parent: torso, ry: sx * 0.15, cast: false });
+    rbox(0.075, 0.055, 0.02, 0.012, mShirtDk, sx * 0.12, 0.18, -0.115, { parent: torso, cast: false });
   }
-  // inner shirt
-  rbox(0.13, 0.15, 0.016, 0.015, mDark, 0, 0.415, -0.133, { parent: torso, cast: false });
+  box(0.006, 0.35, 0.006, mShirtDk, 0, 0.24, -0.117, { parent: torso, cast: false });
+
   const mkArm = (sx) => {
     const arm = new THREE.Group(); arm.position.set(sx * 0.245, 0.43, 0); torso.add(arm);
-    sph(0.072, mShirt, sx * 0.008, 0.0, 0, { parent: arm, sc: [1, 0.95, 1] }); // shoulder cap
-    rbox(0.118, 0.295, 0.145, 0.045, mShirt, sx * 0.012, -0.16, 0, { parent: arm });
+    sph(0.075, mShirt, sx * 0.004, 0, 0, { parent: arm, sc: [1, 0.95, 1] });
+    capsule(0.057, 0.16, mShirt, sx * 0.008, -0.15, 0, { parent: arm, seg: 14 });
     const elbow = new THREE.Group(); elbow.position.set(0, -0.30, 0); arm.add(elbow);
-    sph(0.056, mShirt, 0, 0.0, 0, { parent: elbow, sc: [1, 0.85, 0.95] });
-    rbox(0.102, 0.245, 0.125, 0.04, mShirt, sx * 0.008, -0.13, 0, { parent: elbow });
-    rbox(0.112, 0.038, 0.132, 0.018, mCuff, sx * 0.008, -0.255, 0, { parent: elbow }); // rolled cuff
+    sph(0.054, mShirt, 0, 0, 0, { parent: elbow, sc: [1, 0.88, 0.95], cast: false });
+    capsule(0.048, 0.16, mShirt, sx * 0.006, -0.14, 0, { parent: elbow, seg: 14 });
+    mesh(new THREE.TorusGeometry(0.05, 0.012, 5, 16), mCuff, sx * 0.006, -0.258, 0, { parent: elbow, rx: Math.PI / 2, cast: false });
     const hand = new THREE.Group(); hand.position.set(0, -0.285, 0); elbow.add(hand);
-    rbox(0.086, 0.08, 0.098, 0.03, mSkin, sx * 0.004, -0.045, 0, { parent: hand });
-    for (let i = 0; i < 4; i++) rbox(0.019, 0.055, 0.028, 0.008, mSkin, -0.028 + i * 0.019, -0.098, -0.012, { parent: hand, cast: false });
-    rbox(0.028, 0.052, 0.032, 0.01, mSkinDk, sx * 0.048, -0.05, -0.018, { parent: hand, rz: sx * 0.22, cast: false });
+    sph(0.045, mSkin, sx * 0.004, -0.048, 0, { parent: hand, sc: [0.92, 1.02, 1.0], cast: false });
+    for (let i = 0; i < 4; i++) capsule(0.0105, 0.032, mSkin, -0.028 + i * 0.019, -0.095, -0.009, { parent: hand, cast: false, seg: 8, cap: 4 });
+    capsule(0.012, 0.036, mSkinDk, sx * 0.046, -0.053, -0.016, { parent: hand, rz: sx * 0.35, cast: false, seg: 8, cap: 4 });
     arm.rotation.z = sx * 0.07;
     return { arm, elbow, hand };
   };
   const AL = mkArm(1), AR = mkArm(-1);
-  const neck = cyl(0.052, 0.062, 0.11, mSkin, 0, 0.535, 0, { parent: torso });
+
+  const neck = cyl(0.05, 0.06, 0.11, mSkin, 0, 0.53, 0, { parent: torso, seg: 14 });
   const head = new THREE.Group(); head.position.set(0, 0.65, 0); torso.add(head);
-  rbox(0.205, 0.225, 0.22, 0.072, mSkin, 0, 0.01, 0, { parent: head });
-  rbox(0.165, 0.10, 0.175, 0.05, mSkin, 0, -0.085, -0.008, { parent: head }); // jaw / chin
+  mesh(new THREE.SphereGeometry(0.105, 24, 18), mSkin, 0, 0.02, 0, { parent: head, sc: [0.96, 1.12, 0.96] });
+  sph(0.075, mSkin, 0, -0.07, -0.006, { parent: head, sc: [0.92, 0.8, 0.94], cast: false });
   for (const sx of [-1, 1]) {
-    rbox(0.032, 0.075, 0.052, 0.016, mSkinDk, sx * 0.106, -0.02, 0.002, { parent: head }); // ears
-    rbox(0.048, 0.024, 0.014, 0.007, mWhite, sx * 0.052, 0.018, -0.112, { parent: head, cast: false }); // eye whites
-    sph(0.011, mDark, sx * 0.052, 0.018, -0.122, { parent: head, cast: false }); // pupils
-    box(0.008, 0.008, 0.006, mWhite, sx * 0.048, 0.025, -0.131, { parent: head, cast: false }); // glint
-    box(0.052, 0.012, 0.012, mHair, sx * 0.053, 0.058, -0.113, { parent: head, ry: sx * -0.12, cast: false }); // brows
+    sph(0.032, mSkinDk, sx * 0.102, -0.012, 0.002, { parent: head, sc: [0.55, 1.0, 0.8], cast: false });
+    sph(0.024, mWhite, sx * 0.052, 0.027, -0.096, { parent: head, sc: [1.0, 0.76, 0.55], cast: false });
+    sph(0.011, mDark, sx * 0.052, 0.027, -0.109, { parent: head, sc: [1, 1, 0.65], cast: false });
+    sph(0.004, mWhite, sx * 0.048, 0.032, -0.115, { parent: head, ws: 8, hs: 6, cast: false });
+    rbox(0.05, 0.012, 0.014, mHair, sx * 0.052, 0.06, -0.096, { parent: head, ry: sx * -0.12, cast: false });
   }
-  rbox(0.032, 0.052, 0.058, 0.014, mSkinDk, 0, -0.005, -0.128, { parent: head, cast: false }); // nose
-  rbox(0.058, 0.012, 0.014, 0.006, mLip, 0, -0.063, -0.118, { parent: head, cast: false }); // mouth
-  // hair: top, back, fringe and sideburn layers
-  rbox(0.228, 0.10, 0.25, 0.052, mHair, 0, 0.108, 0.006, { parent: head });
-  rbox(0.235, 0.185, 0.10, 0.042, mHair, 0, 0.015, 0.084, { parent: head });
-  rbox(0.20, 0.062, 0.07, 0.03, mHair, 0, 0.082, -0.102, { parent: head, rx: 0.12 });
-  for (const sx of [-1, 1]) rbox(0.036, 0.11, 0.085, 0.02, mHair, sx * 0.104, 0.035, 0.01, { parent: head });
-  rbox(0.17, 0.035, 0.054, 0.018, mHairHi, 0.01, 0.145, -0.065, { parent: head, rx: -0.2, cast: false }); // swept top highlight
-  if (opt.headphones) {
+  sph(0.018, mSkinDk, 0, -0.012, -0.109, { parent: head, sc: [0.8, 1.15, 0.75], cast: false });
+  rbox(0.058, 0.012, 0.014, mLip, 0, -0.062, -0.099, { parent: head, cast: false });
+  // hair volume, cap, swept fringe and sideburns
+  mesh(new THREE.SphereGeometry(0.112, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.42), mHair, 0, 0.045, 0, { parent: head, cast: false });
+  mesh(new THREE.SphereGeometry(0.108, 18, 14), mHair, 0, 0.025, 0.035, { parent: head, sc: [1.0, 1.02, 0.95], cast: false });
+  rbox(0.18, 0.045, 0.06, 0.025, mHair, 0, 0.095, -0.088, { parent: head, rx: 0.1, cast: false });
+  for (const sx of [-1, 1]) rbox(0.03, 0.10, 0.08, 0.02, mHair, sx * 0.101, 0.03, 0.01, { parent: head, cast: false });
+  sph(1, mHairHi, 0.01, 0.14, -0.05, { parent: head, sc: [0.075, 0.032, 0.06], cast: false });
+
+  const headphoneG = new THREE.Group(); head.add(headphoneG);
+  {
     const hp = mat({ color: 0x17171c, roughness: 0.48 });
     const hpTrim = mat({ color: 0x353a46, roughness: 0.28, metalness: 0.55 });
     for (const sx of [-1, 1]) {
-      cyl(0.048, 0.048, 0.038, hp, sx * 0.122, -0.008, 0, { rz: Math.PI / 2, parent: head });
-      cyl(0.038, 0.038, 0.042, hpTrim, sx * 0.133, -0.008, 0, { rz: Math.PI / 2, parent: head, cast: false });
+      cyl(0.047, 0.047, 0.038, hp, sx * 0.119, -0.008, 0, { rz: Math.PI / 2, parent: headphoneG, cast: false });
+      cyl(0.037, 0.037, 0.042, hpTrim, sx * 0.134, -0.008, 0, { rz: Math.PI / 2, parent: headphoneG, cast: false });
     }
-    mesh(new THREE.TorusGeometry(0.122, 0.013, 6, 20, Math.PI), hp, 0, 0.01, 0, { parent: head, ry: Math.PI / 2 });
+    mesh(new THREE.TorusGeometry(0.119, 0.012, 6, 22, Math.PI), hp, 0, 0.03, 0, { parent: headphoneG, cast: false });
   }
+  const glassesG = new THREE.Group(); head.add(glassesG);
+  for (const sx of [-1, 1]) {
+    mesh(new THREE.TorusGeometry(0.027, 0.0035, 6, 18), mFrame, sx * 0.052, 0.027, -0.111, { parent: glassesG, cast: false });
+    box(0.006, 0.006, 0.12, mFrame, sx * 0.079, 0.028, -0.06, { parent: glassesG, cast: false });
+  }
+  box(0.018, 0.004, 0.006, mFrame, 0, 0.03, -0.116, { parent: glassesG, cast: false });
+  const capG = new THREE.Group(); head.add(capG);
+  mesh(new THREE.SphereGeometry(0.116, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), mShirtDk, 0, 0.055, 0, { parent: capG, sc: [1.03, 0.88, 1.03], cast: false });
+  rbox(0.18, 0.014, 0.12, 0.04, mShirtDk, 0, 0.04, -0.14, { parent: capG, rx: 0.1, cast: false });
+  sph(0.012, mShirtDk, 0, 0.16, 0, { parent: capG, ws: 10, hs: 8, cast: false });
+  headphoneG.visible = !!opt.headphones;
+  glassesG.visible = !!opt.glasses;
+  capG.visible = !!opt.cap;
+
   g.rotation.order = 'YXZ';
   g.userData.parts = { legL: L.thigh, legR: R.thigh, kneeL: L.knee, kneeR: R.knee, armL: AL.arm, armR: AR.arm, forearmL: AL.elbow, forearmR: AR.elbow, handL: AL.hand, handR: AR.hand, torso, head, neck };
+  g.userData.lookKit = { mSkin, mSkinDk, mShirt, mShirtDk, mCuff, mPants, mPantsDk, mShoes, mHair, mHairHi, headphones: headphoneG, glasses: glassesG, cap: capG };
   g.userData.hideHead = () => { head.visible = false; neck.visible = false; };
   g.userData.setHeadVisible = (v) => { head.visible = !!v; neck.visible = !!v; };
   g.castShadow = true;
-  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  // Keep small facial/clothing details out of the shadow pass; only the major forms cast (rbox/mesh default).
+  g.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
   return g;
+}
+
+function applyCharacterLook(g, look) {
+  const K = g.userData.lookKit; if (!K) return;
+  const L = look || {};
+  const skin = L.skin ?? 0xd7a07e, shirt = L.shirt ?? 0x3b6ea8, pants = L.pants ?? 0x23252e, shoes = L.shoes ?? 0x14151a, hair = L.hair ?? 0x2a1c14;
+  K.mSkin.color.setHex(skin);
+  K.mSkinDk.color.setHex(new THREE.Color(skin).multiplyScalar(0.80).getHex());
+  K.mShirt.color.setHex(shirt);
+  K.mShirtDk.color.setHex(new THREE.Color(shirt).multiplyScalar(0.66).getHex());
+  K.mCuff.color.setHex(new THREE.Color(shirt).multiplyScalar(0.78).getHex());
+  K.mPants.color.setHex(pants);
+  K.mPantsDk.color.setHex(new THREE.Color(pants).multiplyScalar(0.68).getHex());
+  K.mShoes.color.setHex(shoes);
+  K.mHair.color.setHex(hair);
+  K.mHairHi.color.setHex(new THREE.Color(hair).offsetHSL(0.01, 0.05, 0.08).getHex());
+  K.headphones.visible = !!L.headphones;
+  K.glasses.visible = !!L.glasses;
+  K.cap.visible = !!L.cap;
 }
 
 /* sets limb rotations for a pose; returns the vertical offset (to add to the character's floor y) */
@@ -140,10 +178,27 @@ function poseCharacter(g, s) {
   return dy;
 }
 
-/* ---------- your own body (head hidden in first person so the camera never clips inside it) ---------- */
-const selfBody = makeCharacter({ shirt: 0x30456b, pants: 0x1d1f27, hair: 0x241812, headphones: false, shoes: 0x111216 });
+/* ---------- player look: saved locally and synced with the room ---------- */
+const LOOK_COLOR_KEYS = ['skin', 'shirt', 'pants', 'shoes', 'hair'];
+const DEFAULT_LOOK = { skin: 0xd7a07e, shirt: 0x3b6ea8, pants: 0x23252e, shoes: 0x14151a, hair: 0x2a1c14, headphones: false, glasses: false, cap: false };
+function sanitizeLook(l) {
+  const out = { ...DEFAULT_LOOK };
+  if (!l || typeof l !== 'object') return out;
+  for (const k of LOOK_COLOR_KEYS) if (typeof l[k] === 'number') out[k] = (l[k] >>> 0) & 0xffffff;
+  for (const k of ['headphones', 'glasses', 'cap']) out[k] = !!l[k];
+  return out;
+}
+function loadPlayerLook() {
+  try { return sanitizeLook(JSON.parse(localStorage.getItem('room3d-look') || 'null')); }
+  catch (e) { return { ...DEFAULT_LOOK }; }
+}
+const PLAYER_LOOK = loadPlayerLook();
+
+/* ---------- your own body (hidden in first person; only shown by the third-person camera) ---------- */
+const selfBody = makeCharacter(PLAYER_LOOK);
 selfBody.userData.hideHead();
 selfBodyReady = true;
+selfBody.visible = false;   // first-person view uses only the view model; third-person toggles this body on
 scene.add(selfBody);
 const bodyShadowGeo = new THREE.PlaneGeometry(1.05, 1.05);
 const bodyShadowMat = new THREE.MeshBasicMaterial({ map: shadowBlobTex, color: 0x000000, transparent: true, opacity: 0.5, depthWrite: false, fog: false });
@@ -152,6 +207,7 @@ selfShadow.rotation.x = -Math.PI / 2; selfShadow.renderOrder = 2; scene.add(self
 
 /* ---------- remote players + networking ---------- */
 const MP = { peer: null, hostConn: null, conns: new Map(), isHost: false, code: '', myId: '', name: '', color: 0x3b6ea8, status: 'solo · offline', lastSend: 0, remotes: new Map(), autoJoinCode: '', autoJoinTries: 0,
+  look: PLAYER_LOOK,
   voice: { enabled: false, stream: null, calls: new Map(), audios: new Map(), talking: false, wantTalk: false } };
 const MP_PALETTE = [0x3b6ea8, 0xc0504d, 0x9bbb59, 0x8064a2, 0x4bacc6, 0xf79646, 0x2e8b57, 0xd16a9a];
 const mpColor = id => MP_PALETTE[Math.abs([...String(id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7)) % MP_PALETTE.length];
@@ -165,6 +221,8 @@ mpEl.innerHTML = `
   <div class="mp-row"><button id="mp-join">Join</button><input id="mp-code" maxlength="6" placeholder="CODE"></div>
   <div id="mp-status">solo · offline</div>
   <div class="mp-row"><input id="mp-link" readonly placeholder="invite link appears when hosting"><button id="mp-copy">Copy</button></div>
+  <div class="mp-row"><button id="mp-customize" class="mp-half">CUSTOMIZE</button><button id="mp-quality" class="mp-half">QUALITY · ${QUALITY.high ? 'HIGH' : 'LOW'}</button></div>
+  <button id="mp-landscape" class="mp-wide">FULLSCREEN · LANDSCAPE</button>
   <div id="mp-social">
     <div class="mp-row"><button id="mp-voice">Enable voice</button><span id="mp-voice-status">mic off</span></div>
     <div class="mp-row"><input id="mp-chat" maxlength="80" placeholder="say something…"><button id="mp-send">Say</button></div>
@@ -180,6 +238,9 @@ $('#mp-host').addEventListener('click', e => { e.stopPropagation(); mpHost(); })
 $('#mp-join').addEventListener('click', e => { e.stopPropagation(); mpJoin(); });
 for (const id of ['#mp-name', '#mp-code']) $(id).addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') mpJoin(); });
 $('#mp-copy').addEventListener('click', e => { e.stopPropagation(); mpCopyInvite(); });
+$('#mp-customize').addEventListener('click', e => { e.stopPropagation(); if (typeof openCustomizer === 'function') openCustomizer(); });
+$('#mp-quality').addEventListener('click', e => { e.stopPropagation(); applyQuality(!QUALITY.high); });
+$('#mp-landscape').addEventListener('click', e => { e.stopPropagation(); if (typeof enterMobileLandscape === 'function') enterMobileLandscape(true); });
 $('#mp-voice').addEventListener('click', e => { e.stopPropagation(); if (MP.voice.enabled) voiceDisable(); else voiceEnable(); });
 $('#mp-send').addEventListener('click', e => { e.stopPropagation(); mpSendChat($('#mp-chat').value); });
 $('#mp-chat').addEventListener('keydown', e => {
@@ -531,17 +592,18 @@ addEventListener('beforeunload', () => { try { mpLeave(true); } catch (e) { } })
 function mpUpdateRemote(d) {
   let r = MP.remotes.get(d.i);
   if (!r) {
-    const ch = makeCharacter({ shirt: d.c || mpColor(d.i), pants: 0x23252e, headphones: true });
+    const lk = d.lk ? sanitizeLook(d.lk) : { ...DEFAULT_LOOK, shirt: d.c || mpColor(d.i) };
+    const ch = makeCharacter(lk);
     const tag = makeNameTag(d.n || 'Player'); tag.position.set(0, 2.05, 0); ch.add(tag);
     scene.add(ch);
     const shadow = new THREE.Mesh(bodyShadowGeo, bodyShadowMat); shadow.rotation.x = -Math.PI / 2; shadow.renderOrder = 2; scene.add(shadow);
-    r = { char: ch, tag, shadow, cur: { x: d.x, y: d.y || 0, z: d.z, yaw: d.yaw || 0, se: d.se || 0, cr: d.cr || 0, v: 0, g: d.g !== 0 }, tgt: null, phase: 0, seen: 0, name: d.n, color: d.c || 0x3b6ea8, curAc: 0, curHc: 0, wpnKey: '\u0000', atk: null, flinch: 0, dead: false, deathK: 0, handItem: null };
+    r = { char: ch, tag, shadow, lookSig: JSON.stringify(lk), cur: { x: d.x, y: d.y || 0, z: d.z, yaw: d.yaw || 0, se: d.se || 0, cr: d.cr || 0, v: 0, g: d.g !== 0 }, tgt: null, phase: 0, seen: 0, name: d.n, color: d.c || 0x3b6ea8, curAc: 0, curHc: 0, wpnKey: '\u0000', atk: null, flinch: 0, dead: false, deathK: 0, handItem: null };
     MP.remotes.set(d.i, r);
     if (MP.voice.enabled && MP.myId && MP.myId < d.i) voiceCall(d.i);
   }
   r.tgt = { x: d.x, y: d.y || 0, z: d.z, yaw: d.yaw || 0, se: d.se || 0, cr: d.cr || 0, v: d.v || 0, g: d.g !== 0,
     hp: d.hp === undefined ? 100 : d.hp, dead: !!d.d, w: d.w || '', ac: d.ac || 0, ak: d.ak || 'light', hc: d.hc || 0,
-    bl: d.bl ? 1 : 0, rl: d.rl ? 1 : 0, am: d.am || 0, pt: d.pt || 0 };
+    bl: d.bl ? 1 : 0, rl: d.rl ? 1 : 0, am: d.am || 0, pt: d.pt || 0, lk: d.lk ? sanitizeLook(d.lk) : null };
   r.seen = totalT;
   if (d.n && d.n !== r.name) {
     r.name = d.n; r.char.remove(r.tag);
@@ -553,7 +615,7 @@ function mpSendState() {
   if (!mpNetActive()) return;
   const sp = Math.hypot(player.vx, player.vz);
   const msg = {
-    t: 's', i: MP.myId, n: MP.name, c: MP.color,
+    t: 's', i: MP.myId, n: MP.name, c: MP.color, lk: PLAYER_LOOK,
     x: +player.x.toFixed(2), y: +player.y.toFixed(2), z: +player.z.toFixed(2),
     yaw: +player.yaw.toFixed(2), se: seated ? 1 : 0, cr: +crouchAmt.toFixed(2), v: +sp.toFixed(2), g: player.onGround ? 1 : 0
   };
@@ -569,19 +631,21 @@ function mpSendState() {
 
 /* ---------- per-frame hook: own body + remote avatar interpolation + net send ---------- */
 frameHooks.push((dt) => {
-  // own body
-  let e = 0;
-  if (sitBlend > 0.001) e = sitBlend * sitBlend * (3 - 2 * sitBlend);
-  const bx = player.x + (SIT.x - player.x) * e, bz = player.z + (SIT.z - player.z) * e;
-  const bv = Math.hypot(player.vx, player.vz);
-  const dy = poseCharacter(selfBody, { v: bv, phase: player.bob * 1.6, seated: sitBlend > 0.5, crouch: crouchAmt, grounded: player.onGround, block: MOVE.blocking });
-  selfBody.position.set(bx, yVis + dy, bz);
-  selfBody.rotation.y = player.yaw;
-  selfBody.rotation.z = MOVE.rollT > 0 ? Math.sin((1 - MOVE.rollT / 0.42) * Math.PI) * 0.55 : 0;
-  selfShadow.visible = thirdPerson;
+  // own body: only animate and draw it in third person. First person is the view model only.
   if (thirdPerson) {
+    let e = 0;
+    if (sitBlend > 0.001) e = sitBlend * sitBlend * (3 - 2 * sitBlend);
+    const bx = player.x + (SIT.x - player.x) * e, bz = player.z + (SIT.z - player.z) * e;
+    const bv = Math.hypot(player.vx, player.vz);
+    const dy = poseCharacter(selfBody, { v: bv, phase: player.bob * 1.6, seated: sitBlend > 0.5, crouch: crouchAmt, grounded: player.onGround, block: MOVE.blocking });
+    selfBody.position.set(bx, yVis + dy, bz);
+    selfBody.rotation.y = player.yaw;
+    selfBody.rotation.z = MOVE.rollT > 0 ? Math.sin((1 - MOVE.rollT / 0.42) * Math.PI) * 0.55 : 0;
+    selfShadow.visible = selfBody.visible;
     const sy = supportAt(player.x, player.z);
     selfShadow.position.set(player.x, sy + 0.014, player.z);
+  } else {
+    selfShadow.visible = false;
   }
 
   // remote avatars
@@ -590,6 +654,10 @@ frameHooks.push((dt) => {
     MP.remotes.forEach((r, id) => {
       if (totalT - r.seen > 8) { mpRemoveRemote(id); return; }
       const c = r.cur, t = r.tgt || c;
+      if (t.lk) {
+        const sig = JSON.stringify(t.lk);
+        if (sig !== r.lookSig) { r.lookSig = sig; applyCharacterLook(r.char, t.lk); }
+      }
       c.x += (t.x - c.x) * k; c.y += (t.y - c.y) * k; c.z += (t.z - c.z) * k;
       let d = t.yaw - c.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
       c.yaw += d * k;

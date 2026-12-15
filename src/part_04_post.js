@@ -1,6 +1,16 @@
 /* ================= POST-PROCESSING (bloom + grade + grain + CA + vignette) + IBL ================= */
 let composer = null, bloomPass = null, finalPass = null;
-const POST = { on: QS.get('nopost') !== '1' && typeof THREE.EffectComposer === 'function' };
+const POST = { available: QS.get('nopost') !== '1' && typeof THREE.EffectComposer === 'function', on: false };
+const QUALITY = { high: true };
+(() => {
+  let pref = '';
+  try { pref = localStorage.getItem('room3d-quality') || ''; } catch (e) { }
+  if (QS.get('low') === '1') QUALITY.high = false;
+  else if (QS.get('high') === '1') QUALITY.high = true;
+  else if (pref === 'low' || pref === 'high') QUALITY.high = pref === 'high';
+  else QUALITY.high = !IS_MOBILE;
+  POST.on = POST.available && QUALITY.high;
+})();
 
 /* --- image-based lighting: capture the finished room into a cube map once, PMREM it for PBR reflections --- */
 try {
@@ -60,7 +70,7 @@ const FinalGradeShader = {
     }`
 };
 
-if (POST.on) {
+if (POST.available) {
   const dbs = renderer.getDrawingBufferSize(new THREE.Vector2());
   const rt = new THREE.WebGLRenderTarget(dbs.x, dbs.y, {
     type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
@@ -77,13 +87,34 @@ if (POST.on) {
   composer.addPass(finalPass);
 }
 
+function applyQuality(high, persist = true, quiet = false) {
+  high = !!high;
+  QUALITY.high = high;
+  if (POST.available) POST.on = high;
+  const cap = high ? (IS_MOBILE ? 1.5 : 2) : 1;
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, cap));
+  renderer.setSize(innerWidth, innerHeight);
+  if (composer) {
+    const s = renderer.getDrawingBufferSize(new THREE.Vector2());
+    composer.setPixelRatio(1); composer.setSize(s.x, s.y);
+    if (finalPass) finalPass.uniforms.uRes.value.set(s.x, s.y);
+  }
+  sun.castShadow = high;
+  if (typeof dustPts !== 'undefined') dustPts.visible = high;
+  document.body.classList.toggle('lowquality', !high);
+  const btn = document.getElementById('mp-quality');
+  if (btn) btn.textContent = 'QUALITY · ' + (high ? 'HIGH' : 'LOW');
+  if (persist) { try { localStorage.setItem('room3d-quality', high ? 'high' : 'low'); } catch (e) { } }
+  if (!quiet && typeof showToast === 'function') showToast(high ? 'QUALITY · HIGH' : 'QUALITY · LOW', false);
+}
+if (POST.available) applyQuality(QUALITY.high, false, true);
 renderFn = () => {
   if (POST.on && composer) {
     finalPass.uniforms.uTime.value = totalT;
     composer.render();
   } else renderer.render(scene, camera);
 };
-globalThis.__post = { get on() { return POST.on; }, get composer() { return composer; }, get bloom() { return bloomPass; }, get final() { return finalPass; } };
+globalThis.__post = { get on() { return POST.on; }, get available() { return POST.available; }, get quality() { return QUALITY.high; }, get composer() { return composer; }, get bloom() { return bloomPass; }, get final() { return finalPass; }, setQuality: (h) => applyQuality(h) };
 addEventListener('resize', () => {
   if (!(POST.on && composer)) return;
   const s = renderer.getDrawingBufferSize(new THREE.Vector2());
