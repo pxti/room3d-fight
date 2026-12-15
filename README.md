@@ -11,6 +11,8 @@ Open **`dist/room3d.html`** in any desktop browser (Chrome/Edge/Firefox), click 
 | --- | --- |
 | `W A S D` / arrows | walk |
 | Mouse | look around (click to lock pointer, `Esc` releases) |
+| `Space` | jump (simple gravity hop) |
+| `C` / `Ctrl` | crouch (hold; eye height 1.62 → 1.02, slower walk) |
 | `Shift` | sprint |
 | `F` | toggle the red LED ceiling strip |
 | `L` | toggle the ceiling lamp |
@@ -23,8 +25,8 @@ Touch: drag to look. (No on-screen stick yet.)
 
 - **North wall:** two-pane window with perforated roller shutters (open lower third showing the yard, parked SUV and wooden garage), dark curtain, white pedestal fan, black 3-tier nightstand cart with bottles/remotes, double bed (slate-blue sheet, rumpled grey duvet, cream duvet, taupe/dark/floral pillows, tablet + white charger cable on the bed).
 - **East wall:** Drake *More Life* and *Nothing Was the Same* framed posters (textures rectified from the actual photos), Wu-Tang plaque, black vinyl ornament, artificial ivy garlands; bed along this wall.
-- **South wall:** two doors — cream whitewashed door with dark lever + keyhole, split AC above with conduit and switch plate (west); grey door with dark lever (east); between them the gaming desk: carbon-weave mat, dual monitors (left = colourful game wallpaper, right = desktop with the “Ask Hermes anything” window), full-size keyboard, pink mouse, headphones, ZERO bottles, yellow vase with dark plant, PC tower with glowing blue fans under the desk, small *Tulsi* framed print, tissue-box shelf and 2-gang switch beside the east door.
-- **West wall:** white mini-fridge with stickers, leaning framed print and plates/bottles on top; `tectake` multi-gym (weight stack, arms, lat bar, pink towel + black garment draped, laundry pile, plastic bag, paper plates on the floor); tall wood wardrobe panel with climbing holds and ivy; glossy balls in the dark SW corner gap.
+- **South wall:** two doors — cream whitewashed door with dark lever + keyhole, split AC above with conduit and switch plate; built-in wood closet in the SW corner right of the cream door (narrow dark gap between door frame and closet, ivy hanging from its top); grey door with dark lever (east); between them the gaming desk: carbon-weave mat, dual monitors (left = colourful game wallpaper, right = desktop with the “Ask Hermes anything” window), full-size keyboard, pink mouse, headphones, ZERO bottles, yellow vase with dark plant, PC tower with glowing blue fans under the desk, small *Tulsi* framed print, tissue-box shelf and 2-gang switch beside the east door.
+- **West wall:** white mini-fridge with stickers, leaning framed print and plates/bottles on top; `tectake` multi-gym (weight stack, arms, lat bar, pink towel + black garment draped, laundry pile, plastic bag, paper plates on the floor); tall wood climbing board with holds (holds contained on the panel); glossy balls at the bottom of the dark gap next to the closet.
 - **Ceiling:** red LED strip around the whole perimeter, square flush ceiling lamp, dark ceiling.
 - **Extras:** spinning fan blades, subtle LED flicker, monitor/PC glow, vignette, minimap, soft window daylight with shadows.
 

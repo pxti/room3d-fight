@@ -205,35 +205,48 @@ framedPoster('nwts', 1.335, 1.77, 0.51, 0.73, 0.57, 0.795);
   ivy([[1.735, 2.12, 1.64], [1.74, 1.95, 1.66], [1.735, 1.75, 1.63], [1.74, 1.55, 1.66], [1.735, 1.3, 1.64]], -Math.PI / 2, { tan: 'z', size: 1.05 });
 })();
 
-/* ---------- TALL WOOD WARDROBE / CLIMBING BOARD WITH IVY (west wall, south end) ---------- */
+/* ---------- CLIMBING BOARD (west wall) + WOOD CLOSET (south wall, SW corner) ---------- */
 (() => {
   const wm = mat({ map: woodTex, color: 0xcaa57a, roughness: 0.7, emissive: 0x2a1a0c, emissiveIntensity: 0.35 });
   const wm2 = mat({ map: woodTex, color: 0xb98f62, roughness: 0.72, emissive: 0x241608, emissiveIntensity: 0.3 });
-  box(0.42, 2.18, 1.30, wm2, -1.58, 1.09, 0.87);
-  box(0.03, 2.10, 0.605, wm, -1.365, 1.08, 0.545);
-  box(0.03, 2.10, 0.605, wm, -1.365, 1.08, 1.195);
-  box(0.05, 2.10, 0.022, mat({ color: 0x6b4a2a, roughness: 0.8 }), -1.355, 1.08, 1.51);   // dark south trim
-  box(0.46, 0.05, 1.36, mat({ color: 0x7a5632, roughness: 0.75 }), -1.57, 2.20, 0.87);
-  box(0.40, 0.06, 1.26, mat({ color: 0x3a2c20, roughness: 0.8 }), -1.60, 0.03, 0.87);
-  // climbing holds (north/upper two thirds)
+  const darkTrim = mat({ color: 0x4a3320, roughness: 0.8 });
+  // --- climbing board on the west wall (z 0.30..1.34) ---
+  box(0.42, 2.16, 1.04, wm2, -1.58, 1.08, 0.82);
+  box(0.03, 2.08, 0.50, wm, -1.365, 1.07, 0.555);
+  box(0.03, 2.08, 0.50, wm, -1.365, 1.07, 1.085);
+  box(0.05, 2.08, 0.02, darkTrim, -1.355, 1.07, 1.335);
+  box(0.46, 0.05, 1.10, mat({ color: 0x7a5632, roughness: 0.75 }), -1.57, 2.18, 0.82);
+  box(0.40, 0.06, 1.00, mat({ color: 0x3a2c20, roughness: 0.8 }), -1.60, 0.03, 0.82);
+  // climbing holds — kept inside the panels so nothing pokes past the board edge or into the walkway
   const holdCols = [0x8a6a44, 0x6f5a3a, 0x5d6f45, 0x3f5636, 0x9a8a66, 0x55584f, 0x7a4f34, 0x4a5c3c].map(c => mat({ color: c, roughness: 0.88 }));
   const hg = new THREE.IcosahedronGeometry(1, 0);
-  for (let i = 0; i < 54; i++) {
-    const z = i < 44 ? rr(0.26, 1.27) : rr(1.05, 1.46);
-    const y = rr(1.03, 2.06);
-    const h = mesh(hg, holdCols[Math.floor(rr(0, holdCols.length))], -1.345, y, z, { sc: [rr(0.018, 0.036), rr(0.03, 0.062), rr(0.035, 0.07)], rx: rr(0, 3), ry: rr(0, 0.6), rz: rr(0, 6) });
+  for (let i = 0; i < 40; i++) {
+    const z = rr(0.40, 1.24), y = rr(1.05, 2.02);
+    mesh(hg, holdCols[Math.floor(rr(0, holdCols.length))], -1.342, y, z, { sc: [rr(0.016, 0.028), rr(0.028, 0.055), rr(0.032, 0.062)], rx: rr(0, 3), ry: rr(0, 0.6), rz: rr(0, 6) });
   }
-  // small box on top
-  box(0.2, 0.1, 0.24, mat({ color: 0x8a8580, roughness: 0.8 }), -1.6, 2.275, 0.4);
-  // ivy on the south edge and along the top
-  ivy([[-1.34, 2.14, 1.50], [-1.335, 1.9, 1.52], [-1.34, 1.62, 1.49], [-1.335, 1.35, 1.51], [-1.34, 1.08, 1.49]], Math.PI / 2, { tan: 'z', size: 1.1 });
-  ivy([[-1.34, 2.1, 1.34], [-1.335, 1.86, 1.37], [-1.34, 1.6, 1.33], [-1.335, 1.42, 1.36]], Math.PI / 2, { tan: 'z', size: 1.0 });
-  ivy([[-1.33, 2.1, 0.35], [-1.335, 2.12, 0.75], [-1.33, 2.1, 1.2], [-1.335, 2.08, 1.47]], Math.PI / 2, { tan: 'z', size: 1.05 });
-  // glossy red balls in the dark gap at the SW corner
-  sph(0.04, mat({ color: 0x8a1418, roughness: 0.15, metalness: 0.4 }), -1.2, 0.04, 1.68);
-  sph(0.035, mat({ color: 0x7a2026, roughness: 0.15, metalness: 0.4 }), -1.12, 0.035, 1.72);
-  sph(0.03, mat({ color: 0x2a2a55, roughness: 0.15, metalness: 0.4 }), -1.25, 0.03, 1.73);
-  addCol(-1.79, 0.20, -1.33, 1.54);
+  box(0.2, 0.09, 0.22, mat({ color: 0x8a8580, roughness: 0.8 }), -1.6, 2.245, 0.5);
+  addCol(-1.79, 0.28, -1.35, 1.36);
+
+  // --- built-in wood closet on the SOUTH wall, tucked in the SW corner, right of the cream door ---
+  // footprint x [-1.79,-1.31], z [1.42,1.80]; front faces the room (-z) at z = 1.42
+  const CW = 0.48, CD = 0.38, CH = 2.16;
+  box(CW, CH, CD, wm2, -1.55, CH / 2, 1.80 - CD / 2);                       // carcass
+  box(CW - 0.5, 0.04, CD + 0.02, mat({ color: 0x3a2c20, roughness: 0.8 }), -1.55, 0.02, 1.80 - CD / 2); // plinth
+  box(CW + 0.03, 0.05, CD + 0.04, mat({ color: 0x7a5632, roughness: 0.75 }), -1.55, CH + 0.02, 1.80 - CD / 2); // top cap
+  box(CW / 2 - 0.012, CH - 0.07, 0.028, wm, -1.55 + CW / 4, (CH - 0.05) / 2 + 0.02, 1.80 - CD - 0.014);  // west door panel
+  box(CW / 2 - 0.012, CH - 0.07, 0.028, wm, -1.55 - CW / 4, (CH - 0.05) / 2 + 0.02, 1.80 - CD - 0.014);  // east door panel
+  box(0.016, CH - 0.09, 0.03, darkTrim, -1.55, (CH - 0.05) / 2 + 0.02, 1.80 - CD - 0.02);                 // center seam
+  box(0.03, CH - 0.07, 0.045, darkTrim, -1.31 + 0.012, (CH - 0.05) / 2 + 0.02, 1.80 - CD - 0.012);      // dark east stile facing the gap
+  // ivy garland hanging from the top of the closet (east side, by the door gap + across the top)
+  const cz0 = 1.80 - CD - 0.075;
+  ivy([[-1.335, 2.10, cz0], [-1.34, 1.86, cz0 + 0.02], [-1.335, 1.6, cz0 - 0.01], [-1.34, 1.34, cz0 + 0.015], [-1.335, 1.12, cz0]], Math.PI, { tan: 'x', size: 1.05 });
+  ivy([[-1.43, 2.06, cz0], [-1.435, 1.84, cz0 + 0.015], [-1.43, 1.62, cz0 - 0.01], [-1.435, 1.45, cz0 + 0.01]], Math.PI, { tan: 'x', size: 0.95 });
+  ivy([[-1.74, 2.11, cz0], [-1.58, 2.13, cz0 + 0.01], [-1.42, 2.11, cz0], [-1.33, 2.08, cz0]], Math.PI, { tan: 'x', size: 0.95 });
+  // glossy balls at the bottom of the dark gap
+  sph(0.035, mat({ color: 0x8a1418, roughness: 0.15, metalness: 0.4 }), -1.27, 0.035, 1.485);
+  sph(0.03, mat({ color: 0x7a2026, roughness: 0.15, metalness: 0.4 }), -1.285, 0.03, 1.42);
+  sph(0.026, mat({ color: 0x2a2a55, roughness: 0.15, metalness: 0.4 }), -1.345, 0.026, 1.385);
+  addCol(-1.80, 1.40, -1.29, 1.80);
 })();
 
 /* ---------- HOME GYM (tectake multi-gym) on the west wall ---------- */
@@ -318,36 +331,32 @@ framedPoster('nwts', 1.335, 1.77, 0.51, 0.73, 0.57, 0.795);
     box(0.115, 0.021, 0.021, darkHardware, hx - handleSide * 0.05, 1.03, hz - 0.022);
     box(0.014, 0.014, 0.03, darkHardware, hx, 1.03, hz - 0.008);
   }
-  door(-1.245, creamDoorTex, +1);  // door 2 (west, cream) — handle toward the desk
+  door(-0.735, creamDoorTex, +1);  // door 2 (cream, beside the closet) — handle toward the desk
   door(1.245, greyDoorTex, -1);    // door 1 (east, grey) — handle toward the desk
-  for (const [hx, side] of [[-1.665, 0], [1.665, 0]]) for (const yy of [0.3, 1.0, 1.72]) box(0.02, 0.09, 0.03, steel, hx, yy, 1.752, { cast: false });
+  for (const [hx, side] of [[-1.155, 0], [1.665, 0]]) for (const yy of [0.3, 1.0, 1.72]) box(0.02, 0.09, 0.03, steel, hx, yy, 1.752, { cast: false });
   // AC above door 2
   const acM = mat({ color: 0xeceae5, roughness: 0.38, metalness: 0.05 });
-  box(0.88, 0.27, 0.20, acM, -1.25, 2.36, 1.69);
-  box(0.84, 0.17, 0.03, mat({ color: 0xf4f2ee, roughness: 0.3 }), -1.25, 2.395, 1.585);
-  box(0.80, 0.035, 0.03, mat({ color: 0x4a4a4e, roughness: 0.6 }), -1.25, 2.245, 1.588);
-  sph(0.007, new THREE.MeshBasicMaterial({ color: 0xff3a20 }), -1.16, 2.33, 1.572);
-  box(0.36, 0.06, 0.055, acM, -0.62, 2.42, 1.772, { cast: false });
-  box(0.05, 0.14, 0.055, acM, -0.455, 2.46, 1.772, { cast: false });
+  box(0.88, 0.27, 0.20, acM, -0.735, 2.36, 1.69);
+  box(0.84, 0.17, 0.03, mat({ color: 0xf4f2ee, roughness: 0.3 }), -0.735, 2.395, 1.585);
+  box(0.80, 0.035, 0.03, mat({ color: 0x4a4a4e, roughness: 0.6 }), -0.735, 2.245, 1.588);
+  sph(0.007, new THREE.MeshBasicMaterial({ color: 0xff3a20 }), -0.645, 2.33, 1.572);
+  box(0.38, 0.06, 0.055, acM, -0.09, 2.42, 1.772, { cast: false });
+  box(0.05, 0.14, 0.055, acM, 0.075, 2.46, 1.772, { cast: false });
   // switches
-  for (const [sx, sy, n] of [[-0.70, 1.28, 1], [0.745, 1.22, 2]]) {
+  for (const [sx, sy, n] of [[-0.185, 1.30, 1], [0.755, 1.30, 2]]) {
     box(0.088, 0.088, 0.014, whitePlastic, sx, sy, 1.79, { cast: false });
     for (let i = 0; i < n; i++) box(0.026, 0.04, 0.012, mat({ color: 0xf2f0ea, roughness: 0.5 }), sx + (n === 2 ? (i - 0.5) * 0.032 : 0), sy, 1.78, { cast: false });
   }
-  // tiny black shelf + tissue box right of door 1
-  box(0.17, 0.025, 0.11, blackMat, 0.72, 0.98, 1.735);
-  box(0.12, 0.075, 0.09, mat({ color: 0xf1ede6, roughness: 0.8 }), 0.72, 1.03, 1.735);
-  box(0.122, 0.012, 0.092, mat({ color: 0xe58a8a, roughness: 0.8 }), 0.72, 1.072, 1.735);
 })();
 
 /* ---------- DESK SETUP (south wall, between the doors) ---------- */
 (() => {
   const topM = mat({ color: 0x1a1618, roughness: 0.42, metalness: 0.1 });
   const dx = 0.10, dzf = 1.16;             // front edge
-  box(1.36, 0.045, 0.64, topM, dx, 0.745, 1.48);
-  cyl(0.0225, 0.0225, 1.36, topM, dx, 0.745, dzf + 0.002, { rz: Math.PI / 2 });
-  for (const lx of [-0.56, 0.76]) { box(0.045, 0.72, 0.045, darkSteel, lx, 0.36, 1.72); box(0.045, 0.72, 0.045, darkSteel, lx, 0.36, 1.24); box(0.045, 0.04, 0.5, darkSteel, lx, 0.05, 1.48, { rx: 0.0 }); }
-  box(0.045, 0.07, 1.26, darkSteel, 0.10, 0.70, 1.50);
+  box(1.14, 0.045, 0.64, topM, 0.15, 0.745, 1.48);
+  cyl(0.0225, 0.0225, 1.14, topM, 0.15, 0.745, dzf + 0.002, { rz: Math.PI / 2 });
+  for (const lx of [-0.40, 0.70]) { box(0.045, 0.72, 0.045, darkSteel, lx, 0.36, 1.72); box(0.045, 0.72, 0.045, darkSteel, lx, 0.36, 1.24); box(0.045, 0.04, 0.5, darkSteel, lx, 0.05, 1.48, { rx: 0.0 }); }
+  box(0.045, 0.07, 1.04, darkSteel, 0.15, 0.70, 1.50);
   const TY = 0.768;
   // desk mat (carbon weave, purple under light)
   const matTex = canvasTex(512, 256, (g, w, h) => {
@@ -355,7 +364,7 @@ framedPoster('nwts', 1.335, 1.77, 0.51, 0.73, 0.57, 0.795);
     for (let i = -h; i < w; i += 12) { g.strokeStyle = 'rgba(120,120,150,.16)'; g.lineWidth = 3; g.beginPath(); g.moveTo(i, 0); g.lineTo(i + h, h); g.stroke(); g.strokeStyle = 'rgba(20,20,26,.5)'; g.beginPath(); g.moveTo(i + 6, 0); g.lineTo(i + 6 + h, h); g.stroke(); }
     g.strokeStyle = 'rgba(230,200,220,.16)'; g.lineWidth = 6; g.strokeRect(4, 4, w - 8, h - 8);
   });
-  box(1.06, 0.006, 0.43, mat({ map: matTex, roughness: 0.62 }), dx, TY + 0.004, 1.41);
+  box(0.98, 0.006, 0.43, mat({ map: matTex, roughness: 0.62 }), 0.15, TY + 0.004, 1.41);
 
   // ---- monitor screens ----
   const gameTex = canvasTex(1024, 576, (g, w, h) => {
@@ -420,11 +429,11 @@ framedPoster('nwts', 1.335, 1.77, 0.51, 0.73, 0.57, 0.795);
     box(0.016, 0.016, 0.02, whiteMatte, 0.0, -0.172, 0.02, { parent: mg, cast: false }); // logo dot on chin
     return mg;
   }
-  monitor(0.44, 1.085, gameTex, Math.PI - 0.14);
-  monitor(-0.16, 1.065, deskTex, Math.PI + 0.14);
+  monitor(0.41, 1.085, gameTex, Math.PI - 0.14);
+  monitor(-0.03, 1.065, deskTex, Math.PI + 0.14);
   // monitor stands
-  box(0.05, 0.21, 0.035, blackMat, 0.42, 0.885, 1.655); box(0.24, 0.016, 0.17, blackMat, 0.42, TY + 0.008, 1.64);
-  box(0.05, 0.21, 0.035, blackMat, -0.17, 0.87, 1.65); box(0.24, 0.016, 0.17, blackMat, -0.17, TY + 0.008, 1.64);
+  box(0.05, 0.21, 0.035, blackMat, 0.395, 0.885, 1.655); box(0.24, 0.016, 0.17, blackMat, 0.395, TY + 0.008, 1.64);
+  box(0.05, 0.21, 0.035, blackMat, -0.045, 0.87, 1.65); box(0.24, 0.016, 0.17, blackMat, -0.045, TY + 0.008, 1.64);
 
   // keyboard
   const kbTex = canvasTex(512, 160, (g, w, h) => {
@@ -454,19 +463,19 @@ framedPoster('nwts', 1.335, 1.77, 0.51, 0.73, 0.57, 0.795);
   mesh(new THREE.ConeGeometry(0.045, 0.05, 4), mat({ color: 0xe87890, roughness: 0.6 }), 0.30, TY + 0.028, 1.555, { ry: 0.5 });
 
   // west end: bottles, vase, plant, notes, cloth
-  zeroBottle(-0.455, TY, 1.655, 1.0); zeroBottle(-0.52, TY, 1.60, 0.95);
-  cyl(0.045, 0.034, 0.16, mat({ color: 0xd9a22b, roughness: 0.4 }), -0.39, TY + 0.08, 1.68);
+  zeroBottle(-0.365, TY, 1.67, 1.0); zeroBottle(-0.405, TY, 1.56, 0.95);
+  cyl(0.045, 0.034, 0.16, mat({ color: 0xd9a22b, roughness: 0.4 }), -0.385, TY + 0.08, 1.69);
   const plantM = mat({ color: 0x20241c, roughness: 0.9, side: THREE.DoubleSide });
   for (let i = 0; i < 9; i++) {
     const a = i / 9 * Math.PI * 2, tilt = rr(0.15, 0.6), len = rr(0.24, 0.36);
-    const pg = new THREE.Group(); pg.position.set(-0.39, TY + 0.15, 1.68); pg.rotation.set(0, a, 0); scene.add(pg);
+    const pg = new THREE.Group(); pg.position.set(-0.385, TY + 0.15, 1.69); pg.rotation.set(0, a, 0); scene.add(pg);
     mesh(new THREE.PlaneGeometry(0.022, len), plantM, 0, len / 2, 0, { rx: Math.PI / 2 - tilt, cast: false });
   }
-  for (const [nx, nz, ra] of [[-0.30, 1.43, 0.3], [-0.24, 1.50, -0.5]]) plane(0.075, 0.075, mat({ color: 0xe8869c, roughness: 0.8, side: THREE.DoubleSide }), nx, TY + 0.006, nz, { rx: -Math.PI / 2, rz: ra, cast: false });
-  sph(1, mat({ color: 0x18181d, roughness: 0.95 }), -0.50, TY + 0.035, 1.37, { sc: [0.11, 0.045, 0.09], ry: 0.4 });
+  for (const [nx, nz, ra] of [[-0.30, 1.45, 0.3], [-0.24, 1.52, -0.5]]) plane(0.075, 0.075, mat({ color: 0xe8869c, roughness: 0.8, side: THREE.DoubleSide }), nx, TY + 0.006, nz, { rx: -Math.PI / 2, rz: ra, cast: false });
+  sph(1, mat({ color: 0x18181d, roughness: 0.95 }), -0.35, TY + 0.035, 1.33, { sc: [0.09, 0.04, 0.08], ry: 0.4 });
 
   // PC tower under the desk (west side), glass side facing the room (+x)
-  const pcx = -0.44, pcz = 1.42;
+  const pcx = -0.295, pcz = 1.42;
   box(0.20, 0.46, 0.42, blackMat, pcx, 0.25, pcz);
   plane(0.38, 0.42, mat({ color: 0x14162a, roughness: 0.1, metalness: 0.4, transparent: true, opacity: 0.75 }), pcx + 0.102, 0.25, pcz, { ry: Math.PI / 2, cast: false });
   const fanGlow = [];
@@ -478,14 +487,14 @@ framedPoster('nwts', 1.335, 1.77, 0.51, 0.73, 0.57, 0.795);
   plane(0.03, 0.44, new THREE.MeshBasicMaterial({ color: 0x3344cc, toneMapped: false }), pcx + 0.103, 0.25, pcz - 0.20, { ry: Math.PI / 2, cast: false });
   const pcLight = new THREE.PointLight(0x5060ff, 0.55, 1.7, 2); pcLight.position.set(pcx + 0.25, 0.3, pcz - 0.05); scene.add(pcLight);
   // cables + wall socket
-  box(0.12, 0.08, 0.015, whitePlastic, -0.62, 0.32, 1.79, { cast: false });
-  tube([[pcx, 0.44, pcz - 0.1], [-0.5, 0.7, 1.7], [-0.6, 0.36, 1.78]], 0.007, whitePlastic, { seg: 16 });
+  box(0.12, 0.08, 0.015, whitePlastic, -0.395, 0.32, 1.79, { cast: false });
+  tube([[pcx, 0.44, pcz - 0.1], [-0.36, 0.7, 1.7], [-0.40, 0.36, 1.78]], 0.007, whitePlastic, { seg: 16 });
   // small framed Tulsi print above the monitors
-  box(0.39, 0.39, 0.025, blackMat, 0.04, 1.64, 1.792, { cast: false });
-  (() => { const tx = imgTex('tulsi'); plane(0.35, 0.35, mat({ map: tx, roughness: 0.6, emissive: 0xffffff, emissiveMap: tx, emissiveIntensity: 0.4 }), 0.04, 1.64, 1.777, { ry: Math.PI, cast: false }); })();
+  box(0.39, 0.39, 0.025, blackMat, 0.19, 1.64, 1.792, { cast: false });
+  (() => { const tx = imgTex('tulsi'); plane(0.35, 0.35, mat({ map: tx, roughness: 0.6, emissive: 0xffffff, emissiveMap: tx, emissiveIntensity: 0.4 }), 0.19, 1.64, 1.777, { ry: Math.PI, cast: false }); })();
   // monitor glow fill
   const monLight = new THREE.PointLight(0x8a7cff, 0.38, 1.7, 2); monLight.position.set(0.12, 1.0, 1.28); scene.add(monLight);
-  addCol(-0.60, 1.13, 0.80, 1.80);
+  addCol(-0.46, 1.13, 0.76, 1.80);
 })();
 
 /* ---------- OFFICE CHAIR ---------- */

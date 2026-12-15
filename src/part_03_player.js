@@ -1,11 +1,13 @@
 /* ================= PLAYER / UI / LOOP ================= */
-const player = { x: -0.58, z: 0.46, yaw: -0.24, pitch: -0.04, vx: 0, vz: 0, bob: 0, radius: 0.22, speed: 1.55, sprint: 2.55 };
+const player = { x: -0.58, z: 0.46, y: 0, vy: 0, onGround: true, yaw: -0.24, pitch: -0.04, vx: 0, vz: 0, bob: 0, radius: 0.22, speed: 1.55, sprint: 2.55 };
+const EYE_STAND = EYE, EYE_CROUCH = 1.02, GRAV = 14.5, JUMP_V = 4.3;
+let eyeH = EYE, crouchAmt = 0;
 const START = { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch };
 const keys = Object.create(null);
 let playing = false, redOn = true, lampOn = true, showMap = true, hintTimer = 0, bobAmp = 0;
 
 function applyPose() {
-  camera.position.set(player.x, EYE + Math.sin(player.bob) * 0.013 * bobAmp, player.z);
+  camera.position.set(player.x, player.y + eyeH + Math.sin(player.bob) * 0.013 * bobAmp * (1 - 0.6 * crouchAmt), player.z);
   camera.rotation.set(player.pitch, player.yaw, 0);
 }
 function hits(x, z) {
@@ -19,7 +21,7 @@ function hits(x, z) {
   }
   return false;
 }
-function resetPlayer() { player.x = START.x; player.z = START.z; player.yaw = START.yaw; player.pitch = START.pitch; player.vx = player.vz = 0; }
+function resetPlayer() { player.x = START.x; player.z = START.z; player.yaw = START.yaw; player.pitch = START.pitch; player.vx = player.vz = 0; player.y = 0; player.vy = 0; player.onGround = true; }
 
 function setPlaying(v) {
   playing = v; document.body.classList.toggle('playing', v);
@@ -56,11 +58,12 @@ renderer.domElement.addEventListener('touchend', () => drag.on = false);
 
 addEventListener('keydown', e => {
   keys[e.code] = true;
+  if (e.code === 'Space' && player.onGround && playing) { player.vy = JUMP_V; player.onGround = false; e.preventDefault(); }
   if (e.code === 'KeyF') toggleRed();
   if (e.code === 'KeyL') toggleLamp();
   if (e.code === 'KeyM') { showMap = !showMap; document.body.classList.toggle('nomap', !showMap); }
   if (e.code === 'KeyR') resetPlayer();
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 
@@ -119,10 +122,19 @@ function frame(now) {
   let mf = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
   let ms = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
   // touch joystick-less: if dragging, nothing; fine
+  // crouch (hold C or Ctrl) + jump (Space, with gravity)
+  const crouching = playing && (keys.KeyC || keys.ControlLeft || keys.ControlRight);
+  crouchAmt += ((crouching ? 1 : 0) - crouchAmt) * (1 - Math.exp(-dt * 14));
+  eyeH = EYE_STAND + (EYE_CROUCH - EYE_STAND) * crouchAmt;
+  if (!player.onGround) {
+    player.vy -= GRAV * dt; player.y += player.vy * dt;
+    if (player.y <= 0) { player.y = 0; player.vy = 0; player.onGround = true; }
+  }
   const sp = (keys.ShiftLeft || keys.ShiftRight) ? player.sprint : player.speed;
+  const spC = sp * (1 - 0.55 * crouchAmt) * (player.onGround ? 1 : 0.92);
   const len = Math.hypot(mf, ms) || 1;
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
-  const tvx = (fx * mf + rx * ms) / len * sp * (playing ? 1 : 0), tvz = (fz * mf + rz * ms) / len * sp * (playing ? 1 : 0);
+  const tvx = (fx * mf + rx * ms) / len * spC * (playing ? 1 : 0), tvz = (fz * mf + rz * ms) / len * spC * (playing ? 1 : 0);
   const k = 1 - Math.exp(-dt * 11);
   player.vx += (tvx - player.vx) * k; player.vz += (tvz - player.vz) * k;
   const steps = Math.max(1, Math.ceil(Math.hypot(player.vx, player.vz) * dt / 0.05));
@@ -131,7 +143,7 @@ function frame(now) {
     const nz = player.z + player.vz * dt / steps; if (!hits(player.x, nz)) player.z = nz; else player.vz *= 0.4;
   }
   const moving = Math.hypot(player.vx, player.vz);
-  bobAmp += ((moving > 0.15 ? Math.min(1, moving / 1.4) : 0) - bobAmp) * (1 - Math.exp(-dt * 8));
+  bobAmp += (((moving > 0.15 && player.onGround) ? Math.min(1, moving / 1.4) : 0) - bobAmp) * (1 - Math.exp(-dt * 8));
   player.bob += dt * (5.2 + moving * 2.6);
   applyPose();
 
@@ -153,7 +165,7 @@ function frame(now) {
 /* ---------- debug / test API ---------- */
 window.__room = {
   setPose(x, z, yaw, pitch) { player.x = x; player.z = z; player.yaw = yaw; player.pitch = pitch; player.vx = player.vz = 0; applyPose(); },
-  getPose() { return { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch }; },
+  getPose() { return { x: player.x, z: player.z, y: +player.y.toFixed(3), eye: +eyeH.toFixed(3), ground: player.onGround, yaw: player.yaw, pitch: player.pitch }; },
   setRed, setLamp, scene, camera, renderer, colliders, player, resetPlayer,
   set fps(v) { }
 };
