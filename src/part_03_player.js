@@ -2,7 +2,7 @@
 const player = { x: -0.58, z: 0.46, y: 0, vy: 0, onGround: true, yaw: -0.24, pitch: -0.04, vx: 0, vz: 0, bob: 0, radius: 0.22, speed: 1.55, sprint: 2.55 };
 const START = { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch };
 const EYE_STAND = EYE, EYE_CROUCH = 1.02, GRAV = 14.5, JUMP_V = 4.45, STEP = 0.24, CEIL = 2.5;
-let eyeH = EYE, crouchAmt = 0, yVis = 0, landSquash = 0;
+let eyeH = EYE, crouchAmt = 0, yVis = 0, landSquash = 0, camShake = 0;
 const keys = Object.create(null);
 let playing = false, redOn = true, lampOn = true, showMap = true, hintTimer = 0, bobAmp = 0;
 let renderFn = null;   // part_04 swaps this for the post-processing composer
@@ -23,8 +23,21 @@ function applyPose() {
     px += (SIT.x - px) * e; pz += (SIT.z - pz) * e;
     py += ((SIT.eye - 0.03 * landSquash) - py) * e;
   }
-  camera.position.set(px, py, pz);
-  camera.rotation.set(player.pitch, player.yaw, 0);
+  // death camera: drop to the floor and roll sideways
+  if (FIGHT && FIGHT.dead) {
+    const dk = Math.min(1, (totalT - FIGHT.deadAt) / 0.5); const q = dk * dk * (3 - 2 * dk);
+    py = py + (0.34 - py) * q; e = Math.max(e, 0);
+    camera.position.set(px, py, pz);
+    camera.rotation.set(player.pitch * (1 - q), player.yaw, 1.15 * q);
+  } else {
+    camera.position.set(px, py, pz);
+    camera.rotation.set(player.pitch, player.yaw, 0);
+  }
+  if (camShake > 0.001) {
+    camera.position.x += (Math.random() - 0.5) * camShake * 0.05;
+    camera.position.y += (Math.random() - 0.5) * camShake * 0.045;
+    camera.rotation.z += (Math.random() - 0.5) * camShake * 0.05;
+  }
   const fov = 72 - 4 * e;
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }
@@ -100,7 +113,7 @@ document.addEventListener('mousemove', e => {
   }
 });
 const drag = { on: false, x: 0, y: 0 };
-renderer.domElement.addEventListener('mousedown', e => { drag.on = true; drag.x = e.clientX; drag.y = e.clientY; });
+renderer.domElement.addEventListener('mousedown', e => { drag.on = true; drag.x = e.clientX; drag.y = e.clientY; if (e.button === 0 && playing && typeof triggerAttack === 'function') triggerAttack(); });
 addEventListener('mouseup', () => drag.on = false);
 renderer.domElement.addEventListener('touchstart', e => { const t = e.touches[0]; drag.on = true; drag.x = t.clientX; drag.y = t.clientY; }, { passive: true });
 renderer.domElement.addEventListener('touchmove', e => { const t = e.touches[0]; player.yaw -= (t.clientX - drag.x) * 0.006; player.pitch = clamp(player.pitch - (t.clientY - drag.y) * 0.006, -1.25, 1.25); drag.x = t.clientX; drag.y = t.clientY; }, { passive: true });
@@ -157,12 +170,14 @@ function drawMinimap() {
 let last = performance.now(), fpsAcc = 0, fpsN = 0, fpsT = 0, totalT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  let dt = Math.min(0.05, (now - last) / 1000); last = now; totalT += dt;
+  let dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now; totalT += dt;
 
   // --- input & horizontal movement ---
   let mf = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
   let ms = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
   if (seated) { mf = 0; ms = 0; }
+  if (FIGHT && FIGHT.dead) { mf = 0; ms = 0; }
+  camShake *= Math.exp(-dt * 8);
   const crouching = playing && (keys.KeyC || keys.ControlLeft || keys.ControlRight);
   crouchAmt += ((crouching ? 1 : 0) - crouchAmt) * (1 - Math.exp(-dt * 14));
   eyeH = EYE_STAND + (EYE_CROUCH - EYE_STAND) * crouchAmt;

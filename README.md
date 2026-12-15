@@ -22,6 +22,15 @@ Open **`dist/room3d.html`** in any desktop browser (Chrome/Edge/Firefox), click 
 
 Touch: drag to look. (No on-screen stick yet.)
 
+### Combat & rounds (multiplayer arena)
+
+- **Hit:** `Left click` = punch (fists, 10 dmg) or swing the weapon in your hand. Melee cone check at the hit frame — no hits during the countdown or after the round ends.
+- **Round flow (automatic, host-arbitrated):** as soon as at least 2 players are connected the host puts everyone on spawn points and runs a **3-2-1 countdown** (`GET READY`). When it hits zero the round goes **live**: everybody starts with **nothing but fists** for 8 seconds (`FISTS ONLY · WEAPONS IN 8s`). At the 8-second mark the host drops **2 random weapons** in the room (picked from 6 floor spots, preferring spots far from the players), each with a glowing ring and a floating name label. Walk over a weapon to pick it up. First player to reach 0 HP loses; the winner is announced (`PLAYER WINS` / `YOU WIN!` / `DRAW`) for 4 seconds, then the next round starts on a fresh countdown with HP, weapons and positions reset. If the lobby drops back to one player the arena goes idle until someone joins again.
+- **Weapons:** Baseball bat 30 dmg / 1.05 m, Crowbar 34 / 0.98, Dumbbell 46 / 0.92 (slow), Knife 22 / 0.82 (fast), Frying pan 28 / 0.98. Each has its own swing time, hit frame, cooldown and 3D model (world pickup + held view model + remote avatar hand item). HP is 100.
+- **Feedback:** first-person view model (fist sleeve / weapon hand) with wind-up → strike → recover animation, camera kick + crosshair hit-marker on connect, red damage vignette + camera shake + knockback when hit, flinch animation on the victim's avatar, fall-over death animation, low rolled death camera, `ELIMINATED` banner, HP bars for every player at the top, own HP + weapon card bottom-left.
+- **Protocol additions:** state packets carry `hp, d (dead), w (weapon), ac (attack counter), ak (attack kind), hc (hit counter)`; extra messages `{t:'round', st, seq, order, winner}`, `{t:'wpn', list}`, `{t:'hit', i, to, d, w}`, `{t:'take', k}` are relayed by the host (star hub) and applied by the target client (the victim is authoritative about its own HP).
+- Each player needs their own foreground window/device — browsers pause/throttle rendering in hidden tabs, so a minimised game window will freeze its round clock.
+
 ### Online multiplayer + characters
 
 - **Panel (top-left, always clickable):** `Host` creates a room and shows a 4-letter code (also copied into the CODE field); a friend types the code and hits `Join`. Status line shows `HOST · room XXXX · N players` / `connected · room XXXX` / error text. Press `P` (or Esc) while playing to release the mouse so you can click the panel.
@@ -53,7 +62,8 @@ src/
   part_02_props.js bed, cart, fan, fridge, posters, wardrobe, gym, doors/AC, desk, chair
   part_03_player.js player, collision + vertical physics (jump/step/land), sitting, pointer lock, UI, minimap, loop, test API
   part_04_post.js   IBL (CubeCamera + PMREM), EffectComposer chain: RenderPass → UnrealBloomPass → FinalGradeShader; renderFn hook
-  part_05_char_net.js character builder + pose solver, own first-person body, remote avatars + name tags, PeerJS multiplayer (host/join/relay), lobby panel UI
+  part_05_char_net.js character builder + pose solver, own first-person body, remote avatars + name tags (incl. weapon hand item, attack swing, flinch, fall-over), PeerJS multiplayer (host/join/relay), lobby panel UI
+  part_06_fight.js  weapon defs + weapon models, first-person view model (fist / weapon hand), world pickups with ring+label, attack timeline + melee hit detection, HP/damage/knockback/death, round manager (countdown → live → 8 s weapon drop → winner → next round), fight HUD (banner, HP bars, own card, damage vignette, hit-marker)
 vendor/three.min.js three.js r147 (UMD) — inlined into the build
 vendor/post/       r147 examples/js passes inlined after three: CopyShader, LuminosityHighPassShader, EffectComposer, MaskPass, RenderPass, ShaderPass, UnrealBloomPass (order matters: EffectComposer defines THREE.Pass, MaskPass extends it)
 vendor/peerjs.min.js  PeerJS 1.5.4 (WebRTC, window.Peer) — inlined after the post scripts
@@ -80,7 +90,7 @@ Debug URL parameters (handy for screenshots):
 - `?pose=x,z,yaw,pitch` — spawn at a fixed camera pose
 - `?nopost=1` — bypass the post-processing chain (plain renderer.render fallback)
 
-Console API: `__room.setPose(x,z,yaw,pitch)`, `__room.getPose()` (x,z,y,eye,ground,seated,yaw,pitch), `__room.setRed(bool)`, `__room.setLamp(bool)`, `__room.resetPlayer()`, `__room.sit()`, `__room.stand()`, `__room.jump()`, `__room.supportAt(x,z)`, `__room.colliders` (each `{x1,x2,z1,z2,top}`), `__room.pump(seconds)` (advance the simulation without drawing), `__room.setSkip(bool)`, `__room.frame(now)`; `__post` exposes `{on, composer, bloom, final}`; `__mp` exposes `{host(), join(), leave(), state(), remotes, MP, sendNow(), addTestRemote(msg)}`; `window.frameHooks` is the per-frame hook list (body + net live here).
+Console API: `__room.setPose(x,z,yaw,pitch)`, `__room.getPose()` (x,z,y,eye,ground,seated,yaw,pitch), `__room.setRed(bool)`, `__room.setLamp(bool)`, `__room.resetPlayer()`, `__room.sit()`, `__room.stand()`, `__room.jump()`, `__room.supportAt(x,z)`, `__room.colliders` (each `{x1,x2,z1,z2,top}`), `__room.pump(seconds)` (advance the simulation without drawing), `__room.setSkip(bool)`, `__room.frame(now)`; `__post` exposes `{on, composer, bloom, final}`; `__mp` exposes `{host(), join(), leave(), state(), remotes, MP, sendNow(), addTestRemote(msg)}`; `__fight` exposes `{attack(), applyHit({d,i}), killSelf(), resetSelf(), hostSpawnWeapons(), setWeapons(list), state(), FIGHT, WEAPONS, PUNCH}`; `window.frameHooks` is the per-frame hook list (body + net live here).
 
 ## Coordinate convention (metres)
 

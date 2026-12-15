@@ -53,6 +53,7 @@ function makeCharacter(opt = {}) {
     cyl(0.046, 0.046, 0.036, hp, 0.118, 0.0, 0, { rz: Math.PI / 2, parent: head });
     mesh(new THREE.TorusGeometry(0.118, 0.013, 6, 18, Math.PI), hp, 0, 0.0, 0, { parent: head, ry: Math.PI / 2 });
   }
+  g.rotation.order = 'YXZ';
   g.userData.parts = { legL: L.thigh, legR: R.thigh, kneeL: L.knee, kneeR: R.knee, armL, armR, torso, head };
   g.userData.hideHead = () => { head.visible = false; neck.visible = false; };
   g.castShadow = true;
@@ -132,6 +133,11 @@ function mpRelay(d, except) {
 }
 function mpOnData(d, c) {
   if (!d || typeof d !== 'object') return;
+  if (d.t !== 's' && d.t !== 'bye') {
+    if (MP.isHost) mpRelay(d, c);
+    if (typeof onFightMsg === 'function') onFightMsg(d, c);
+    return;
+  }
   if (d.t === 's') {
     if (MP.isHost) { if (c && !d.i) d.i = c.peer; mpRelay(d, c); }
     if (d.i && d.i !== MP.myId) mpUpdateRemote(d);
@@ -207,10 +213,11 @@ function mpUpdateRemote(d) {
     const ch = makeCharacter({ shirt: d.c || mpColor(d.i), pants: 0x23252e, headphones: true });
     const tag = makeNameTag(d.n || 'Player'); tag.position.set(0, 2.05, 0); ch.add(tag);
     scene.add(ch);
-    r = { char: ch, tag, cur: { x: d.x, y: d.y || 0, z: d.z, yaw: d.yaw || 0, se: d.se || 0, cr: d.cr || 0, v: 0, g: d.g !== 0 }, tgt: null, phase: 0, seen: 0, name: d.n };
+    r = { char: ch, tag, cur: { x: d.x, y: d.y || 0, z: d.z, yaw: d.yaw || 0, se: d.se || 0, cr: d.cr || 0, v: 0, g: d.g !== 0 }, tgt: null, phase: 0, seen: 0, name: d.n, color: d.c || 0x3b6ea8, curAc: 0, curHc: 0, wpnKey: '\u0000', atk: null, flinch: 0, dead: false, deathK: 0, handItem: null };
     MP.remotes.set(d.i, r);
   }
-  r.tgt = { x: d.x, y: d.y || 0, z: d.z, yaw: d.yaw || 0, se: d.se || 0, cr: d.cr || 0, v: d.v || 0, g: d.g !== 0 };
+  r.tgt = { x: d.x, y: d.y || 0, z: d.z, yaw: d.yaw || 0, se: d.se || 0, cr: d.cr || 0, v: d.v || 0, g: d.g !== 0,
+    hp: d.hp === undefined ? 100 : d.hp, dead: !!d.d, w: d.w || '', ac: d.ac || 0, ak: d.ak || 'punch', hc: d.hc || 0 };
   r.seen = totalT;
   if (d.n && d.n !== r.name) {
     r.name = d.n; r.char.remove(r.tag);
@@ -226,6 +233,10 @@ function mpSendState() {
     x: +player.x.toFixed(2), y: +player.y.toFixed(2), z: +player.z.toFixed(2),
     yaw: +player.yaw.toFixed(2), se: seated ? 1 : 0, cr: +crouchAmt.toFixed(2), v: +sp.toFixed(2), g: player.onGround ? 1 : 0
   };
+  if (typeof FIGHT !== 'undefined') {
+    msg.hp = Math.round(FIGHT.hp); msg.d = FIGHT.dead ? 1 : 0; msg.w = FIGHT.wpn;
+    msg.ac = FIGHT.atk.ac; msg.ak = FIGHT.atk.kind; msg.hc = FIGHT.hitCount;
+  }
   if (MP.isHost) mpRelay(msg, null);
   else if (MP.hostConn && MP.hostConn.open) { try { MP.hostConn.send(msg); } catch (e) { } }
 }
@@ -252,8 +263,35 @@ frameHooks.push((dt) => {
       c.yaw += d * k;
       c.se += ((t.se ? 1 : 0) - c.se) * k; c.cr += (t.cr - c.cr) * k; c.v += (t.v - c.v) * k; c.g = t.g;
       r.phase += dt * (4.5 + c.v * 3.4);
-      const rdy = poseCharacter(r.char, { v: c.v, phase: r.phase, seated: c.se > 0.5, crouch: c.cr, grounded: c.g });
-      r.char.position.set(c.x, c.y + rdy, c.z);
+      const rdy = poseCharacter(r.char, { v: c.v, phase: r.phase, seated: c.se > 0.5 && !t.dead, crouch: c.cr, grounded: c.g });
+      const RP = r.char.userData.parts;
+      // weapon in the right hand
+      const wk = t.w || '';
+      if (wk !== r.wpnKey) {
+        r.wpnKey = wk;
+        if (r.handItem) { RP.armR.remove(r.handItem); r.handItem = null; }
+        if (wk && typeof makeWeapon === 'function' && typeof WEAPONS !== 'undefined' && WEAPONS[wk]) {
+          r.handItem = makeWeapon(wk);
+          r.handItem.position.set(0.026, -0.60, 0); r.handItem.rotation.set(-1.15, 0, 0.12); r.handItem.scale.setScalar(0.92);
+          RP.armR.add(r.handItem);
+        }
+      }
+      // attack swing trigger
+      if ((t.ac || 0) !== r.curAc) { r.curAc = t.ac || 0; r.atk = { t: 0, dur: (typeof attackDur === 'function' ? attackDur(t.ak) : 0.34) }; }
+      if ((t.hc || 0) !== r.curHc) { r.curHc = t.hc || 0; r.flinch = 0.36; }
+      r.dead = !!t.dead;
+      if (r.atk) {
+        r.atk.t += dt; const k = Math.min(1, r.atk.t / r.atk.dur);
+        const sw = k < 0.3 ? -0.6 * (k / 0.3) : k < 0.55 ? -0.6 + 3.0 * ((k - 0.3) / 0.25) : 2.4 * (1 - (k - 0.55) / 0.45);
+        if (!r.dead) { RP.armR.rotation.x = sw; RP.armR.rotation.z = -0.05 - 0.25 * Math.sin(k * Math.PI); RP.torso.rotation.y = -0.28 * Math.sin(Math.min(1, k * 1.35) * Math.PI); }
+        if (k >= 1) { r.atk = null; RP.torso.rotation.y = 0; }
+      }
+      if (r.flinch > 0) { r.flinch = Math.max(0, r.flinch - dt); const f = r.flinch / 0.36; if (!r.dead) { RP.torso.rotation.x = -0.4 * f; RP.head.rotation.x = 0.3 * f; } }
+      // fall over when dead, get back up on the next round
+      r.deathK = Math.min(1, Math.max(0, (r.deathK || 0) + (r.dead ? dt * 3.2 : -dt * 6)));
+      const dk = r.deathK * r.deathK * (3 - 2 * r.deathK);
+      r.char.rotation.x = 1.45 * dk;
+      r.char.position.set(c.x, c.y + rdy * (1 - dk) + 0.09 * dk, c.z);
       r.char.rotation.y = c.yaw;
     });
   }

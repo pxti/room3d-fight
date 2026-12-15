@@ -28,7 +28,8 @@ src/part_01_core.js   renderer, helpers, canvas textures, materials, room shell 
 src/part_02_props.js  ivy helper, framedPoster, bed, cart, fan, fridge, posters wall, climbing board + closet, gym, doors/AC, desk, chair
 src/part_03_player.js player state, collision + vertical physics (tops/step/jump/landing), sitting, pointer lock, keys, prompt, minimap, loop, toggles, window.__room test API, URL params
 src/part_04_post.js   IBL setup (CubeCamera→PMREM→scene.environment), EffectComposer chain (RenderPass → UnrealBloomPass → FinalGradeShader), resize handling, __post debug handle
-src/part_05_char_net.js  makeCharacter()/poseCharacter() humanoid avatars, own first-person body (selfBody, head+neck hidden), remote avatar interp + name-tag sprites, PeerJS multiplayer (host/join/leave/relay), #mp lobby panel, frameHooks.push(...) for per-frame body+net update, window.__mp API
+src/part_05_char_net.js  makeCharacter()/poseCharacter() humanoid avatars, own first-person body (selfBody, head+neck hidden), remote avatar interp + name-tag sprites + combat visuals (hand weapon, attack swing on `ac` counter, flinch on `hc`, fall-over on dead), PeerJS multiplayer (host/join/leave/relay), #mp lobby panel, frameHooks.push(...), window.__mp API
+src/part_06_fight.js  combat + rounds: WEAPONS/PUNCH defs, makeWeapon() models, first-person view model (viewG/fistR/wpnHand on the camera), world weapon pickups (ring+glow+label), attack timeline & melee doHit(), applyHit()/killSelf(), round manager (host: countdown 3s → live → weapon drop at 8s → ended 4.2s → next round), #fight HUD, window.__fight API
 vendor/three.min.js   three.js r147 UMD (inlined by build)
 vendor/peerjs.min.js  PeerJS 1.5.4 (window.Peer) — inlined into the same block after the post scripts
 vendor/post/          r147 examples/js passes inlined AFTER three.min.js, in this exact order: CopyShader, LuminosityHighPassShader, EffectComposer, MaskPass, RenderPass, ShaderPass, UnrealBloomPass. (EffectComposer.js defines THREE.Pass / FullScreenQuad; MaskPass/RenderPass/ShaderPass/UnrealBloomPass `extends THREE.Pass` at load time, so EffectComposer must come before them or they silently fail to register. The post script block runs BEFORE the game script, so load errors there do NOT reach the on-page #err div — if THREE.EffectComposer is undefined, check ordering first.)
@@ -110,6 +111,19 @@ Walkable: the north strip in front of the cart/fan/bed, a narrow lane between be
 - Verified live: host tab → room code; second tab joined → both got each other's state and avatars; closing the client tab triggers host disconnect cleanup on the client side.
 - `frameHooks` (declared in part_03, invoked in frame() before ambient animation) is where part_05 hooks own-body, remote avatars and net send. Physics-only tests via `__room.pump()` DO run frameHooks (skipRender only skips drawing), so pumping sends network packets too.
 
+## Combat + rounds (part_06)
+
+- **Controls:** left mouse button (`renderer.domElement` mousedown, gated on `playing`) → `triggerAttack()`. Pickup is automatic: walk within 0.55 m of a world weapon while empty-handed (`player.y < 0.4`).
+- **Timeline:** `FIGHT.atk = {on, t, def, ac, hitDone, kind}`; `t` advances in the part_06 hook; `doHit(def)` fires once at `def.hitT`. Melee test: horizontal distance ≤ `range + 0.32`, forward-dot ≥ 0.55 (0.2 when hugging <0.55 m), |dy| < 1.5. On connect: `{t:'hit', i, to, d}` → target's `applyHit` (victim authoritative on own hp; clamp 1..80 dmg). Knockback pushes `player.vx/vz` away from attacker.
+- **Round state object:** `FIGHT.round = {st: 'idle'|'countdown'|'live'|'ended', t, seq, order:[ids], winner:{i,n}|null, wpnSpawned, nPlayers}`. Host `hostSetRound(st, extra)` bumps `seq`, sets `t` (3.0 / 4.2), broadcasts `{t:'round',...}` and applies locally. Clients only apply received messages (never run host timers except local countdown UI). `resetSelf()` + `clearWeapons()` + `teleportPlayer(SPAWNS[idx])` happen on every `countdown`.
+- **Host polling loop** (in hook): `n = 1 + open conns`; if `n` changed or state is idle with n≥2 → `hostStartCountdown()`; n<2 → idle. live: after 8 s `hostSpawnWeapons()` (2 random weapons; spots scored by min-distance-to-players and the two farthest are used — do NOT pick nearest, players stand on spawn points). any dead (`FIGHT.dead` or `remote.tgt.dead`) → ended with `winner = first id in order not dead` (null → DRAW).
+- **Spawns:** `SPAWNS = [[-0.55,-0.25,-2.18],[0.85,0.72,0.965],[-0.95,0.75,-1.124],[0.05,-0.70,2.678]]` (x,z,yaw), spawn index = `indexOf(myId)` in `round.order`; host is index 0. `WSPOTS` = 6 clear floor spots; each WSPOT must stay ≥0.2 m from colliders (checked).
+- **Character combat:** remote avatar gets `makeWeapon(k)` parented to `parts.armR` at local (0.026,-0.60,0) rot (-1.15,0,0.12) scale 0.92; `r.curAc / curHc / wpnKey` are INITIALISED TO 0/0/' ' so the first state packet triggers the setup (a real bug: initialising to the packet's values meant the first weapon/swing never showed). Attack swing & flinch override `armR`/`torso` rotations AFTER `poseCharacter()`; death = `char.rotation.x → 1.45` (root uses `rotation.order = 'YXZ'` so yaw stays correct) + `position.y` lift 0.09.
+- **View model:** `viewG` is a child of the camera; `fistR` (sleeve, cuff, fist, knuckles) and `wpnHand` (holds `makeWeapon(wpn)` scaled by VIEW_SCALE). Fist at right-bottom rest, jabs to centre on strike. Hidden while seated/dead (`sitBlend > 0.55`).
+- **Own death:** `FIGHT.dead` → input zeroed in part_03, camera drops to y 0.34 & rolls 1.15 rad over 0.5 s (`applyPose`), `selfBody.rotation.x → 1.45`, view model hidden. Reset by `resetSelf()`.
+- **HUD:** `#fight` (banner + hpbars + selfcard), `#dmgflash` radial red vignette (opacity from `FIGHT.hitFlash`), `#hitmark` CSS X (opacity from `FIGHT.hitMark`). HP bars rebuilt only when signature string changes.
+- **Pitfall (fixed):** `FIGHT` must be declared with `var` (not `const`) because part_03's `applyPose` references it via `FIGHT && FIGHT.dead` before part_06 runs (const → TDZ ReferenceError on first call, killed parts 04–06). Also `frame()` clamps `dt = Math.max(0, min(0.05, …))`: `__room.pump()` advances synthetic time ahead of real time, and without the clamp the next real frame got a NEGATIVE dt (round clock ran backwards). When pumping in tests, expect no sim progress until real time catches up.
+
 ## Graphics pipeline (post + IBL)
 
 - `part_04_post.js`: IBL via `CubeCamera` (256 cube, shadows off during the 6-face capture) → `PMREMGenerator.fromCubemap` → `scene.environment`; traverses meshes and sets `envMapIntensity` 1.25 for metals / 0.5 otherwise. IBL runs once at startup (this is the closest thing to „ray tracing" in a single-file build — no real RT in three r147).
@@ -148,6 +162,16 @@ Walkable: the north strip in front of the cart/fan/bed, a narrow lane between be
 - The room is 3.6×3.6; the real S wall probably has a bit more length, but everything fits with the current layout — don't widen the room unless asked (it would require shifting all east-wall x-coordinates).
 - If the user sends more IRL photos, compare against `photos/full/IMG-*.jpg` (names map to capture time order; 8564→8575 is a left-pan from desk over posters/bed/window to gym/door; 8576–8589 desk/gym/bed details; 8590–8598 second sweep).
 - The user's IRL door-corner photo crops are in `analysis/irl_*.jpg`.
+
+## Multiplayer arena testing recipe (single tab, no second browser needed)
+
+1. `__mp.host()` → wait ~5 s → room code in `__mp.state().code`.
+2. Inject a fake open client so the round manager sees 2 players: `__mp.MP.conns.set('fakeclient1', {open:true, peer:'fakeclient1', send(m){window.__lastSent=m}, on(){}, close(){}})`; then `__room.setSkip(true); __room.pump(2)` (skipRender keeps DOM/HUD updating but skips the composer so pumps are fast).
+3. Assertions along the way: `__fight.state().round.st` ('countdown'→'live'), banner text via `#banner-main/#banner-sub`, `round.wpnSpawned` + `state().weapons.length===2` after +8.2 s, `__room.getPose()` at the spawn point on countdown.
+4. Kill self: `__fight.applyHit({d:80,i:'fakeclient1'})` twice (dmg is clamped to 80) → host detects death → `round.st 'ended'`, `winner` = fakeclient1 → after +4.5 s next countdown, hp 100, dead false, teleported to SPAWN[0].
+5. Combat visuals without a network: `__mp.addTestRemote({i,n,c,x,z,yaw,hp,d,w,ac,ak,hc})` — `w:'bat'` shows the weapon in hand, `ac` increments trigger swings, `hc` triggers flinch, `d:1` triggers the fall-over. **Stale remotes expire 8 s (`totalT - seen`) of sim time** — real time counts too, so re-add them just before the assertion.
+6. `window.onFightMsg({t:'hit', to: __mp.state().myId, d: 30, i:'tA'})` simulates an incoming hit (top-level function declarations are on `window`).
+7. Real two-tab check: tab A hosts, `new_tab` tab B joins with the code → tab B receives `round` messages and teleports to SPAWN[1] (verified: st went countdown→live, order [host, client]). The peerjs channel is event-driven so it works even when a tab is in the background, but a background tab's rAF is paused → its HUD/DOM only updates after `__room.pump(0.3)`, and it doesn't send state packets until then. Buttons: `#mp-host`, `#mp-join`, inputs `#mp-name`, `#mp-code`.
 
 ## browser_exec tab quirks (multiplayer testing)
 

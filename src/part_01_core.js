@@ -7,11 +7,11 @@ ui.innerHTML = `
 <div id="prompt"></div>
 <canvas id="minimap" width="340" height="340"></canvas>
 <div id="fps"></div>
-<div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>Space</b> jump</span><span><b>C</b> crouch</span><span><b>E</b> sit</span><span><b>Shift</b> sprint</span><span><b>F</b> red LED</span><span><b>L</b> lamp</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
+<div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>Space</b> jump</span><span><b>C</b> crouch</span><span><b>E</b> sit</span><span><b>Click</b> punch</span><span><b>Shift</b> sprint</span><span><b>F</b> red LED</span><span><b>L</b> lamp</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
 <div id="overlay">
   <div class="kicker">3D WALKTHROUGH</div>
   <h1>MY ROOM<small>gaming corner · home gym · red LEDs</small></h1>
-  <div class="keys"><span><b>W A S D</b> / arrows — walk</span><span><b>Mouse</b> — look around</span><span><b>Space</b> — jump (you can hop onto the bed & desk)</span><span><b>C</b> / Ctrl — crouch</span><span><b>E</b> — sit in the chair</span><span><b>Multiplayer</b> — panel top-left (Host / Join)</span><span><b>Shift</b> — sprint</span><span><b>F</b> — red LED strip</span><span><b>L</b> — ceiling lamp</span><span><b>M</b> — minimap</span><span><b>R</b> — reset view</span></div>
+  <div class="keys"><span><b>W A S D</b> / arrows — walk</span><span><b>Mouse</b> — look around</span><span><b>Space</b> — jump (you can hop onto the bed & desk)</span><span><b>C</b> / Ctrl — crouch</span><span><b>E</b> — sit in the chair</span><span><b>Left click</b> — punch / swing</span><span><b>Multiplayer</b> — panel top-left (Host / Join)</span><span><b>Shift</b> — sprint</span><span><b>F</b> — red LED strip</span><span><b>L</b> — ceiling lamp</span><span><b>M</b> — minimap</span><span><b>R</b> — reset view</span></div>
   <div class="cta">Click to enter</div>
   <div class="note">esc releases the mouse · rebuilt from 34 photos</div>
 </div>
