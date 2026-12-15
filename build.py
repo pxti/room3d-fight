@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
-"""Assemble the single-file room game: template + css + three.min.js + textures + game js."""
-import base64, os, sys, glob
+"""Assemble the single-file room game: template + css + three.min.js + postprocessing shaders + textures + game js."""
+import base64, os, glob
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ROOT, "src")
 DIST = os.path.join(ROOT, "dist")
 TEX = os.path.join(ROOT, "textures")
+POST = os.path.join(ROOT, "vendor", "post")
 os.makedirs(DIST, exist_ok=True)
 
 tpl = open(os.path.join(SRC, "template.html"), encoding="utf-8").read()
 css = open(os.path.join(SRC, "style.css"), encoding="utf-8").read()
 
 three = open(os.path.join(ROOT, "vendor", "three.min.js"), encoding="utf-8").read()
+# r147 examples/js post-processing passes (UMD-style, attach to THREE.*) — order matters
+for name in ("CopyShader.js", "LuminosityHighPassShader.js", "EffectComposer.js", "MaskPass.js",
+             "RenderPass.js", "ShaderPass.js", "UnrealBloomPass.js"):
+    p = os.path.join(POST, name)
+    if os.path.exists(p):
+        three += "\n;\n" + open(p, encoding="utf-8").read()
 three = three.replace("</script", "<\\/script")
 
 tex_items = []

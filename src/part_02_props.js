@@ -14,11 +14,12 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
 
 /* ---------- BED (head at window wall, side along poster wall) ---------- */
 (() => {
-  const sheetM = mat({ color: 0x5f6d82, roughness: 0.96 });
-  const duvetM = mat({ color: 0x9aa6b8, roughness: 1, side: THREE.DoubleSide });
-  const creamM = mat({ color: 0xd9d4cb, roughness: 1, side: THREE.DoubleSide });
-  box(1.4, 0.26, 2.0, blackSoft, 1.085, 0.16, -0.72);
-  mesh(new THREE.BoxGeometry(1.44, 0.2, 2.04, 4, 1, 4), sheetM, 1.07, 0.39, -0.72);
+  const sheetM = mat({ color: 0x5f6d82, roughness: 0.96, bumpMap: fabricBump, bumpScale: 0.012 });
+  const duvetM = mat({ color: 0x9aa6b8, roughness: 1, side: THREE.DoubleSide, bumpMap: fabricBump, bumpScale: 0.02 });
+  const creamM = mat({ color: 0xd9d4cb, roughness: 1, side: THREE.DoubleSide, bumpMap: fabricBump, bumpScale: 0.022 });
+  rbox(1.4, 0.26, 2.0, 0.04, blackSoft, 1.085, 0.16, -0.72);
+  rbox(1.46, 0.21, 2.06, 0.055, sheetM, 1.07, 0.39, -0.72);
+  rbox(1.40, 0.05, 1.98, 0.05, mat({ color: 0x64738a, roughness: 0.95 }), 1.07, 0.515, -0.72, { cast: false });
   // slate sheet fold edge
   box(1.46, 0.035, 0.12, mat({ color: 0x6c7a90, roughness: 0.95 }), 1.07, 0.50, -1.62);
   // duvet: rippled plane + drape skirts
@@ -48,8 +49,8 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
   mesh(cg, creamM, 1.03, 0.655, -0.72, { rx: -Math.PI / 2, rz: 0.12 });
   // pillows
   const pil = (x, y, z, sx, sy, sz, m, ry = 0, rx = 0) => sph(1, m, x, y, z, { sc: [sx, sy, sz], ry, rx, ws: 24, hs: 16 });
-  pil(0.80, 0.60, -1.50, 0.33, 0.10, 0.22, mat({ color: 0x8a7f76, roughness: 1 }), 0.15);
-  pil(1.40, 0.585, -1.55, 0.30, 0.085, 0.20, mat({ color: 0x3d3f48, roughness: 1 }), -0.2);
+  rbox(0.62, 0.17, 0.42, 0.075, mat({ color: 0x8a7f76, roughness: 1 }), 0.80, 0.625, -1.50, { ry: 0.15, rx: 0.06 });
+  rbox(0.56, 0.15, 0.40, 0.07, mat({ color: 0x3d3f48, roughness: 1 }), 1.40, 0.625, -1.55, { ry: -0.2, rx: 0.05 });
   const floralTex = canvasTex(256, 256, (g, w, h) => {
     g.fillStyle = '#e7a2b5'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 26; i++) { const x = rr(0, w), y = rr(0, h), r = rr(9, 20);
@@ -64,7 +65,7 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
   box(0.05, 0.03, 0.05, whitePlastic, 0.50, 0.535, -1.22, { ry: 0.3 });
   tube([[0.51, 0.545, -1.21], [0.56, 0.56, -1.12], [0.64, 0.545, -1.08], [0.68, 0.535, -0.98]], 0.006, whitePlastic, { seg: 30 });
   tube([[0.68, 0.535, -0.98], [0.80, 0.60, -0.92], [0.74, 0.60, -0.82]], 0.006, whitePlastic, { seg: 24 });
-  addCol(0.31, -1.78, 1.80, 0.36);
+  addCol(0.31, -1.78, 1.80, 0.36, 0.57);
 })();
 
 /* ---------- NIGHTSTAND CART (window wall, west of bed) ---------- */
@@ -87,7 +88,7 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
   cyl(0.04, 0.04, 0.15, whiteMatte, cx - 0.13, 0.12, cz + 0.06, { parent: g });
   // two bottles standing on the floor
   zeroBottle(-0.14, 0, -1.08, 0.95); zeroBottle(-0.03, 0, -1.03, 0.9);
-  addCol(-0.22, -1.76, 0.32, -1.28);
+  addCol(-0.22, -1.76, 0.32, -1.28, 0.70);
 })();
 
 /* ---------- PEDESTAL FAN ---------- */
@@ -120,13 +121,13 @@ let fanBlades = null;
   }
   cyl(0.03, 0.03, 0.055, fm, 0, 0, 0.07, { rx: Math.PI / 2, parent: head });
   tube([[0, 0.64, 0.02], [0.1, 0.5, 0.1], [0.05, 0.1, 0.25], [-0.1, 0.02, 0.3]], 0.007, fm, { parent: g, seg: 24 });
-  addCol(-1.06, -1.46, -0.66, -1.06);
+  addCol(-1.06, -1.46, -0.66, -1.06, 1.30);
 })();
 
 /* ---------- WHITE MINI FRIDGE / CABINET + LEANING PICTURE ---------- */
 (() => {
   const bodyM = mat({ color: 0xe9e7e2, roughness: 0.4, metalness: 0.05 });
-  box(0.54, 0.88, 0.60, bodyM, -1.49, 0.44, -1.44);
+  rbox(0.54, 0.88, 0.60, 0.035, bodyM, -1.49, 0.44, -1.44);
   box(0.035, 0.80, 0.545, mat({ color: 0xf1efea, roughness: 0.35 }), -1.205, 0.45, -1.44);
   box(0.012, 0.80, 0.012, mat({ color: 0x8f8d88, roughness: 0.6 }), -1.184, 0.45, -1.16);
   box(0.022, 0.26, 0.035, mat({ color: 0xd8d2c4, roughness: 0.5 }), -1.175, 0.66, -1.195);
@@ -154,7 +155,7 @@ let fanBlades = null;
     g.fillStyle = 'rgba(240,235,225,.6)'; g.fillRect(0, h * 0.55, w, 3);
   });
   plane(0.40, 0.56, new THREE.MeshStandardMaterial({ map: pt, roughness: 0.3 }), 0.02, 0, 0, { ry: Math.PI / 2, parent: pg, cast: false });
-  addCol(-1.78, -1.76, -1.14, -1.10);
+  addCol(-1.78, -1.76, -1.14, -1.10, 0.90);
 })();
 
 /* ---------- POSTER WALL (east wall above the bed) ---------- */
@@ -225,7 +226,7 @@ framedPoster('nwts', 1.335, 1.77, 0.51, 0.73, 0.57, 0.795);
     mesh(hg, holdCols[Math.floor(rr(0, holdCols.length))], -1.342, y, z, { sc: [rr(0.016, 0.028), rr(0.028, 0.055), rr(0.032, 0.062)], rx: rr(0, 3), ry: rr(0, 0.6), rz: rr(0, 6) });
   }
   box(0.2, 0.09, 0.22, mat({ color: 0x8a8580, roughness: 0.8 }), -1.6, 2.245, 0.5);
-  addCol(-1.79, 0.28, -1.35, 1.36);
+  addCol(-1.79, 0.28, -1.35, 1.36, 2.20);
 
   // --- built-in wood closet on the SOUTH wall, tucked in the SW corner, right of the cream door ---
   // footprint x [-1.79,-1.31], z [1.42,1.80]; front faces the room (-z) at z = 1.42
@@ -274,11 +275,10 @@ framedPoster('nwts', 1.335, 1.77, 0.51, 0.73, 0.57, 0.795);
   box(0.34, 1.25, 0.022, frameM, -1.51, 0.62, -0.235, { parent: g });
   box(0.34, 1.25, 0.022, frameM, -1.51, 0.62, -0.045, { parent: g });
   // seat + backrest (tilted)
-  box(0.44, 0.075, 0.38, padM, -1.20, 0.53, P.z, { parent: g });
+  rbox(0.44, 0.08, 0.38, 0.035, padM, -1.20, 0.53, P.z, { parent: g });
   box(0.08, 0.44, 0.08, frameM, -1.28, 0.30, P.z, { parent: g });
   const back = new THREE.Group(); back.position.set(-1.155, 1.07, P.z); back.rotation.z = -0.13; g.add(back);
-  box(0.10, 0.86, 0.33, padM, 0, 0, 0, { parent: back });
-  cyl(0.05, 0.05, 0.33, padM, 0, 0.43, 0, { rx: Math.PI / 2, parent: back });
+  rbox(0.115, 0.86, 0.33, 0.045, padM, 0, 0, 0, { parent: back });
   const tk = canvasTex(256, 96, (c, w, h) => { c.clearRect(0, 0, w, h); c.fillStyle = '#e8e6e2'; c.font = 'bold 56px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('tectake', w / 2, h / 2); });
   plane(0.17, 0.06, new THREE.MeshBasicMaterial({ map: tk, transparent: true }), 0.052, 0.10, 0, { ry: Math.PI / 2, parent: back, cast: false, recv: false });
   // curved arms with foam rollers
@@ -296,7 +296,7 @@ framedPoster('nwts', 1.335, 1.77, 0.51, 0.73, 0.57, 0.795);
   cyl(0.014, 0.014, 0.56, chrome, 0, 0, 0, { rx: Math.PI / 2, parent: bar });
   for (const s of [-1, 1]) { cyl(0.014, 0.014, 0.17, chrome, 0, -0.04, s * 0.33, { rx: Math.PI / 2 - s * 0.55, parent: bar }); cyl(0.02, 0.02, 0.1, padM, 0, -0.075, s * 0.36, { rx: Math.PI / 2 - s * 0.55, parent: bar }); }
   // pink towel + black garment draped over the seat
-  const towelM = mat({ color: 0xf0b3a0, roughness: 0.95 });
+  const towelM = mat({ color: 0xf0b3a0, roughness: 0.95, bumpMap: fabricBump, bumpScale: 0.02 });
   box(0.34, 0.035, 0.44, towelM, -1.14, 0.585, P.z, { parent: g });
   cyl(0.05, 0.05, 0.42, towelM, -1.075, 0.575, P.z, { rx: Math.PI / 2, parent: g });
   box(0.035, 0.34, 0.40, towelM, -1.06, 0.42, P.z, { parent: g, rz: 0.04 });
@@ -310,7 +310,7 @@ framedPoster('nwts', 1.335, 1.77, 0.51, 0.73, 0.57, 0.795);
   sph(0.035, mat({ color: 0xd8b878, roughness: 0.9 }), -0.74, 0.03, -0.62, { sc: [1.2, 0.5, 1.0] });
   cyl(0.105, 0.095, 0.012, mat({ color: 0xf2efe8, roughness: 0.7 }), -0.66, 0.008, -0.38);
   cyl(0.02, 0.02, 0.004, mat({ color: 0xb03a2a, roughness: 0.7 }), -0.64, 0.016, -0.36);
-  addCol(-1.79, -1.02, -0.84, 0.10);
+  addCol(-1.79, -1.02, -0.86, 0.10, 2.10);
 })();
 
 /* ---------- DOORS + AC on the south wall ---------- */
@@ -353,7 +353,7 @@ framedPoster('nwts', 1.335, 1.77, 0.51, 0.73, 0.57, 0.795);
 (() => {
   const topM = mat({ color: 0x1a1618, roughness: 0.42, metalness: 0.1 });
   const dx = 0.10, dzf = 1.16;             // front edge
-  box(1.14, 0.045, 0.64, topM, 0.15, 0.745, 1.48);
+  rbox(1.14, 0.045, 0.64, 0.012, topM, 0.15, 0.745, 1.48);
   cyl(0.0225, 0.0225, 1.14, topM, 0.15, 0.745, dzf + 0.002, { rz: Math.PI / 2 });
   for (const lx of [-0.40, 0.70]) { box(0.045, 0.72, 0.045, darkSteel, lx, 0.36, 1.72); box(0.045, 0.72, 0.045, darkSteel, lx, 0.36, 1.24); box(0.045, 0.04, 0.5, darkSteel, lx, 0.05, 1.48, { rx: 0.0 }); }
   box(0.045, 0.07, 1.04, darkSteel, 0.15, 0.70, 1.50);
@@ -423,7 +423,7 @@ framedPoster('nwts', 1.335, 1.77, 0.51, 0.73, 0.57, 0.795);
   });
   function monitor(cx, cy, tex, ry) {
     const mg = new THREE.Group(); mg.position.set(cx, cy, 1.60); mg.rotation.y = ry; scene.add(mg);
-    box(0.60, 0.365, 0.028, blackMat, 0, 0, 0, { parent: mg });
+    rbox(0.60, 0.365, 0.03, 0.014, blackMat, 0, 0, 0, { parent: mg });
     const scr = plane(0.575, 0.335, new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }), 0, 0.005, 0.015, { parent: mg, cast: false, recv: false });
     scr.material.color.setScalar(1.12);
     box(0.016, 0.016, 0.02, whiteMatte, 0.0, -0.172, 0.02, { parent: mg, cast: false }); // logo dot on chin
@@ -494,13 +494,13 @@ framedPoster('nwts', 1.335, 1.77, 0.51, 0.73, 0.57, 0.795);
   (() => { const tx = imgTex('tulsi'); plane(0.35, 0.35, mat({ map: tx, roughness: 0.6, emissive: 0xffffff, emissiveMap: tx, emissiveIntensity: 0.4 }), 0.19, 1.64, 1.777, { ry: Math.PI, cast: false }); })();
   // monitor glow fill
   const monLight = new THREE.PointLight(0x8a7cff, 0.38, 1.7, 2); monLight.position.set(0.12, 1.0, 1.28); scene.add(monLight);
-  addCol(-0.46, 1.13, 0.76, 1.80);
+  addCol(-0.46, 1.13, 0.76, 1.80, 0.77);
 })();
 
 /* ---------- OFFICE CHAIR ---------- */
 (() => {
   const g = new THREE.Group(); g.position.set(0.10, 0, 0.80); g.rotation.y = 0.12; scene.add(g);
-  const leather = mat({ color: 0x2a2220, roughness: 0.5, metalness: 0.04 });
+  const leather = mat({ color: 0x2a2220, roughness: 0.5, metalness: 0.04, bumpMap: fabricBump, bumpScale: 0.01 });
   const leatherDk = mat({ color: 0x1e1817, roughness: 0.55 });
   const plast = mat({ color: 0x141417, roughness: 0.5 });
   // 5-star base
@@ -512,21 +512,34 @@ framedPoster('nwts', 1.335, 1.77, 0.51, 0.73, 0.57, 0.795);
   cyl(0.03, 0.03, 0.36, chrome, 0, 0.27, 0, { parent: g });
   cyl(0.045, 0.062, 0.14, plast, 0, 0.42, 0, { parent: g });
   // seat
-  box(0.52, 0.10, 0.50, leather, 0, 0.505, 0.0, { parent: g });
+  rbox(0.53, 0.115, 0.52, 0.055, leather, 0, 0.505, 0.02, { parent: g });
   cyl(0.05, 0.05, 0.52, leather, 0, 0.505, 0.25, { rz: Math.PI / 2, parent: g });
   box(0.46, 0.05, 0.46, leatherDk, 0, 0.452, 0, { parent: g });
   // backrest
   const back = new THREE.Group(); back.position.set(0, 0.56, -0.25); back.rotation.x = -0.11; g.add(back);
-  box(0.50, 0.86, 0.11, leather, 0, 0.44, 0, { parent: back });
-  cyl(0.058, 0.058, 0.50, leather, 0, 0.86, 0, { rz: Math.PI / 2, parent: back });
+  rbox(0.50, 0.87, 0.125, 0.05, leather, 0, 0.435, 0, { parent: back });
   for (const s of [-1, 1]) { box(0.09, 0.60, 0.16, leather, s * 0.225, 0.42, 0.045, { parent: back, ry: s * -0.25, rz: s * 0.03 }); box(0.08, 0.2, 0.15, leatherDk, s * 0.24, 0.05, 0.05, { parent: back }); }
   for (const yy of [0.22, 0.44, 0.66]) box(0.40, 0.012, 0.008, leatherDk, 0, yy, -0.058, { parent: back, cast: false });
-  box(0.34, 0.15, 0.06, leatherDk, 0, 0.745, -0.07, { parent: back });
+  rbox(0.35, 0.17, 0.085, 0.035, leatherDk, 0, 0.73, -0.085, { parent: back });
   // armrests
   for (const s of [-1, 1]) {
     box(0.045, 0.26, 0.05, plast, s * 0.30, 0.63, 0.03, { parent: g });
-    box(0.085, 0.035, 0.30, plast, s * 0.30, 0.775, 0.06, { parent: g });
+    rbox(0.09, 0.04, 0.31, 0.02, plast, s * 0.30, 0.775, 0.06, { parent: g });
     box(0.07, 0.018, 0.26, mat({ color: 0x232326, roughness: 0.7 }), s * 0.30, 0.80, 0.06, { parent: g });
   }
-  addCol(-0.22, 0.48, 0.42, 1.12);
+  addCol(-0.22, 0.48, 0.42, 1.12, 0.52);
+})();
+
+
+/* ---------- fake contact shadows (blob AO under furniture) ---------- */
+(() => {
+  blob(1.85, 2.45, 1.07, -0.71, 0.60);     // bed
+  blob(0.95, 0.85, 0.05, -1.50, 0.55);     // cart
+  blob(0.78, 0.78, -0.86, -1.30, 0.45);    // fan
+  blob(0.95, 1.0, -1.44, -1.44, 0.55);     // fridge
+  blob(1.35, 1.5, -1.28, -0.46, 0.60);     // gym
+  blob(0.75, 1.4, -1.50, 0.82, 0.50);      // climbing board
+  blob(0.85, 0.65, -1.55, 1.58, 0.50);     // closet
+  blob(1.55, 1.0, 0.15, 1.50, 0.48);       // desk
+  blob(1.08, 1.08, 0.12, 0.82, 0.62);      // chair
 })();

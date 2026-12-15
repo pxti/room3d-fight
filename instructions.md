@@ -26,8 +26,10 @@ src/template.html  HTML shell with /*__CSS__*/ /*__THREE__*/ /*__TEX__*/ /*__GAM
 src/style.css      start overlay, HUD, minimap, hint bar, vignette
 src/part_01_core.js   renderer, helpers, canvas textures, materials, room shell (walls/floor/ceiling/window/curtain), LED strip, lights
 src/part_02_props.js  ivy helper, framedPoster, bed, cart, fan, fridge, posters wall, climbing board + closet, gym, doors/AC, desk, chair
-src/part_03_player.js player state, collision, pointer lock, keys, minimap, loop, toggles, window.__room test API, URL params
+src/part_03_player.js player state, collision + vertical physics (tops/step/jump/landing), sitting, pointer lock, keys, prompt, minimap, loop, toggles, window.__room test API, URL params
+src/part_04_post.js   IBL setup (CubeCamera→PMREM→scene.environment), EffectComposer chain (RenderPass → UnrealBloomPass → FinalGradeShader), resize handling, __post debug handle
 vendor/three.min.js   three.js r147 UMD (inlined by build)
+vendor/post/          r147 examples/js passes inlined AFTER three.min.js, in this exact order: CopyShader, LuminosityHighPassShader, EffectComposer, MaskPass, RenderPass, ShaderPass, UnrealBloomPass. (EffectComposer.js defines THREE.Pass / FullScreenQuad; MaskPass/RenderPass/ShaderPass/UnrealBloomPass `extends THREE.Pass` at load time, so EffectComposer must come before them or they silently fail to register. The post script block runs BEFORE the game script, so load errors there do NOT reach the on-page #err div — if THREE.EffectComposer is undefined, check ordering first.)
 build.py           bundles everything -> dist/room3d.html
 dist/room3d.html   THE artifact (rebuilt by build.py; don't edit by hand)
 analysis/          reference material: sheet_1..6.jpg contact sheets, view/ (1080px copies), crops/, grid/, shots*/ (test screenshots), irl_*.jpg (user's IRL door/closet photo crops)
@@ -48,6 +50,7 @@ Browser testing (`browser_exec`): either `file:///G:/Apps/ccProjects/room-game/d
 - URL params: `?nolock=1` (skip pointer lock; keyboard events then work), `?overlay=0` (skip start screen), `?hideui=1` (hide minimap/hint/crosshair), `?debug=1` (FPS + draw calls), `?pose=x,z,yaw,pitch` (spawn camera).
 - `window.__room = { setPose(x,z,yaw,pitch), getPose() -> {x,z,y,eye,ground,yaw,pitch}, setRed(bool), setLamp(bool), resetPlayer(), scene, camera, renderer, colliders, player }`.
 - `capture_screenshot()` overwrites the same path — `shutil.copyfile` to `analysis/shotsN/<name>.png` immediately.
+- **Startup is slow in the software-GL test browser (~8–16 s: cube capture + PMREM + shader compile of the composer chain).** Don't call `wait_for_load()` right after `goto_url`; do `goto_url(...)` then `time.sleep(12–16)` then probe. Background tabs throttle/pause `requestAnimationFrame` — if poses don't change in real time, either use `goto_url` in the active tab or drive the sim deterministically: `__room.pump(seconds)` (runs frame() with synthetic timestamps and `skipRender`), then `frame(performance.now())` once to draw, then screenshot. `__room.setSkip(true)` pauses drawing entirely for pure physics tests.
 - Simulate input: `window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyW'}))` / `keyup`; sleep; read `__room.getPose()`.
 - `#err` div shows uncaught JS errors — read it after every load.
 - Vision checks: send ~700 px JPEG copies, one image per call; on timeout downscale/retry. For lighting, sample pixels with PIL (walls should be dark grey ~55–85, not pink R>110) instead of trusting captions.
@@ -59,7 +62,8 @@ Browser testing (`browser_exec`): either `file:///G:/Apps/ccProjects/room-game/d
 | --- | --- |
 | `W A S D` / arrows | walk (1.55 m/s; Shift 2.55 m/s) |
 | Mouse | look (pointer lock; `Esc` releases; drag-look fallback when not locked; touch drag) |
-| `Space` | jump — `JUMP_V 4.3`, `GRAV 14.5` → apex ~0.6 m, lands on floor (y=0). No climbing onto furniture (colliders are 2D AABBs) |
+| `Space` | jump — `JUMP_V 4.45`, `GRAV 14.5` → apex ~0.68 m. Colliders carry a walkable `top`; `hits()` lets you through when `top <= feet + STEP (0.24)`, `supportAt(x,z)` returns the surface under you, so you can hop onto & walk on the bed (0.57), chair (0.52), cart (0.70), desk (0.77), fridge (0.90); walls/gym/board/closet have top ≥ 2.1 (always block). Walking off an edge makes you fall; landing gives a small camera squash; `yVis` smooths step-ups |
+| `E` | sit in the chair when `canSit()` (within 0.95 m, on the ground, feet < 0.3 m); seated pose = `SIT` (x≈0.09, z≈0.75, eye 1.34, yaw π+0.12, pitch −0.22, FOV 72→68); mouse-look still works; `E`/`Space`/any WASD stands you up at `STAND_SPOT` (−0.50, 0.82). `#prompt` pill shows "E — sit in the chair" / "E — stand up" |
 | `C` or `Ctrl` (hold) | crouch — eye height lerps 1.62 → 1.02, speed ×0.45, bob damped |
 | `F` / `L` / `M` / `R` | red LED strip on/off · ceiling lamp on/off · minimap · reset view |
 | touch | drag to look only (no on-screen move stick yet) |
@@ -70,16 +74,17 @@ Player: circle radius 0.22, sliding circle-vs-AABB collision (x then z, sub-step
 
 `x`: west wall −1.8 → east wall +1.8 · `z`: window/north wall −1.8 → desk/south wall +1.8 · `y` up, floor 0, ceiling 2.6. Room is 3.6 × 3.6.
 
-Colliders (AABB x1,z1,x2,z2) in `colliders[]`:
-- bed `(0.31,-1.78, 1.80, 0.36)`
-- nightstand cart `(-0.22,-1.76, 0.32,-1.28)`
-- pedestal fan `(-1.06,-1.46,-0.66,-1.06)`
-- fridge `(-1.78,-1.76,-1.14,-1.10)`
-- gym machine `(-1.79,-1.02,-0.84, 0.10)`
-- climbing board (W wall) `(-1.79, 0.28,-1.35, 1.36)`
-- wood closet (S wall, SW corner) `(-1.80, 1.40,-1.29, 1.80)`
-- desk `(-0.46, 1.13, 0.76, 1.80)`
-- office chair `(-0.22, 0.48, 0.42, 1.12)`
+Colliders are `{x1,x2,z1,z2,top}` in `colliders[]` (`addCol(x1,z1,x2,z2, top)`; default top 3.0 = wall):
+- bed `(0.31,-1.78, 1.80, 0.36)` top **0.57**
+- nightstand cart `(-0.22,-1.76, 0.32,-1.28)` top **0.70**
+- pedestal fan `(-1.06,-1.46,-0.66,-1.06)` top 1.30
+- fridge `(-1.78,-1.76,-1.14,-1.10)` top **0.90**
+- gym machine `(-1.79,-1.02,-0.86, 0.10)` top 2.10
+- climbing board (W wall) `(-1.79, 0.28,-1.35, 1.36)` top 2.20
+- wood closet (S wall, SW corner) `(-1.80, 1.40,-1.29, 1.80)` top 2.20
+- desk `(-0.46, 1.13, 0.76, 1.80)` top **0.77**
+- office chair `(-0.22, 0.48, 0.42, 1.12)` top **0.52**
+Only tops ≤ 1.2 are walkable (`supportAt`); raise `JUMP_V` or `STEP` if the user wants more parkour.
 
 Walkable: the north strip in front of the cart/fan/bed, a narrow lane between bed and chair, and the west corridor between climbing-board front (−1.35) and desk west edge (−0.42) down to the cream door (stops at z≈1.54). Corridor widths were checked against radius 0.22 — keep that in mind when moving furniture.
 
@@ -93,6 +98,15 @@ Walkable: the north strip in front of the cart/fan/bed, a narrow lane between be
 - **Chair:** at (0.10, 0, 0.80) ry 0.12 — 5-star base + wheels, chrome gas lift, leather seat/backrest with bolsters, seams, headrest pad, armrests; dark brown leather `#2a2220`.
 - **Ceiling:** `ledGroup` = 4 LED strip boxes (canvas `ledTex` red gradient + hot dots, repeat = length×5) at y≈2.565 + 4 flat additive glow quads (inside rotated Groups — do NOT pass both rx and ry to a plane, it's XYZ Euler); square lamp box at (0, 2.58, 0.1); `redSet` toggles `ledGroup` visibility; 8 red PointLights in `redLights` toggled by `setRed`.
 
+## Graphics pipeline (post + IBL)
+
+- `part_04_post.js`: IBL via `CubeCamera` (256 cube, shadows off during the 6-face capture) → `PMREMGenerator.fromCubemap` → `scene.environment`; traverses meshes and sets `envMapIntensity` 1.25 for metals / 0.5 otherwise. IBL runs once at startup (this is the closest thing to „ray tracing" in a single-file build — no real RT in three r147).
+- Composer: own `WebGLRenderTarget` with `HalfFloatType` + `samples: 4` (WebGL2 MSAA) → `RenderPass` → `UnrealBloomPass(strength 0.42, radius 0.52, threshold 0.82)` → `FinalGradeShader` (linear→sRGB conversion, saturation 1.07, contrast 1.035, soft S-curve, radial chromatic aberration 0.0012, vignette 0.30, animated film grain 0.02). `renderFn` (declared in part_03) is swapped for `composer.render()`; `?nopost=1` falls back to plain `renderer.render`; `__room.setPost(false)` toggles at runtime; `__post` global exposes the chain.
+- If you raise vignette/grain/CA the captions immediately complain about crushed blacks / noise — current values were tuned down from 0.5/0.045/0.0022.
+- Exposure 1.04, hemi 0.21, ambient 0.19 (raised again after IBL + post made it darker; wall pixel ~ (70-110, 55-90, 60-95)).
+- Fake AO: `blob(w,d,x,z,op)` (radial black gradient quad, y=0.004) under every furniture piece; `shadowBlobTex` is the gradient canvas.
+- `rbox(w,h,d,r,mat,x,y,z,o)` = rounded box via `ExtrudeGeometry` (bevel), used on mattress, pillows, chair, desk top, monitor bodies, gym pads, fridge. `fabricBump` = grayscale noise CanvasTexture used as bumpMap for fabric/leather materials.
+
 ## Lighting (tuned — don't undo casually)
 
 - Renderer: sRGB output, ACESFilmic, exposure 0.95, PCFSoft shadows.
@@ -103,6 +117,8 @@ Walkable: the north strip in front of the cart/fan/bed, a narrow lane between be
 - Accent textures (posters, doors, Tulsi, prints) use `emissive 0xffffff + emissiveMap` at 0.2–0.55 so they read in the dim room.
 
 ## History / decisions already made
+
+0. **Graphics + parkour pass (latest):** added post-processing (bloom + graded final pass with CA/vignette/grain, MSAA half-float target), IBL environment map, 2048² shadows, clearcoat floor, skirting, rounded-box modelling pass (rbox), fabric bump, blob contact shadows; physics now has walkable collider tops so the player can jump onto the bed/desk/chair/cart/fridge and walk off edges; `E` sits in the chair (seated camera at the desk, prompt pill, stand up on E/Space/WASD). Seated eye set to 1.34 with pitch −0.22 after the first version (1.27 / −0.06) read as „too low, monitors too high in frame".
 
 1. **Initial build** from 34 imgbb photos (full-res fetched via each page's `og:image`; capture order from EXIF; contact sheets → pans → floor plan → rectified poster crops). All primitives, ~170 draw calls, ~180 fps headless.
 2. **Fix pass (user feedback):** the wood "wardrobe" was originally on the west wall (z 0.20..1.52) and visually blocked the cream door from the desk side; user sent an IRL photo of the corner: door → dark gap → wood closet on the SAME wall. So: closet moved to the S wall SW corner, cream door shifted east to cx −0.735, AC/conduit/switches moved with it, desk narrowed from x[−0.58,0.78] to x[−0.42,0.72] with monitors/items shifted, W-wall piece reduced to the climbing board (holds kept inside the panels — user had called the protruding holds "dumbbells clipping through the door").

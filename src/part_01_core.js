@@ -4,13 +4,14 @@ const $ = s => document.querySelector(s);
 const ui = $('#ui');
 ui.innerHTML = `
 <div id="crosshair"></div>
+<div id="prompt"></div>
 <canvas id="minimap" width="340" height="340"></canvas>
 <div id="fps"></div>
-<div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>Space</b> jump</span><span><b>C</b> crouch</span><span><b>Shift</b> sprint</span><span><b>F</b> red LED</span><span><b>L</b> lamp</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
+<div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>Space</b> jump</span><span><b>C</b> crouch</span><span><b>E</b> sit</span><span><b>Shift</b> sprint</span><span><b>F</b> red LED</span><span><b>L</b> lamp</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
 <div id="overlay">
   <div class="kicker">3D WALKTHROUGH</div>
   <h1>MY ROOM<small>gaming corner · home gym · red LEDs</small></h1>
-  <div class="keys"><span><b>W A S D</b> / arrows — walk</span><span><b>Mouse</b> — look around</span><span><b>Space</b> — jump</span><span><b>C</b> / Ctrl — crouch</span><span><b>Shift</b> — sprint</span><span><b>F</b> — red LED strip</span><span><b>L</b> — ceiling lamp</span><span><b>M</b> — minimap</span><span><b>R</b> — reset view</span></div>
+  <div class="keys"><span><b>W A S D</b> / arrows — walk</span><span><b>Mouse</b> — look around</span><span><b>Space</b> — jump (you can hop onto the bed & desk)</span><span><b>C</b> / Ctrl — crouch</span><span><b>E</b> — sit in the chair</span><span><b>Shift</b> — sprint</span><span><b>F</b> — red LED strip</span><span><b>L</b> — ceiling lamp</span><span><b>M</b> — minimap</span><span><b>R</b> — reset view</span></div>
   <div class="cta">Click to enter</div>
   <div class="note">esc releases the mouse · rebuilt from 34 photos</div>
 </div>
@@ -31,7 +32,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.95;
+renderer.toneMappingExposure = 1.04;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.insertBefore(renderer.domElement, document.body.firstChild);
@@ -51,7 +52,7 @@ addEventListener('resize', () => {
 
 /* ---------- helpers ---------- */
 const colliders = [];
-function addCol(x1, z1, x2, z2) { colliders.push({ x1: Math.min(x1, x2), x2: Math.max(x1, x2), z1: Math.min(z1, z2), z2: Math.max(z1, z2) }); }
+function addCol(x1, z1, x2, z2, top = 3.0) { colliders.push({ x1: Math.min(x1, x2), x2: Math.max(x1, x2), z1: Math.min(z1, z2), z2: Math.max(z1, z2), top }); }
 
 function canvasTex(w, h, draw, opts = {}) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -80,6 +81,26 @@ function plane(w, h, m, x, y, z, o = {}) { return mesh(new THREE.PlaneGeometry(w
 function tube(pts, r, m, o = {}) {
   const curve = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(p[0], p[1], p[2])));
   return mesh(new THREE.TubeGeometry(curve, o.seg || 24, r, o.rs || 6, false), m, 0, 0, 0, o);
+}
+
+function rbox(w, h, d, r, m, x, y, z, o = {}) {
+  r = Math.max(0.001, Math.min(r, w / 2 - 0.002, d / 2 - 0.002, h / 2 - 0.002));
+  const b = Math.min(r * 0.55, h * 0.33);
+  const sw = w - 2 * b, sd = d - 2 * b, sr = Math.max(0.002, r - b);
+  const hw = sw / 2 - sr, hd = sd / 2 - sr;
+  const sh = new THREE.Shape();
+  sh.moveTo(-hw, -sd / 2); sh.lineTo(hw, -sd / 2);
+  sh.absarc(hw, -hd, sr, -Math.PI / 2, 0, false); sh.lineTo(sw / 2, hd);
+  sh.absarc(hw, hd, sr, 0, Math.PI / 2, false); sh.lineTo(-hw, sd / 2);
+  sh.absarc(-hw, hd, sr, Math.PI / 2, Math.PI, false); sh.lineTo(-sw / 2, -hd);
+  sh.absarc(-hw, -hd, sr, Math.PI, Math.PI * 1.5, false);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: h - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 2, curveSegments: 5, steps: 1 });
+  g.rotateX(-Math.PI / 2); g.translate(0, -(h / 2 - b), 0);
+  return mesh(g, m, x, y, z, o);
+}
+function blob(w, d, x, z, op = 0.45, y = 0.004) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: shadowBlobTex, color: 0x000000, transparent: true, opacity: op, depthWrite: false, fog: false }));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); m.renderOrder = 2; scene.add(m); return m;
 }
 
 /* ---------- shared textures ---------- */
@@ -149,6 +170,17 @@ const shadowBlobTex = canvasTex(128, 128, (g, w, h) => {
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
 });
 
+// fine-grain fabric / leather bump (grayscale, linear) — cheap surface detail for soft furniture
+const fabricBump = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const img = g.createImageData(128, 128); const d = img.data;
+  for (let i = 0; i < 128 * 128; i++) { const v = 120 + Math.floor(rr(-38, 38)); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+  g.putImageData(img, 0, 0);
+  g.strokeStyle = 'rgba(40,40,40,.35)'; g.lineWidth = 1;
+  for (let k = 0; k < 24; k++) { g.beginPath(); const x = rr(0, 128), y = rr(0, 128); g.moveTo(x, y); g.lineTo(x + rr(-30, 30), y + rr(-6, 6)); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); t.anisotropy = 4; return t;
+})();
+
 const leafTex = (() => {
   const t = canvasTex(128, 128, (g, w, h) => {
     g.clearRect(0, 0, w, h);
@@ -167,7 +199,7 @@ const leafMats = [0x6ea844, 0x4d8434, 0x2f5f24, 0x86b957].map(c => mat({ map: le
 /* ---------- materials ---------- */
 const wallMat = mat({ color: 0x4a4753, roughness: 0.96, metalness: 0 });
 const ceilMat = mat({ color: 0x2c2933, roughness: 1 });
-const floorMat = mat({ map: floorTex, color: 0xb9a996, roughness: 0.66, metalness: 0.03 });
+const floorMat = new THREE.MeshPhysicalMaterial({ map: floorTex, color: 0xb9a996, roughness: 0.62, metalness: 0.02, clearcoat: 0.32, clearcoatRoughness: 0.38 });
 const whitePlastic = mat({ color: 0xe8e6e0, roughness: 0.55 });
 const whiteMatte = mat({ color: 0xdcdad4, roughness: 0.85 });
 const blackMat = mat({ color: 0x121214, roughness: 0.6 });
@@ -194,6 +226,12 @@ const WT = 0.1;
 box(WT, R.h, R.hd * 2, wallMat, -R.hw - WT / 2, R.h / 2, 0, { parent: shell });         // W
 box(WT, R.h, R.hd * 2, wallMat, R.hw + WT / 2, R.h / 2, 0, { parent: shell });          // E
 box(R.hw * 2 + WT * 2, R.h, WT, wallMat, 0, R.h / 2, R.hd + WT / 2, { parent: shell });    // S
+// skirting boards (leave gaps at the door casings on the south wall)
+const skirtM = mat({ color: 0x34323d, roughness: 0.62 });
+box(2 * R.hw, 0.09, 0.022, skirtM, 0, 0.045, -R.hd + 0.011, { parent: shell, cast: false });
+box(0.022, 0.09, 2 * R.hd, skirtM, R.hw - 0.011, 0.045, 0, { parent: shell, cast: false });
+box(0.022, 0.09, 2 * R.hd, skirtM, -R.hw + 0.011, 0.045, 0, { parent: shell, cast: false });
+for (const [a, b] of [[-R.hw, -1.23], [-0.24, 0.785], [1.705, R.hw]]) box(b - a, 0.09, 0.022, skirtM, (a + b) / 2, 0.045, R.hd - 0.011, { parent: shell, cast: false });
 // N wall with window opening x:[-1.06,0.36] y:[0.95,2.2]
 const WIN = { x1: -1.06, x2: 0.36, y1: 0.95, y2: 2.2 };
 const NWZ = -R.hd - WT / 2;
@@ -322,12 +360,12 @@ const lamp = mesh(new THREE.BoxGeometry(0.44, 0.03, 0.44), lampMat, 0, R.h - 0.0
 box(0.5, 0.012, 0.5, mat({ color: 0xcfc9c4, roughness: 0.6 }), 0, R.h - 0.04, 0.1, { cast: false });
 
 /* ---------- lights ---------- */
-scene.add(new THREE.HemisphereLight(0x7b82a6, 0x1c1918, 0.22));
-scene.add(new THREE.AmbientLight(0x24262f, 0.22));
+scene.add(new THREE.HemisphereLight(0x7b82a6, 0x1c1918, 0.21));
+scene.add(new THREE.AmbientLight(0x24262f, 0.19));
 
 const sun = new THREE.DirectionalLight(0xd6e6ff, 0.68);
 sun.position.set(-0.45, 4.4, -5.0); sun.target.position.set(-0.32, 0.05, 0.45); scene.add(sun); scene.add(sun.target);
-sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 4;
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 3;
 sun.shadow.camera.left = -2.4; sun.shadow.camera.right = 2.4; sun.shadow.camera.top = 2.6; sun.shadow.camera.bottom = -1.2;
 sun.shadow.camera.near = 1.5; sun.shadow.camera.far = 11; sun.shadow.bias = -0.0006;
 
