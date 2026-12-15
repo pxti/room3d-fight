@@ -3,7 +3,6 @@ const player = { x: -0.58 * WORLD_SCALE, z: 0.46 * WORLD_SCALE, y: 0, vy: 0, onG
 const START = { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch };
 const EYE_STAND = EYE, EYE_CROUCH = 1.02, GRAV = 14.5, JUMP_V = 5.45, STEP = 0.24, CEIL = ROOM.h - 0.12;
 let eyeH = EYE, crouchAmt = 0, yVis = 0, landSquash = 0, camShake = 0;
-let motionBlur = 0, prevYaw = player.yaw, prevPitch = player.pitch;
 const keys = Object.create(null);
 const TOUCH = { joyActive: false, joyId: null, joyX: 0, joyY: 0, lookId: null, lookX: 0, lookY: 0, run: false };
 let playing = false, redOn = true, lampOn = true, showMap = true, hintTimer = 0, bobAmp = 0;
@@ -361,10 +360,6 @@ let last = performance.now(), fpsAcc = 0, fpsN = 0, fpsT = 0, totalT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   let dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now; totalT += dt;
-  const turnRate = (Math.abs(player.yaw - prevYaw) + Math.abs(player.pitch - prevPitch)) / Math.max(dt, 0.001);
-  prevYaw = player.yaw; prevPitch = player.pitch;
-  const targetBlur = clamp(turnRate * 0.075 + Math.hypot(player.vx, player.vz) * 0.16 + (MOVE.rollT > 0 ? 0.22 : 0), 0, 1);
-  motionBlur += (targetBlur - motionBlur) * (1 - Math.exp(-dt * 7));
 
   // --- input & horizontal movement ---
   let mf = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);

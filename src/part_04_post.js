@@ -1,5 +1,5 @@
 /* ================= POST-PROCESSING (bloom + grade + grain + CA + vignette) + IBL ================= */
-let composer = null, bloomPass = null, motionBlurPass = null, finalPass = null;
+let composer = null, bloomPass = null, finalPass = null;
 const POST = { on: QS.get('nopost') !== '1' && typeof THREE.EffectComposer === 'function' };
 
 /* --- image-based lighting: capture the finished room into a cube map once, PMREM it for PBR reflections --- */
@@ -71,10 +71,6 @@ if (POST.on) {
   composer.addPass(new THREE.RenderPass(scene, camera));
   bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(dbs.x, dbs.y), 0.52, 0.58, 0.79);
   composer.addPass(bloomPass);
-  if (THREE.MotionBlurPass) {
-    motionBlurPass = new THREE.MotionBlurPass(dbs.x, dbs.y, 0.30);
-    composer.addPass(motionBlurPass);
-  }
   finalPass = new THREE.ShaderPass(FinalGradeShader);
   finalPass.uniforms.uRes.value.set(dbs.x, dbs.y);
   finalPass.renderToScreen = true;
@@ -84,12 +80,10 @@ if (POST.on) {
 renderFn = () => {
   if (POST.on && composer) {
     finalPass.uniforms.uTime.value = totalT;
-    if (motionBlurPass) motionBlurPass.damp = 0.26 + clamp(motionBlur, 0, 1) * 0.48;
     composer.render();
   } else renderer.render(scene, camera);
 };
-globalThis.__post = { get on() { return POST.on; }, get composer() { return composer; }, get bloom() { return bloomPass; }, get motionBlur() { return motionBlurPass; }, get blurDamp() { return motionBlurPass ? motionBlurPass.damp : 0; }, get final() { return finalPass; } };
-function resetMotionHistory() { if (motionBlurPass) motionBlurPass._first = true; }
+globalThis.__post = { get on() { return POST.on; }, get composer() { return composer; }, get bloom() { return bloomPass; }, get final() { return finalPass; } };
 addEventListener('resize', () => {
   if (!(POST.on && composer)) return;
   const s = renderer.getDrawingBufferSize(new THREE.Vector2());
