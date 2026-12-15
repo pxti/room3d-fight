@@ -38,6 +38,7 @@ game = "\n;\n".join(open(p, encoding="utf-8").read() for p in parts)
 game = game.replace("</script", "<\\/script")
 
 out = tpl.replace("/*__CSS__*/", css).replace("/*__THREE__*/", three).replace("/*__TEX__*/", texjs).replace("/*__GAME__*/", game)
-dst = os.path.join(DIST, "room3d.html")
-open(dst, "w", encoding="utf-8").write(out)
-print("built", dst, f"{os.path.getsize(dst)/1024:.0f} KB", "parts:", [os.path.basename(p) for p in parts])
+for name in ("room3d.html", "index.html"):
+    dst = os.path.join(DIST, name)
+    open(dst, "w", encoding="utf-8").write(out)
+    print("built", dst, f"{os.path.getsize(dst)/1024:.0f} KB", "parts:", [os.path.basename(p) for p in parts])
