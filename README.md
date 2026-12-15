@@ -74,11 +74,11 @@ dist/room3d.html   the deliverable (single file, ~1 MB, works offline via file:/
 
 ## Free hosting (GitHub Pages)
 
-The game is one static HTML file, so no game server is required. GitHub Pages serves `dist/` over HTTPS and a global CDN.
+The game is one static HTML file, so no game server is required. GitHub Pages serves the repository over HTTPS and a global CDN.
 
-- Live link: **https://pxti.github.io/room3d-fight/** (opens the same build as `dist/room3d.html`).
-- `build.py` writes both `dist/room3d.html` and `dist/index.html`; the copy is what makes the clean root URL work.
-- Pages is configured to publish the `dist` folder from `master`. To update the site: `git add -A && git commit -m "..." && git push`; the live link refreshes after the Pages build finishes (usually under a minute).
+- Live link: **https://pxti.github.io/room3d-fight/** (the root `index.html` redirects to `dist/`).
+- `build.py` writes both `dist/room3d.html` and `dist/index.html`; the copy is what makes the clean `dist/` URL work.
+- Pages is configured to publish the repository root from `master`. To update the site: `git add -A && git commit -m "..." && git push`; the live link refreshes after the Pages build finishes (usually under a minute).
 - Multiplayer still uses the free public PeerJS broker for WebRTC signalling only. The host's browser is the room hub, so the host tab must stay open while playing.
 
 ## Rebuild & test
