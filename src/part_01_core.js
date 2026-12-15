@@ -7,13 +7,35 @@ ui.innerHTML = `
 <div id="prompt"></div>
 <canvas id="minimap" width="340" height="340"></canvas>
 <div id="fps"></div>
-<div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>Space</b> jump</span><span><b>C</b> crouch</span><span><b>E</b> sit</span><span><b>Click</b> punch</span><span><b>Shift</b> sprint</span><span><b>F</b> red LED</span><span><b>L</b> lamp</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
+<div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>LMB</b> light attack</span><span><b>RMB</b> heavy attack</span><span><b>Q</b> block</span><span><b>V</b> kick</span><span><b>X</b> dodge</span><span><b>Space</b> jump</span><span><b>Shift</b> sprint</span><span><b>T</b> third person</span><span><b>B</b> talk</span><span><b>Enter</b> chat</span><span><b>E</b> sit</span><span><b>C</b> crouch</span><span><b>F</b> red LED</span><span><b>L</b> lamp</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
 <div id="overlay">
-  <div class="kicker">3D WALKTHROUGH</div>
+  <div class="kicker">1V1 ARENA</div>
   <h1>THE ROOM<small>1v1 Death Battle...</small></h1>
-  <div class="keys"><span><b>W A S D</b> / arrows — walk</span><span><b>Mouse</b> — look around</span><span><b>Space</b> — jump (you can hop onto the bed & desk)</span><span><b>C</b> / Ctrl — crouch</span><span><b>E</b> — sit in the chair</span><span><b>Left click</b> — punch / swing</span><span><b>Multiplayer</b> — panel top-left (Host / Join)</span><span><b>Shift</b> — sprint</span><span><b>F</b> — red LED strip</span><span><b>L</b> — ceiling lamp</span><span><b>M</b> — minimap</span><span><b>R</b> — reset view</span></div>
+  <div class="keys"><span><b>W A S D</b> — move</span><span><b>Mouse</b> — look</span><span><b>Left click</b> — light attack</span><span><b>Right click</b> — heavy attack</span><span><b>Q</b> — block</span><span><b>V</b> — kick</span><span><b>X</b> — dodge roll</span><span><b>Space</b> — jump (onto the bed & desk)</span><span><b>T</b> — third person</span><span><b>C</b> / Ctrl — crouch</span><span><b>E</b> — sit</span><span><b>Shift</b> — sprint</span><span><b>B</b> — hold to talk</span><span><b>Enter</b> — chat</span><span><b>Multiplayer</b> — host / join in the top-left panel</span></div>
   <div class="cta">Click to enter</div>
-  <div class="note">esc releases the mouse · rebuilt from 34 photos</div>
+  <div class="note">Q blocks · heavy attacks break guard · X dodges · B voice · Enter chat · esc releases the mouse</div>
+</div>
+<div id="toast"></div>
+<div id="mobile">
+  <div id="m-look"><span id="m-look-label">SWIPE TO LOOK</span></div>
+  <button id="m-lobby-btn" class="m-ctl">PLAYERS</button>
+  <div id="m-stick" class="m-ctl"><div id="m-knob"></div></div>
+  <div id="m-actions" class="m-ctl">
+    <div id="m-extra">
+      <button data-act="view">VIEW</button>
+      <button data-act="sit">SIT</button>
+      <button data-act="run">RUN</button>
+      <button data-act="talk">TALK</button>
+    </div>
+    <div id="m-grid">
+      <button data-act="light">LIGHT</button>
+      <button data-act="heavy">HEAVY</button>
+      <button data-act="block">BLOCK</button>
+      <button data-act="kick">KICK</button>
+      <button data-act="roll">ROLL</button>
+      <button data-act="jump">JUMP</button>
+    </div>
+  </div>
 </div>
 <div id="err"></div>`;
 window.addEventListener('error', e => { const el = $('#err'); el.style.display = 'block'; el.textContent += (e.message || e) + '\n'; });
@@ -21,18 +43,27 @@ window.addEventListener('error', e => { const el = $('#err'); el.style.display =
 if (typeof THREE === 'undefined') throw new Error('three.js failed to load');
 
 const QS = new URLSearchParams(location.search);
+const IS_MOBILE = QS.get('mobile') === '1'
+  || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Silk/i.test(navigator.userAgent)
+  || (navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches);
+document.body.classList.toggle('mobile', IS_MOBILE);
+if (IS_MOBILE) {
+  const cta = $('#overlay .cta'); if (cta) cta.textContent = 'Tap to enter';
+  const note = $('#overlay .note'); if (note) note.textContent = 'swipe right to look · use the on-screen controls';
+}
 const ROOM = { hw: 1.8, hd: 1.8, h: 2.6 };            // half-width (x), half-depth (z), height
+const WORLD_SCALE = 1.25;                               // arena enlargement while keeping the room design
 const EYE = 1.62;
 const rng = (seed => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296)(20261215);
 const rr = (a, b) => a + (b - a) * rng();
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, IS_MOBILE ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.04;
+renderer.toneMappingExposure = 1.06;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.insertBefore(renderer.domElement, document.body.firstChild);
@@ -43,7 +74,7 @@ scene.fog = new THREE.FogExp2(0x0b0a10, 0.028);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.03, 60);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
-camera.add(new THREE.PointLight(0xfff0e0, 0.12, 2.2, 2)); // subtle "you are here" fill
+camera.add(new THREE.PointLight(0xfff0e0, 0.18, 2.4, 2)); // subtle "you are here" fill
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();

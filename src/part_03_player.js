@@ -1,45 +1,128 @@
 /* ================= PLAYER / PHYSICS / SIT / UI / LOOP ================= */
-const player = { x: -0.58, z: 0.46, y: 0, vy: 0, onGround: true, yaw: -0.24, pitch: -0.04, vx: 0, vz: 0, bob: 0, radius: 0.22, speed: 1.55, sprint: 2.55 };
+const player = { x: -0.58 * WORLD_SCALE, z: 0.46 * WORLD_SCALE, y: 0, vy: 0, onGround: true, yaw: -0.24, pitch: -0.04, vx: 0, vz: 0, bob: 0, radius: 0.22, speed: 1.55, sprint: 2.55 };
 const START = { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch };
-const EYE_STAND = EYE, EYE_CROUCH = 1.02, GRAV = 14.5, JUMP_V = 4.45, STEP = 0.24, CEIL = 2.5;
+const EYE_STAND = EYE, EYE_CROUCH = 1.02, GRAV = 14.5, JUMP_V = 5.45, STEP = 0.24, CEIL = ROOM.h - 0.12;
 let eyeH = EYE, crouchAmt = 0, yVis = 0, landSquash = 0, camShake = 0;
+let motionBlur = 0, prevYaw = player.yaw, prevPitch = player.pitch;
 const keys = Object.create(null);
+const TOUCH = { joyActive: false, joyId: null, joyX: 0, joyY: 0, lookId: null, lookX: 0, lookY: 0, run: false };
 let playing = false, redOn = true, lampOn = true, showMap = true, hintTimer = 0, bobAmp = 0;
+let thirdPerson = false, selfBodyReady = false;
+const MOVE = { blocking: false, rollT: 0, rollCd: 0, invuln: 0, guardBreak: 0, rollDirX: 0, rollDirZ: 0 };
 let renderFn = null;   // part_04 swaps this for the post-processing composer
 let skipRender = false; // test hook: simulate without drawing
 const frameHooks = [];   // part_05 (character body + multiplayer) pushes per-frame callbacks here
 
 /* --- sitting --- */
-const CHAIR = { x: 0.10, z: 0.80, ry: 0.12, seatY: 0.56 };
-const SIT = { x: CHAIR.x - Math.sin(CHAIR.ry) * 0.05, z: CHAIR.z - Math.cos(CHAIR.ry) * 0.05, eye: CHAIR.seatY + 0.78, yaw: Math.PI + CHAIR.ry };
-const STAND_SPOT = { x: CHAIR.x - 0.60, z: CHAIR.z + 0.02 };
+const CHAIR = { x: 0.10 * WORLD_SCALE, z: 0.80 * WORLD_SCALE, ry: 0.12, seatY: 0.56 * WORLD_SCALE };
+const SIT = { x: CHAIR.x - Math.sin(CHAIR.ry) * 0.05 * WORLD_SCALE, z: CHAIR.z - Math.cos(CHAIR.ry) * 0.05 * WORLD_SCALE, eye: CHAIR.seatY + 0.78, yaw: Math.PI + CHAIR.ry };
+const STAND_SPOT = { x: CHAIR.x - 0.60 * WORLD_SCALE, z: CHAIR.z + 0.02 * WORLD_SCALE };
 let seated = false, sitBlend = 0, promptText = '';
 
-function applyPose() {
-  let px = player.x, py = player.y + eyeH + Math.sin(player.bob) * 0.013 * bobAmp * (1 - 0.6 * crouchAmt) - landSquash * 0.05, pz = player.z;
-  let e = 0;
-  if (sitBlend > 0.001) {
-    e = sitBlend * sitBlend * (3 - 2 * sitBlend);
-    px += (SIT.x - px) * e; pz += (SIT.z - pz) * e;
-    py += ((SIT.eye - 0.03 * landSquash) - py) * e;
+function cameraBlockedAt(x, y, z) {
+  const m = 0.12;
+  if (x < -ROOM.hw + m || x > ROOM.hw - m || z < -ROOM.hd + m || z > ROOM.hd - m) return true;
+  if (y < 0.18 || y > ROOM.h - 0.12) return true;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (x > c.x1 - 0.06 && x < c.x2 + 0.06 && z > c.z1 - 0.06 && z < c.z2 + 0.06 && y < c.top + 0.08) return true;
   }
-  // death camera: drop to the floor and roll sideways
-  if (FIGHT && FIGHT.dead) {
-    const dk = Math.min(1, (totalT - FIGHT.deadAt) / 0.5); const q = dk * dk * (3 - 2 * dk);
-    py = py + (0.34 - py) * q; e = Math.max(e, 0);
-    camera.position.set(px, py, pz);
-    camera.rotation.set(player.pitch * (1 - q), player.yaw, 1.15 * q);
+  return false;
+}
+const tpFwd = new THREE.Vector3(), tpRight = new THREE.Vector3(), tpTarget = new THREE.Vector3(), tpWant = new THREE.Vector3(), tpSample = new THREE.Vector3(), tpDir = new THREE.Vector3();
+const tpRay = new THREE.Raycaster();
+const TP_SIDES = [0.30, 0.0, 0.65, -0.35, -0.85, 1.0, -1.25];
+let tpSidePref = 0.30;
+function tpObstacleDistance(target, want) {
+  tpDir.copy(want).sub(target);
+  const total = tpDir.length();
+  if (total < 0.01 || typeof worldRoot === 'undefined') return total;
+  tpDir.divideScalar(total);
+  tpRay.set(target, tpDir); tpRay.near = 0.12; tpRay.far = total;
+  const hits = tpRay.intersectObjects(worldRoot.children, true);
+  for (const hit of hits) {
+    const o = hit.object;
+    if (!o.isMesh) continue;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    let solid = false;
+    for (const m of mats) {
+      const op = m && m.opacity !== undefined ? m.opacity : 1;
+      if (m && (!m.transparent || op >= 0.8)) { solid = true; break; }
+    }
+    if (!solid) continue;
+    return Math.max(0.30, hit.distance - 0.16);
+  }
+  return total;
+}
+function applyPose() {
+  const rollK = MOVE.rollT > 0 ? Math.sin((1 - MOVE.rollT / 0.42) * Math.PI) : 0;
+  let e = 0;
+  if (thirdPerson) {
+    const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
+    tpFwd.set(-Math.sin(player.yaw) * cp, sp, -Math.cos(player.yaw) * cp);
+    tpRight.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+    const deadK = FIGHT && FIGHT.dead ? Math.min(1, FIGHT.deathK || 0) : 0;
+    tpTarget.set(player.x, yVis + 1.36 - crouchAmt * 0.42 - sitBlend * 0.58 - deadK * 0.92, player.z);
+    tpWant.copy(tpTarget).addScaledVector(tpFwd, -2.85).addScaledVector(tpRight, tpSidePref);
+    tpWant.y += 0.92;
+    let camDist = tpObstacleDistance(tpTarget, tpWant);
+    if (camDist < 1.8) {
+      let bestDist = camDist, bestSide = tpSidePref;
+      for (const side of TP_SIDES) {
+        if (Math.abs(side - tpSidePref) < 0.01) continue;
+        tpWant.copy(tpTarget).addScaledVector(tpFwd, -2.85).addScaledVector(tpRight, side);
+        tpWant.y += 0.92;
+        const d = tpObstacleDistance(tpTarget, tpWant);
+        if (d > bestDist) { bestDist = d; bestSide = side; }
+        if (d >= 1.8) break;
+      }
+      camDist = bestDist; tpSidePref = bestSide;
+      tpWant.copy(tpTarget).addScaledVector(tpFwd, -2.85).addScaledVector(tpRight, bestSide);
+      tpWant.y += 0.92;
+    }
+    tpDir.copy(tpWant).sub(tpTarget).normalize();
+    camera.position.copy(tpTarget).addScaledVector(tpDir, camDist);
+    camera.position.x = clamp(camera.position.x, -ROOM.hw + 0.14, ROOM.hw - 0.14);
+    camera.position.y = clamp(camera.position.y, 0.28, ROOM.h - 0.28);
+    camera.position.z = clamp(camera.position.z, -ROOM.hd + 0.14, ROOM.hd - 0.14);
+    tpSample.copy(tpTarget).addScaledVector(tpFwd, 0.62).addScaledVector(tpRight, 0.10);
+    camera.lookAt(tpSample);
+    camera.rotateZ(rollK * 0.42);
+    if (selfBodyReady) selfBody.visible = camDist > 0.58;
   } else {
-    camera.position.set(px, py, pz);
-    camera.rotation.set(player.pitch, player.yaw, 0);
+    let px = player.x, pz = player.z;
+    let py = player.y + eyeH + Math.sin(player.bob) * 0.013 * bobAmp * (1 - 0.6 * crouchAmt) - landSquash * 0.05 - rollK * 0.42;
+    if (sitBlend > 0.001) {
+      e = sitBlend * sitBlend * (3 - 2 * sitBlend);
+      px += (SIT.x - px) * e; pz += (SIT.z - pz) * e;
+      py += ((SIT.eye - 0.03 * landSquash) - py) * e;
+    }
+    // death camera: drop to the floor and roll sideways
+    if (FIGHT && FIGHT.dead) {
+      const dk = Math.min(1, (totalT - FIGHT.deadAt) / 0.5); const q = dk * dk * (3 - 2 * dk);
+      py = py + (0.34 - py) * q; e = Math.max(e, 0);
+      camera.position.set(px, py, pz);
+      camera.rotation.set(player.pitch * (1 - q), player.yaw, 1.15 * q);
+    } else {
+      camera.position.set(px, py, pz);
+      camera.rotation.set(player.pitch, player.yaw, rollK * 0.68);
+    }
   }
   if (camShake > 0.001) {
     camera.position.x += (Math.random() - 0.5) * camShake * 0.05;
     camera.position.y += (Math.random() - 0.5) * camShake * 0.045;
-    camera.rotation.z += (Math.random() - 0.5) * camShake * 0.05;
+    camera.rotateZ((Math.random() - 0.5) * camShake * 0.05);
   }
-  const fov = 72 - 4 * e;
+  const fov = (thirdPerson ? 68 : 72 - 4 * e) + rollK * 5;
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+}
+function setThirdPerson(v) {
+  thirdPerson = !!v;
+  document.body.classList.toggle('thirdperson', thirdPerson);
+  if (selfBodyReady) {
+    if (selfBody.userData.setHeadVisible) selfBody.userData.setHeadVisible(thirdPerson);
+    selfBody.visible = true;
+  }
 }
 
 /* --- collision: circle vs AABB; colliders taller than feet+STEP block, low ones are hoppable --- */
@@ -67,12 +150,13 @@ function supportAt(x, z) {
 }
 function doJump() {
   if (seated) { standUp(); return; }
-  if (!player.onGround) return;
+  if (!player.onGround || MOVE.rollT > 0 || MOVE.blocking) return;
   player.vy = JUMP_V; player.onGround = false;
 }
 function resetPlayer() {
   player.x = START.x; player.z = START.z; player.yaw = START.yaw; player.pitch = START.pitch; player.vx = player.vz = 0;
   player.y = 0; player.vy = 0; player.onGround = true; yVis = 0; seated = false; sitBlend = 0;
+  MOVE.blocking = false; MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.invuln = 0; MOVE.guardBreak = 0;
 }
 function sitDown() {
   if (seated) return;
@@ -93,7 +177,7 @@ function setPlaying(v) {
   if (v) { hintTimer = 0; document.body.classList.remove('hintfade'); }
 }
 function requestPlay() {
-  if (QS.get('nolock') === '1') { setPlaying(true); return; }
+  if (IS_MOBILE || QS.get('nolock') === '1') { setPlaying(true); return; }
   const p = renderer.domElement.requestPointerLock && renderer.domElement.requestPointerLock();
   if (p && p.catch) p.catch(() => setPlaying(true));
   setTimeout(() => { if (!document.pointerLockElement && !playing) setPlaying(true); }, 450);
@@ -104,34 +188,139 @@ document.addEventListener('pointerlockchange', () => {
   if (locked) setPlaying(true);
   else if (QS.get('nolock') !== '1') { setPlaying(false); $('#overlay').querySelector('.cta').textContent = 'Click to resume'; }
 });
+const pitchLo = () => thirdPerson ? -0.95 : (seated ? -0.95 : -1.25);
+const pitchHi = () => thirdPerson ? 0.78 : (seated ? 0.85 : 1.25);
 document.addEventListener('mousemove', e => {
   if (document.pointerLockElement === renderer.domElement) {
-    player.yaw -= e.movementX * 0.0021; player.pitch = clamp(player.pitch - e.movementY * 0.0021, seated ? -0.95 : -1.25, seated ? 0.85 : 1.25);
+    player.yaw -= e.movementX * 0.0021; player.pitch = clamp(player.pitch - e.movementY * 0.0021, pitchLo(), pitchHi());
   } else if (drag.on) {
-    player.yaw -= (e.clientX - drag.x) * 0.004; player.pitch = clamp(player.pitch - (e.clientY - drag.y) * 0.004, -1.25, 1.25);
+    player.yaw -= (e.clientX - drag.x) * 0.004; player.pitch = clamp(player.pitch - (e.clientY - drag.y) * 0.004, pitchLo(), pitchHi());
     drag.x = e.clientX; drag.y = e.clientY;
   }
 });
 const drag = { on: false, x: 0, y: 0 };
-renderer.domElement.addEventListener('mousedown', e => { drag.on = true; drag.x = e.clientX; drag.y = e.clientY; if (e.button === 0 && playing && typeof triggerAttack === 'function') triggerAttack(); });
+renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+renderer.domElement.addEventListener('mousedown', e => {
+  drag.on = true; drag.x = e.clientX; drag.y = e.clientY;
+  if (IS_MOBILE || !playing || typeof triggerAttack !== 'function') return;
+  if (e.button === 0) triggerAttack('light');
+  else if (e.button === 2) triggerAttack('heavy');
+});
 addEventListener('mouseup', () => drag.on = false);
-renderer.domElement.addEventListener('touchstart', e => { const t = e.touches[0]; drag.on = true; drag.x = t.clientX; drag.y = t.clientY; }, { passive: true });
-renderer.domElement.addEventListener('touchmove', e => { const t = e.touches[0]; player.yaw -= (t.clientX - drag.x) * 0.006; player.pitch = clamp(player.pitch - (t.clientY - drag.y) * 0.006, -1.25, 1.25); drag.x = t.clientX; drag.y = t.clientY; }, { passive: true });
-renderer.domElement.addEventListener('touchend', () => drag.on = false);
+// desktop touch-screen fallback: drag the canvas itself to look around
+renderer.domElement.addEventListener('touchstart', e => {
+  if (IS_MOBILE) return;
+  const t = e.touches[0]; drag.on = true; drag.x = t.clientX; drag.y = t.clientY; e.preventDefault();
+}, { passive: false });
+renderer.domElement.addEventListener('touchmove', e => {
+  if (IS_MOBILE) return;
+  const t = e.touches[0]; player.yaw -= (t.clientX - drag.x) * 0.006; player.pitch = clamp(player.pitch - (t.clientY - drag.y) * 0.006, pitchLo(), pitchHi()); drag.x = t.clientX; drag.y = t.clientY; e.preventDefault();
+}, { passive: false });
+renderer.domElement.addEventListener('touchend', () => { if (!IS_MOBILE) drag.on = false; });
+
+/* ---------- mobile on-screen controls ---------- */
+if (IS_MOBILE) {
+  const stick = $('#m-stick'), knob = $('#m-knob'), lookPad = $('#m-look'), lobbyBtn = $('#m-lobby-btn');
+  const setJoyKnob = (dx, dy) => { knob.style.transform = `translate(${dx}px,${dy}px)`; };
+  const updateJoy = (e) => {
+    const rect = stick.getBoundingClientRect(), cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+    const R = rect.width * 0.27;
+    let dx = e.clientX - cx, dy = e.clientY - cy;
+    const L = Math.hypot(dx, dy);
+    if (L > R) { dx *= R / L; dy *= R / L; }
+    TOUCH.joyX = dx / R; TOUCH.joyY = -dy / R;
+    setJoyKnob(dx, dy);
+  };
+  stick.addEventListener('pointerdown', e => {
+    if (!playing) return;
+    e.preventDefault(); e.stopPropagation();
+    TOUCH.joyId = e.pointerId; TOUCH.joyActive = true;
+    try { stick.setPointerCapture(e.pointerId); } catch (err) { }
+    updateJoy(e);
+  });
+  stick.addEventListener('pointermove', e => {
+    if (TOUCH.joyId !== e.pointerId || !TOUCH.joyActive) return;
+    e.preventDefault(); updateJoy(e);
+  });
+  const endJoy = e => {
+    if (TOUCH.joyId !== e.pointerId) return;
+    TOUCH.joyId = null; TOUCH.joyActive = false; TOUCH.joyX = 0; TOUCH.joyY = 0; setJoyKnob(0, 0);
+  };
+  stick.addEventListener('pointerup', endJoy); stick.addEventListener('pointercancel', endJoy); stick.addEventListener('lostpointercapture', endJoy);
+
+  const pMin = () => pitchLo(), pMax = () => pitchHi();
+  lookPad.addEventListener('pointerdown', e => {
+    if (!playing || TOUCH.lookId !== null) return;
+    e.preventDefault(); e.stopPropagation();
+    TOUCH.lookId = e.pointerId; TOUCH.lookX = e.clientX; TOUCH.lookY = e.clientY;
+    lookPad.classList.add('used');
+    try { lookPad.setPointerCapture(e.pointerId); } catch (err) { }
+  });
+  lookPad.addEventListener('pointermove', e => {
+    if (TOUCH.lookId !== e.pointerId) return;
+    e.preventDefault();
+    player.yaw -= (e.clientX - TOUCH.lookX) * 0.0058;
+    player.pitch = clamp(player.pitch - (e.clientY - TOUCH.lookY) * 0.0058, pMin(), pMax());
+    TOUCH.lookX = e.clientX; TOUCH.lookY = e.clientY;
+  });
+  const endLook = e => { if (TOUCH.lookId !== e.pointerId) return; TOUCH.lookId = null; };
+  lookPad.addEventListener('pointerup', endLook); lookPad.addEventListener('pointercancel', endLook); lookPad.addEventListener('lostpointercapture', endLook);
+
+  document.querySelectorAll('#m-actions button').forEach(btn => {
+    const act = btn.dataset.act;
+    const release = () => {
+      btn.classList.remove('active');
+      if (act === 'block') keys.KeyQ = false;
+      if (act === 'run') TOUCH.run = false;
+      if (act === 'talk') voiceTalk(false);
+    };
+    btn.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation();
+      if (!playing) return;
+      btn.classList.add('active');
+      try { btn.setPointerCapture(e.pointerId); } catch (err) { }
+      if (act === 'light') triggerAttack('light');
+      else if (act === 'heavy') triggerAttack('heavy');
+      else if (act === 'kick') triggerAttack('kick');
+      else if (act === 'roll') startRoll();
+      else if (act === 'jump') doJump();
+      else if (act === 'view') setThirdPerson(!thirdPerson);
+      else if (act === 'sit') { if (seated) standUp(); else if (canSit()) sitDown(); }
+      else if (act === 'block') keys.KeyQ = true;
+      else if (act === 'run') TOUCH.run = true;
+      else if (act === 'talk') voiceTalk(true);
+    });
+    btn.addEventListener('pointerup', release); btn.addEventListener('pointercancel', release); btn.addEventListener('lostpointercapture', release);
+  });
+  lobbyBtn.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    if (!playing) return;
+    document.body.classList.toggle('lobby');
+  });
+}
 
 addEventListener('keydown', e => {
+  if (e.code === 'Enter' && playing && !IS_MOBILE) {
+    if (document.pointerLockElement) document.exitPointerLock();
+    setTimeout(() => { if (typeof openChatPanel === 'function') openChatPanel(); }, 60);
+    e.preventDefault(); return;
+  }
+  if (e.code === 'KeyB') { if (playing && !e.repeat) voiceTalk(true); return; }
   if (e.code === 'KeyF') toggleRed();
   if (e.code === 'KeyL') toggleLamp();
   if (e.code === 'KeyM') { showMap = !showMap; document.body.classList.toggle('nomap', !showMap); }
   if (e.code === 'KeyR') resetPlayer();
+  if (e.code === 'KeyT' && !e.repeat) setThirdPerson(!thirdPerson);
   if (e.code === 'KeyP' && document.pointerLockElement) document.exitPointerLock();
   if (e.code === 'KeyE' && playing) { if (seated) standUp(); else if (canSit()) sitDown(); }
   if (e.code === 'Space' && playing) { doJump(); e.preventDefault(); }
+  if (e.code === 'KeyV' && playing && !e.repeat && typeof triggerAttack === 'function') triggerAttack('kick');
+  if (e.code === 'KeyX' && playing && !e.repeat) startRoll();
   if (seated && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) { standUp(); e.preventDefault(); return; }
   keys[e.code] = true;
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
 });
-addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyB') voiceTalk(false); });
 
 function toggleRed() { redOn = !redOn; setRed(redOn); }
 function toggleLamp() { lampOn = !lampOn; setLamp(lampOn); }
@@ -143,13 +332,14 @@ window.__red = setRed; window.__lamp = setLamp;
 /* ---------- minimap ---------- */
 const mm = $('#minimap'), mctx = mm.getContext('2d');
 function drawMinimap() {
-  const S = 340, pad = 22, sc = (S - pad * 2) / 3.6;
-  const X = x => pad + (x + 1.8) * sc, Z = z => pad + (z + 1.8) * sc;
+  const S = 340, pad = 18, ext = Math.max(ROOM.hw, ROOM.hd), sc = (S - pad * 2) / (ext * 2);
+  const X = x => pad + (x + ext) * sc, Z = z => pad + (z + ext) * sc;
+  const K = WORLD_SCALE;
   mctx.clearRect(0, 0, S, S);
-  mctx.fillStyle = 'rgba(255,255,255,.045)'; mctx.beginPath(); mctx.roundRect(X(-1.8), Z(-1.8), 3.6 * sc, 3.6 * sc, 12); mctx.fill();
+  mctx.fillStyle = 'rgba(255,255,255,.045)'; mctx.beginPath(); mctx.roundRect(X(-ROOM.hw), Z(-ROOM.hd), ROOM.hw * 2 * sc, ROOM.hd * 2 * sc, 12); mctx.fill();
   mctx.strokeStyle = 'rgba(255,255,255,.35)'; mctx.lineWidth = 3; mctx.stroke();
-  mctx.strokeStyle = '#8fd0ff'; mctx.lineWidth = 7; mctx.beginPath(); mctx.moveTo(X(-1.06), Z(-1.8)); mctx.lineTo(X(0.36), Z(-1.8)); mctx.stroke();
-  mctx.strokeStyle = '#ffd9a0'; mctx.lineWidth = 6; mctx.beginPath(); mctx.moveTo(X(-1.23), Z(1.8)); mctx.lineTo(X(-0.24), Z(1.8)); mctx.moveTo(X(0.785), Z(1.8)); mctx.lineTo(X(1.705), Z(1.8)); mctx.stroke();
+  mctx.strokeStyle = '#8fd0ff'; mctx.lineWidth = 7; mctx.beginPath(); mctx.moveTo(X(-1.06 * K), Z(-ROOM.hd)); mctx.lineTo(X(0.36 * K), Z(-ROOM.hd)); mctx.stroke();
+  mctx.strokeStyle = '#ffd9a0'; mctx.lineWidth = 6; mctx.beginPath(); mctx.moveTo(X(-1.23 * K), Z(ROOM.hd)); mctx.lineTo(X(-0.24 * K), Z(ROOM.hd)); mctx.moveTo(X(0.785 * K), Z(ROOM.hd)); mctx.lineTo(X(1.705 * K), Z(ROOM.hd)); mctx.stroke();
   const cols = ['#7e6a58', '#6a6f7e', '#585d68', '#8c7f6a', '#5e6a5a', '#6e5a48'];
   colliders.forEach((c, i) => {
     mctx.fillStyle = cols[i % cols.length]; mctx.globalAlpha = 0.8;
@@ -161,9 +351,9 @@ function drawMinimap() {
   mctx.fillStyle = '#ff5a40'; mctx.beginPath(); mctx.moveTo(0, -14); mctx.lineTo(10, 11); mctx.lineTo(0, 5); mctx.lineTo(-10, 11); mctx.closePath(); mctx.fill();
   mctx.fillStyle = 'rgba(255,90,64,.25)'; mctx.beginPath(); mctx.moveTo(0, 0); mctx.arc(0, 0, 46, -Math.PI / 2 - 0.6, -Math.PI / 2 + 0.6); mctx.closePath(); mctx.fill();
   mctx.restore();
-  mctx.fillStyle = 'rgba(255,255,255,.5)'; mctx.font = '600 15px "Segoe UI",Arial'; mctx.textAlign = 'center';
-  mctx.fillText('WINDOW', X(-0.35), Z(-1.8) - 8);
-  mctx.fillText('DESK', X(0.15), Z(1.48) + 5); mctx.fillText('BED', X(1.07), Z(-0.72) + 5); mctx.fillText('GYM', X(-1.3), Z(-0.45) + 5);
+  mctx.fillStyle = 'rgba(255,255,255,.5)'; mctx.font = '600 14px "Segoe UI",Arial'; mctx.textAlign = 'center';
+  mctx.fillText('WINDOW', X(-0.35 * K), Z(-ROOM.hd) - 6);
+  mctx.fillText('DESK', X(0.15 * K), Z(1.48 * K) + 5); mctx.fillText('BED', X(1.07 * K), Z(-0.72 * K) + 5); mctx.fillText('GYM', X(-1.3 * K), Z(-0.45 * K) + 5);
 }
 
 /* ---------- loop ---------- */
@@ -171,22 +361,39 @@ let last = performance.now(), fpsAcc = 0, fpsN = 0, fpsT = 0, totalT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   let dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now; totalT += dt;
+  const turnRate = (Math.abs(player.yaw - prevYaw) + Math.abs(player.pitch - prevPitch)) / Math.max(dt, 0.001);
+  prevYaw = player.yaw; prevPitch = player.pitch;
+  const targetBlur = clamp(turnRate * 0.075 + Math.hypot(player.vx, player.vz) * 0.16 + (MOVE.rollT > 0 ? 0.22 : 0), 0, 1);
+  motionBlur += (targetBlur - motionBlur) * (1 - Math.exp(-dt * 7));
 
   // --- input & horizontal movement ---
   let mf = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
   let ms = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-  if (seated) { mf = 0; ms = 0; }
-  if (FIGHT && FIGHT.dead) { mf = 0; ms = 0; }
+  let joyMag = 1;
+  if (TOUCH.joyActive) {
+    const jl = Math.hypot(TOUCH.joyX, TOUCH.joyY);
+    if (jl > 0.12) { mf = TOUCH.joyY; ms = TOUCH.joyX; joyMag = Math.min(1, jl); }
+    else { mf = 0; ms = 0; joyMag = 0; }
+  }
+  if (seated) { mf = 0; ms = 0; joyMag = 0; }
+  if (FIGHT && FIGHT.dead) { mf = 0; ms = 0; joyMag = 0; }
   camShake *= Math.exp(-dt * 8);
+  MOVE.rollCd = Math.max(0, MOVE.rollCd - dt);
+  MOVE.invuln = Math.max(0, MOVE.invuln - dt);
+  MOVE.guardBreak = Math.max(0, MOVE.guardBreak - dt);
+  if (MOVE.rollT > 0) MOVE.rollT = Math.max(0, MOVE.rollT - dt);
+  MOVE.blocking = playing && !!keys.KeyQ && !(FIGHT && FIGHT.dead) && MOVE.rollT <= 0 && MOVE.guardBreak <= 0 && !seated;
   const crouching = playing && (keys.KeyC || keys.ControlLeft || keys.ControlRight);
   crouchAmt += ((crouching ? 1 : 0) - crouchAmt) * (1 - Math.exp(-dt * 14));
   eyeH = EYE_STAND + (EYE_CROUCH - EYE_STAND) * crouchAmt;
 
-  const sp = ((keys.ShiftLeft || keys.ShiftRight) ? player.sprint : player.speed) * (1 - 0.55 * crouchAmt) * (player.onGround ? 1 : 0.94);
+  const blocking = MOVE.blocking;
+  const sp = ((keys.ShiftLeft || keys.ShiftRight || TOUCH.run) ? player.sprint : player.speed) * (1 - 0.55 * crouchAmt) * (player.onGround ? 1 : 0.94) * (blocking ? 0.55 : 1) * joyMag;
   const len = Math.hypot(mf, ms) || 1;
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
-  const tvx = (fx * mf + rx * ms) / len * sp * (playing ? 1 : 0), tvz = (fz * mf + rz * ms) / len * sp * (playing ? 1 : 0);
-  const k = 1 - Math.exp(-dt * 11);
+  let tvx = (fx * mf + rx * ms) / len * sp * (playing ? 1 : 0), tvz = (fz * mf + rz * ms) / len * sp * (playing ? 1 : 0);
+  if (MOVE.rollT > 0) { tvx = MOVE.rollDirX * 5.6; tvz = MOVE.rollDirZ * 5.6; }
+  const k = 1 - Math.exp(-dt * (MOVE.rollT > 0 ? 28 : 11));
   player.vx += (tvx - player.vx) * k; player.vz += (tvz - player.vz) * k;
   const steps = Math.max(1, Math.ceil(Math.hypot(player.vx, player.vz) * dt / 0.05));
   for (let s = 0; s < steps; s++) {
@@ -234,6 +441,7 @@ function frame(now) {
   if (fanBlades) fanBlades.rotation.z -= dt * 9;
   if (redOn) { const fl = 0.94 + 0.06 * Math.sin(totalT * 7.3) * Math.sin(totalT * 1.7); redLights.forEach((l, i) => l.intensity = (0.95 + 0.07 * Math.sin(totalT * 2 + i)) * fl); }
   if (lampOn) lampLight.intensity = 0.30 + 0.01 * Math.sin(totalT * 31);
+  if (typeof updateAtmosphere === 'function') updateAtmosphere(dt, totalT);
 
   if (playing) { hintTimer += dt; if (hintTimer > 8) document.body.classList.add('hintfade'); }
   drawMinimap();
@@ -248,9 +456,9 @@ function frame(now) {
 /* ---------- debug / test API ---------- */
 window.__room = {
   setPose(x, z, yaw, pitch) { player.x = x; player.z = z; player.yaw = yaw; player.pitch = pitch; player.vx = player.vz = 0; player.y = 0; player.vy = 0; player.onGround = true; yVis = 0; seated = false; sitBlend = 0; applyPose(); },
-  getPose() { return { x: +player.x.toFixed(3), z: +player.z.toFixed(3), y: +player.y.toFixed(3), eye: +eyeH.toFixed(3), ground: player.onGround, seated, yaw: +player.yaw.toFixed(3), pitch: +player.pitch.toFixed(3) }; },
+  getPose() { return { x: +player.x.toFixed(3), z: +player.z.toFixed(3), y: +player.y.toFixed(3), eye: +eyeH.toFixed(3), ground: player.onGround, seated, yaw: +player.yaw.toFixed(3), pitch: +player.pitch.toFixed(3), thirdPerson }; },
   setRed, setLamp, scene, camera, renderer, colliders, player, resetPlayer, sit: sitDown, stand: standUp,
-  jump: doJump, supportAt, hits, frame, frameHooks,
+  jump: doJump, roll: startRoll, supportAt, hits, frame, frameHooks, keys, TOUCH, MOVE, isMobile: IS_MOBILE, thirdPerson: () => thirdPerson, toggleThird: () => setThirdPerson(!thirdPerson),
   pump(seconds, dt = 1 / 60) { const prev = skipRender; skipRender = true; let t = last; const n = Math.round(seconds / dt); for (let i = 0; i < n; i++) { t += dt * 1000; frame(t); } skipRender = prev; },
   setSkip(v) { skipRender = !!v; }
 };

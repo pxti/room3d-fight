@@ -1,5 +1,5 @@
 /* ================= POST-PROCESSING (bloom + grade + grain + CA + vignette) + IBL ================= */
-let composer = null, bloomPass = null, finalPass = null;
+let composer = null, bloomPass = null, motionBlurPass = null, finalPass = null;
 const POST = { on: QS.get('nopost') !== '1' && typeof THREE.EffectComposer === 'function' };
 
 /* --- image-based lighting: capture the finished room into a cube map once, PMREM it for PBR reflections --- */
@@ -18,7 +18,7 @@ try {
   scene.traverse(o => {
     if (!o.isMesh) return;
     const ms = Array.isArray(o.material) ? o.material : [o.material];
-    ms.forEach(m => { if (m && m.isMeshStandardMaterial) { m.envMapIntensity = m.metalness > 0.5 ? 1.25 : 0.5; m.needsUpdate = true; } });
+    ms.forEach(m => { if (m && m.isMeshStandardMaterial) { m.envMapIntensity = m.metalness > 0.5 ? 1.35 : 0.62; m.needsUpdate = true; } });
   });
   pmrem.dispose();
 } catch (err) { console.warn('IBL setup failed', err); }
@@ -27,7 +27,7 @@ try {
 const FinalGradeShader = {
   uniforms: {
     tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) },
-    uGrain: { value: 0.02 }, uVig: { value: 0.3 }, uCA: { value: 0.0012 }, uSat: { value: 1.07 }, uCon: { value: 1.035 }
+    uGrain: { value: 0.016 }, uVig: { value: 0.27 }, uCA: { value: 0.0011 }, uSat: { value: 1.08 }, uCon: { value: 1.04 }
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
@@ -44,6 +44,9 @@ const FinalGradeShader = {
       col.b = texture2D(tDiffuse, uv - d * ca).b;
       col = lin2srgb(max(col, 0.0));
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      // gentle teal shadows / warm highlights before the final contrast curve
+      col = mix(col, col * vec3(0.93, 0.99, 1.08), (1.0 - smoothstep(0.0, 0.42, l)) * 0.10);
+      col = mix(col, col * vec3(1.055, 1.0, 0.94), smoothstep(0.58, 1.0, l) * 0.07);
       col = mix(vec3(l), col, uSat);
       col = (col - 0.5) * uCon + 0.5;
       col = mix(col, col * col * (3.0 - 2.0 * col), 0.18);
@@ -52,6 +55,7 @@ const FinalGradeShader = {
       col *= mix(1.0 - uVig, 1.0, v);
       float g = hash(uv * uRes + fract(uTime * 7.3) * 91.7) - 0.5;
       col += g * uGrain * (0.4 + 0.6 * (1.0 - l));
+      col += (hash(uv * uRes + 17.3) - 0.5) / 255.0;
       gl_FragColor = vec4(max(col, 0.0), 1.0);
     }`
 };
@@ -60,13 +64,17 @@ if (POST.on) {
   const dbs = renderer.getDrawingBufferSize(new THREE.Vector2());
   const rt = new THREE.WebGLRenderTarget(dbs.x, dbs.y, {
     type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
-    samples: renderer.capabilities.isWebGL2 ? 4 : 0
+    samples: renderer.capabilities.isWebGL2 ? (IS_MOBILE ? 2 : 4) : 0
   });
   composer = new THREE.EffectComposer(renderer, rt);
   composer.setPixelRatio(1); composer.setSize(dbs.x, dbs.y);
   composer.addPass(new THREE.RenderPass(scene, camera));
-  bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(dbs.x, dbs.y), 0.42, 0.52, 0.82);
+  bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(dbs.x, dbs.y), 0.52, 0.58, 0.79);
   composer.addPass(bloomPass);
+  if (THREE.MotionBlurPass) {
+    motionBlurPass = new THREE.MotionBlurPass(dbs.x, dbs.y, 0.30);
+    composer.addPass(motionBlurPass);
+  }
   finalPass = new THREE.ShaderPass(FinalGradeShader);
   finalPass.uniforms.uRes.value.set(dbs.x, dbs.y);
   finalPass.renderToScreen = true;
@@ -76,10 +84,12 @@ if (POST.on) {
 renderFn = () => {
   if (POST.on && composer) {
     finalPass.uniforms.uTime.value = totalT;
+    if (motionBlurPass) motionBlurPass.damp = 0.26 + clamp(motionBlur, 0, 1) * 0.48;
     composer.render();
   } else renderer.render(scene, camera);
 };
-globalThis.__post = { get on() { return POST.on; }, get composer() { return composer; }, get bloom() { return bloomPass; }, get final() { return finalPass; } };
+globalThis.__post = { get on() { return POST.on; }, get composer() { return composer; }, get bloom() { return bloomPass; }, get motionBlur() { return motionBlurPass; }, get blurDamp() { return motionBlurPass ? motionBlurPass.damp : 0; }, get final() { return finalPass; } };
+function resetMotionHistory() { if (motionBlurPass) motionBlurPass._first = true; }
 addEventListener('resize', () => {
   if (!(POST.on && composer)) return;
   const s = renderer.getDrawingBufferSize(new THREE.Vector2());

@@ -543,3 +543,52 @@ framedPoster('nwts', 1.335, 1.77, 0.51, 0.73, 0.57, 0.795);
   blob(1.55, 1.0, 0.15, 1.50, 0.48);       // desk
   blob(1.08, 1.08, 0.12, 0.82, 0.62);      // chair
 })();
+
+/* ================= ARENA SCALE ================= */
+// Enlarge the whole diorama around the origin. Players, camera and weapons stay at their
+// original size, so the same layout now gives noticeably more fighting room.
+const worldRoot = new THREE.Group();
+[...scene.children].filter(o => o !== camera).forEach(o => worldRoot.add(o));
+scene.add(worldRoot);
+worldRoot.scale.setScalar(WORLD_SCALE);
+ROOM.hw *= WORLD_SCALE; ROOM.hd *= WORLD_SCALE; ROOM.h *= WORLD_SCALE;
+colliders.forEach(c => { c.x1 *= WORLD_SCALE; c.x2 *= WORLD_SCALE; c.z1 *= WORLD_SCALE; c.z2 *= WORLD_SCALE; c.top *= WORLD_SCALE; });
+if (scene.fog) scene.fog.density /= WORLD_SCALE;
+worldRoot.traverse(o => {
+  if (o.isPointLight || o.isSpotLight) o.distance *= WORLD_SCALE;
+  if (o.isDirectionalLight) {
+    const sc = o.shadow.camera;
+    sc.left *= WORLD_SCALE; sc.right *= WORLD_SCALE; sc.top *= WORLD_SCALE; sc.bottom *= WORLD_SCALE;
+    sc.far *= WORLD_SCALE; sc.updateProjectionMatrix();
+  }
+});
+
+/* ---------- floating dust in the window light (cheap atmosphere) ---------- */
+const dustTex = canvasTex(64, 64, (g, w, h) => {
+  const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+  gr.addColorStop(0, 'rgba(255,247,225,1)'); gr.addColorStop(0.35, 'rgba(255,240,210,.45)'); gr.addColorStop(1, 'rgba(255,240,210,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+});
+const dustN = 80, dustPos = new Float32Array(dustN * 3), dustHome = new Float32Array(dustN * 3);
+for (let i = 0; i < dustN; i++) {
+  const x = rr(-1.35, 0.95) * WORLD_SCALE, y = rr(0.45, 2.10) * WORLD_SCALE, z = rr(-2.20, -0.78) * WORLD_SCALE;
+  dustHome[i * 3] = dustPos[i * 3] = x;
+  dustHome[i * 3 + 1] = dustPos[i * 3 + 1] = y;
+  dustHome[i * 3 + 2] = dustPos[i * 3 + 2] = z;
+}
+const dustGeo = new THREE.BufferGeometry();
+dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+const dustPts = new THREE.Points(dustGeo, new THREE.PointsMaterial({
+  size: 0.017 * WORLD_SCALE, map: dustTex, transparent: true, opacity: 0.24, depthWrite: false,
+  blending: THREE.AdditiveBlending, color: 0xfff0d6, sizeAttenuation: true, fog: false, toneMapped: false
+}));
+scene.add(dustPts);
+function updateAtmosphere(dt, t) {
+  for (let i = 0; i < dustN; i++) {
+    const j = i * 3, sp = 0.18 + (i % 7) * 0.035;
+    dustPos[j] = dustHome[j] + Math.sin(t * sp + i * 1.73) * 0.10 + Math.sin(t * sp * 0.37 + i) * 0.05;
+    dustPos[j + 1] = dustHome[j + 1] + Math.sin(t * sp * 0.83 + i * 2.41) * 0.13;
+    dustPos[j + 2] = dustHome[j + 2] + Math.cos(t * sp * 0.61 + i * 0.77) * 0.09;
+  }
+  dustGeo.attributes.position.needsUpdate = true;
+}

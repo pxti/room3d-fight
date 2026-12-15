@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Taking you to THE ROOM…</title>
+<style>
+  html,body{margin:0;height:100%;background:#08070c;color:#f1edf8;font-family:"Segoe UI",system-ui,sans-serif;display:grid;place-items:center;text-align:center}
+  .box{padding:28px}
+  .kicker{font-size:11px;letter-spacing:.34em;text-transform:uppercase;color:#ff6a55}
+  h1{margin:12px 0 8px;font-size:26px;letter-spacing:.06em}
+  p{margin:0;color:#a9a3b8;font-size:13px}
+  a{color:#8ecbff;text-decoration:none}
+</style>
+</head>
+<body>
+  <div class="box">
+    <div class="kicker">THE ROOM</div>
+    <h1>Joining the fight…</h1>
+    <p>If nothing happens, <a href="/room3d-fight/">open the game</a>.</p>
+  </div>
+  <script>
+    (function () {
+      var p = location.pathname.replace(/\/+$/, '');
+      var reserved = /^(dist|room|index|room3d)$/i;
+      var m = p.match(/^(.*\/dist)\/([A-Z0-9]{4,6})$/i);
+      if (m && !reserved.test(m[2])) { location.replace(m[1] + '/?room=' + m[2].toUpperCase()); return; }
+      m = p.match(/^(.*)\/([A-Z0-9]{4,6})$/i);
+      if (m && !reserved.test(m[2])) { location.replace(m[1] + '/dist/?room=' + m[2].toUpperCase()); return; }
+      location.replace('/room3d-fight/');
+    })();
+  </script>
+</body>
+</html>
