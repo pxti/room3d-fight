@@ -423,17 +423,17 @@ framedPoster('nwts', 1.335, 1.77, 0.51, 0.73, 0.57, 0.795);
   });
   function monitor(cx, cy, tex, ry) {
     const mg = new THREE.Group(); mg.position.set(cx, cy, 1.60); mg.rotation.y = ry; scene.add(mg);
-    rbox(0.60, 0.365, 0.03, 0.014, blackMat, 0, 0, 0, { parent: mg });
-    const scr = plane(0.575, 0.335, new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }), 0, 0.005, 0.015, { parent: mg, cast: false, recv: false });
+    rbox(0.545, 0.335, 0.03, 0.014, blackMat, 0, 0, 0, { parent: mg });
+    const scr = plane(0.52, 0.295, new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }), 0, 0.004, 0.016, { parent: mg, cast: false, recv: false });
     scr.material.color.setScalar(1.12);
-    box(0.016, 0.016, 0.02, whiteMatte, 0.0, -0.172, 0.02, { parent: mg, cast: false }); // logo dot on chin
+    box(0.016, 0.016, 0.02, whiteMatte, 0.0, -0.158, 0.02, { parent: mg, cast: false }); // logo dot on chin
     return mg;
   }
-  monitor(0.41, 1.085, gameTex, Math.PI - 0.14);
-  monitor(-0.03, 1.065, deskTex, Math.PI + 0.14);
+  monitor(0.455, 1.075, gameTex, Math.PI - 0.11);
+  monitor(-0.15, 1.075, deskTex, Math.PI + 0.11);
   // monitor stands
-  box(0.05, 0.21, 0.035, blackMat, 0.395, 0.885, 1.655); box(0.24, 0.016, 0.17, blackMat, 0.395, TY + 0.008, 1.64);
-  box(0.05, 0.21, 0.035, blackMat, -0.045, 0.87, 1.65); box(0.24, 0.016, 0.17, blackMat, -0.045, TY + 0.008, 1.64);
+  box(0.05, 0.21, 0.035, blackMat, 0.45, 0.88, 1.655); box(0.22, 0.016, 0.16, blackMat, 0.45, TY + 0.008, 1.64);
+  box(0.05, 0.21, 0.035, blackMat, -0.155, 0.88, 1.655); box(0.22, 0.016, 0.16, blackMat, -0.155, TY + 0.008, 1.64);
 
   // keyboard
   const kbTex = canvasTex(512, 160, (g, w, h) => {

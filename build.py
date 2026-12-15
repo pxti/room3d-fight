@@ -19,6 +19,10 @@ for name in ("CopyShader.js", "LuminosityHighPassShader.js", "EffectComposer.js"
     p = os.path.join(POST, name)
     if os.path.exists(p):
         three += "\n;\n" + open(p, encoding="utf-8").read()
+# peerjs (WebRTC, exposes window.Peer) for the online multiplayer
+peer_p = os.path.join(ROOT, "vendor", "peerjs.min.js")
+if os.path.exists(peer_p):
+    three += "\n;\n" + open(peer_p, encoding="utf-8").read()
 three = three.replace("</script", "<\\/script")
 
 tex_items = []

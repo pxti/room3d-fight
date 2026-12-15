@@ -25,7 +25,7 @@ body.playing.hintfade #hint{opacity:0}
   border:1px solid rgba(255,255,255,.09);backdrop-filter:blur(6px);opacity:0;transition:opacity .4s}
 body.playing #minimap{opacity:1}
 body.nomap #minimap{opacity:0 !important}
-#fps{position:absolute;left:16px;top:14px;font-size:11px;color:#77718a;letter-spacing:.08em;opacity:0}
+#fps{position:absolute;right:18px;bottom:14px;font-size:11px;color:#77718a;letter-spacing:.08em;opacity:0}
 body.debug #fps{opacity:1}
 #err{position:absolute;left:12px;bottom:12px;right:12px;font:12px/1.4 Consolas,monospace;color:#ff9a8c;white-space:pre-wrap;display:none;background:rgba(0,0,0,.7);padding:8px;border-radius:8px}
 
@@ -36,3 +36,16 @@ body.debug #fps{opacity:1}
   background:rgba(12,10,16,.72);border:1px solid rgba(255,140,110,.45);color:#ffe3da;font-size:13px;letter-spacing:.06em;
   backdrop-filter:blur(6px);opacity:0;transition:opacity .18s,transform .18s;pointer-events:none;white-space:nowrap}
 #prompt.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+#mp{position:absolute;left:16px;top:14px;width:236px;padding:10px 11px 9px;border-radius:14px;background:rgba(12,11,18,.74);
+  border:1px solid rgba(255,255,255,.1);backdrop-filter:blur(8px);font-size:12px;color:#cfc9dc;pointer-events:auto;z-index:20;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.mp-h{display:flex;justify-content:space-between;align-items:center;font-size:10px;letter-spacing:.26em;color:#ff8a6f;margin-bottom:8px}
+#mp-dot{width:8px;height:8px;border-radius:50%;background:#555;display:inline-block}
+#mp-dot.on{background:#43e08a;box-shadow:0 0 8px #43e08a}
+.mp-row{display:flex;gap:6px;align-items:center;margin-top:6px}
+#mp input{flex:1;width:100%;min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:8px;color:#fff;font:inherit;padding:5px 7px;outline:none}
+#mp input:focus{border-color:rgba(255,120,90,.6)}
+#mp-code{text-transform:uppercase;letter-spacing:.14em}
+#mp button{background:rgba(255,80,56,.16);border:1px solid rgba(255,100,70,.5);color:#ffd9d0;border-radius:8px;font:600 11px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.06em;padding:6px 10px;cursor:pointer;white-space:nowrap}
+#mp button:hover{background:rgba(255,80,56,.3)}
+#mp-status{margin-top:7px;font-size:11px;color:#9d97b0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

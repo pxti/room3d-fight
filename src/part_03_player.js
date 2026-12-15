@@ -7,6 +7,7 @@ const keys = Object.create(null);
 let playing = false, redOn = true, lampOn = true, showMap = true, hintTimer = 0, bobAmp = 0;
 let renderFn = null;   // part_04 swaps this for the post-processing composer
 let skipRender = false; // test hook: simulate without drawing
+const frameHooks = [];   // part_05 (character body + multiplayer) pushes per-frame callbacks here
 
 /* --- sitting --- */
 const CHAIR = { x: 0.10, z: 0.80, ry: 0.12, seatY: 0.56 };
@@ -110,6 +111,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyL') toggleLamp();
   if (e.code === 'KeyM') { showMap = !showMap; document.body.classList.toggle('nomap', !showMap); }
   if (e.code === 'KeyR') resetPlayer();
+  if (e.code === 'KeyP' && document.pointerLockElement) document.exitPointerLock();
   if (e.code === 'KeyE' && playing) { if (seated) standUp(); else if (canSit()) sitDown(); }
   if (e.code === 'Space' && playing) { doJump(); e.preventDefault(); }
   if (seated && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) { standUp(); e.preventDefault(); return; }
@@ -211,6 +213,8 @@ function frame(now) {
     el.textContent = wantPrompt; el.classList.toggle('show', !!wantPrompt);
   }
 
+  for (let hi = 0; hi < frameHooks.length; hi++) frameHooks[hi](dt);
+
   // --- ambient animation ---
   if (fanBlades) fanBlades.rotation.z -= dt * 9;
   if (redOn) { const fl = 0.94 + 0.06 * Math.sin(totalT * 7.3) * Math.sin(totalT * 1.7); redLights.forEach((l, i) => l.intensity = (0.95 + 0.07 * Math.sin(totalT * 2 + i)) * fl); }
@@ -231,7 +235,7 @@ window.__room = {
   setPose(x, z, yaw, pitch) { player.x = x; player.z = z; player.yaw = yaw; player.pitch = pitch; player.vx = player.vz = 0; player.y = 0; player.vy = 0; player.onGround = true; yVis = 0; seated = false; sitBlend = 0; applyPose(); },
   getPose() { return { x: +player.x.toFixed(3), z: +player.z.toFixed(3), y: +player.y.toFixed(3), eye: +eyeH.toFixed(3), ground: player.onGround, seated, yaw: +player.yaw.toFixed(3), pitch: +player.pitch.toFixed(3) }; },
   setRed, setLamp, scene, camera, renderer, colliders, player, resetPlayer, sit: sitDown, stand: standUp,
-  jump: doJump, supportAt, hits, frame,
+  jump: doJump, supportAt, hits, frame, frameHooks,
   pump(seconds, dt = 1 / 60) { const prev = skipRender; skipRender = true; let t = last; const n = Math.round(seconds / dt); for (let i = 0; i < n; i++) { t += dt * 1000; frame(t); } skipRender = prev; },
   setSkip(v) { skipRender = !!v; }
 };

@@ -28,7 +28,9 @@ src/part_01_core.js   renderer, helpers, canvas textures, materials, room shell 
 src/part_02_props.js  ivy helper, framedPoster, bed, cart, fan, fridge, posters wall, climbing board + closet, gym, doors/AC, desk, chair
 src/part_03_player.js player state, collision + vertical physics (tops/step/jump/landing), sitting, pointer lock, keys, prompt, minimap, loop, toggles, window.__room test API, URL params
 src/part_04_post.js   IBL setup (CubeCamera→PMREM→scene.environment), EffectComposer chain (RenderPass → UnrealBloomPass → FinalGradeShader), resize handling, __post debug handle
+src/part_05_char_net.js  makeCharacter()/poseCharacter() humanoid avatars, own first-person body (selfBody, head+neck hidden), remote avatar interp + name-tag sprites, PeerJS multiplayer (host/join/leave/relay), #mp lobby panel, frameHooks.push(...) for per-frame body+net update, window.__mp API
 vendor/three.min.js   three.js r147 UMD (inlined by build)
+vendor/peerjs.min.js  PeerJS 1.5.4 (window.Peer) — inlined into the same block after the post scripts
 vendor/post/          r147 examples/js passes inlined AFTER three.min.js, in this exact order: CopyShader, LuminosityHighPassShader, EffectComposer, MaskPass, RenderPass, ShaderPass, UnrealBloomPass. (EffectComposer.js defines THREE.Pass / FullScreenQuad; MaskPass/RenderPass/ShaderPass/UnrealBloomPass `extends THREE.Pass` at load time, so EffectComposer must come before them or they silently fail to register. The post script block runs BEFORE the game script, so load errors there do NOT reach the on-page #err div — if THREE.EffectComposer is undefined, check ordering first.)
 build.py           bundles everything -> dist/room3d.html
 dist/room3d.html   THE artifact (rebuilt by build.py; don't edit by hand)
@@ -98,6 +100,16 @@ Walkable: the north strip in front of the cart/fan/bed, a narrow lane between be
 - **Chair:** at (0.10, 0, 0.80) ry 0.12 — 5-star base + wheels, chrome gas lift, leather seat/backrest with bolsters, seams, headrest pad, armrests; dark brown leather `#2a2220`.
 - **Ceiling:** `ledGroup` = 4 LED strip boxes (canvas `ledTex` red gradient + hot dots, repeat = length×5) at y≈2.565 + 4 flat additive glow quads (inside rotated Groups — do NOT pass both rx and ry to a plane, it's XYZ Euler); square lamp box at (0, 2.58, 0.1); `redSet` toggles `ledGroup` visibility; 8 red PointLights in `redLights` toggled by `setRed`.
 
+## Character models + multiplayer (part_05)
+
+- `makeCharacter({shirt, pants, hair, headphones})`: ~1.75 m humanoid, origin at the feet, **faces −z at rotation 0** (so `char.rotation.y = player.yaw` matches the camera). Parts in `char.userData.parts = {legL, legR, kneeL, kneeR, armL, armR, torso, head}`; legs are thigh (pivot at HIP 0.86) → knee → shin + shoe. `hideHead()` hides head + neck (used for the first-person body).
+- `poseCharacter(char, {v, phase, seated, crouch, grounded})` sets limb rotations and **returns a dy offset** (seated −0.24, crouch −0.36); caller sets `char.position.y = floorY + dy`. Walk cycle uses shin/knee negative bends; `phase` advances with `player.bob*1.6` for self, `dt*(4.5 + v*3.4)` for remotes.
+- Self body: `selfBody` (head/neck hidden), positioned each frame at player x/z + visual `yVis` + dy, `rotation.y = player.yaw`. When looking straight down you see hoodie torso; legs are hidden under it (accepted).
+- Multiplayer: PeerJS (`window.Peer`, vendored) on the free public broker; host id `room3d-<4-char code>`, clients `peer.connect('room3d-'+code, {reliable:true})`. Star topology: clients send `{t:'s', i, n, c, x, y, z, yaw, se, cr, v, g}` to host; host relays to other conns (`mpRelay`) and every receiver calls `mpUpdateRemote(d)` (creates a `makeCharacter` avatar + name-tag Sprite on first packet, lerps `cur→tgt`, drops after 8 s silence; `{t:'bye', i}` on leave/close). Send rate 15 Hz from the frame hook. `#mp` panel is appended to `#ui` after `#overlay` (z-index 20) so it stays clickable while the start overlay is up; `P` releases pointer lock to reach it.
+- Test hooks: `__mp.host()`, `__mp.join()` (reads `#mp-code`), `__mp.state()`, `__mp.addTestRemote({i,n,c,x,y,z,yaw,se,cr,v,g})` (spawns a fake avatar without networking), `__mp.remotes`.
+- Verified live: host tab → room code; second tab joined → both got each other's state and avatars; closing the client tab triggers host disconnect cleanup on the client side.
+- `frameHooks` (declared in part_03, invoked in frame() before ambient animation) is where part_05 hooks own-body, remote avatars and net send. Physics-only tests via `__room.pump()` DO run frameHooks (skipRender only skips drawing), so pumping sends network packets too.
+
 ## Graphics pipeline (post + IBL)
 
 - `part_04_post.js`: IBL via `CubeCamera` (256 cube, shadows off during the 6-face capture) → `PMREMGenerator.fromCubemap` → `scene.environment`; traverses meshes and sets `envMapIntensity` 1.25 for metals / 0.5 otherwise. IBL runs once at startup (this is the closest thing to „ray tracing" in a single-file build — no real RT in three r147).
@@ -118,6 +130,8 @@ Walkable: the north strip in front of the cart/fan/bed, a narrow lane between be
 
 ## History / decisions already made
 
+-1. **Monitors / characters / multiplayer pass:** monitors were overlapping each other by 15 cm → shrunk to 545×335 mm bezels, screens 520×295, moved to x = −0.15 and +0.455 with ±0.11 rad toe-in (gap ~6 cm, verified in the seated view). Added stylised humanoid characters (own body + remote avatars with name tags) and PeerJS online multiplayer with a Host/Join lobby panel and room codes.
+
 0. **Graphics + parkour pass (latest):** added post-processing (bloom + graded final pass with CA/vignette/grain, MSAA half-float target), IBL environment map, 2048² shadows, clearcoat floor, skirting, rounded-box modelling pass (rbox), fabric bump, blob contact shadows; physics now has walkable collider tops so the player can jump onto the bed/desk/chair/cart/fridge and walk off edges; `E` sits in the chair (seated camera at the desk, prompt pill, stand up on E/Space/WASD). Seated eye set to 1.34 with pitch −0.22 after the first version (1.27 / −0.06) read as „too low, monitors too high in frame".
 
 1. **Initial build** from 34 imgbb photos (full-res fetched via each page's `og:image`; capture order from EXIF; contact sheets → pans → floor plan → rectified poster crops). All primitives, ~170 draw calls, ~180 fps headless.
@@ -134,6 +148,11 @@ Walkable: the north strip in front of the cart/fan/bed, a narrow lane between be
 - The room is 3.6×3.6; the real S wall probably has a bit more length, but everything fits with the current layout — don't widen the room unless asked (it would require shifting all east-wall x-coordinates).
 - If the user sends more IRL photos, compare against `photos/full/IMG-*.jpg` (names map to capture time order; 8564→8575 is a left-pan from desk over posters/bed/window to gym/door; 8576–8589 desk/gym/bed details; 8590–8598 second sweep).
 - The user's IRL door-corner photo crops are in `analysis/irl_*.jpg`.
+
+## browser_exec tab quirks (multiplayer testing)
+
+- `new_tab()` makes the new tab the target for `js()`, but the helper's CDP session can stay bound to a closed/old target after `switch_tab()/close_tab()` — `js()` then keeps returning state from the STALE page. Reliable pattern: keep the tab you need to read, or open a fresh tab with the page again. Background tabs also throttle rAF → use `__room.pump()` / `__mp.sendNow()`.
+- PeerJS needs outbound WebSocket to `0.peerjs.com` and WebRTC data channels; it worked in the headless test browser, so if a connection fails check `#mp-status` text / `__mp.state().status`.
 
 ## Quick sanity commands
 
