@@ -1,0 +1,6 @@
+analysis/shots*/
+analysis/diag*/
+analysis/grid/
+analysis/crops/
+photos/
+__pycache__/

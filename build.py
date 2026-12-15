@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Assemble the single-file room game: template + css + three.min.js + textures + game js."""
+import base64, os, sys, glob
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(ROOT, "src")
+DIST = os.path.join(ROOT, "dist")
+TEX = os.path.join(ROOT, "textures")
+os.makedirs(DIST, exist_ok=True)
+
+tpl = open(os.path.join(SRC, "template.html"), encoding="utf-8").read()
+css = open(os.path.join(SRC, "style.css"), encoding="utf-8").read()
+
+three = open(os.path.join(ROOT, "vendor", "three.min.js"), encoding="utf-8").read()
+three = three.replace("</script", "<\\/script")
+
+tex_items = []
+for name in ("morelife", "nwts", "tulsi"):
+    p = os.path.join(TEX, name + ".jpg")
+    if os.path.exists(p):
+        b = base64.b64encode(open(p, "rb").read()).decode("ascii")
+        tex_items.append(f'"{name}":"data:image/jpeg;base64,{b}"')
+texjs = "window.TEX={" + ",".join(tex_items) + "};"
+
+parts = sorted(glob.glob(os.path.join(SRC, "part_*.js")))
+game = "\n;\n".join(open(p, encoding="utf-8").read() for p in parts)
+game = game.replace("</script", "<\\/script")
+
+out = tpl.replace("/*__CSS__*/", css).replace("/*__THREE__*/", three).replace("/*__TEX__*/", texjs).replace("/*__GAME__*/", game)
+dst = os.path.join(DIST, "room3d.html")
+open(dst, "w", encoding="utf-8").write(out)
+print("built", dst, f"{os.path.getsize(dst)/1024:.0f} KB", "parts:", [os.path.basename(p) for p in parts])
