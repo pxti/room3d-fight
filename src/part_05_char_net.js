@@ -4,117 +4,290 @@
 function capsule(r, len, m, x, y, z, o = {}) {
   return mesh(new THREE.CapsuleGeometry(r, len, o.cap || 6, o.seg || 12), m, x, y, z, o);
 }
+function loftMesh(rings, seg, m, x, y, z, o = {}) {
+  const pos = [], uvs = [], idx = [], nR = rings.length, stride = seg + 1;
+  for (let r = 0; r < nR; r++) {
+    const [ry, rx, rz, zOff = 0, xOff = 0] = rings[r];
+    const v = r / (nR - 1);
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      pos.push(xOff + Math.cos(a) * rx, ry, zOff + Math.sin(a) * rz);
+      uvs.push(i / seg, v);
+    }
+  }
+  for (let r = 0; r < nR - 1; r++) {
+    for (let i = 0; i < seg; i++) {
+      const a = r * stride + i, b = a + 1, c = a + stride, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return mesh(g, m, x, y, z, o);
+}
+function sculptHeadGeo() {
+  const g = new THREE.SphereGeometry(0.106, 28, 22);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    let vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
+    const ny = vy / 0.106;
+    vx *= 0.92; vy *= 1.09; vz *= 0.99;
+    // temple flatness & cheekbone contour
+    if (ny > -0.1 && ny < 0.55) {
+      const side = Math.max(0, (Math.abs(vx) - 0.068) / 0.032);
+      vx *= 1 - side * 0.06;
+    }
+    // subtle brow ridge
+    if (ny > 0.12 && ny < 0.42 && vz < -0.05) {
+      vz -= Math.sin(((ny - 0.12) / 0.30) * Math.PI) * 0.006 * (1 - Math.min(1, Math.abs(vx) / 0.08));
+    }
+    // sculpted jawline & chin taper
+    if (ny < -0.08) {
+      const jk = Math.min(1, (-0.08 - ny) / 0.92);
+      vx *= 1 - 0.34 * jk * jk;
+      if (vz < 0) vz -= 0.015 * jk * (1 - Math.min(1, Math.abs(vx) / 0.085));
+      if (vz > 0.02) vz *= 1 - 0.24 * jk;
+    }
+    p.setXYZ(i, vx, vy, vz);
+  }
+  g.computeVertexNormals();
+  return g;
+}
 function makeCharacter(opt = {}) {
   const skin = opt.skin ?? 0xd7a07e, shirt = opt.shirt ?? 0x3b6ea8, pants = opt.pants ?? 0x23252e, shoes = opt.shoes ?? 0x14151a, hairC = opt.hair ?? 0x2a1c14;
   const g = new THREE.Group();
-  const mSkin = mat({ color: skin, roughness: 0.62 });
-  const mSkinDk = mat({ color: new THREE.Color(skin).multiplyScalar(0.80).getHex(), roughness: 0.68 });
-  const mShirt = mat({ color: shirt, roughness: 0.86, bumpMap: fabricBump, bumpScale: 0.008 });
-  const mShirtDk = mat({ color: new THREE.Color(shirt).multiplyScalar(0.66).getHex(), roughness: 0.9, bumpMap: fabricBump, bumpScale: 0.006 });
-  const mCuff = mat({ color: new THREE.Color(shirt).multiplyScalar(0.78).getHex(), roughness: 0.94, bumpMap: fabricBump, bumpScale: 0.005 });
-  const mPants = mat({ color: pants, roughness: 0.9, bumpMap: fabricBump, bumpScale: 0.01 });
-  const mPantsDk = mat({ color: new THREE.Color(pants).multiplyScalar(0.68).getHex(), roughness: 0.94 });
-  const mShoes = mat({ color: shoes, roughness: 0.48 });
-  const mSole = mat({ color: 0x9a9da5, roughness: 0.85 });
-  const mSock = mat({ color: 0xc9cbd0, roughness: 0.95 });
-  const mHair = mat({ color: hairC, roughness: 0.64 });
-  const mHairHi = mat({ color: new THREE.Color(hairC).offsetHSL(0.01, 0.05, 0.08).getHex(), roughness: 0.55 });
-  const mDark = mat({ color: 0x14131a, roughness: 0.46 });
-  const mWhite = mat({ color: 0xf1ede8, roughness: 0.36 });
-  const mLip = mat({ color: 0x8a4a44, roughness: 0.78 });
-  const mFrame = mat({ color: 0x15161c, roughness: 0.3, metalness: 0.5 });
-  const mBuckle = mat({ color: 0xb9bcc4, roughness: 0.3, metalness: 0.8 });
+  const mSkin = mat({ color: skin, roughness: 0.56 });
+  const mSkinDk = mat({ color: new THREE.Color(skin).multiplyScalar(0.80).getHex(), roughness: 0.64 });
+  const mShirt = mat({ color: shirt, roughness: 0.84, bumpMap: fabricBump, bumpScale: 0.008 });
+  const mShirtDk = mat({ color: new THREE.Color(shirt).multiplyScalar(0.66).getHex(), roughness: 0.88, bumpMap: fabricBump, bumpScale: 0.006 });
+  const mCuff = mat({ color: new THREE.Color(shirt).multiplyScalar(0.78).getHex(), roughness: 0.92, bumpMap: fabricBump, bumpScale: 0.005 });
+  const mPants = mat({ color: pants, roughness: 0.88, bumpMap: fabricBump, bumpScale: 0.01 });
+  const mPantsDk = mat({ color: new THREE.Color(pants).multiplyScalar(0.68).getHex(), roughness: 0.92 });
+  const mShoes = mat({ color: shoes, roughness: 0.44 });
+  const mSole = mat({ color: 0xe3e1dc, roughness: 0.76 });
+  const mSock = mat({ color: 0xc9cbd0, roughness: 0.92 });
+  const mHair = mat({ color: hairC, roughness: 0.58 });
+  const mHairHi = mat({ color: new THREE.Color(hairC).offsetHSL(0.01, 0.05, 0.09).getHex(), roughness: 0.50 });
+  const mDark = mat({ color: 0x14131a, roughness: 0.42 });
+  const mIris = mat({ color: 0x3b2b22, roughness: 0.22 });
+  const mWhite = mat({ color: 0xf4f1ec, roughness: 0.28 });
+  const mLip = mat({ color: 0x915049, roughness: 0.68 });
+  const mFrame = mat({ color: 0x17181f, roughness: 0.24, metalness: 0.68 });
+  const mLens = mat({ color: 0x9ec0de, roughness: 0.06, metalness: 0.15, transparent: true, opacity: 0.26, side: THREE.DoubleSide });
+  const mBuckle = mat({ color: 0xc8ccd4, roughness: 0.20, metalness: 0.90 });
 
   const HIP = 0.88, TH = 0.43, SH = 0.41;
   const mkLeg = (sx) => {
     const thigh = new THREE.Group(); thigh.position.set(sx * 0.105, HIP, 0); g.add(thigh);
-    capsule(0.074, 0.25, mPants, 0, -TH / 2 + 0.015, 0, { parent: thigh, seg: 14 });
-    rbox(0.042, 0.115, 0.10, 0.018, mPantsDk, sx * 0.074, -0.17, 0.015, { parent: thigh, cast: false });
-    box(0.005, TH - 0.12, 0.006, mPantsDk, sx * 0.079, -TH / 2, 0.047, { parent: thigh, cast: false });
+    // anatomically lofted thigh (quad front swell + hamstring curve -> tapered knee)
+    loftMesh([
+      [0.04, 0.001, 0.001, 0, 0],
+      [0.01, 0.088, 0.092, 0.004, -sx * 0.004],
+      [-0.10, 0.084, 0.088, -0.005, 0],
+      [-0.23, 0.075, 0.078, -0.004, 0],
+      [-0.35, 0.065, 0.067, 0.002, 0],
+      [-TH, 0.058, 0.060, 0, 0],
+      [-TH - 0.01, 0.001, 0.001, 0, 0]
+    ], 18, mPants, 0, 0, 0, { parent: thigh });
+    rbox(0.030, 0.11, 0.092, 0.014, mPantsDk, sx * 0.076, -0.17, 0.008, { parent: thigh, cast: false });
+    box(0.004, TH - 0.12, 0.005, mPantsDk, sx * 0.075, -TH / 2, 0.042, { parent: thigh, cast: false });
+
     const knee = new THREE.Group(); knee.position.set(0, -TH, 0); thigh.add(knee);
-    sph(0.06, mPants, 0, 0, 0, { parent: knee, sc: [1, 1, 0.95], cast: false });
-    capsule(0.053, 0.27, mPants, 0, -SH / 2 + 0.01, 0, { parent: knee, seg: 14 });
-    cyl(0.055, 0.06, 0.06, mSock, 0, -SH + 0.085, 0, { parent: knee, seg: 14, cast: false });
-    // trainer: sole, rounded upper, toe cap and laces
-    rbox(0.145, 0.03, 0.30, 0.02, mSole, 0, -SH - 0.02, -0.045, { parent: knee });
-    rbox(0.14, 0.09, 0.26, 0.05, mShoes, 0, -SH + 0.022, -0.035, { parent: knee });
-    mesh(new THREE.SphereGeometry(0.07, 16, 10), mShoes, 0, -SH + 0.015, -0.16, { parent: knee, sc: [0.95, 0.6, 1.0] });
-    rbox(0.148, 0.03, 0.11, 0.015, mSole, 0, -SH - 0.012, -0.16, { parent: knee });
-    for (let i = 0; i < 3; i++) box(0.065, 0.006, 0.009, mSock, 0, -SH + 0.062, -0.125 + i * 0.038, { parent: knee, cast: false });
+    // lofted calf with gastrocnemius muscle swell + jogger ankle cuff
+    loftMesh([
+      [0.025, 0.001, 0.001, 0, 0],
+      [0.005, 0.060, 0.062, -0.002, 0],
+      [-0.09, 0.063, 0.069, 0.009, 0],
+      [-0.18, 0.059, 0.065, 0.010, 0],
+      [-0.29, 0.048, 0.050, 0.003, 0],
+      [-SH + 0.08, 0.044, 0.046, 0, 0],
+      [-SH + 0.07, 0.001, 0.001, 0, 0]
+    ], 18, mPants, 0, 0, 0, { parent: knee });
+    cyl(0.048, 0.045, 0.042, mPantsDk, 0, -SH + 0.095, 0, { parent: knee, seg: 16, cast: false });
+    cyl(0.043, 0.045, 0.050, mSock, 0, -SH + 0.066, 0, { parent: knee, seg: 16, cast: false });
+
+    // upgraded athletic sneaker: sculpted sole wedge, contoured upper, heel counter, tongue, side stripes & laces
+    rbox(0.146, 0.028, 0.295, 0.013, mSole, 0, -SH - 0.020, -0.046, { parent: knee });
+    rbox(0.140, 0.018, 0.145, 0.009, mSole, 0, -SH - 0.006, 0.026, { parent: knee, cast: false }); // heel wedge
+    rbox(0.138, 0.082, 0.252, 0.040, mShoes, 0, -SH + 0.024, -0.030, { parent: knee });
+    rbox(0.142, 0.064, 0.084, 0.028, mPantsDk, 0, -SH + 0.024, 0.064, { parent: knee, cast: false }); // heel counter
+    mesh(new THREE.SphereGeometry(0.068, 16, 10), mShoes, 0, -SH + 0.016, -0.155, { parent: knee, sc: [0.95, 0.56, 1.04] });
+    rbox(0.148, 0.024, 0.112, 0.012, mSole, 0, -SH - 0.015, -0.156, { parent: knee });
+    rbox(0.084, 0.048, 0.022, 0.009, mShoes, 0, -SH + 0.066, -0.088, { parent: knee, rx: -0.46, cast: false }); // tongue
+    for (const ax of [-1, 1]) {
+      box(0.006, 0.024, 0.095, mSole, ax * 0.070, -SH + 0.018, -0.055, { parent: knee, rx: -0.14, cast: false });
+    }
+    for (let i = 0; i < 3; i++) box(0.064, 0.006, 0.009, mSock, 0, -SH + 0.063, -0.130 + i * 0.033, { parent: knee, cast: false });
     return { thigh, knee };
   };
   const L = mkLeg(1), R = mkLeg(-1);
-  rbox(0.355, 0.20, 0.235, 0.075, mPants, 0, HIP + 0.03, 0, { parent: g });
-  rbox(0.365, 0.044, 0.245, 0.018, mDark, 0, HIP + 0.115, 0, { parent: g, cast: false });
-  box(0.055, 0.035, 0.012, mBuckle, 0, HIP + 0.115, -0.128, { parent: g, cast: false });
+
+  // sculpted pelvis + belt
+  loftMesh([
+    [-0.08, 0.001, 0.001, 0, 0],
+    [-0.05, 0.172, 0.112, 0.008, 0],
+    [0.03, 0.178, 0.120, 0.010, 0],
+    [0.11, 0.168, 0.110, 0.002, 0],
+    [0.13, 0.001, 0.001, 0, 0]
+  ], 20, mPants, 0, HIP, 0, { parent: g });
+  rbox(0.352, 0.040, 0.236, 0.015, mDark, 0, HIP + 0.115, 0.002, { parent: g, cast: false });
+  rbox(0.056, 0.034, 0.012, 0.004, mBuckle, 0, HIP + 0.115, -0.118, { parent: g, cast: false });
 
   const torso = new THREE.Group(); torso.position.set(0, HIP + 0.10, 0); g.add(torso);
-  mesh(new THREE.CapsuleGeometry(0.155, 0.19, 6, 18), mShirt, 0, 0.26, 0, { parent: torso, sc: [1.25, 0.95, 0.74] });
-  mesh(new THREE.TorusGeometry(0.066, 0.014, 6, 18), mCuff, 0, 0.495, 0, { parent: torso, rx: Math.PI / 2, cast: false });
-  rbox(0.085, 0.125, 0.03, 0.02, mDark, 0, 0.415, -0.098, { parent: torso, cast: false });
+  // anatomically lofted hoodie torso (athletic waist -> broad chest/lats -> sculpted shoulders -> neck opening)
+  loftMesh([
+    [0.00, 0.001, 0.001, 0, 0],
+    [0.015, 0.164, 0.110, 0.002, 0],
+    [0.055, 0.168, 0.114, 0, 0],
+    [0.14, 0.162, 0.112, -0.004, 0],
+    [0.25, 0.184, 0.126, -0.010, 0],
+    [0.36, 0.205, 0.134, -0.012, 0],
+    [0.43, 0.200, 0.120, -0.006, 0],
+    [0.475, 0.130, 0.090, 0.002, 0],
+    [0.50, 0.068, 0.068, 0.004, 0],
+    [0.505, 0.001, 0.001, 0.004, 0]
+  ], 24, mShirt, 0, 0, 0, { parent: torso });
+  // ribbed waistband + sculpted collar + draped back hood
+  mesh(new THREE.TorusGeometry(0.164, 0.016, 6, 24), mCuff, 0, 0.030, 0, { parent: torso, rx: Math.PI / 2, sc: [1.02, 0.69, 1], cast: false });
+  mesh(new THREE.TorusGeometry(0.068, 0.019, 8, 20), mCuff, 0, 0.495, 0.006, { parent: torso, rx: Math.PI / 2 + 0.16, cast: false });
+  rbox(0.175, 0.088, 0.085, 0.036, mShirtDk, 0, 0.462, 0.078, { parent: torso, rx: 0.28, cast: false });
+  // curved kangaroo pocket wrapping around the hoodie front
+  mesh(new THREE.CylinderGeometry(0.164, 0.168, 0.115, 16, 1, false, Math.PI * 0.76, Math.PI * 0.48), mCuff, 0, 0.115, -0.004, { parent: torso, sc: [0.95, 1, 0.76], cast: false });
+  // drawstrings + metallic aglets + subtle chest zipper/seam
   for (const sx of [-1, 1]) {
-    rbox(0.10, 0.16, 0.025, 0.02, mCuff, sx * 0.12, 0.39, -0.10, { parent: torso, ry: sx * 0.15, cast: false });
-    rbox(0.075, 0.055, 0.02, 0.012, mShirtDk, sx * 0.12, 0.18, -0.115, { parent: torso, cast: false });
+    cyl(0.0045, 0.0045, 0.125, mSock, sx * 0.032, 0.415, -0.132, { parent: torso, rz: sx * 0.06, rx: -0.12, cast: false, seg: 6 });
+    cyl(0.0055, 0.0055, 0.018, mBuckle, sx * 0.038, 0.352, -0.139, { parent: torso, cast: false, seg: 8 });
   }
-  box(0.006, 0.35, 0.006, mShirtDk, 0, 0.24, -0.117, { parent: torso, cast: false });
+  box(0.005, 0.31, 0.005, mShirtDk, 0, 0.32, -0.138, { parent: torso, cast: false });
 
   const mkArm = (sx) => {
     const arm = new THREE.Group(); arm.position.set(sx * 0.245, 0.43, 0); torso.add(arm);
-    sph(0.075, mShirt, sx * 0.004, 0, 0, { parent: arm, sc: [1, 0.95, 1] });
-    capsule(0.057, 0.16, mShirt, sx * 0.008, -0.15, 0, { parent: arm, seg: 14 });
+    // lofted upper arm: rounded deltoid cap -> bicep/tricep -> elbow
+    loftMesh([
+      [0.055, 0.001, 0.001, 0, -sx * 0.01],
+      [0.02, 0.070, 0.070, 0, -sx * 0.01],
+      [-0.04, 0.072, 0.072, 0, sx * 0.002],
+      [-0.16, 0.060, 0.062, 0, sx * 0.006],
+      [-0.295, 0.050, 0.050, 0, sx * 0.005],
+      [-0.315, 0.001, 0.001, 0, sx * 0.005]
+    ], 16, mShirt, 0, 0, 0, { parent: arm });
+
     const elbow = new THREE.Group(); elbow.position.set(0, -0.30, 0); arm.add(elbow);
-    sph(0.054, mShirt, 0, 0, 0, { parent: elbow, sc: [1, 0.88, 0.95], cast: false });
-    capsule(0.048, 0.16, mShirt, sx * 0.006, -0.14, 0, { parent: elbow, seg: 14 });
-    mesh(new THREE.TorusGeometry(0.05, 0.012, 5, 16), mCuff, sx * 0.006, -0.258, 0, { parent: elbow, rx: Math.PI / 2, cast: false });
+    // lofted forearm sleeve -> ribbed wrist cuff
+    loftMesh([
+      [0.025, 0.001, 0.001, 0, 0],
+      [0.00, 0.052, 0.052, 0, sx * 0.004],
+      [-0.09, 0.051, 0.051, 0, sx * 0.005],
+      [-0.20, 0.042, 0.042, 0, sx * 0.005],
+      [-0.25, 0.038, 0.038, 0, sx * 0.005],
+      [-0.26, 0.001, 0.001, 0, sx * 0.005]
+    ], 16, mShirt, 0, 0, 0, { parent: elbow });
+    mesh(new THREE.TorusGeometry(0.041, 0.012, 6, 16), mCuff, sx * 0.005, -0.252, 0, { parent: elbow, rx: Math.PI / 2, cast: false });
+
     const hand = new THREE.Group(); hand.position.set(0, -0.285, 0); elbow.add(hand);
-    sph(0.045, mSkin, sx * 0.004, -0.048, 0, { parent: hand, sc: [0.92, 1.02, 1.0], cast: false });
-    for (let i = 0; i < 4; i++) capsule(0.0105, 0.032, mSkin, -0.028 + i * 0.019, -0.095, -0.009, { parent: hand, cast: false, seg: 8, cap: 4 });
-    capsule(0.012, 0.036, mSkinDk, sx * 0.046, -0.053, -0.016, { parent: hand, rz: sx * 0.35, cast: false, seg: 8, cap: 4 });
-    arm.rotation.z = sx * 0.07;
+    // wrist + tapered palm + 2-segment curled fingers + opposable thumb
+    cyl(0.027, 0.029, 0.034, mSkin, sx * 0.004, 0.005, 0, { parent: hand, seg: 12, cast: false });
+    rbox(0.064, 0.072, 0.036, 0.015, mSkin, sx * 0.004, -0.042, 0, { parent: hand, cast: false });
+    for (let i = 0; i < 4; i++) {
+      const fx = -0.022 + i * 0.0155;
+      capsule(0.0085, 0.018, mSkin, fx, -0.084, -0.005, { parent: hand, rx: 0.28, cast: false, seg: 8, cap: 4 });
+      capsule(0.0075, 0.016, mSkinDk, fx, -0.102, -0.014, { parent: hand, rx: 0.72, cast: false, seg: 8, cap: 4 });
+    }
+    capsule(0.010, 0.018, mSkinDk, sx * 0.038, -0.042, -0.012, { parent: hand, rz: sx * 0.42, rx: 0.24, cast: false, seg: 8, cap: 4 });
+    capsule(0.0085, 0.015, mSkin, sx * 0.044, -0.060, -0.022, { parent: hand, rz: sx * 0.16, rx: 0.55, cast: false, seg: 8, cap: 4 });
+    arm.rotation.z = sx * 0.085;
     return { arm, elbow, hand };
   };
   const AL = mkArm(1), AR = mkArm(-1);
 
-  const neck = cyl(0.05, 0.06, 0.11, mSkin, 0, 0.53, 0, { parent: torso, seg: 14 });
-  const head = new THREE.Group(); head.position.set(0, 0.65, 0); torso.add(head);
-  mesh(new THREE.SphereGeometry(0.105, 24, 18), mSkin, 0, 0.02, 0, { parent: head, sc: [0.96, 1.12, 0.96] });
-  sph(0.075, mSkin, 0, -0.07, -0.006, { parent: head, sc: [0.92, 0.8, 0.94], cast: false });
-  for (const sx of [-1, 1]) {
-    sph(0.032, mSkinDk, sx * 0.102, -0.012, 0.002, { parent: head, sc: [0.55, 1.0, 0.8], cast: false });
-    sph(0.024, mWhite, sx * 0.052, 0.027, -0.096, { parent: head, sc: [1.0, 0.76, 0.55], cast: false });
-    sph(0.011, mDark, sx * 0.052, 0.027, -0.109, { parent: head, sc: [1, 1, 0.65], cast: false });
-    sph(0.004, mWhite, sx * 0.048, 0.032, -0.115, { parent: head, ws: 8, hs: 6, cast: false });
-    rbox(0.05, 0.012, 0.014, mHair, sx * 0.052, 0.06, -0.096, { parent: head, ry: sx * -0.12, cast: false });
-  }
-  sph(0.018, mSkinDk, 0, -0.012, -0.109, { parent: head, sc: [0.8, 1.15, 0.75], cast: false });
-  rbox(0.058, 0.012, 0.014, mLip, 0, -0.062, -0.099, { parent: head, cast: false });
-  // hair volume, cap, swept fringe and sideburns
-  mesh(new THREE.SphereGeometry(0.112, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.42), mHair, 0, 0.045, 0, { parent: head, cast: false });
-  mesh(new THREE.SphereGeometry(0.108, 18, 14), mHair, 0, 0.025, 0.035, { parent: head, sc: [1.0, 1.02, 0.95], cast: false });
-  rbox(0.18, 0.045, 0.06, 0.025, mHair, 0, 0.095, -0.088, { parent: head, rx: 0.1, cast: false });
-  for (const sx of [-1, 1]) rbox(0.03, 0.10, 0.08, 0.02, mHair, sx * 0.101, 0.03, 0.01, { parent: head, cast: false });
-  sph(1, mHairHi, 0.01, 0.14, -0.05, { parent: head, sc: [0.075, 0.032, 0.06], cast: false });
+  const neck = loftMesh([
+    [-0.06, 0.001, 0.001, 0, 0],
+    [-0.055, 0.058, 0.060, 0, 0],
+    [0.00, 0.050, 0.052, -0.002, 0],
+    [0.055, 0.047, 0.049, -0.004, 0],
+    [0.06, 0.001, 0.001, -0.004, 0]
+  ], 16, mSkin, 0, 0.53, 0, { parent: torso });
 
+  const head = new THREE.Group(); head.position.set(0, 0.65, 0); torso.add(head);
+  // sculpted cranium + jawline + chin + contoured ears
+  mesh(sculptHeadGeo(), mSkin, 0, 0.024, 0, { parent: head });
+  for (const sx of [-1, 1]) {
+    sph(0.027, mSkin, sx * 0.095, -0.008, 0.004, { parent: head, sc: [0.46, 1.0, 0.76], ry: sx * -0.15, cast: false });
+    sph(0.016, mSkinDk, sx * 0.098, -0.008, 0.002, { parent: head, sc: [0.35, 0.72, 0.55], cast: false });
+    // contoured upper eyelid shadow + almond sclera + iris + pupil + catchlight + arched brow
+    rbox(0.042, 0.009, 0.014, 0.004, mSkinDk, sx * 0.044, 0.036, -0.090, { parent: head, rz: sx * -0.08, cast: false });
+    sph(0.020, mWhite, sx * 0.044, 0.022, -0.089, { parent: head, sc: [1.0, 0.68, 0.50], cast: false });
+    sph(0.012, mIris, sx * 0.044, 0.022, -0.098, { parent: head, sc: [1.0, 1.0, 0.52], cast: false });
+    sph(0.0068, mDark, sx * 0.044, 0.022, -0.102, { parent: head, sc: [1, 1, 0.5], cast: false });
+    sph(0.0032, mWhite, sx * 0.040, 0.027, -0.1045, { parent: head, ws: 8, hs: 6, cast: false });
+    rbox(0.045, 0.009, 0.012, 0.004, mHair, sx * 0.044, 0.050, -0.093, { parent: head, ry: sx * -0.14, rz: sx * -0.09, cast: false });
+  }
+  // nose bridge + tip + nostrils + contoured mouth
+  rbox(0.016, 0.036, 0.022, 0.007, mSkinDk, 0, 0.001, -0.099, { parent: head, rx: -0.26, cast: false });
+  sph(0.013, mSkin, 0, -0.016, -0.106, { parent: head, sc: [1.0, 0.82, 0.84], cast: false });
+  rbox(0.046, 0.011, 0.012, 0.005, mLip, 0, -0.053, -0.094, { parent: head, cast: false });
+
+  // multi-layered stylized hair: fitted skull cap, nape fade, sideburns & 9 swept crown/bang locks
+  mesh(new THREE.SphereGeometry(0.110, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.48), mHair, 0, 0.042, 0.004, { parent: head, sc: [0.96, 1.04, 1.01], cast: false });
+  mesh(new THREE.SphereGeometry(0.102, 20, 14), mHair, 0, 0.016, 0.034, { parent: head, sc: [0.92, 1.04, 0.90], cast: false });
+  const locks = [
+    [-0.072, 0.096, -0.046, 0.032, 0.026, 0.048, 0.35, 0.25, 0.15, 0],
+    [-0.044, 0.116, -0.064, 0.038, 0.030, 0.056, 0.28, 0.18, 0.08, 1],
+    [-0.010, 0.128, -0.066, 0.046, 0.034, 0.062, 0.24, 0.05, 0.0, 0],
+    [0.028, 0.124, -0.062, 0.044, 0.032, 0.058, 0.25, -0.14, -0.06, 1],
+    [0.064, 0.104, -0.048, 0.034, 0.028, 0.050, 0.32, -0.26, -0.12, 0],
+    [-0.030, 0.142, -0.012, 0.052, 0.028, 0.064, 0.08, 0.12, 0.05, 1],
+    [0.024, 0.144, -0.008, 0.054, 0.028, 0.064, 0.06, -0.10, -0.05, 0],
+    [0.000, 0.132, 0.044, 0.074, 0.030, 0.056, -0.18, 0, 0, 1]
+  ];
+  for (const [lx, ly, lz, sx, sy, sz, rx, ry, rz, hi] of locks) {
+    sph(1, hi ? mHairHi : mHair, lx, ly, lz, { parent: head, sc: [sx, sy, sz], rx, ry, rz, ws: 14, hs: 10, cast: false });
+  }
+  for (const sx of [-1, 1]) rbox(0.022, 0.082, 0.056, 0.010, mHair, sx * 0.092, 0.022, 0.014, { parent: head, cast: false });
+
+  // upgraded headphones (plush earpads, metallic outer cups, steel sliders, padded headband)
   const headphoneG = new THREE.Group(); head.add(headphoneG);
   {
-    const hp = mat({ color: 0x17171c, roughness: 0.48 });
-    const hpTrim = mat({ color: 0x353a46, roughness: 0.28, metalness: 0.55 });
+    const hp = mat({ color: 0x16171c, roughness: 0.50, bumpMap: fabricBump, bumpScale: 0.008 });
+    const hpTrim = mat({ color: 0x464d5e, roughness: 0.22, metalness: 0.76 });
     for (const sx of [-1, 1]) {
-      cyl(0.047, 0.047, 0.038, hp, sx * 0.119, -0.008, 0, { rz: Math.PI / 2, parent: headphoneG, cast: false });
-      cyl(0.037, 0.037, 0.042, hpTrim, sx * 0.134, -0.008, 0, { rz: Math.PI / 2, parent: headphoneG, cast: false });
+      cyl(0.048, 0.048, 0.026, hp, sx * 0.106, -0.008, 0, { rz: Math.PI / 2, parent: headphoneG, cast: false });
+      cyl(0.042, 0.038, 0.026, hpTrim, sx * 0.125, -0.008, 0, { rz: Math.PI / 2, parent: headphoneG, cast: false });
+      mesh(new THREE.TorusGeometry(0.036, 0.005, 6, 18), mBuckle, sx * 0.138, -0.008, 0, { parent: headphoneG, ry: Math.PI / 2, cast: false });
+      box(0.006, 0.055, 0.012, mBuckle, sx * 0.120, 0.025, 0, { parent: headphoneG, rz: sx * -0.15, cast: false });
     }
-    mesh(new THREE.TorusGeometry(0.119, 0.012, 6, 22, Math.PI), hp, 0, 0.03, 0, { parent: headphoneG, cast: false });
+    mesh(new THREE.TorusGeometry(0.118, 0.014, 8, 24, Math.PI), hp, 0, 0.038, 0, { parent: headphoneG, cast: false });
   }
+  // upgraded glasses (contoured rims + tinted lenses + nose bridge + temples)
   const glassesG = new THREE.Group(); head.add(glassesG);
   for (const sx of [-1, 1]) {
-    mesh(new THREE.TorusGeometry(0.027, 0.0035, 6, 18), mFrame, sx * 0.052, 0.027, -0.111, { parent: glassesG, cast: false });
-    box(0.006, 0.006, 0.12, mFrame, sx * 0.079, 0.028, -0.06, { parent: glassesG, cast: false });
+    mesh(new THREE.TorusGeometry(0.024, 0.0032, 6, 18), mFrame, sx * 0.044, 0.022, -0.108, { parent: glassesG, sc: [1.10, 0.86, 1], cast: false });
+    mesh(new THREE.CircleGeometry(0.022, 16), mLens, sx * 0.044, 0.022, -0.108, { parent: glassesG, ry: Math.PI, sc: [1.06, 0.84, 1], cast: false });
+    box(0.005, 0.005, 0.110, mFrame, sx * 0.071, 0.024, -0.054, { parent: glassesG, cast: false });
   }
-  box(0.018, 0.004, 0.006, mFrame, 0, 0.03, -0.116, { parent: glassesG, cast: false });
+  box(0.018, 0.004, 0.005, mFrame, 0, 0.026, -0.110, { parent: glassesG, cast: false });
+  // upgraded baseball cap (fitted 6-panel crown + curved 3D visor bent in X and Z + top button)
   const capG = new THREE.Group(); head.add(capG);
-  mesh(new THREE.SphereGeometry(0.116, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), mShirtDk, 0, 0.055, 0, { parent: capG, sc: [1.03, 0.88, 1.03], cast: false });
-  rbox(0.18, 0.014, 0.12, 0.04, mShirtDk, 0, 0.04, -0.14, { parent: capG, rx: 0.1, cast: false });
-  sph(0.012, mShirtDk, 0, 0.16, 0, { parent: capG, ws: 10, hs: 8, cast: false });
+  mesh(new THREE.SphereGeometry(0.115, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), mShirtDk, 0, 0.054, 0.004, { parent: capG, sc: [1.02, 0.86, 1.05], cast: false });
+  {
+    const vg = new THREE.BoxGeometry(0.185, 0.008, 0.118, 12, 1, 6);
+    const vp = vg.attributes.position;
+    for (let i = 0; i < vp.count; i++) {
+      const vx = vp.getX(i), vy = vp.getY(i), vz = vp.getZ(i);
+      const nx = vx / 0.0925, nz = (0.059 - vz) / 0.118; // nz: 0 at crown -> 1 at tip
+      const arch = -(nx * nx) * 0.022;
+      const slope = -nz * 0.018 - (nz * nz) * 0.006;
+      // round the front corners slightly
+      const pull = (nx * nx) * nz * 0.024;
+      vp.setXYZ(i, vx * (1 - nz * 0.08), vy + arch + slope, vz + pull);
+    }
+    vg.computeVertexNormals();
+    mesh(vg, mShirtDk, 0, 0.062, -0.140, { parent: capG, cast: false });
+  }
+  sph(0.011, mCuff, 0, 0.155, 0.004, { parent: capG, ws: 10, hs: 8, cast: false });
   headphoneG.visible = !!opt.headphones;
   glassesG.visible = !!opt.glasses;
   capG.visible = !!opt.cap;
@@ -125,7 +298,6 @@ function makeCharacter(opt = {}) {
   g.userData.hideHead = () => { head.visible = false; neck.visible = false; };
   g.userData.setHeadVisible = (v) => { head.visible = !!v; neck.visible = !!v; };
   g.castShadow = true;
-  // Keep small facial/clothing details out of the shadow pass; only the major forms cast (rbox/mesh default).
   g.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
   return g;
 }
@@ -152,14 +324,14 @@ function applyCharacterLook(g, look) {
 /* sets limb rotations for a pose; returns the vertical offset (to add to the character's floor y) */
 function poseCharacter(g, s) {
   const P = g.userData.parts;
-  let th = 0, sh = 0, ar = 0, far = 0.14, az = 0.075, dy = 0;
+  let th = 0, sh = -0.04, ar = 0.04, far = 0.24, az = 0.088, dy = 0;
   const seated = !!s.seated, crouch = (s.crouch || 0) > 0.5, air = s.grounded === false && !seated && !crouch;
   const blocking = !!s.block;
   if (seated) { th = 1.42; sh = -1.36; ar = 0.95; far = 0.55; dy = -0.24; }
-  else if (blocking) { th = 0.20; sh = -0.34; ar = 0.98; far = 1.22; az = 0.32; dy = -0.05; }
+  else if (blocking) { th = 0.22; sh = -0.36; ar = 0.98; far = 1.22; az = 0.32; dy = -0.05; }
   else if (crouch) { th = 0.95; sh = -1.62; ar = 0.3; far = 0.85; dy = -0.36; }
   else if (air) { th = 0.45; sh = -0.7; ar = -0.45; far = 0.35; }
-  const amp = Math.min(1, (s.v || 0) / 1.5), sw = amp * 0.6, asw = amp * 0.45, ph = s.phase || 0;
+  const amp = Math.min(1, (s.v || 0) / 1.5), sw = amp * 0.6, asw = amp * 0.48, ph = s.phase || 0;
   const moving = !seated && !crouch && !air && !blocking;
   P.legL.rotation.x = th + (moving ? Math.sin(ph) * sw : 0);
   P.legR.rotation.x = th + (moving ? -Math.sin(ph) * sw : 0);
@@ -168,13 +340,13 @@ function poseCharacter(g, s) {
   P.armL.rotation.x = ar + (moving ? -Math.sin(ph) * asw : 0);
   P.armR.rotation.x = ar + (moving ? Math.sin(ph) * asw : 0);
   P.armL.rotation.z = az; P.armR.rotation.z = -az;
-  P.forearmL.rotation.x = far + (moving ? Math.max(0, -Math.sin(ph)) * 0.20 : 0);
-  P.forearmR.rotation.x = far + (moving ? Math.max(0, Math.sin(ph)) * 0.20 : 0);
-  P.handL.rotation.x = 0.12; P.handR.rotation.x = 0.12;
+  P.forearmL.rotation.x = far + (moving ? Math.max(0, -Math.sin(ph)) * 0.22 : 0);
+  P.forearmR.rotation.x = far + (moving ? Math.max(0, Math.sin(ph)) * 0.22 : 0);
+  P.handL.rotation.x = 0.14; P.handR.rotation.x = 0.14;
   P.torso.rotation.x = (seated ? -0.10 : Math.min(0.14, (s.v || 0) * 0.045)) - (blocking ? 0.04 : 0);
-  P.torso.rotation.y = 0;
+  P.torso.rotation.y = moving ? Math.sin(ph) * 0.07 * amp : 0;
   P.head.rotation.x = -(P.torso.rotation.x) * 0.8;
-  P.head.rotation.y = 0;
+  P.head.rotation.y = -P.torso.rotation.y * 0.7;
   return dy;
 }
 

@@ -28,40 +28,42 @@ try {
   scene.traverse(o => {
     if (!o.isMesh) return;
     const ms = Array.isArray(o.material) ? o.material : [o.material];
-    ms.forEach(m => { if (m && m.isMeshStandardMaterial) { m.envMapIntensity = m.metalness > 0.5 ? 1.35 : 0.62; m.needsUpdate = true; } });
+    ms.forEach(m => { if (m && m.isMeshStandardMaterial) { m.envMapIntensity = m.metalness > 0.5 ? 1.55 : 0.72; m.needsUpdate = true; } });
   });
   pmrem.dispose();
 } catch (err) { console.warn('IBL setup failed', err); }
 
-/* --- custom final pass: radial chromatic aberration, filmic grade, vignette, animated film grain --- */
+/* --- custom final pass: radial chromatic aberration, ACES Filmic tone mapping, grade, vignette, grain --- */
 const FinalGradeShader = {
   uniforms: {
     tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) },
-    uGrain: { value: 0.016 }, uVig: { value: 0.27 }, uCA: { value: 0.0011 }, uSat: { value: 1.08 }, uCon: { value: 1.04 }
+    uGrain: { value: 0.014 }, uVig: { value: 0.28 }, uCA: { value: 0.0009 }, uSat: { value: 1.07 }, uCon: { value: 1.05 }, uExp: { value: 1.14 }
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime, uGrain, uVig, uCA, uSat, uCon; uniform vec2 uRes;
+    uniform sampler2D tDiffuse; uniform float uTime, uGrain, uVig, uCA, uSat, uCon, uExp; uniform vec2 uRes;
     varying vec2 vUv;
+    vec3 acesFilmic(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
     vec3 lin2srgb(vec3 c){ return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     void main(){
       vec2 uv = vUv; vec2 d = uv - 0.5; float r2 = dot(d, d);
-      float ca = uCA * (0.35 + r2 * 2.6);
+      float ca = uCA * (0.35 + r2 * 2.5);
       vec3 col;
       col.r = texture2D(tDiffuse, uv + d * ca).r;
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - d * ca).b;
-      col = lin2srgb(max(col, 0.0));
+      col = acesFilmic(max(col, 0.0) * uExp);
+      col = lin2srgb(col);
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      // gentle teal shadows / warm highlights before the final contrast curve
-      col = mix(col, col * vec3(0.93, 0.99, 1.08), (1.0 - smoothstep(0.0, 0.42, l)) * 0.10);
-      col = mix(col, col * vec3(1.055, 1.0, 0.94), smoothstep(0.58, 1.0, l) * 0.07);
+      // subtle cool-slate shadows / warm-amber highlights
+      col = mix(col, col * vec3(0.94, 0.99, 1.06), (1.0 - smoothstep(0.0, 0.42, l)) * 0.11);
+      col = mix(col, col * vec3(1.05, 1.01, 0.94), smoothstep(0.56, 1.0, l) * 0.08);
       col = mix(vec3(l), col, uSat);
       col = (col - 0.5) * uCon + 0.5;
-      col = mix(col, col * col * (3.0 - 2.0 * col), 0.18);
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.16);
       col = max(col, 0.0);
-      float v = smoothstep(0.92, 0.22, sqrt(r2) * 1.3);
+      float v = smoothstep(0.94, 0.22, sqrt(r2) * 1.28);
       col *= mix(1.0 - uVig, 1.0, v);
       float g = hash(uv * uRes + fract(uTime * 7.3) * 91.7) - 0.5;
       col += g * uGrain * (0.4 + 0.6 * (1.0 - l));
@@ -79,7 +81,7 @@ if (POST.available) {
   composer = new THREE.EffectComposer(renderer, rt);
   composer.setPixelRatio(1); composer.setSize(dbs.x, dbs.y);
   composer.addPass(new THREE.RenderPass(scene, camera));
-  bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(dbs.x, dbs.y), 0.52, 0.58, 0.79);
+  bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(dbs.x, dbs.y), 0.44, 0.55, 0.84);
   composer.addPass(bloomPass);
   finalPass = new THREE.ShaderPass(FinalGradeShader);
   finalPass.uniforms.uRes.value.set(dbs.x, dbs.y);
@@ -101,6 +103,7 @@ function applyQuality(high, persist = true, quiet = false) {
   }
   sun.castShadow = high;
   if (typeof dustPts !== 'undefined') dustPts.visible = high;
+  if (typeof winBeam !== 'undefined') winBeam.visible = high;
   document.body.classList.toggle('lowquality', !high);
   const btn = document.getElementById('mp-quality');
   if (btn) btn.textContent = 'QUALITY · ' + (high ? 'HIGH' : 'LOW');

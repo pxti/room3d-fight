@@ -136,49 +136,82 @@ function blob(w, d, x, z, op = 0.45, y = 0.004) {
 
 /* ---------- shared textures ---------- */
 const floorTex = canvasTex(1024, 1024, (g, w, h) => {
-  g.fillStyle = '#a89a86'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#7e7870'; g.fillRect(0, 0, w, h);
   const n = 6, pw = w / n;
   for (let i = 0; i < n; i++) {
-    const x0 = i * pw; const tone = rr(-14, 14);
-    g.fillStyle = `rgb(${172 + tone},${158 + tone},${138 + tone})`; g.fillRect(x0, 0, pw, h);
-    for (let k = 0; k < 46; k++) { // grain streaks
-      const gx = x0 + rr(4, pw - 4); g.strokeStyle = `rgba(${rr(80, 120)},${rr(65, 100)},${rr(50, 80)},${rr(0.05, 0.16)})`;
-      g.lineWidth = rr(0.6, 2.2); g.beginPath(); g.moveTo(gx, 0);
-      for (let y = 0; y <= h; y += 64) g.lineTo(gx + rr(-5, 5), y); g.stroke();
+    const x0 = i * pw; const tone = rr(-11, 11);
+    g.fillStyle = `rgb(${128 + tone},${122 + tone},${114 + tone})`; g.fillRect(x0, 0, pw, h);
+    for (let k = 0; k < 56; k++) { // wood grain streaks
+      const gx = x0 + rr(4, pw - 4); g.strokeStyle = `rgba(${rr(55, 88)},${rr(50, 80)},${rr(44, 70)},${rr(0.07, 0.20)})`;
+      g.lineWidth = rr(0.7, 2.1); g.beginPath(); g.moveTo(gx, 0);
+      for (let y = 0; y <= h; y += 64) g.lineTo(gx + rr(-4.5, 4.5), y); g.stroke();
     }
-    g.fillStyle = 'rgba(40,32,26,.55)'; g.fillRect(x0 - 1.5, 0, 3, h);
-    const joint = Math.floor(rr(0, 3)) * (h / 3) + rr(-60, 60); // butt joint
-    g.fillStyle = 'rgba(40,32,26,.5)'; g.fillRect(x0, joint, pw, 2.5);
-    g.fillStyle = 'rgba(255,250,240,.05)'; g.fillRect(x0 + 3, 0, 2, h);
+    for (let k = 0; k < 2; k++) { // subtle knots
+      g.fillStyle = 'rgba(54,46,38,.18)'; g.beginPath();
+      g.ellipse(x0 + rr(18, pw - 18), rr(40, h - 40), rr(3, 6), rr(10, 22), rr(-0.2, 0.2), 0, 7); g.fill();
+    }
+    g.fillStyle = 'rgba(26,22,19,.62)'; g.fillRect(x0 - 1.5, 0, 3, h);
+    const joint = ((i * 341 + 120) % (h - 140)) + 70;
+    g.fillStyle = 'rgba(26,22,19,.56)'; g.fillRect(x0, joint, pw, 2.5);
+    g.fillStyle = 'rgba(255,248,238,.05)'; g.fillRect(x0 + 3, 0, 2, h);
   }
 }, { repeat: [2.2, 2.2] });
 
+const floorRoughTex = (() => {
+  const t = canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = 'rgb(162,162,162)'; g.fillRect(0, 0, w, h);
+    const n = 6, pw = w / n;
+    for (let i = 0; i < n; i++) {
+      const x0 = i * pw, v = Math.floor(rr(142, 178));
+      g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x0, 0, pw, h);
+      for (let k = 0; k < 28; k++) {
+        const gx = x0 + rr(3, pw - 3), sv = Math.floor(rr(125, 200));
+        g.strokeStyle = `rgba(${sv},${sv},${sv},.35)`; g.lineWidth = rr(0.8, 2);
+        g.beginPath(); g.moveTo(gx, 0); g.lineTo(gx + rr(-3, 3), h); g.stroke();
+      }
+      g.fillStyle = 'rgb(240,240,240)'; g.fillRect(x0 - 1, 0, 2, h);
+    }
+  }, { repeat: [2.2, 2.2] });
+  t.encoding = THREE.LinearEncoding;
+  return t;
+})();
+
 const woodTex = canvasTex(512, 512, (g, w, h) => {
-  g.fillStyle = '#9a6a3d'; g.fillRect(0, 0, w, h);
-  for (let k = 0; k < 120; k++) {
-    const y = rr(0, h); g.strokeStyle = `rgba(${rr(60, 120)},${rr(35, 75)},${rr(15, 40)},${rr(0.08, 0.3)})`;
+  g.fillStyle = '#8b6543'; g.fillRect(0, 0, w, h);
+  for (let k = 0; k < 130; k++) {
+    const y = rr(0, h); g.strokeStyle = `rgba(${rr(48, 108)},${rr(30, 70)},${rr(16, 42)},${rr(0.08, 0.28)})`;
     g.lineWidth = rr(0.8, 3); g.beginPath(); g.moveTo(0, y);
-    for (let x = 0; x <= w; x += 48) g.lineTo(x, y + Math.sin(x * 0.02 + k) * rr(2, 9)); g.stroke();
+    for (let x = 0; x <= w; x += 48) g.lineTo(x, y + Math.sin(x * 0.02 + k) * rr(2, 8)); g.stroke();
   }
-  for (let k = 0; k < 7; k++) { g.fillStyle = 'rgba(55,32,16,.45)'; g.fillRect(0, rr(0, h), w, rr(1, 2.4)); }
+  for (let k = 0; k < 7; k++) { g.fillStyle = 'rgba(46,28,16,.40)'; g.fillRect(0, rr(0, h), w, rr(1, 2.4)); }
 }, { repeat: [1, 1] });
 
 const creamDoorTex = canvasTex(512, 1024, (g, w, h) => {
-  g.fillStyle = '#d9d0c0'; g.fillRect(0, 0, w, h);
-  for (let k = 0; k < 90; k++) {
-    const y = rr(0, h); g.strokeStyle = `rgba(${rr(150, 190)},${rr(138, 176)},${rr(120, 156)},${rr(0.12, 0.34)})`;
-    g.lineWidth = rr(1, 4); g.beginPath(); g.moveTo(0, y);
-    for (let x = 0; x <= w; x += 40) g.lineTo(x, y + Math.sin(x * 0.013 + k * 1.7) * rr(1, 6)); g.stroke();
+  g.fillStyle = '#cdc3b3'; g.fillRect(0, 0, w, h);
+  // horizontal ash/oak veneer bands (matching the real door in the photos)
+  for (let y = 0; y < h; y += 26) {
+    const tone = rr(-9, 9);
+    g.fillStyle = `rgb(${205 + tone},${195 + tone},${179 + tone})`; g.fillRect(0, y, w, 26);
+    g.fillStyle = 'rgba(130,118,102,.18)'; g.fillRect(0, y, w, 1.5);
   }
-  const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(0,0,0,.12)'); gr.addColorStop(.35, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.16)');
+  for (let k = 0; k < 110; k++) {
+    const y = rr(0, h); g.strokeStyle = `rgba(${rr(140, 178)},${rr(130, 165)},${rr(114, 148)},${rr(0.10, 0.28)})`;
+    g.lineWidth = rr(1, 3.2); g.beginPath(); g.moveTo(0, y);
+    for (let x = 0; x <= w; x += 40) g.lineTo(x, y + Math.sin(x * 0.013 + k * 1.7) * rr(0.8, 3.5)); g.stroke();
+  }
+  const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(0,0,0,.11)'); gr.addColorStop(.38, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.15)');
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
 });
 const greyDoorTex = canvasTex(512, 1024, (g, w, h) => {
-  g.fillStyle = '#c6c0b8'; g.fillRect(0, 0, w, h);
-  for (let k = 0; k < 80; k++) {
-    const y = rr(0, h); g.strokeStyle = `rgba(${rr(120, 160)},${rr(116, 154)},${rr(110, 146)},${rr(0.12, 0.3)})`;
-    g.lineWidth = rr(1, 4); g.beginPath(); g.moveTo(0, y);
-    for (let x = 0; x <= w; x += 40) g.lineTo(x, y + Math.sin(x * 0.02 + k) * rr(1, 5)); g.stroke();
+  g.fillStyle = '#c4beb6'; g.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 28) {
+    const tone = rr(-7, 7);
+    g.fillStyle = `rgb(${194 + tone},${189 + tone},${181 + tone})`; g.fillRect(0, y, w, 28);
+  }
+  for (let k = 0; k < 85; k++) {
+    const y = rr(0, h); g.strokeStyle = `rgba(${rr(120, 158)},${rr(116, 152)},${rr(110, 144)},${rr(0.10, 0.26)})`;
+    g.lineWidth = rr(1, 3.5); g.beginPath(); g.moveTo(0, y);
+    for (let x = 0; x <= w; x += 40) g.lineTo(x, y + Math.sin(x * 0.02 + k) * rr(1, 4)); g.stroke();
   }
   const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(0,0,0,.1)'); gr.addColorStop(.4, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.14)');
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
@@ -230,15 +263,15 @@ const leafMats = [0x6ea844, 0x4d8434, 0x2f5f24, 0x86b957].map(c => mat({ map: le
 /* ---------- materials ---------- */
 const wallMat = mat({ color: 0x4a4753, roughness: 0.96, metalness: 0 });
 const ceilMat = mat({ color: 0x2c2933, roughness: 1 });
-const floorMat = new THREE.MeshPhysicalMaterial({ map: floorTex, color: 0xb9a996, roughness: 0.62, metalness: 0.02, clearcoat: 0.32, clearcoatRoughness: 0.38 });
-const whitePlastic = mat({ color: 0xe8e6e0, roughness: 0.55 });
+const floorMat = new THREE.MeshPhysicalMaterial({ map: floorTex, roughnessMap: floorRoughTex, bumpMap: floorRoughTex, bumpScale: 0.004, color: 0xafa79c, roughness: 0.68, metalness: 0.02, clearcoat: 0.28, clearcoatRoughness: 0.34 });
+const whitePlastic = mat({ color: 0xe8e6e0, roughness: 0.50 });
 const whiteMatte = mat({ color: 0xdcdad4, roughness: 0.85 });
-const blackMat = mat({ color: 0x121214, roughness: 0.6 });
+const blackMat = mat({ color: 0x121214, roughness: 0.55 });
 const blackSoft = mat({ color: 0x19181c, roughness: 0.92 });
-const steel = mat({ color: 0x9a9da4, roughness: 0.32, metalness: 0.85 });
-const darkSteel = mat({ color: 0x2c2d31, roughness: 0.45, metalness: 0.65 });
-const chrome = mat({ color: 0xc8ccd4, roughness: 0.18, metalness: 0.95 });
-const glassM = mat({ color: 0x9fb4c8, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.16 });
+const steel = mat({ color: 0x9a9da4, roughness: 0.28, metalness: 0.88 });
+const darkSteel = mat({ color: 0x2c2d31, roughness: 0.42, metalness: 0.68 });
+const chrome = mat({ color: 0xd8dce4, roughness: 0.14, metalness: 0.96 });
+const glassM = new THREE.MeshPhysicalMaterial({ color: 0xaac0d6, roughness: 0.04, metalness: 0.1, clearcoat: 1.0, clearcoatRoughness: 0.05, transparent: true, opacity: 0.18 });
 const redGlow = new THREE.MeshBasicMaterial({ color: 0xff3014 });
 const ledStripMat = new THREE.MeshBasicMaterial({ map: ledTex });
 const ledStripMat2 = new THREE.MeshBasicMaterial({ map: ledTex, color: 0xffffff });
@@ -266,9 +299,6 @@ for (const [a, b] of [[-R.hw, -1.23], [-0.24, 0.785], [1.705, R.hw]]) box(b - a,
 // N wall with window opening x:[-1.06,0.36] y:[0.95,2.2]
 const WIN = { x1: -1.06, x2: 0.36, y1: 0.95, y2: 2.2 };
 const NWZ = -R.hd - WT / 2;
-box((-R.hw) - WIN.x1 + 0, R.h, WT, wallMat, (-R.hw - 0.0 + WIN.x1 - (WIN.x1 + R.hw)) / 2, R.h / 2, NWZ, { parent: shell });
-// (recompute cleanly)
-shell.children.pop();
 box(WIN.x1 - (-R.hw), R.h, WT, wallMat, (-R.hw + WIN.x1) / 2, R.h / 2, NWZ, { parent: shell });
 box(R.hw - WIN.x2, R.h, WT, wallMat, (WIN.x2 + R.hw) / 2, R.h / 2, NWZ, { parent: shell });
 box(WIN.x2 - WIN.x1, WIN.y1, WT, wallMat, (WIN.x1 + WIN.x2) / 2, WIN.y1 / 2, NWZ, { parent: shell });
@@ -297,27 +327,34 @@ cyl(0.012, 0.012, 0.11, whitePlastic, wcx + 0.065, 1.32, -R.hd - 0.005, { parent
 box(0.035, 0.02, 0.03, whitePlastic, wcx + 0.045, 1.37, -R.hd - 0.005, { parent: winG, cast: false });
 // glass (faint)
 plane(wW - 0.1, wH - 0.1, glassM, wcx, wcy, -R.hd - 0.03, { parent: winG, cast: false, recv: false });
-// roller shutters (perforated) covering upper 58%
+// roller shutters (perforated dark charcoal-brown slats matching the photos) covering upper 60%
 const shutTex = canvasTex(512, 512, (g, w, h) => {
-  g.fillStyle = '#b9b4a8'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#38332f'; g.fillRect(0, 0, w, h);
   const slat = 26;
   for (let y = 0; y < h; y += slat) {
     const gr = g.createLinearGradient(0, y, 0, y + slat);
-    gr.addColorStop(0, '#d6d1c4'); gr.addColorStop(0.45, '#b3aea2'); gr.addColorStop(0.8, '#7e7a70'); gr.addColorStop(1, '#e3ded1');
+    gr.addColorStop(0, '#5a534c'); gr.addColorStop(0.45, '#3e3934'); gr.addColorStop(0.82, '#24211e'); gr.addColorStop(1, '#686058');
     g.fillStyle = gr; g.fillRect(0, y, w, slat);
-    g.fillStyle = 'rgba(40,36,30,.5)'; g.fillRect(0, y + slat - 2, w, 2);
-    for (let r = 0; r < 2; r++) { // perforation rows
+    g.fillStyle = 'rgba(18,16,14,.7)'; g.fillRect(0, y + slat - 2, w, 2);
+    for (let r = 0; r < 2; r++) {
       const yy = y + 8 + r * 9;
       for (let x = 10; x < w; x += 22) {
-        g.fillStyle = 'rgba(255,252,240,.92)'; g.fillRect(x, yy, 9, 4.5);
-        g.fillStyle = 'rgba(255,244,220,.5)'; g.fillRect(x - 2, yy - 2, 13, 8.5);
+        g.fillStyle = 'rgba(255,250,235,.95)'; g.fillRect(x, yy, 9, 4.2);
+        g.fillStyle = 'rgba(255,242,215,.45)'; g.fillRect(x - 2, yy - 2, 13, 8.2);
       }
     }
   }
 });
-const shutB = mesh(new THREE.PlaneGeometry(wW - 0.12, wH * 0.6), mat({ map: shutTex, roughness: 0.8, emissive: 0x33302a, emissiveMap: shutTex, emissiveIntensity: 0.35 }), wcx, WIN.y2 - wH * 0.3 - 0.02, -R.hd - 0.012, { parent: winG, cast: false, recv: false });
+const shutB = mesh(new THREE.PlaneGeometry(wW - 0.12, wH * 0.60), mat({ map: shutTex, roughness: 0.72, emissive: 0x3b362e, emissiveMap: shutTex, emissiveIntensity: 0.42 }), wcx, WIN.y2 - wH * 0.30 - 0.02, -R.hd - 0.012, { parent: winG, cast: false, recv: false });
 // shutter cassette
 box(wW - 0.08, 0.07, 0.09, mat({ color: 0xd8d4c8, roughness: 0.7 }), wcx, WIN.y2 - 0.035, -R.hd + 0.01, { parent: winG, cast: false });
+// soft daylight shaft through lower window opening
+const beamTex = canvasTex(64, 128, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0, 'rgba(225,238,255,.16)'); gr.addColorStop(0.55, 'rgba(220,234,255,.06)'); gr.addColorStop(1, 'rgba(220,234,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+});
+const winBeam = mesh(new THREE.PlaneGeometry(wW * 0.92, 2.0), new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), wcx, 0.95, -R.hd + 0.72, { parent: winG, rx: -0.92, cast: false, recv: false });
 
 // outside world backdrop (bright daylight) — sized to fill the window view
 const outsideTex = canvasTex(1024, 640, (g, w, h) => {
@@ -351,14 +388,16 @@ const outsideTex = canvasTex(1024, 640, (g, w, h) => {
 const backdrop = mesh(new THREE.PlaneGeometry(4.6, 2.9), new THREE.MeshBasicMaterial({ map: outsideTex, fog: false, toneMapped: false }), -0.45, 1.62, -4.2, { cast: false, recv: false });
 backdrop.material.color.setScalar(0.95);
 
-/* ---------- curtain (NW end of window wall) ---------- */
-const curtainMat = mat({ color: 0x33333a, roughness: 1, side: THREE.DoubleSide });
+/* ---------- curtain (dark olive-charcoal drape on full rod above window) ---------- */
+const curtainMat = mat({ color: 0x2c302c, roughness: 0.94, bumpMap: fabricBump, bumpScale: 0.015, side: THREE.DoubleSide });
 (() => {
-  const g = new THREE.PlaneGeometry(0.62, 2.42, 22, 1); const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, Math.sin(x * 26) * 0.035 + Math.sin(x * 11 + 1.3) * 0.02); }
+  const g = new THREE.PlaneGeometry(0.46, 2.34, 24, 2); const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, Math.sin(x * 32) * 0.038 + Math.sin(x * 13 + y * 0.8) * 0.022); }
   g.computeVertexNormals();
-  mesh(g, curtainMat, -1.49, 1.24, -1.70, { cast: true });
-  cyl(0.012, 0.012, 0.8, whitePlastic, -1.42, 2.46, -1.70, { rz: Math.PI / 2, cast: false });
+  mesh(g, curtainMat, -1.16, 1.21, -1.70, { cast: true });
+  const rodM = mat({ color: 0x1c1c20, roughness: 0.4, metalness: 0.7 });
+  cyl(0.011, 0.011, 1.92, rodM, -0.44, 2.38, -1.70, { rz: Math.PI / 2, cast: false });
+  for (const fx of [-1.42, 0.54]) sph(0.019, rodM, fx, 2.38, -1.70, { cast: false });
 })();
 
 /* ---------- ceiling LED strip (4 edges) + ceiling lamp ---------- */
@@ -394,13 +433,13 @@ box(0.5, 0.012, 0.5, mat({ color: 0xcfc9c4, roughness: 0.6 }), 0, R.h - 0.04, 0.
 scene.add(new THREE.HemisphereLight(0x7b82a6, 0x1c1918, 0.21));
 scene.add(new THREE.AmbientLight(0x24262f, 0.19));
 
-const sun = new THREE.DirectionalLight(0xd6e6ff, 0.68);
-sun.position.set(-0.45, 4.4, -5.0); sun.target.position.set(-0.32, 0.05, 0.45); scene.add(sun); scene.add(sun.target);
-sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 3;
+const sun = new THREE.DirectionalLight(0xe4efff, 0.90);
+sun.position.set(-0.45, 4.4, -5.0); sun.target.position.set(-0.28, 0.05, 0.42); scene.add(sun); scene.add(sun.target);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 2.6;
 sun.shadow.camera.left = -2.4; sun.shadow.camera.right = 2.4; sun.shadow.camera.top = 2.6; sun.shadow.camera.bottom = -1.2;
-sun.shadow.camera.near = 1.5; sun.shadow.camera.far = 11; sun.shadow.bias = -0.0006;
+sun.shadow.camera.near = 1.5; sun.shadow.camera.far = 11; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.015;
 
-const winFill = new THREE.PointLight(0xcfe0ff, 0.32, 4.2, 2); winFill.position.set(-0.35, 1.62, -1.30); scene.add(winFill);
+const winFill = new THREE.PointLight(0xd6e6ff, 0.42, 4.6, 2); winFill.position.set(-0.35, 1.62, -1.28); scene.add(winFill);
 
 const redLights = [];
 [[-1.1, -1.5], [0.7, -1.5], [1.5, -0.8], [1.5, 0.6], [0.75, 1.5], [-0.5, 1.5], [-1.5, 1.05], [-1.5, -0.35]].forEach(([x, z]) => {

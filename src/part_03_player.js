@@ -13,7 +13,7 @@ let skipRender = false; // test hook: simulate without drawing
 const frameHooks = [];   // part_05 (character body + multiplayer) pushes per-frame callbacks here
 
 /* --- sitting --- */
-const CHAIR = { x: 0.10 * WORLD_SCALE, z: 0.80 * WORLD_SCALE, ry: 0.12, seatY: 0.56 * WORLD_SCALE };
+const CHAIR = { x: 0.10 * WORLD_SCALE, z: 0.80 * WORLD_SCALE, ry: 0.14, seatY: 0.56 * WORLD_SCALE };
 const SIT = { x: CHAIR.x - Math.sin(CHAIR.ry) * 0.05 * WORLD_SCALE, z: CHAIR.z - Math.cos(CHAIR.ry) * 0.05 * WORLD_SCALE, eye: CHAIR.seatY + 0.78, yaw: Math.PI + CHAIR.ry };
 const STAND_SPOT = { x: CHAIR.x - 0.60 * WORLD_SCALE, z: CHAIR.z + 0.02 * WORLD_SCALE };
 let seated = false, sitBlend = 0, promptText = '';

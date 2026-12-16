@@ -60,43 +60,43 @@ function makeWeapon(key) {
   const goldDk = mat({ color: 0x8f651f, roughness: 0.3, metalness: 0.9 });
   const ivory = mat({ color: 0xe6d9bd, roughness: 0.38 });
   if (key === 'bat') {
-    cyl(0.03, 0.033, 0.022, rubber, 0, -0.088, 0, { parent: g, seg: 14 });
-    cyl(0.024, 0.021, 0.22, grip, 0, 0.055, 0, { parent: g, seg: 14 });
-    for (let i = 0; i < 5; i++) mesh(new THREE.TorusGeometry(0.0242, 0.0042, 5, 14), rubber, 0, -0.035 + i * 0.042, 0, { parent: g, rx: Math.PI / 2, cast: false });
-    cyl(0.034, 0.024, 0.40, woodL, 0, 0.36, 0, { parent: g, seg: 18 });
-    cyl(0.0345, 0.0345, 0.014, brass, 0, 0.505, 0, { parent: g, seg: 18, open: true });
-    sph(0.034, woodL, 0, 0.57, 0, { parent: g, sc: [1, 0.5, 1] });
-    cyl(0.021, 0.018, 0.07, rubber, 0, -0.02, 0, { parent: g, seg: 12 });
+    const batPts = [
+      [0.001, -0.10], [0.031, -0.095], [0.032, -0.075], [0.018, -0.06],
+      [0.019, 0.10], [0.025, 0.22], [0.034, 0.42], [0.035, 0.56], [0.020, 0.59], [0.001, 0.595]
+    ].map(([r, y]) => new THREE.Vector2(r, y));
+    mesh(new THREE.LatheGeometry(batPts, 20), woodL, 0, 0, 0, { parent: g });
+    cyl(0.0215, 0.020, 0.19, grip, 0, 0.025, 0, { parent: g, seg: 16 });
+    for (let i = 0; i < 6; i++) mesh(new THREE.TorusGeometry(0.0212, 0.0036, 5, 16), rubber, 0, -0.055 + i * 0.032, 0, { parent: g, rx: Math.PI / 2, cast: false });
+    cyl(0.0348, 0.0345, 0.014, brass, 0, 0.48, 0, { parent: g, seg: 20, open: true });
   } else if (key === 'crowbar') {
     cyl(0.0145, 0.0145, 0.62, redMetal, 0, 0.25, 0, { parent: g, seg: 12 });
-    mesh(new THREE.TorusGeometry(0.055, 0.0145, 8, 14, 2.35), redMetal, 0.052, 0.565, 0, { parent: g, rz: -0.5 });
-    rbox(0.075, 0.018, 0.032, steelDk, 0.112, 0.602, 0, { parent: g, rz: 0.2 });
-    cyl(0.0145, 0.01, 0.085, redMetal, 0, -0.08, 0, { parent: g, rz: 0.0, seg: 10 });
+    mesh(new THREE.TorusGeometry(0.055, 0.0145, 8, 16, 2.35), redMetal, 0.052, 0.565, 0, { parent: g, rz: -0.5 });
+    rbox(0.075, 0.018, 0.032, 0.004, steelDk, 0.112, 0.602, 0, { parent: g, rz: 0.2 });
+    cyl(0.0145, 0.01, 0.085, redMetal, 0, -0.08, 0, { parent: g, seg: 10 });
     cyl(0.016, 0.012, 0.025, dark, 0, -0.125, 0, { parent: g, seg: 10 });
     for (let i = 0; i < 2; i++) box(0.016, 0.09, 0.006, dark2, 0.013 * (i ? 1 : -1), 0.22 + i * 0.12, 0.013, { parent: g, cast: false });
   } else if (key === 'dumbbell') {
-    cyl(0.016, 0.016, 0.34, steelW, 0, 0.06, 0, { parent: g, seg: 14 });
+    cyl(0.0155, 0.0155, 0.35, steelW, 0, 0.06, 0, { parent: g, seg: 16 });
     for (const yy of [-0.13, -0.075, 0.195, 0.25]) {
-      cyl(0.075, 0.075, 0.048, dark, 0, yy, 0, { parent: g, seg: 16 });
+      cyl(0.076, 0.076, 0.044, dark, 0, yy, 0, { parent: g, seg: 8 });
+      mesh(new THREE.TorusGeometry(0.074, 0.007, 6, 8), rubber, 0, yy + 0.022, 0, { parent: g, rx: Math.PI / 2, cast: false });
     }
-    for (const yy of [-0.13, -0.075, 0.195, 0.25]) {
-      mesh(new THREE.TorusGeometry(0.076, 0.007, 5, 18), rubber, 0, yy + 0.025, 0, { parent: g, rx: Math.PI / 2, cast: false });
-    }
-    cyl(0.032, 0.032, 0.025, steelW, 0, -0.05, 0, { parent: g });
-    cyl(0.032, 0.032, 0.025, steelW, 0, 0.17, 0, { parent: g });
-    cyl(0.023, 0.023, 0.12, grip, 0, 0.06, 0, { parent: g, seg: 14 });
+    cyl(0.031, 0.031, 0.025, steelW, 0, -0.05, 0, { parent: g });
+    cyl(0.031, 0.031, 0.025, steelW, 0, 0.17, 0, { parent: g });
+    cyl(0.022, 0.022, 0.12, grip, 0, 0.06, 0, { parent: g, seg: 14 });
   } else if (key === 'knife') {
     rbox(0.03, 0.125, 0.038, 0.012, grip, 0, -0.005, 0, { parent: g });
     for (let i = 0; i < 3; i++) box(0.032, 0.012, 0.04, dark, 0, -0.045 + i * 0.035, 0, { parent: g, cast: false });
     cyl(0.025, 0.025, 0.016, brass, 0, 0.064, 0, { parent: g, seg: 16 });
     rbox(0.013, 0.27, 0.05, 0.004, blade, 0, 0.21, 0, { parent: g });
-    rbox(0.006, 0.25, 0.012, edgeM, 0, 0.21, 0.027, { parent: g, cast: false });
+    rbox(0.006, 0.25, 0.012, 0.002, edgeM, 0, 0.21, 0.027, { parent: g, cast: false });
     mesh(new THREE.ConeGeometry(0.027, 0.075, 4), blade, 0, 0.375, 0, { parent: g, ry: Math.PI / 4, sc: [0.42, 1, 1] });
   } else if (key === 'pan') {
-    cyl(0.016, 0.019, 0.26, dark, 0, 0.07, 0, { parent: g, seg: 14 });
-    cyl(0.024, 0.024, 0.022, dark, 0, 0.21, 0, { parent: g, seg: 16 });
-    cyl(0.128, 0.124, 0.036, dark2, 0, 0.30, 0, { parent: g, seg: 28 });
-    mesh(new THREE.TorusGeometry(0.128, 0.0115, 6, 28), steelDk, 0, 0.318, 0, { parent: g, rx: Math.PI / 2 });
+    cyl(0.015, 0.018, 0.26, dark, 0, 0.07, 0, { parent: g, seg: 14 });
+    cyl(0.024, 0.024, 0.022, steelDk, 0, 0.21, 0, { parent: g, seg: 16 });
+    const panPts = [[0.001, 0.28], [0.115, 0.282], [0.132, 0.30], [0.134, 0.332], [0.124, 0.332], [0.122, 0.302], [0.108, 0.290], [0.001, 0.290]].map(([r, y]) => new THREE.Vector2(r, y));
+    mesh(new THREE.LatheGeometry(panPts, 28), dark2, 0, 0, 0, { parent: g });
+    mesh(new THREE.TorusGeometry(0.129, 0.007, 6, 28), steelW, 0, 0.332, 0, { parent: g, rx: Math.PI / 2, cast: false });
     for (let i = 0; i < 3; i++) { sph(0.006, steelW, 0.06 + i * 0.035, 0.33, -0.13 + i * 0.005, { parent: g, ws: 8, hs: 6, cast: false }); }
     for (let i = 0; i < 4; i++) mesh(new THREE.TorusGeometry(0.018, 0.0038, 5, 12), rubber, 0, -0.025 + i * 0.04, 0, { parent: g, rx: Math.PI / 2, cast: false });
   } else if (key === 'katana') {
@@ -108,10 +108,13 @@ function makeWeapon(key) {
     cyl(0.024, 0.026, 0.018, brass, 0, -0.10, 0, { parent: g, seg: 16 });
     cyl(0.058, 0.058, 0.012, brass, 0, 0.135, 0, { parent: g, seg: 32 });
     cyl(0.032, 0.032, 0.012, dark2, 0, 0.143, 0, { parent: g, seg: 16 });
-    rbox(0.016, 0.76, 0.042, 0.004, blade, 0, 0.53, 0, { parent: g });
-    rbox(0.006, 0.74, 0.012, edgeM, 0, 0.53, 0.025, { parent: g, cast: false });
-    mesh(new THREE.ConeGeometry(0.024, 0.085, 4), blade, 0, 0.95, 0, { parent: g, ry: Math.PI / 4, sc: [0.4, 1, 1] });
-    rbox(0.018, 0.73, 0.005, dark2, 0, 0.53, -0.02, { parent: g, cast: false });
+    // curved katana blade segments (sori curvature)
+    for (let i = 0; i < 6; i++) {
+      const yy = 0.20 + i * 0.125, zOff = -0.004 * i * i * 0.35, tilt = i * 0.012;
+      rbox(0.014, 0.132, 0.040, 0.004, blade, 0, yy, zOff, { parent: g, rx: tilt });
+      rbox(0.005, 0.130, 0.011, 0.002, edgeM, 0, yy, zOff + 0.022, { parent: g, rx: tilt, cast: false });
+    }
+    mesh(new THREE.ConeGeometry(0.022, 0.085, 4), blade, 0, 0.935, -0.042, { parent: g, ry: Math.PI / 4, rx: 0.08, sc: [0.38, 1, 1] });
   } else if (key === 'sledge') {
     cyl(0.022, 0.019, 0.95, woodDk, 0, 0.30, 0, { parent: g, seg: 14 });
     cyl(0.026, 0.022, 0.26, grip, 0, -0.02, 0, { parent: g, seg: 14 });
@@ -198,14 +201,14 @@ function applyPlayerLookToView() {
 }
 const fistR = new THREE.Group(); viewG.add(fistR);
 {
-  rbox(0.092, 0.092, 0.30, 0.035, viewSleeveM, 0, -0.01, 0.10, { parent: fistR });
-  rbox(0.099, 0.099, 0.032, 0.016, viewCuffM, 0, -0.01, -0.045, { parent: fistR });
-  rbox(0.064, 0.064, 0.045, 0.02, viewSkinM, 0, -0.005, -0.078, { parent: fistR });
-  rbox(0.088, 0.082, 0.10, 0.03, viewSkinM, 0, -0.005, -0.125, { parent: fistR });
-  rbox(0.032, 0.045, 0.065, 0.018, viewSkinM, 0.045, -0.025, -0.095, { parent: fistR });
+  cyl(0.046, 0.050, 0.30, viewSleeveM, 0, -0.01, 0.10, { rx: Math.PI / 2, parent: fistR, seg: 16 });
+  mesh(new THREE.TorusGeometry(0.046, 0.012, 6, 16), viewCuffM, 0, -0.01, -0.045, { parent: fistR, cast: false });
+  rbox(0.062, 0.062, 0.045, 0.02, viewSkinM, 0, -0.005, -0.078, { parent: fistR });
+  rbox(0.086, 0.080, 0.10, 0.028, viewSkinM, 0, -0.005, -0.125, { parent: fistR });
+  rbox(0.030, 0.042, 0.064, 0.016, viewSkinM, 0.044, -0.024, -0.095, { parent: fistR });
   for (let i = 0; i < 4; i++) {
-    rbox(0.021, 0.022, 0.034, 0.009, viewSkinM, -0.031 + i * 0.021, 0.03, -0.175, { parent: fistR, cast: false });
-    rbox(0.019, 0.009, 0.024, 0.007, viewSkinDk, -0.031 + i * 0.021, 0.05, -0.145, { parent: fistR, cast: false });
+    rbox(0.020, 0.022, 0.034, 0.009, viewSkinM, -0.030 + i * 0.020, 0.029, -0.174, { parent: fistR, cast: false });
+    sph(0.011, viewSkinDk, -0.030 + i * 0.020, 0.038, -0.150, { parent: fistR, ws: 8, hs: 6, cast: false });
   }
 }
 const FIST_REST = { p: new THREE.Vector3(0.225, -0.205, -0.40), r: new THREE.Euler(0.18, -0.14, -0.06) };
@@ -213,12 +216,12 @@ const wpnHand = new THREE.Group(); viewG.add(wpnHand);
 const WPN_REST = { p: new THREE.Vector3(0.30, -0.30, -0.52), r: new THREE.Euler(-0.95, 0.30, 0.20) };
 const wpnArmG = new THREE.Group(); wpnHand.add(wpnArmG);
 {
-  rbox(0.09, 0.09, 0.28, 0.032, viewSleeveM, 0, -0.015, 0.14, { parent: wpnArmG });
-  rbox(0.097, 0.097, 0.032, 0.016, viewCuffM, 0, -0.015, -0.01, { parent: wpnHand });
-  rbox(0.062, 0.062, 0.045, 0.02, viewSkinM, 0, -0.01, -0.045, { parent: wpnHand });
-  rbox(0.086, 0.082, 0.095, 0.03, viewSkinM, 0, -0.008, -0.085, { parent: wpnHand });
-  for (let i = 0; i < 4; i++) rbox(0.019, 0.055, 0.027, 0.008, viewSkinM, -0.029 + i * 0.02, 0.012, -0.13, { parent: wpnHand, cast: false });
-  rbox(0.028, 0.05, 0.034, 0.01, viewSkinDk, 0.046, -0.002, -0.10, { parent: wpnHand, rz: 0.25, cast: false });
+  cyl(0.045, 0.049, 0.28, viewSleeveM, 0, -0.015, 0.14, { rx: Math.PI / 2, parent: wpnArmG, seg: 16 });
+  mesh(new THREE.TorusGeometry(0.045, 0.012, 6, 16), viewCuffM, 0, -0.015, -0.01, { parent: wpnHand, cast: false });
+  rbox(0.060, 0.060, 0.045, 0.02, viewSkinM, 0, -0.01, -0.045, { parent: wpnHand });
+  rbox(0.084, 0.080, 0.095, 0.028, viewSkinM, 0, -0.008, -0.085, { parent: wpnHand });
+  for (let i = 0; i < 4; i++) rbox(0.018, 0.054, 0.026, 0.008, viewSkinM, -0.028 + i * 0.019, 0.012, -0.13, { parent: wpnHand, cast: false });
+  rbox(0.026, 0.048, 0.032, 0.01, viewSkinDk, 0.045, -0.002, -0.10, { parent: wpnHand, rz: 0.25, cast: false });
 }
 const VIEW_SCALE = { bat: 0.9, crowbar: 0.9, dumbbell: 0.66, knife: 1.0, pan: 0.7, katana: 0.82, sledge: 0.66, wrench: 0.84, golf: 0.8, gun: 0.9 };
 const kickLeg = new THREE.Group(); camera.add(kickLeg); kickLeg.visible = false;
