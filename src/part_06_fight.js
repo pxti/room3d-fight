@@ -201,14 +201,21 @@ function applyPlayerLookToView() {
 }
 const fistR = new THREE.Group(); viewG.add(fistR);
 {
-  cyl(0.046, 0.050, 0.30, viewSleeveM, 0, -0.01, 0.10, { rx: Math.PI / 2, parent: fistR, seg: 16 });
-  mesh(new THREE.TorusGeometry(0.046, 0.012, 6, 16), viewCuffM, 0, -0.01, -0.045, { parent: fistR, cast: false });
-  rbox(0.062, 0.062, 0.045, 0.02, viewSkinM, 0, -0.005, -0.078, { parent: fistR });
-  rbox(0.086, 0.080, 0.10, 0.028, viewSkinM, 0, -0.005, -0.125, { parent: fistR });
-  rbox(0.030, 0.042, 0.064, 0.016, viewSkinM, 0.044, -0.024, -0.095, { parent: fistR });
+  // forearm sleeve with ribbed cuff
+  cyl(0.056, 0.044, 0.36, viewSleeveM, 0, -0.012, 0.115, { rx: Math.PI / 2, parent: fistR, seg: 20 });
+  cyl(0.047, 0.045, 0.045, viewCuffM, 0, -0.010, -0.045, { rx: Math.PI / 2, parent: fistR, seg: 20, cast: false });
+  mesh(new THREE.TorusGeometry(0.046, 0.011, 6, 20), viewCuffM, 0, -0.010, -0.026, { parent: fistR, cast: false });
+  mesh(new THREE.TorusGeometry(0.044, 0.009, 6, 20), viewCuffM, 0, -0.010, -0.064, { parent: fistR, cast: false });
+  // wrist + palm + curled fist
+  rbox(0.060, 0.058, 0.050, 0.020, viewSkinM, 0, -0.006, -0.086, { parent: fistR });
+  rbox(0.090, 0.086, 0.096, 0.030, viewSkinM, 0, -0.004, -0.128, { parent: fistR });
+  rbox(0.030, 0.040, 0.072, 0.014, viewSkinM, 0.046, -0.016, -0.118, { parent: fistR, rz: 0.18 }); // thumb
+  rbox(0.024, 0.024, 0.040, 0.010, viewSkinDk, 0.050, -0.026, -0.140, { parent: fistR, rx: 0.35, cast: false });
   for (let i = 0; i < 4; i++) {
-    rbox(0.020, 0.022, 0.034, 0.009, viewSkinM, -0.030 + i * 0.020, 0.029, -0.174, { parent: fistR, cast: false });
-    sph(0.011, viewSkinDk, -0.030 + i * 0.020, 0.038, -0.150, { parent: fistR, ws: 8, hs: 6, cast: false });
+    const fx = -0.033 + i * 0.022;
+    rbox(0.021, 0.038, 0.044, 0.010, viewSkinM, fx, 0.008, -0.176, { parent: fistR, cast: false });
+    rbox(0.022, 0.024, 0.040, 0.010, viewSkinDk, fx, -0.024, -0.170, { parent: fistR, rx: 0.30, cast: false });
+    sph(0.0105, viewSkinM, fx, 0.032, -0.156, { parent: fistR, ws: 10, hs: 8, cast: false });
   }
 }
 const FIST_REST = { p: new THREE.Vector3(0.225, -0.205, -0.40), r: new THREE.Euler(0.18, -0.14, -0.06) };
@@ -216,12 +223,20 @@ const wpnHand = new THREE.Group(); viewG.add(wpnHand);
 const WPN_REST = { p: new THREE.Vector3(0.30, -0.30, -0.52), r: new THREE.Euler(-0.95, 0.30, 0.20) };
 const wpnArmG = new THREE.Group(); wpnHand.add(wpnArmG);
 {
-  cyl(0.045, 0.049, 0.28, viewSleeveM, 0, -0.015, 0.14, { rx: Math.PI / 2, parent: wpnArmG, seg: 16 });
-  mesh(new THREE.TorusGeometry(0.045, 0.012, 6, 16), viewCuffM, 0, -0.015, -0.01, { parent: wpnHand, cast: false });
-  rbox(0.060, 0.060, 0.045, 0.02, viewSkinM, 0, -0.01, -0.045, { parent: wpnHand });
-  rbox(0.084, 0.080, 0.095, 0.028, viewSkinM, 0, -0.008, -0.085, { parent: wpnHand });
-  for (let i = 0; i < 4; i++) rbox(0.018, 0.054, 0.026, 0.008, viewSkinM, -0.028 + i * 0.019, 0.012, -0.13, { parent: wpnHand, cast: false });
-  rbox(0.026, 0.048, 0.032, 0.01, viewSkinDk, 0.045, -0.002, -0.10, { parent: wpnHand, rz: 0.25, cast: false });
+  cyl(0.055, 0.044, 0.34, viewSleeveM, 0, -0.015, 0.15, { rx: Math.PI / 2, parent: wpnArmG, seg: 20 });
+  cyl(0.047, 0.045, 0.045, viewCuffM, 0, -0.012, -0.008, { rx: Math.PI / 2, parent: wpnHand, seg: 20, cast: false });
+  mesh(new THREE.TorusGeometry(0.046, 0.011, 6, 20), viewCuffM, 0, -0.012, 0.010, { parent: wpnHand, cast: false });
+  mesh(new THREE.TorusGeometry(0.044, 0.009, 6, 20), viewCuffM, 0, -0.012, -0.028, { parent: wpnHand, cast: false });
+  rbox(0.060, 0.058, 0.048, 0.020, viewSkinM, 0, -0.010, -0.050, { parent: wpnHand });
+  rbox(0.088, 0.084, 0.094, 0.030, viewSkinM, 0, -0.008, -0.090, { parent: wpnHand });
+  // fingers wrapped around the grip, thumb over the top
+  for (let i = 0; i < 4; i++) {
+    const fx = -0.030 + i * 0.020;
+    rbox(0.019, 0.058, 0.030, 0.009, viewSkinM, fx, 0.012, -0.132, { parent: wpnHand, cast: false });
+    sph(0.010, viewSkinDk, fx, 0.038, -0.130, { parent: wpnHand, ws: 10, hs: 8, cast: false });
+  }
+  rbox(0.028, 0.050, 0.036, 0.011, viewSkinM, 0.046, -0.002, -0.104, { parent: wpnHand, rz: 0.28, cast: false });
+  rbox(0.024, 0.026, 0.036, 0.010, viewSkinDk, 0.036, 0.016, -0.132, { parent: wpnHand, rz: 0.40, rx: 0.20, cast: false });
 }
 const VIEW_SCALE = { bat: 0.9, crowbar: 0.9, dumbbell: 0.66, knife: 1.0, pan: 0.7, katana: 0.82, sledge: 0.66, wrench: 0.84, golf: 0.8, gun: 0.9 };
 const kickLeg = new THREE.Group(); camera.add(kickLeg); kickLeg.visible = false;

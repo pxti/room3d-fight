@@ -37,11 +37,11 @@ try {
 const FinalGradeShader = {
   uniforms: {
     tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) },
-    uGrain: { value: 0.014 }, uVig: { value: 0.28 }, uCA: { value: 0.0009 }, uSat: { value: 1.07 }, uCon: { value: 1.05 }, uExp: { value: 1.14 }
+    uGrain: { value: 0.010 }, uVig: { value: 0.27 }, uCA: { value: 0.0007 }, uSat: { value: 1.09 }, uCon: { value: 1.10 }, uExp: { value: 1.00 }, uSharp: { value: 0.42 }
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime, uGrain, uVig, uCA, uSat, uCon, uExp; uniform vec2 uRes;
+    uniform sampler2D tDiffuse; uniform float uTime, uGrain, uVig, uCA, uSat, uCon, uExp, uSharp; uniform vec2 uRes;
     varying vec2 vUv;
     vec3 acesFilmic(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
     vec3 lin2srgb(vec3 c){ return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
@@ -49,21 +49,27 @@ const FinalGradeShader = {
     void main(){
       vec2 uv = vUv; vec2 d = uv - 0.5; float r2 = dot(d, d);
       float ca = uCA * (0.35 + r2 * 2.5);
+      vec2 px = 1.0 / uRes;
       vec3 col;
       col.r = texture2D(tDiffuse, uv + d * ca).r;
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - d * ca).b;
+      // unsharp mask before tone mapping for crisper detail
+      vec3 nb = (texture2D(tDiffuse, uv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, uv - vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, uv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, uv - vec2(0.0, px.y)).rgb) * 0.25;
+      col = max(col, 0.0); col += (col - nb) * uSharp * 1.4;
       col = acesFilmic(max(col, 0.0) * uExp);
       col = lin2srgb(col);
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      // subtle cool-slate shadows / warm-amber highlights
-      col = mix(col, col * vec3(0.94, 0.99, 1.06), (1.0 - smoothstep(0.0, 0.42, l)) * 0.11);
-      col = mix(col, col * vec3(1.05, 1.01, 0.94), smoothstep(0.56, 1.0, l) * 0.08);
+      // cool-slate shadows / warm-amber highlights
+      col = mix(col, col * vec3(0.92, 0.99, 1.08), (1.0 - smoothstep(0.0, 0.44, l)) * 0.15);
+      col = mix(col, col * vec3(1.06, 1.01, 0.92), smoothstep(0.54, 1.0, l) * 0.11);
       col = mix(vec3(l), col, uSat);
       col = (col - 0.5) * uCon + 0.5;
-      col = mix(col, col * col * (3.0 - 2.0 * col), 0.16);
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.18);
       col = max(col, 0.0);
-      float v = smoothstep(0.94, 0.22, sqrt(r2) * 1.28);
+      // gentle black lift (cool) so shadows keep detail
+      col = col * 0.988 + vec3(0.007, 0.009, 0.013);
+      float v = smoothstep(0.96, 0.24, sqrt(r2) * 1.28);
       col *= mix(1.0 - uVig, 1.0, v);
       float g = hash(uv * uRes + fract(uTime * 7.3) * 91.7) - 0.5;
       col += g * uGrain * (0.4 + 0.6 * (1.0 - l));
@@ -81,7 +87,7 @@ if (POST.available) {
   composer = new THREE.EffectComposer(renderer, rt);
   composer.setPixelRatio(1); composer.setSize(dbs.x, dbs.y);
   composer.addPass(new THREE.RenderPass(scene, camera));
-  bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(dbs.x, dbs.y), 0.44, 0.55, 0.84);
+  bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(dbs.x, dbs.y), 0.46, 0.60, 0.82);
   composer.addPass(bloomPass);
   finalPass = new THREE.ShaderPass(FinalGradeShader);
   finalPass.uniforms.uRes.value.set(dbs.x, dbs.y);
@@ -102,6 +108,8 @@ function applyQuality(high, persist = true, quiet = false) {
     if (finalPass) finalPass.uniforms.uRes.value.set(s.x, s.y);
   }
   sun.castShadow = high;
+  const sm = high ? 4096 : 1024;
+  if (sun.shadow.mapSize.x !== sm) { sun.shadow.mapSize.set(sm, sm); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   if (typeof dustPts !== 'undefined') dustPts.visible = high;
   if (typeof winBeam !== 'undefined') winBeam.visible = high;
   document.body.classList.toggle('lowquality', !high);

@@ -261,9 +261,18 @@ const leafTex = (() => {
 const leafMats = [0x6ea844, 0x4d8434, 0x2f5f24, 0x86b957].map(c => mat({ map: leafTex, color: c, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, transparent: false }));
 
 /* ---------- materials ---------- */
-const wallMat = mat({ color: 0x4a4753, roughness: 0.96, metalness: 0 });
-const ceilMat = mat({ color: 0x2c2933, roughness: 1 });
-const floorMat = new THREE.MeshPhysicalMaterial({ map: floorTex, roughnessMap: floorRoughTex, bumpMap: floorRoughTex, bumpScale: 0.004, color: 0xafa79c, roughness: 0.68, metalness: 0.02, clearcoat: 0.28, clearcoatRoughness: 0.34 });
+// subtle plaster roller texture so walls catch the light instead of reading flat
+const plasterBump = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  const img = g.createImageData(256, 256); const d = img.data;
+  for (let i = 0; i < 256 * 256; i++) { const v = 128 + Math.floor(rr(-34, 34)); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+  g.putImageData(img, 0, 0);
+  g.globalAlpha = 0.16; g.fillStyle = '#fff'; for (let k = 0; k < 120; k++) { g.beginPath(); g.arc(rr(0, 256), rr(0, 256), rr(2, 9), 0, 7); g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 2); t.anisotropy = 4; return t;
+})();
+const wallMat = mat({ color: 0x4a4753, roughness: 0.95, metalness: 0, bumpMap: plasterBump, bumpScale: 0.02 });
+const ceilMat = mat({ color: 0x2c2933, roughness: 1, bumpMap: plasterBump, bumpScale: 0.015 });
+const floorMat = new THREE.MeshPhysicalMaterial({ map: floorTex, roughnessMap: floorRoughTex, bumpMap: floorRoughTex, bumpScale: 0.004, color: 0xafa79c, roughness: 0.62, metalness: 0.02, clearcoat: 0.34, clearcoatRoughness: 0.28 });
 const whitePlastic = mat({ color: 0xe8e6e0, roughness: 0.50 });
 const whiteMatte = mat({ color: 0xdcdad4, roughness: 0.85 });
 const blackMat = mat({ color: 0x121214, roughness: 0.55 });
@@ -433,16 +442,19 @@ box(0.5, 0.012, 0.5, mat({ color: 0xcfc9c4, roughness: 0.6 }), 0, R.h - 0.04, 0.
 scene.add(new THREE.HemisphereLight(0x7b82a6, 0x1c1918, 0.21));
 scene.add(new THREE.AmbientLight(0x24262f, 0.19));
 
-const sun = new THREE.DirectionalLight(0xe4efff, 0.90);
+const sun = new THREE.DirectionalLight(0xe4efff, 0.94);
 sun.position.set(-0.45, 4.4, -5.0); sun.target.position.set(-0.28, 0.05, 0.42); scene.add(sun); scene.add(sun.target);
-sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 2.6;
+sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.radius = 3.0;
+// warm bounce fill from the ceiling lamp / desk side to model faces and furniture fronts
+const bounce = new THREE.DirectionalLight(0xffe4d2, 0.18);
+bounce.position.set(0.7, 1.9, 1.9); bounce.target.position.set(0, 1.0, -0.5); scene.add(bounce); scene.add(bounce.target);
 sun.shadow.camera.left = -2.4; sun.shadow.camera.right = 2.4; sun.shadow.camera.top = 2.6; sun.shadow.camera.bottom = -1.2;
 sun.shadow.camera.near = 1.5; sun.shadow.camera.far = 11; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.015;
 
-const winFill = new THREE.PointLight(0xd6e6ff, 0.42, 4.6, 2); winFill.position.set(-0.35, 1.62, -1.28); scene.add(winFill);
+const winFill = new THREE.PointLight(0xd6e6ff, 0.44, 4.6, 2); winFill.position.set(-0.35, 1.62, -1.28); scene.add(winFill);
 
 const redLights = [];
 [[-1.1, -1.5], [0.7, -1.5], [1.5, -0.8], [1.5, 0.6], [0.75, 1.5], [-0.5, 1.5], [-1.5, 1.05], [-1.5, -0.35]].forEach(([x, z]) => {
   const l = new THREE.PointLight(0xff2208, 0.95, 1.75, 2); l.position.set(x * 0.93, 2.5, z * 0.93); scene.add(l); redLights.push(l);
 });
-const lampLight = new THREE.PointLight(0xffe6d8, 0.30, 4.2, 2); lampLight.position.set(0, 2.2, 0.1); scene.add(lampLight);
+const lampLight = new THREE.PointLight(0xffe6d8, 0.32, 4.2, 2); lampLight.position.set(0, 2.2, 0.1); scene.add(lampLight);
