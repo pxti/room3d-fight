@@ -298,7 +298,10 @@ mesh(new THREE.PlaneGeometry(R.hw * 2, R.hd * 2), ceilMat, 0, R.h, 0, { rx: Math
 const WT = 0.1;
 box(WT, R.h, R.hd * 2, wallMat, -R.hw - WT / 2, R.h / 2, 0, { parent: shell });         // W
 box(WT, R.h, R.hd * 2, wallMat, R.hw + WT / 2, R.h / 2, 0, { parent: shell });          // E
-box(R.hw * 2 + WT * 2, R.h, WT, wallMat, 0, R.h / 2, R.hd + WT / 2, { parent: shell });    // S
+// S wall with the doorway opening to the living room (grey door x:[0.835,1.685], h:2.04)
+box(0.835 - (-R.hw - WT), R.h, WT, wallMat, (-R.hw - WT + 0.835) / 2, R.h / 2, R.hd + WT / 2, { parent: shell });
+box(R.hw + WT - 1.685, R.h, WT, wallMat, (1.685 + R.hw + WT) / 2, R.h / 2, R.hd + WT / 2, { parent: shell });
+box(0.85, R.h - 2.04, WT, wallMat, 1.26, (2.04 + R.h) / 2, R.hd + WT / 2, { parent: shell });
 // skirting boards (leave gaps at the door casings on the south wall)
 const skirtM = mat({ color: 0x34323d, roughness: 0.62 });
 box(2 * R.hw, 0.09, 0.022, skirtM, 0, 0.045, -R.hd + 0.011, { parent: shell, cast: false });
@@ -448,8 +451,8 @@ sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.radius = 3
 // warm bounce fill from the ceiling lamp / desk side to model faces and furniture fronts
 const bounce = new THREE.DirectionalLight(0xffe4d2, 0.18);
 bounce.position.set(0.7, 1.9, 1.9); bounce.target.position.set(0, 1.0, -0.5); scene.add(bounce); scene.add(bounce.target);
-sun.shadow.camera.left = -2.4; sun.shadow.camera.right = 2.4; sun.shadow.camera.top = 2.6; sun.shadow.camera.bottom = -1.2;
-sun.shadow.camera.near = 1.5; sun.shadow.camera.far = 11; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.015;
+sun.shadow.camera.left = -3.6; sun.shadow.camera.right = 3.6; sun.shadow.camera.top = 9.4; sun.shadow.camera.bottom = -3.0;
+sun.shadow.camera.near = 1.5; sun.shadow.camera.far = 22; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
 
 const winFill = new THREE.PointLight(0xd6e6ff, 0.44, 4.6, 2); winFill.position.set(-0.35, 1.62, -1.28); scene.add(winFill);
 

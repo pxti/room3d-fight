@@ -242,24 +242,45 @@ function makeCharacter(opt = {}) {
     sph(0.016, mSkinDk, sx * 0.098, -0.003, 0.004, { parent: head, sc: [0.30, 0.70, 0.50], cast: false });
     sph(0.010, mSkin, sx * 0.092, -0.022, -0.004, { parent: head, sc: [0.55, 0.85, 0.6], cast: false }); // lobe
   }
-  // eyes: almond sclera, iris, pupil, catchlight, lash line, upper lid, brow
+  // eyes: larger almond sclera, limbal ring, warm iris, pupil, catchlight, lash arc, lid crease, arched brows
   for (const sx of [-1, 1]) {
-    sph(0.0170, mWhite, sx * 0.0385, 0.017, -0.0905, { parent: head, sc: [1.16, 0.70, 0.55], ry: sx * -0.10, cast: false });
-    sph(0.0108, mIris, sx * 0.0385, 0.0165, -0.0978, { parent: head, sc: [1.0, 1.0, 0.42], cast: false });
-    sph(0.0062, mDark, sx * 0.0385, 0.0165, -0.1012, { parent: head, sc: [1, 1, 0.40], cast: false });
-    sph(0.0032, mWhite, sx * 0.0368, 0.0212, -0.1036, { parent: head, ws: 8, hs: 6, cast: false });
-    rbox(0.036, 0.0042, 0.008, 0.002, mDark, sx * 0.0385, 0.0288, -0.0982, { parent: head, rz: sx * -0.07, ry: sx * -0.12, cast: false }); // lash line
-    rbox(0.042, 0.0085, 0.014, 0.004, mSkinDk, sx * 0.0385, 0.0345, -0.0935, { parent: head, rz: sx * -0.08, ry: sx * -0.12, cast: false }); // upper lid shadow
-    rbox(0.040, 0.0085, 0.014, 0.004, mHair, sx * 0.040, 0.0475, -0.0945, { parent: head, rz: sx * -0.16, ry: sx * -0.16, cast: false }); // brow
+    const ex = sx * 0.0395;
+    sph(0.0186, mWhite, ex, 0.019, -0.0898, { parent: head, sc: [1.12, 0.68, 0.5], ry: sx * -0.12, cast: false });
+    sph(0.0122, mDark, ex, 0.0185, -0.0968, { parent: head, sc: [1.0, 1.0, 0.4], cast: false });          // limbal ring
+    sph(0.0106, mIris, ex, 0.0185, -0.0978, { parent: head, sc: [1.0, 1.0, 0.4], cast: false });          // iris
+    sph(0.0058, mDark, ex, 0.0185, -0.1008, { parent: head, sc: [1, 1, 0.38], cast: false });           // pupil
+    sph(0.0034, mWhite, ex - 0.0036, 0.0232, -0.1032, { parent: head, ws: 8, hs: 6, cast: false });      // catchlight
+    sph(0.0016, mWhite, ex + 0.0042, 0.0152, -0.1028, { parent: head, ws: 6, hs: 5, cast: false });      // tiny second glint
+    // upper lash arc: centre + outer wing
+    rbox(0.031, 0.0048, 0.009, 0.0022, mDark, ex, 0.0312, -0.0972, { parent: head, rz: sx * -0.05, ry: sx * -0.14, cast: false });
+    rbox(0.015, 0.0038, 0.008, 0.0018, mDark, ex + sx * 0.0188, 0.0288, -0.0926, { parent: head, rz: sx * 0.30, ry: sx * -0.32, cast: false });
+    // soft upper lid + crease
+    rbox(0.044, 0.010, 0.014, 0.005, mSkinDk, ex, 0.0368, -0.0926, { parent: head, rz: sx * -0.08, ry: sx * -0.14, cast: false });
+    // brow: inner + outer arched segments tapering out
+    rbox(0.027, 0.0095, 0.014, 0.0045, mHair, ex - sx * 0.007, 0.0492, -0.0942, { parent: head, rz: sx * -0.10, ry: sx * -0.16, cast: false });
+    rbox(0.024, 0.0072, 0.012, 0.0032, mHair, ex + sx * 0.0145, 0.0468, -0.0882, { parent: head, rz: sx * 0.24, ry: sx * -0.34, cast: false });
+    // cheekbone warmth + smile fold
+    sph(0.016, mSkinHi, sx * 0.056, -0.008, -0.0805, { parent: head, sc: [1.0, 0.72, 0.42], cast: false });
+    sph(0.0028, mSkinDk, sx * 0.0248, -0.0525, -0.0902, { parent: head, ws: 8, hs: 6, cast: false });
   }
-  // nose: bridge + tip + nostril shading
-  rbox(0.015, 0.040, 0.022, 0.006, mSkin, 0, 0.002, -0.0985, { parent: head, rx: -0.22, cast: false });
-  sph(0.0135, mSkinHi, 0, -0.019, -0.1075, { parent: head, sc: [1.0, 0.84, 0.92], cast: false });
-  for (const sx of [-1, 1]) sph(0.0038, mSkinDk, sx * 0.0085, -0.0255, -0.1038, { parent: head, sc: [0.95, 0.55, 0.6], ws: 8, hs: 6, cast: false });
-  // mouth: upper lip, lower lip, corner shading
-  rbox(0.042, 0.0072, 0.013, 0.0035, mLipDk, 0, -0.0505, -0.0940, { parent: head, cast: false });
-  rbox(0.036, 0.0098, 0.013, 0.0045, mLip, 0, -0.0588, -0.0930, { parent: head, cast: false });
-  for (const sx of [-1, 1]) sph(0.0030, mLipDk, sx * 0.0205, -0.0535, -0.0925, { parent: head, ws: 8, hs: 6, cast: false });
+  // nose: bridge, ridge, tip, alar wings, nostrils
+  rbox(0.014, 0.044, 0.020, 0.006, mSkin, 0, 0.006, -0.0972, { parent: head, rx: -0.20, cast: false });
+  sph(0.011, mSkinHi, 0, -0.010, -0.1032, { parent: head, sc: [0.9, 1.3, 0.86], cast: false });
+  sph(0.014, mSkinHi, 0, -0.0218, -0.1072, { parent: head, sc: [1.0, 0.82, 0.94], cast: false });
+  for (const sx of [-1, 1]) {
+    sph(0.0086, mSkin, sx * 0.0118, -0.0222, -0.1012, { parent: head, sc: [0.92, 0.82, 0.9], cast: false });
+    sph(0.0038, mSkinDk, sx * 0.0086, -0.0278, -0.1018, { parent: head, sc: [0.95, 0.5, 0.6], ws: 8, hs: 6, cast: false });
+  }
+  // mouth: cupid-bow upper lip, full lower lip, slight smile corners, dark parting line
+  rbox(0.030, 0.0072, 0.014, 0.004, mLipDk, 0, -0.0508, -0.0938, { parent: head, cast: false });
+  rbox(0.014, 0.0058, 0.013, 0.003, mLipDk, 0.0175, -0.0524, -0.0928, { parent: head, rz: 0.18, cast: false });
+  rbox(0.014, 0.0058, 0.013, 0.003, mLipDk, -0.0175, -0.0524, -0.0928, { parent: head, rz: -0.18, cast: false });
+  rbox(0.032, 0.0118, 0.015, 0.0055, mLip, 0, -0.0602, -0.0925, { parent: head, cast: false });
+  rbox(0.012, 0.0082, 0.012, 0.004, mLip, 0.0172, -0.0582, -0.0918, { parent: head, rz: 0.14, cast: false });
+  rbox(0.012, 0.0082, 0.012, 0.004, mLip, -0.0172, -0.0582, -0.0918, { parent: head, rz: -0.14, cast: false });
+  box(0.034, 0.0022, 0.010, mSkinDk, 0, -0.055, -0.0962, { parent: head, cast: false });
+  // chin + jaw accent
+  sph(0.019, mSkin, 0, -0.088, -0.0752, { parent: head, sc: [1, 0.72, 0.62], cast: false });
 
   // hair: fitted cap, nape, sideburns, swept locks
   mesh(new THREE.SphereGeometry(0.110, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.46), mHair, 0, 0.030, 0.004, { parent: head, sc: [0.96, 1.06, 1.03], cast: false });
@@ -916,10 +937,16 @@ frameHooks.push((dt) => {
             }
           } else {
             const sw = k < 0.28 ? -0.65 * (k / 0.28) : k < 0.52 ? -0.65 + 3.1 * ((k - 0.28) / 0.24) : 2.45 * (1 - (k - 0.52) / 0.48);
-            RP.armR.rotation.x = sw; RP.armR.rotation.z = -0.05 - 0.28 * Math.sin(k * Math.PI);
-            RP.forearmR.rotation.x = 0.35 + 0.55 * Math.sin(k * Math.PI);
-            RP.torso.rotation.y = -0.32 * Math.sin(Math.min(1, k * 1.35) * Math.PI);
-            RP.armL.rotation.x = 0.35 * Math.sin(k * Math.PI);
+            // unarmed: LIGHT swings the LEFT arm, HEAVY swings the RIGHT arm; weapons stay in the right hand
+            const bare = !r.atk.weapon && (r.atk.action === 'light' || r.atk.action === 'heavy');
+            const useLeft = bare && r.atk.action === 'light';
+            const amp = bare && r.atk.action === 'heavy' ? 1.12 : 1;
+            const A = useLeft ? RP.armL : RP.armR, F = useLeft ? RP.forearmL : RP.forearmR, O = useLeft ? RP.armR : RP.armL;
+            const sg = useLeft ? 1 : -1;
+            A.rotation.x = sw * amp; A.rotation.z = sg * (0.05 + 0.28 * Math.sin(k * Math.PI));
+            F.rotation.x = 0.35 + 0.55 * Math.sin(k * Math.PI);
+            RP.torso.rotation.y = sg * 0.32 * Math.sin(Math.min(1, k * 1.35) * Math.PI);
+            O.rotation.x = 0.35 * Math.sin(k * Math.PI);
           }
         }
         if (k >= 1) { r.atk = null; RP.torso.rotation.y = 0; }

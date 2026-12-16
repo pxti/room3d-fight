@@ -18,12 +18,20 @@ const SIT = { x: CHAIR.x - Math.sin(CHAIR.ry) * 0.05 * WORLD_SCALE, z: CHAIR.z -
 const STAND_SPOT = { x: CHAIR.x - 0.60 * WORLD_SCALE, z: CHAIR.z + 0.02 * WORLD_SCALE };
 let seated = false, sitBlend = 0, promptText = '';
 
+// world bounds: the bedroom plus the living room / kitchen south of it, joined by the doorway
+function inWorld(x, z, m) {
+  const bed = x > -ROOM.hw + m && x < ROOM.hw - m && z > -ROOM.hd + m && z < ROOM.hd - m;
+  const liv = x > LIVING.x1 + m && x < LIVING.x2 - m && z > LIVING.z1 + m && z < LIVING.z2 - m;
+  const tun = x > DOOR_WAY.x1 + m && x < DOOR_WAY.x2 - m && z > ROOM.hd - m - 0.2 && z < LIVING.z1 + m + 0.2;
+  return bed || liv || tun;
+}
 function cameraBlockedAt(x, y, z) {
   const m = 0.12;
-  if (x < -ROOM.hw + m || x > ROOM.hw - m || z < -ROOM.hd + m || z > ROOM.hd - m) return true;
+  if (!inWorld(x, z, m)) return true;
   if (y < 0.18 || y > ROOM.h - 0.12) return true;
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
+    if (c.off) continue;
     if (x > c.x1 - 0.06 && x < c.x2 + 0.06 && z > c.z1 - 0.06 && z < c.z2 + 0.06 && y < c.top + 0.08) return true;
   }
   return false;
@@ -81,9 +89,15 @@ function applyPose() {
     }
     tpDir.copy(tpWant).sub(tpTarget).normalize();
     camera.position.copy(tpTarget).addScaledVector(tpDir, camDist);
-    camera.position.x = clamp(camera.position.x, -ROOM.hw + 0.14, ROOM.hw - 0.14);
+    const cpx = camera.position.x, cpz = camera.position.z;
+    if (cpz > ROOM.hd - 0.14 && cpx > LIVING.x1 + 0.14 && cpx < LIVING.x2 - 0.14) {
+      camera.position.x = clamp(cpx, LIVING.x1 + 0.14, LIVING.x2 - 0.14);
+      camera.position.z = clamp(cpz, -ROOM.hd + 0.14, LIVING.z2 - 0.14);
+    } else {
+      camera.position.x = clamp(cpx, -ROOM.hw + 0.14, ROOM.hw - 0.14);
+      camera.position.z = clamp(cpz, -ROOM.hd + 0.14, ROOM.hd - 0.14);
+    }
     camera.position.y = clamp(camera.position.y, 0.28, ROOM.h - 0.28);
-    camera.position.z = clamp(camera.position.z, -ROOM.hd + 0.14, ROOM.hd - 0.14);
     tpSample.copy(tpTarget).addScaledVector(tpFwd, 0.62).addScaledVector(tpRight, 0.10);
     camera.lookAt(tpSample);
     camera.rotateZ(rollK * 0.42);
@@ -128,9 +142,10 @@ function setThirdPerson(v) {
 /* --- collision: circle vs AABB; colliders taller than feet+STEP block, low ones are hoppable --- */
 function hits(x, z, feetY = player.y) {
   const r = player.radius;
-  if (x < -ROOM.hw + r + 0.04 || x > ROOM.hw - r - 0.04 || z < -ROOM.hd + r + 0.04 || z > ROOM.hd - r - 0.04) return true;
+  if (!inWorld(x, z, r + 0.04)) return true;
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
+    if (c.off) continue;
     if (c.top <= feetY + STEP + 0.001) continue;
     const cx = clamp(x, c.x1, c.x2), cz = clamp(z, c.z1, c.z2);
     const dx = x - cx, dz = z - cz;
@@ -297,6 +312,7 @@ if (IS_MOBILE) {
       else if (act === 'view') setThirdPerson(!thirdPerson);
       else if (act === 'sit') {
         if (typeof interactBoombox === 'function' && interactBoombox()) { }
+        else if (typeof interactDoor === 'function' && interactDoor()) { }
         else if (seated) standUp(); else if (canSit()) sitDown();
       }
       else if (act === 'block') keys.KeyQ = true;
@@ -328,6 +344,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyP' && document.pointerLockElement) document.exitPointerLock();
   if (e.code === 'KeyE' && playing) {
     if (typeof interactBoombox === 'function' && interactBoombox()) { e.preventDefault(); return; }
+    if (typeof interactDoor === 'function' && interactDoor()) { e.preventDefault(); return; }
     if (seated) standUp(); else if (canSit()) sitDown();
   }
   if (e.code === 'Space' && playing) { doJump(); e.preventDefault(); }
@@ -349,16 +366,23 @@ window.__red = setRed; window.__lamp = setLamp;
 /* ---------- minimap ---------- */
 const mm = $('#minimap'), mctx = mm.getContext('2d');
 function drawMinimap() {
-  const S = 340, pad = 18, ext = Math.max(ROOM.hw, ROOM.hd), sc = (S - pad * 2) / (ext * 2);
-  const X = x => pad + (x + ext) * sc, Z = z => pad + (z + ext) * sc;
+  const S = 340, pad = 14;
+  const wx1 = -3.2 * WORLD_SCALE, wx2 = 3.2 * WORLD_SCALE, wz1 = -ROOM.hd, wz2 = 7.25 * WORLD_SCALE;
+  const sc = (S - pad * 2) / Math.max(wx2 - wx1, wz2 - wz1);
+  const ox = pad + ((S - pad * 2) - (wx2 - wx1) * sc) / 2, oz = pad;
+  const X = x => ox + (x - wx1) * sc, Z = z => oz + (z - wz1) * sc;
   const K = WORLD_SCALE;
   mctx.clearRect(0, 0, S, S);
-  mctx.fillStyle = 'rgba(255,255,255,.045)'; mctx.beginPath(); mctx.roundRect(X(-ROOM.hw), Z(-ROOM.hd), ROOM.hw * 2 * sc, ROOM.hd * 2 * sc, 12); mctx.fill();
-  mctx.strokeStyle = 'rgba(255,255,255,.35)'; mctx.lineWidth = 3; mctx.stroke();
+  const drawRoom = (x1, z1, x2, z2) => { mctx.fillStyle = 'rgba(255,255,255,.045)'; mctx.beginPath(); mctx.roundRect(X(x1), Z(z1), (x2 - x1) * sc, (z2 - z1) * sc, 8); mctx.fill(); mctx.strokeStyle = 'rgba(255,255,255,.35)'; mctx.lineWidth = 3; mctx.stroke(); };
+  drawRoom(-ROOM.hw, -ROOM.hd, ROOM.hw, ROOM.hd);
+  drawRoom(LIVING.x1, LIVING.z1, LIVING.x2, LIVING.z2);
+  // doorway gap on the shared wall
+  mctx.strokeStyle = 'rgba(255,255,255,.12)'; mctx.lineWidth = 3; mctx.beginPath(); mctx.moveTo(X(-ROOM.hw), Z(ROOM.hd)); mctx.lineTo(X(DOOR_WAY.x1), Z(ROOM.hd)); mctx.moveTo(X(DOOR_WAY.x2), Z(ROOM.hd)); mctx.lineTo(X(ROOM.hw), Z(ROOM.hd)); mctx.stroke();
   mctx.strokeStyle = '#8fd0ff'; mctx.lineWidth = 7; mctx.beginPath(); mctx.moveTo(X(-1.06 * K), Z(-ROOM.hd)); mctx.lineTo(X(0.36 * K), Z(-ROOM.hd)); mctx.stroke();
   mctx.strokeStyle = '#ffd9a0'; mctx.lineWidth = 6; mctx.beginPath(); mctx.moveTo(X(-1.23 * K), Z(ROOM.hd)); mctx.lineTo(X(-0.24 * K), Z(ROOM.hd)); mctx.moveTo(X(0.785 * K), Z(ROOM.hd)); mctx.lineTo(X(1.705 * K), Z(ROOM.hd)); mctx.stroke();
   const cols = ['#7e6a58', '#6a6f7e', '#585d68', '#8c7f6a', '#5e6a5a', '#6e5a48'];
   colliders.forEach((c, i) => {
+    if (c.off) return;
     mctx.fillStyle = cols[i % cols.length]; mctx.globalAlpha = 0.8;
     mctx.beginPath(); mctx.roundRect(X(c.x1), Z(c.z1), (c.x2 - c.x1) * sc, (c.z2 - c.z1) * sc, 5); mctx.fill();
   });
@@ -369,8 +393,8 @@ function drawMinimap() {
   mctx.fillStyle = 'rgba(255,90,64,.25)'; mctx.beginPath(); mctx.moveTo(0, 0); mctx.arc(0, 0, 46, -Math.PI / 2 - 0.6, -Math.PI / 2 + 0.6); mctx.closePath(); mctx.fill();
   mctx.restore();
   mctx.fillStyle = 'rgba(255,255,255,.5)'; mctx.font = '600 14px "Segoe UI",Arial'; mctx.textAlign = 'center';
-  mctx.fillText('WINDOW', X(-0.35 * K), Z(-ROOM.hd) - 6);
-  mctx.fillText('DESK', X(0.15 * K), Z(1.48 * K) + 5); mctx.fillText('BED', X(1.07 * K), Z(-0.72 * K) + 5); mctx.fillText('GYM', X(-1.3 * K), Z(-0.45 * K) + 5);
+  mctx.fillText('ROOM', X(-0.35 * K), Z(-ROOM.hd) - 6);
+  mctx.fillText('LIVING / KITCHEN', X(0 * K), Z(7.25 * K) + 14);
 }
 
 /* ---------- loop ---------- */
@@ -444,7 +468,8 @@ function frame(now) {
   // --- prompts ---
   let wantPrompt = '';
   if (playing) {
-    if (typeof boomboxPrompt === 'function') wantPrompt = boomboxPrompt();
+    if (typeof doorPrompt === 'function') wantPrompt = doorPrompt();
+    if (!wantPrompt && typeof boomboxPrompt === 'function') wantPrompt = boomboxPrompt();
     if (!wantPrompt) wantPrompt = seated ? (IS_MOBILE ? 'TAP STAND — STAND UP' : 'E — stand up') : (canSit() ? (IS_MOBILE ? 'TAP SIT — SIT' : 'E — sit in the chair') : '');
   }
   if (wantPrompt !== promptText) {
@@ -452,6 +477,7 @@ function frame(now) {
     el.textContent = wantPrompt; el.classList.toggle('show', !!wantPrompt);
   }
 
+  if (typeof doorTick === 'function') doorTick(dt);
   for (let hi = 0; hi < frameHooks.length; hi++) frameHooks[hi](dt);
 
   // --- ambient animation ---

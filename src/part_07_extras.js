@@ -172,9 +172,9 @@ boomWrap.innerHTML = `
     </div>
     <div class="boom-body">
       <div class="boom-icon">♫</div>
-      <label class="boom-label" for="boom-url">AUDIO LINK</label>
-      <div class="boom-inputrow"><input id="boom-url" type="url" placeholder="https://example.com/song.mp3" autocomplete="off" spellcheck="false"><button class="primary-btn" id="boom-play">PLAY 60s</button></div>
-      <div class="boom-hint">Use a direct audio link (mp3, ogg, wav, m4a). The room hears it for 60 seconds.</div>
+      <label class="boom-label" for="boom-url">VIDEO / AUDIO LINK</label>
+      <div class="boom-inputrow"><input id="boom-url" type="url" placeholder="YouTube, Vimeo or a direct video/audio link" autocomplete="off" spellcheck="false"><button class="primary-btn" id="boom-play">PLAY 60s</button></div>
+      <div class="boom-hint">Paste a YouTube, Vimeo, or direct video/audio link (mp4, webm, mp3, ogg, wav, m4a). The room hears it for 60 seconds.</div>
       <div id="boom-status" class="boom-status">No music playing.</div>
     </div>
     <div class="modal-foot">
@@ -184,7 +184,28 @@ boomWrap.innerHTML = `
   </div>`;
 document.body.appendChild(boomWrap);
 
-const MUSIC = { audio: null, timer: 0, playing: false, loading: false, url: '', by: '', byMe: false, endAt: 0 };
+const MUSIC = { audio: null, node: null, kind: '', timer: 0, playing: false, loading: false, url: '', by: '', byMe: false, endAt: 0 };
+function parseMediaSource(raw) {
+  const clean = sanitizeAudioUrl(raw);
+  if (!clean) return null;
+  let u; try { u = new URL(clean); } catch (e) { return null; }
+  const host = u.hostname.replace(/^www\./i, '').toLowerCase();
+  let id = '';
+  if (/(^|\.)youtube\.com$/.test(host)) {
+    if (u.pathname === '/watch') id = u.searchParams.get('v') || '';
+    else { const m = u.pathname.match(/^\/(?:embed|shorts|live|v)\/([A-Za-z0-9_-]{6,})/); if (m) id = m[1]; }
+    if (/^[A-Za-z0-9_-]{6,}$/.test(id)) return { kind: 'youtube', id, embed: 'https://www.youtube.com/embed/' + id + '?autoplay=1&playsinline=1&rel=0&modestbranding=1' };
+  }
+  if (host === 'youtu.be') {
+    id = u.pathname.split('/').filter(Boolean)[0] || '';
+    if (/^[A-Za-z0-9_-]{6,}$/.test(id)) return { kind: 'youtube', id, embed: 'https://www.youtube.com/embed/' + id + '?autoplay=1&playsinline=1&rel=0&modestbranding=1' };
+  }
+  if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+    const m = u.pathname.match(/(\d{5,})/);
+    if (m) return { kind: 'vimeo', id: m[1], embed: 'https://player.vimeo.com/video/' + m[1] + '?autoplay=1' };
+  }
+  return { kind: 'media', url: clean };
+}
 let boomNotice = '', musicUiT = 0, lastSitLabel = '';
 const boomInput = $('#boom-url'), boomStatus = $('#boom-status');
 
@@ -230,21 +251,22 @@ function setLedMode(playing) {
   m.emissiveIntensity = playing ? 1.0 : 0.12;
 }
 function stopMusic(announce) {
-  const was = MUSIC.playing || MUSIC.loading || !!MUSIC.audio;
+  const was = MUSIC.playing || MUSIC.loading || !!MUSIC.audio || !!MUSIC.node;
   clearTimeout(MUSIC.timer); MUSIC.timer = 0;
-  const audio = MUSIC.audio;
-  MUSIC.audio = null; MUSIC.playing = false; MUSIC.loading = false; MUSIC.url = ''; MUSIC.byMe = false; MUSIC.endAt = 0;
+  const audio = MUSIC.audio, node = MUSIC.node;
+  MUSIC.audio = null; MUSIC.node = null; MUSIC.kind = ''; MUSIC.playing = false; MUSIC.loading = false; MUSIC.url = ''; MUSIC.byMe = false; MUSIC.endAt = 0;
   if (audio) {
     audio.onended = null; audio.onerror = null;
     try { audio.pause(); } catch (e) { }
     try { audio.removeAttribute('src'); audio.load(); } catch (e) { }
   }
+  if (node && node.parentNode) node.parentNode.removeChild(node);
   boomNotice = ''; setLedMode(false); updateBoomUI();
   if (announce && was) extraSend({ t: 'music', act: 'stop' });
 }
 function startMusicFromInput() {
   const clean = sanitizeAudioUrl(boomInput.value);
-  if (!clean) { setBoomNotice('Paste a direct audio link first (mp3, ogg, wav, m4a).'); return; }
+  if (!clean) { setBoomNotice('Paste a video or audio link first (YouTube, Vimeo, mp4, webm, mp3…).'); return; }
   try { localStorage.setItem('room3d-music-url', clean); } catch (e) { }
   boomInput.value = clean;
   boomNotice = '';
@@ -253,40 +275,65 @@ function startMusicFromInput() {
 }
 async function startMusicLocal(url, by, announce) {
   const clean = sanitizeAudioUrl(url);
-  if (!clean) {
-    if (!announce) setBoomNotice('That music link was not valid.');
+  const src = parseMediaSource(clean);
+  if (!src) {
+    if (!announce) setBoomNotice('That video link was not valid.');
     return false;
   }
   stopMusic(false);
-  const audio = new Audio(clean);
-  audio.preload = 'auto'; audio.volume = 0.55;
-  MUSIC.audio = audio; MUSIC.url = clean; MUSIC.by = by || 'Someone'; MUSIC.byMe = !!announce; MUSIC.loading = true; MUSIC.endAt = 0;
+  MUSIC.url = clean; MUSIC.by = by || 'Someone'; MUSIC.byMe = !!announce; MUSIC.loading = true; MUSIC.endAt = 0; MUSIC.kind = src.kind;
   updateBoomUI();
   let failed = false;
-  audio.addEventListener('error', () => {
-    if (MUSIC.audio !== audio) return;
-    failed = true;
-    const msg = 'MUSIC LINK FAILED — TRY A DIRECT AUDIO FILE';
+  const startTimer = (token) => {
+    if (MUSIC.token !== token) return;
+    MUSIC.loading = false; MUSIC.playing = true; MUSIC.endAt = performance.now() + 60000;
+    clearTimeout(MUSIC.timer);
+    MUSIC.timer = setTimeout(() => { if (MUSIC.token === token) stopMusic(false); }, 60000);
+    setLedMode(true); updateBoomUI();
+    if (announce) extraSend({ t: 'music', act: 'play', url: clean, by: MUSIC.by });
+  };
+  const token = MUSIC.token = (MUSIC.token || 0) + 1;
+  if (src.kind === 'youtube' || src.kind === 'vimeo') {
+    // embedded player (iframe); audio comes from the player itself
+    const iframe = document.createElement('iframe');
+    iframe.src = src.embed;
+    iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+    iframe.allowFullscreen = true;
+    iframe.setAttribute('frameborder', '0');
+    iframe.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none;border:0;z-index:-1;';
+    iframe.addEventListener('error', () => { if (MUSIC.token === token) { stopMusic(false); setBoomNotice('EMBED FAILED — TRY ANOTHER LINK'); } }, { once: true });
+    document.body.appendChild(iframe);
+    MUSIC.node = iframe;
+    startTimer(token);
+    return true;
+  }
+  // direct video or audio file: a <video> element handles both (mp4, webm, mp3, ogg, wav, m4a…)
+  const media = document.createElement('video');
+  media.src = clean; media.preload = 'auto'; media.volume = 0.55; media.playsInline = true; media.setAttribute('playsinline', '');
+  media.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1;';
+  MUSIC.audio = media; MUSIC.node = media;
+  document.body.appendChild(media);
+  let fl = false;
+  media.addEventListener('error', () => {
+    if (MUSIC.audio !== media) return;
+    fl = true; failed = true;
+    const msg = 'MEDIA LINK FAILED — TRY ANOTHER VIDEO OR AUDIO LINK';
     stopMusic(false); setBoomNotice(msg); showToast(msg, false);
   }, { once: true });
-  audio.onended = () => { if (MUSIC.audio === audio && !failed) stopMusic(false); };
-  try { await audio.play(); }
+  media.onended = () => { if (MUSIC.audio === media && !fl) stopMusic(false); };
+  try { await media.play(); }
   catch (err) {
-    if (MUSIC.audio === audio) {
+    if (MUSIC.audio === media && !fl) {
       stopMusic(false);
       const blocked = err && (err.name === 'NotAllowedError' || err.name === 'AbortError');
-      const msg = blocked ? 'MUSIC BLOCKED — TAP THE ROOM TO ALLOW AUDIO' : 'MUSIC LINK FAILED — TRY A DIRECT AUDIO FILE';
+      const msg = blocked ? 'MUSIC BLOCKED — TAP THE ROOM TO ALLOW AUDIO' : 'MEDIA LINK FAILED — TRY ANOTHER VIDEO OR AUDIO LINK';
       setBoomNotice(msg);
       showToast(msg, false);
     }
     return false;
   }
-  if (MUSIC.audio !== audio || failed) return false;
-  MUSIC.loading = false; MUSIC.playing = true; MUSIC.endAt = performance.now() + 60000;
-  clearTimeout(MUSIC.timer);
-  MUSIC.timer = setTimeout(() => { if (MUSIC.audio === audio) stopMusic(false); }, 60000);
-  setLedMode(true); updateBoomUI();
-  if (announce) extraSend({ t: 'music', act: 'play', url: clean, by: MUSIC.by });
+  if (MUSIC.audio !== media || failed) return false;
+  startTimer(token);
   return true;
 }
 function handleMusicMsg(d) {
@@ -469,7 +516,7 @@ frameHooks.push((dt) => {
   }
   // mobile chair button label (and context-sensitive boombox use)
   if (mSitBtn) {
-    const label = nearBoombox() ? 'MUSIC' : (seated ? 'STAND' : 'SIT');
+    const label = nearBoombox() ? 'MUSIC' : ((typeof nearDoor === 'function' && nearDoor()) ? 'DOOR' : (seated ? 'STAND' : 'SIT'));
     if (label !== lastSitLabel) { lastSitLabel = label; mSitBtn.textContent = label; }
   }
   // health bottle pulse and teardown outside live rounds

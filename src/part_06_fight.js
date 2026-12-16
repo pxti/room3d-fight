@@ -199,31 +199,35 @@ function applyPlayerLookToView() {
   kickShoeM.color.setHex(shoes);
   kickBandM.color.setHex(new THREE.Color(pants).multiplyScalar(0.72).getHex());
 }
-const fistR = new THREE.Group(); viewG.add(fistR);
-{
-  // forearm sleeve with ribbed cuff
-  cyl(0.056, 0.044, 0.36, viewSleeveM, 0, -0.012, 0.115, { rx: Math.PI / 2, parent: fistR, seg: 20 });
-  cyl(0.047, 0.045, 0.045, viewCuffM, 0, -0.010, -0.045, { rx: Math.PI / 2, parent: fistR, seg: 20, cast: false });
-  mesh(new THREE.TorusGeometry(0.046, 0.011, 6, 20), viewCuffM, 0, -0.010, -0.026, { parent: fistR, cast: false });
-  mesh(new THREE.TorusGeometry(0.044, 0.009, 6, 20), viewCuffM, 0, -0.010, -0.064, { parent: fistR, cast: false });
+function buildViewFist() {
+  const f = new THREE.Group();
+  // forearm sleeve runs far back behind the camera so punches never show the cut end
+  cyl(0.056, 0.044, 1.75, viewSleeveM, 0, -0.012, 0.81, { rx: Math.PI / 2, parent: f, seg: 20 });
+  cyl(0.047, 0.045, 0.045, viewCuffM, 0, -0.010, -0.045, { rx: Math.PI / 2, parent: f, seg: 20, cast: false });
+  mesh(new THREE.TorusGeometry(0.046, 0.011, 6, 20), viewCuffM, 0, -0.010, -0.026, { parent: f, cast: false });
+  mesh(new THREE.TorusGeometry(0.044, 0.009, 6, 20), viewCuffM, 0, -0.010, -0.064, { parent: f, cast: false });
   // wrist + palm + curled fist
-  rbox(0.060, 0.058, 0.050, 0.020, viewSkinM, 0, -0.006, -0.086, { parent: fistR });
-  rbox(0.090, 0.086, 0.096, 0.030, viewSkinM, 0, -0.004, -0.128, { parent: fistR });
-  rbox(0.030, 0.040, 0.072, 0.014, viewSkinM, 0.046, -0.016, -0.118, { parent: fistR, rz: 0.18 }); // thumb
-  rbox(0.024, 0.024, 0.040, 0.010, viewSkinDk, 0.050, -0.026, -0.140, { parent: fistR, rx: 0.35, cast: false });
+  rbox(0.060, 0.058, 0.050, 0.020, viewSkinM, 0, -0.006, -0.086, { parent: f });
+  rbox(0.090, 0.086, 0.096, 0.030, viewSkinM, 0, -0.004, -0.128, { parent: f });
+  rbox(0.030, 0.040, 0.072, 0.014, viewSkinM, 0.046, -0.016, -0.118, { parent: f, rz: 0.18 }); // thumb
+  rbox(0.024, 0.024, 0.040, 0.010, viewSkinDk, 0.050, -0.026, -0.140, { parent: f, rx: 0.35, cast: false });
   for (let i = 0; i < 4; i++) {
     const fx = -0.033 + i * 0.022;
-    rbox(0.021, 0.038, 0.044, 0.010, viewSkinM, fx, 0.008, -0.176, { parent: fistR, cast: false });
-    rbox(0.022, 0.024, 0.040, 0.010, viewSkinDk, fx, -0.024, -0.170, { parent: fistR, rx: 0.30, cast: false });
-    sph(0.0105, viewSkinM, fx, 0.032, -0.156, { parent: fistR, ws: 10, hs: 8, cast: false });
+    rbox(0.021, 0.038, 0.044, 0.010, viewSkinM, fx, 0.008, -0.176, { parent: f, cast: false });
+    rbox(0.022, 0.024, 0.040, 0.010, viewSkinDk, fx, -0.024, -0.170, { parent: f, rx: 0.30, cast: false });
+    sph(0.0105, viewSkinM, fx, 0.032, -0.156, { parent: f, ws: 10, hs: 8, cast: false });
   }
+  return f;
 }
+const fistR = buildViewFist(); viewG.add(fistR);
+const fistL = buildViewFist(); viewG.add(fistL);
 const FIST_REST = { p: new THREE.Vector3(0.225, -0.205, -0.40), r: new THREE.Euler(0.18, -0.14, -0.06) };
+const FIST_REST_L = { p: new THREE.Vector3(-0.225, -0.205, -0.40), r: new THREE.Euler(0.18, 0.14, 0.06) };
 const wpnHand = new THREE.Group(); viewG.add(wpnHand);
 const WPN_REST = { p: new THREE.Vector3(0.30, -0.30, -0.52), r: new THREE.Euler(-0.95, 0.30, 0.20) };
 const wpnArmG = new THREE.Group(); wpnHand.add(wpnArmG);
 {
-  cyl(0.055, 0.044, 0.34, viewSleeveM, 0, -0.015, 0.15, { rx: Math.PI / 2, parent: wpnArmG, seg: 20 });
+  cyl(0.055, 0.044, 1.75, viewSleeveM, 0, -0.015, 0.855, { rx: Math.PI / 2, parent: wpnArmG, seg: 20 });
   cyl(0.047, 0.045, 0.045, viewCuffM, 0, -0.012, -0.008, { rx: Math.PI / 2, parent: wpnHand, seg: 20, cast: false });
   mesh(new THREE.TorusGeometry(0.046, 0.011, 6, 20), viewCuffM, 0, -0.012, 0.010, { parent: wpnHand, cast: false });
   mesh(new THREE.TorusGeometry(0.044, 0.009, 6, 20), viewCuffM, 0, -0.012, -0.028, { parent: wpnHand, cast: false });
@@ -714,7 +718,8 @@ frameHooks.push((dt) => {
   const gunAction = atk.on && atk.def.key === 'gun';
   const holdingGun = FIGHT.wpn === 'gun';
   const wpnShown = showVM && !!FIGHT.wpn;
-  fistR.visible = showVM && !FIGHT.wpn; wpnHand.visible = wpnShown;
+  const bareShown = showVM && !FIGHT.wpn;
+  fistR.visible = bareShown; fistL.visible = bareShown; wpnHand.visible = wpnShown;
   wpnArmG.visible = !holdingGun;
   kickLeg.visible = showVM && kickAction;
   if (bodyWeaponMesh) bodyWeaponMesh.visible = thirdPerson;
@@ -741,8 +746,16 @@ frameHooks.push((dt) => {
       wrx = -1.46 + 0.095 * gunRec; wry = 0.035; wrz = 0.04 + 0.05 * gunRec;
     }
     const bb = viewBlockBlend;
-    fistR.position.set(fpx + (0.06 - fpx) * bb + bx, fpy + (-0.085 - fpy) * bb, fpz + (-0.32 - fpz) * bb);
-    fistR.rotation.set(FIST_REST.r.x + 0.42 * s + 0.50 * bb, FIST_REST.r.y + 0.22 * s + 0.15 * bb, FIST_REST.r.z - 0.30 * s - 0.35 * bb);
+    // unarmed: LIGHT punches with the LEFT hand, HEAVY punches with the RIGHT hand
+    const bareAtk = atk.on && !FIGHT.wpn && !kickAction && !gunAction;
+    const sL = bareAtk && atk.action === 'light' ? s : 0;
+    const sR = bareAtk && atk.action === 'heavy' ? s : 0;
+    const lpx = FIST_REST_L.p.x + 0.185 * sL, lpy = FIST_REST_L.p.y + 0.105 * sL, lpz = FIST_REST_L.p.z - 0.30 * sL;
+    fistL.position.set(lpx + (-0.06 - lpx) * bb + bx, lpy + (-0.085 - lpy) * bb, lpz + (-0.32 - lpz) * bb);
+    fistL.rotation.set(FIST_REST_L.r.x + 0.42 * sL + 0.50 * bb, FIST_REST_L.r.y - 0.22 * sL - 0.15 * bb, FIST_REST_L.r.z + 0.30 * sL + 0.35 * bb);
+    const rpx = FIST_REST.p.x - 0.185 * sR, rpy = FIST_REST.p.y + 0.105 * sR, rpz = FIST_REST.p.z - 0.30 * sR;
+    fistR.position.set(rpx + (0.06 - rpx) * bb + bx, rpy + (-0.085 - rpy) * bb, rpz + (-0.32 - rpz) * bb);
+    fistR.rotation.set(FIST_REST.r.x + 0.42 * sR + 0.50 * bb, FIST_REST.r.y + 0.22 * sR + 0.15 * bb, FIST_REST.r.z - 0.30 * sR - 0.35 * bb);
     wpnHand.position.set(wpx + (0.12 - wpx) * bb + bx * 0.6, wpy + (-0.20 - wpy) * bb, wpz + (-0.39 - wpz) * bb);
     wpnHand.rotation.set(wrx + 0.55 * bb, wry - 0.15 * bb, wrz + 0.75 * bb);
     if (kickAction) {
@@ -769,10 +782,15 @@ frameHooks.push((dt) => {
       } else {
         const swing = k < 0.28 ? -0.65 * (k / 0.28) : k < 0.52 ? -0.65 + 3.1 * ((k - 0.28) / 0.24) : 2.45 * (1 - (k - 0.52) / 0.48);
         const amp = atk.action === 'heavy' ? 1.12 : 1;
-        BP.armR.rotation.x = swing * amp; BP.armR.rotation.z = -0.05 - 0.28 * Math.sin(k * Math.PI);
-        BP.forearmR.rotation.x = 0.35 + 0.55 * Math.sin(k * Math.PI);
-        BP.torso.rotation.y = -0.32 * Math.sin(Math.min(1, k * 1.35) * Math.PI);
-        BP.armL.rotation.x = 0.35 * Math.sin(k * Math.PI);
+        // unarmed: light = left arm, heavy = right arm
+        const bare = atk.def.key === 'punch' && (atk.action === 'light' || atk.action === 'heavy');
+        const useLeft = bare && atk.action === 'light';
+        const A = useLeft ? BP.armL : BP.armR, F = useLeft ? BP.forearmL : BP.forearmR, O = useLeft ? BP.armR : BP.armL;
+        const sg = useLeft ? 1 : -1;
+        A.rotation.x = swing * amp; A.rotation.z = sg * (0.05 + 0.28 * Math.sin(k * Math.PI));
+        F.rotation.x = 0.35 + 0.55 * Math.sin(k * Math.PI);
+        BP.torso.rotation.y = sg * 0.32 * Math.sin(Math.min(1, k * 1.35) * Math.PI);
+        O.rotation.x = 0.35 * Math.sin(k * Math.PI);
       }
     } else if (FIGHT.wpn === 'gun' && !MOVE.blocking && !FIGHT.dead) {
       BP.armR.rotation.x = 1.15; BP.armR.rotation.z = -0.10; BP.forearmR.rotation.x = 0.10;
