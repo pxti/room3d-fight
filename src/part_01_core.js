@@ -298,10 +298,10 @@ mesh(new THREE.PlaneGeometry(R.hw * 2, R.hd * 2), ceilMat, 0, R.h, 0, { rx: Math
 const WT = 0.1;
 box(WT, R.h, R.hd * 2, wallMat, -R.hw - WT / 2, R.h / 2, 0, { parent: shell });         // W
 box(WT, R.h, R.hd * 2, wallMat, R.hw + WT / 2, R.h / 2, 0, { parent: shell });          // E
-// S wall with the doorway opening to the living room (grey door x:[0.835,1.685], h:2.04)
-box(0.835 - (-R.hw - WT), R.h, WT, wallMat, (-R.hw - WT + 0.835) / 2, R.h / 2, R.hd + WT / 2, { parent: shell });
-box(R.hw + WT - 1.685, R.h, WT, wallMat, (1.685 + R.hw + WT) / 2, R.h / 2, R.hd + WT / 2, { parent: shell });
-box(0.85, R.h - 2.04, WT, wallMat, 1.26, (2.04 + R.h) / 2, R.hd + WT / 2, { parent: shell });
+// S wall with the doorway opening to the living room (cream door under the AC, x:[-1.165,-0.315], h:2.04)
+box(-1.165 - (-R.hw - WT), R.h, WT, wallMat, (-R.hw - WT - 1.165) / 2, R.h / 2, R.hd + WT / 2, { parent: shell });
+box(R.hw + WT + 0.315, R.h, WT, wallMat, (R.hw + WT - 0.315) / 2, R.h / 2, R.hd + WT / 2, { parent: shell });
+box(0.85, R.h - 2.04, WT, wallMat, -0.74, (2.04 + R.h) / 2, R.hd + WT / 2, { parent: shell });
 // skirting boards (leave gaps at the door casings on the south wall)
 const skirtM = mat({ color: 0x34323d, roughness: 0.62 });
 box(2 * R.hw, 0.09, 0.022, skirtM, 0, 0.045, -R.hd + 0.011, { parent: shell, cast: false });

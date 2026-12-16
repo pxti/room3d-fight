@@ -370,7 +370,7 @@ function boomboxWorldPos() {
 function nearBoombox() {
   const p = boomboxWorldPos(); if (!p) return false;
   const dx = player.x - p.x, dy = (player.y + eyeH) - p.y, dz = player.z - p.z;
-  return Math.hypot(dx, dy, dz) < 1.9;
+  return Math.hypot(dx, dy, dz) < 1.15;
 }
 function boomboxPrompt() {
   if (!nearBoombox()) return '';

@@ -184,7 +184,7 @@ function standUp() {
   if (!hits(STAND_SPOT.x, STAND_SPOT.z, 0)) { player.x = STAND_SPOT.x; player.z = STAND_SPOT.z; }
   player.y = 0; player.vy = 0; player.onGround = true;
 }
-const canSit = () => !seated && player.onGround && player.y < 0.3 && Math.hypot(player.x - CHAIR.x, player.z - CHAIR.z) < 0.95;
+const canSit = () => !seated && player.onGround && player.y < 0.3 && Math.hypot(player.x - CHAIR.x, player.z - CHAIR.z) < 0.62;
 
 function setPlaying(v) {
   playing = v; document.body.classList.toggle('playing', v);
@@ -379,7 +379,7 @@ function drawMinimap() {
   // doorway gap on the shared wall
   mctx.strokeStyle = 'rgba(255,255,255,.12)'; mctx.lineWidth = 3; mctx.beginPath(); mctx.moveTo(X(-ROOM.hw), Z(ROOM.hd)); mctx.lineTo(X(DOOR_WAY.x1), Z(ROOM.hd)); mctx.moveTo(X(DOOR_WAY.x2), Z(ROOM.hd)); mctx.lineTo(X(ROOM.hw), Z(ROOM.hd)); mctx.stroke();
   mctx.strokeStyle = '#8fd0ff'; mctx.lineWidth = 7; mctx.beginPath(); mctx.moveTo(X(-1.06 * K), Z(-ROOM.hd)); mctx.lineTo(X(0.36 * K), Z(-ROOM.hd)); mctx.stroke();
-  mctx.strokeStyle = '#ffd9a0'; mctx.lineWidth = 6; mctx.beginPath(); mctx.moveTo(X(-1.23 * K), Z(ROOM.hd)); mctx.lineTo(X(-0.24 * K), Z(ROOM.hd)); mctx.moveTo(X(0.785 * K), Z(ROOM.hd)); mctx.lineTo(X(1.705 * K), Z(ROOM.hd)); mctx.stroke();
+  mctx.strokeStyle = '#ffd9a0'; mctx.lineWidth = 6; mctx.beginPath(); mctx.moveTo(X(-1.23 * K), Z(ROOM.hd)); mctx.lineTo(X(-0.24 * K), Z(ROOM.hd)); mctx.stroke();
   const cols = ['#7e6a58', '#6a6f7e', '#585d68', '#8c7f6a', '#5e6a5a', '#6e5a48'];
   colliders.forEach((c, i) => {
     if (c.off) return;

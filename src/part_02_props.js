@@ -384,9 +384,9 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
     rbox(0.115, 0.018, 0.018, 0.006, darkHardware, hx - handleSide * 0.05, 1.03, hz - 0.020);
     box(0.014, 0.014, 0.026, darkHardware, hx, 1.03, hz - 0.008);
   }
-  door(-0.74, creamDoorTex, +1);   // cream door right next to the wardrobe corner
-  // the grey door (east) is built with its hinge in part_02b_living.js so it can open into the living room
-  for (const [hx] of [[-1.16]]) for (const yy of [0.3, 1.0, 1.72]) box(0.02, 0.09, 0.03, steel, hx, yy, 1.752, { cast: false });
+  // the cream door under the AC is built with its hinge in part_02b_living.js so it can open into the living room
+  door(1.26, greyDoorTex, -1);     // grey door (east) stays closed
+  for (const [hx] of [[-1.16], [1.68]]) for (const yy of [0.3, 1.0, 1.72]) box(0.02, 0.09, 0.03, steel, hx, yy, 1.752, { cast: false });
   // split AC above cream door (sculpted front fascia + red LED display + horizontal conduit turning up)
   const acM = mat({ color: 0xeae8e3, roughness: 0.34, metalness: 0.06 });
   rbox(0.88, 0.27, 0.20, 0.032, acM, -0.74, 2.36, 1.69);
