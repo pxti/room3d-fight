@@ -312,6 +312,7 @@
     musicKind: '',                                 // 'el' | 'synth' | ''
     musicEl: null, musicUrl: '',
     sfxEls: [], sfxBufs: [],                       // live HTMLAudioElement one-shots / BufferSources
+    voice: { on: false, timer: 0, el: null, url: '', token: 0 },   // looping boss voice line (roar slot)
     synth: { on: false, key: '', timer: 0, gain: null, next: 0, step: 0 }
   };
 
@@ -551,6 +552,55 @@
     return true;
   }
 
+  /* ---- ostrich voice-line loop: plays from the moment the fight starts and repeats with a 4 s gap ---- */
+  const BOSS_VOICE_GAP = 4000;                       // ms of silence between two voice lines
+  const BOSS_VOICE_LEN = 2600;                       // approx synth roar length when there is no custom file
+  function bossVoiceLoopStop() {
+    const V = BOSS_AUDIO.voice;
+    V.on = false; V.token++;
+    if (V.timer) { clearTimeout(V.timer); V.timer = 0; }
+    const el = V.el; V.el = null; V.url = '';
+    if (el) { try { el.pause(); el.removeAttribute('src'); } catch (e) { } }
+    return true;
+  }
+  function bossVoiceLoopNext() {
+    const V = BOSS_AUDIO.voice, C = bossAudioCfg;
+    if (!V.on) return;
+    const token = V.token;
+    const arm = (ms) => { if (V.on && V.token === token && !V.timer) V.timer = setTimeout(() => { V.timer = 0; if (V.on && V.token === token) bossVoiceLoopNext(); }, ms); };
+    const url = (typeof C.roar === 'string') ? C.roar.trim() : '';
+    if (url) {
+      let el = null;
+      try { el = new Audio(); } catch (e) { el = null; }
+      if (el) {
+        try { el.setAttribute('playsinline', ''); } catch (e) { }
+        el.preload = 'auto'; el.src = url;
+        el.volume = Math.max(0, Math.min(1, (+C.sfxVol || 0.9)));
+        V.el = el; V.url = url;
+        let done = false;
+        const finish = (fb) => {
+          if (done) return; done = true;
+          if (V.el === el) V.el = null;
+          if (V.on && V.token === token) arm(fb ? BOSS_VOICE_LEN + BOSS_VOICE_GAP : BOSS_VOICE_GAP);
+        };
+        el.addEventListener('ended', () => finish(false));
+        el.addEventListener('error', () => { if (V.on && V.token === token) { try { bossSynthSfx('roar', 1); } catch (e) { } } finish(true); });
+        try { const p = el.play(); if (p && p.catch) p.catch(() => { if (el.error) finish(true); }); } catch (e) { finish(true); }
+        return;
+      }
+    }
+    // no custom file (or Audio() unavailable): built-in synth roar on the same cadence
+    if (V.on && V.token === token) { try { bossSynthSfx('roar', 1); } catch (e) { } }
+    arm(BOSS_VOICE_LEN + BOSS_VOICE_GAP);
+  }
+  function bossVoiceLoopStart() {
+    const V = BOSS_AUDIO.voice;
+    if (V.on) return true;
+    V.on = true; V.token++;
+    bossVoiceLoopNext();
+    return true;
+  }
+
   /* ---- public audio API implementation ---- */
   function bossStopMusic(fade) {
     const A = BOSS_AUDIO, f = fade == null ? 0.2 : fade;
@@ -573,6 +623,11 @@
     const live = (A.musicKind === 'el' && A.musicEl && !A.musicEl.paused) || (A.musicKind === 'synth' && A.synth.on);
     if (!force && A.musicKey === key && live) return true;
     const url = (typeof C[key] === 'string') ? C[key].trim() : '';
+    // phase 2 with no dedicated track: keep the fight music that is already looping instead of switching to the synth
+    if (key === 'phase2' && !url) {
+      const uM = (typeof C.music === 'string') ? C.music.trim() : '';
+      if (uM && A.musicKey === 'music' && ((A.musicKind === 'el' && A.musicEl) || (A.musicKind === 'synth' && A.synth.on))) return true;
+    }
     bossStopMusic(0.45);                      // fade out whatever was playing (music -> phase2 cross-fade)
     A.musicKey = key;
     if (url && bossMusicTryEl(key, url)) return true;
@@ -582,6 +637,7 @@
   function bossPlaySfx(key, vol) {
     const A = BOSS_AUDIO, C = bossAudioCfg;
     if (!key || typeof key !== 'string') return false;
+    if (key === 'roar' && A.voice.on) return true;      // the voice-line loop already owns the roar slot during a fight
     if (key === 'music' || key === 'phase2') return bossPlayMusic(key);
     if (key === 'victory' || key === 'defeat') bossNoteEndSignal(key === 'victory');
     const g = (typeof vol === 'number' && isFinite(vol) && vol >= 0) ? Math.min(2, vol) : 1;
@@ -600,6 +656,7 @@
   }
   function bossStopAll() {
     const A = BOSS_AUDIO;
+    bossVoiceLoopStop();
     bossStopMusic(0.05);
     for (let i = A.sfxEls.length - 1; i >= 0; i--) { const r = A.sfxEls[i]; try { r.el.pause(); r.el.removeAttribute('src'); } catch (e) { } }
     A.sfxEls.length = 0;
@@ -639,6 +696,7 @@
       musicKey: A.musicKey || '', musicKind: A.musicKind || '', musicUrl: A.musicUrl || '',
       el: !!A.musicEl, synth: !!A.synth.on, synthKey: A.synth.key || '',
       sfxEls: A.sfxEls.length, sfxBufs: A.sfxBufs.length, buffers: bufs,
+      voice: { on: A.voice.on, el: !!A.voice.el, waiting: !!A.voice.timer, url: A.voice.url || '' },
       urls: urls, musicVol: C.musicVol, sfxVol: C.sfxVol, ctx: !!(AUDIO.ctx && AUDIO.ready)
     };
   }
@@ -648,6 +706,8 @@
     playSfx: bossPlaySfx,
     playMusic: bossPlayMusic,
     stopMusic: bossStopMusic,
+    startVoiceLoop: bossVoiceLoopStart,
+    stopVoiceLoop: bossVoiceLoopStop,
     stopAll: bossStopAll,
     state: bossAudioState,
     slots: BOSS_URL_KEYS.slice()
@@ -685,6 +745,7 @@
     const quiet = !!(d && d.quietSting);
     if (B19.phase === 'cut') b19CutCancel();
     const A = window.__bossAudio;
+    if (typeof bossVoiceLoopStop === 'function') { try { bossVoiceLoopStop(); } catch (e) { } }
     if (A && typeof A.stopMusic === 'function') { try { A.stopMusic(0.25); } catch (e) { } }
     if (win) {
       if (!quiet) bossAudioCall('playSfx', 'victory');
@@ -787,6 +848,7 @@
     const started = bossStageCall('start');
     B19.autoEndT = started ? 0 : 3.0;      // no boss stage in this build: return to the room after a beat
     bossAudioCall('playMusic', 'music');
+    bossVoiceLoopStart();                    // ostrich voice line repeats with 4 s gaps for the whole fight
     b19FadeTo(0, 0.8);
   }
 
