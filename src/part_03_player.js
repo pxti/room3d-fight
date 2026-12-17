@@ -383,6 +383,10 @@ const drag = { on: false, x: 0, y: 0 };
 renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
 renderer.domElement.addEventListener('mousedown', e => {
   drag.on = true; drag.x = e.clientX; drag.y = e.clientY;
+  // after the auto-entry from the loader the mouse may not be captured yet: a click on the canvas grabs it (user gesture)
+  if (!IS_MOBILE && playing && document.pointerLockElement !== renderer.domElement && renderer.domElement.requestPointerLock) {
+    try { const pr = renderer.domElement.requestPointerLock(); if (pr && pr.catch) pr.catch(() => { }); } catch (err) { }
+  }
   if (IS_MOBILE || !playing || typeof triggerAttack !== 'function') return;
   if (e.button === 0) triggerAttack('light');
   else if (e.button === 2) triggerAttack('heavy');
@@ -607,6 +611,8 @@ function stepMovement(h, tvx, tvz) {
 }
 function frame(now) {
   requestAnimationFrame(frame);
+  // while the staged loader is building the world (after PLAY), the scene is incomplete: keep the rAF alive but skip gameplay/render
+  if (typeof window !== 'undefined' && window.__boot && window.__boot.started && !window.__boot.done) { last = now; return; }
   let dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
   const rawDt = dt;
   if (typeof globalTimeScale === 'function') { const ts = globalTimeScale(); if (ts > 0 && ts !== 1) dt *= ts; }

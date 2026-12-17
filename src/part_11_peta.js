@@ -678,17 +678,18 @@
     const def = atk.def;
     const dx = DOG.x - player.x, dz = DOG.z - player.z;
     const d = Math.hypot(dx, dz);
-    const isGun = def.key === 'gun' || def.ranged;
-    if (isGun) {
-      if (d <= 6.0) petaBegin('gun');
-      return;
-    }
-    const reach = (def.range || 1.0) + 0.6;
-    if (d > reach) return;
-    if (d < 0.75) { petaBegin('melee'); return; }
+    // only counts when you are really swinging AT Jazzy (aimed at him, in reach) — stray swings nearby don't hurt him
     const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
     const dot = (dx * fx + dz * fz) / (d || 1e-3);
-    if (dot > 0.2) petaBegin('melee');
+    const isGun = def.key === 'gun' || def.ranged;
+    if (isGun) {
+      if (d <= 5.0 && dot > 0.9) petaBegin('gun');
+      return;
+    }
+    const reach = (def.range || 1.0);
+    if (d > reach) return;
+    if (d < 0.45 && dot > 0.35) { petaBegin('melee'); return; }
+    if (dot > 0.82) petaBegin('melee');
   }
 
   /* ------------------------------ per-frame tick (registered last; runs after pose + combat) ------------------------------ */

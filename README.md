@@ -62,7 +62,7 @@ Open **https://pxti.github.io/room3d-fight/** (or `dist/room3d.html` locally), t
 
 ### Life in the flat
 
-- **Darcy the setter:** an Irish-setter dog (deep mahogany coat, feathery continuous tail, red collar + optional bandana) wanders the living room, follows waypoints, sits, wags, pants. Pet him with E/USE when aimed at him to raise your happiness meter and earn a pet buff; he gets a crown when maxed.
+- **Jazzy the setter:** an Irish-setter dog (deep mahogany coat, feathery continuous tail, red collar + optional bandana) roams the living room: he trots over to you in free roam, but once a match starts he just keeps walking his route and you have to go to him. Pet him with E/USE when aimed at him to raise your happiness meter and earn a pet buff; he gets a crown when maxed. Stray swings nearby don't hurt him — only a swing really aimed at him (or a gun shot lined up on him) triggers the PETA cutscene.
 - **Light switches are real:** the bedroom has physical wall plates for the ceiling lamp and LED strip, the living room has a wall switch by the door. Each switch has a rocker key + amber pilot LED. `E`/USE flips them when aimed at them; the drawer buttons **LAMP · LED STRIP · LIVING** flip the same circuits; `F`/`L` keys too — all views always show the same state.
 - **TV & sofa:** TV cycles NEWS → CARTOON → STATIC → SCREENSAVER with a matching dynamic point light; lounge on the sofa for a seated camera; energy drinks on the counter refill energy when you walk past below full energy.
 - **Boombox:** on the bed headboard; play a direct audio/video link for 60 s synced to the room (LED bar pulses).

@@ -472,11 +472,15 @@ function dogTick(dt) {
   }
   const pIn = !seated && dogInLivingArea(player.x, player.z) && !FIGHT.dead;
   const dP = Math.hypot(player.x - DOG.x, player.z - DOG.z);
+  // once a match starts Jazzy stops running up to the player: he just roams, you have to go to him
+  const dogRs = FIGHT.round ? FIGHT.round.st : 'idle';
+  const matchOn = (typeof MATCH !== 'undefined' && MATCH && MATCH.started) || dogRs === 'live' || dogRs === 'countdown';
+  const follow = pIn && !matchOn;
   let tx = null, tz = null, speed = 1.15, facePlayer = false, wantSit = false, runK = 0;
   if (DOG.happyT > 0) { DOG.happyT -= dt; wantSit = true; facePlayer = true; }
-  else if (pIn && dP > 1.15) {
+  else if (follow && dP > 1.15) {
     tx = player.x; tz = player.z; speed = dP > 2.9 ? 2.35 : 1.55; runK = 1;
-  } else if (pIn) {
+  } else if (follow) {
     wantSit = true; facePlayer = true;
   } else if (DOG.pauseT > 0) {
     DOG.pauseT -= dt; wantSit = true;
@@ -526,8 +530,8 @@ function dogTick(dt) {
   DOG.v += (spv - DOG.v) * (1 - Math.exp(-dt * 8));
   DOG.sitK += ((wantSit ? 1 : 0) - DOG.sitK) * (1 - Math.exp(-dt * 6));
   DOG.phase += dt * (3.2 + DOG.v * 4.6);
-  DOG.wag = 9 + DOG.sitK * 4 + (DOG.happyT > 0 ? 9 : 0) + (pIn ? 4 : 0);
-  poseDog(dt, pIn);
+  DOG.wag = 9 + DOG.sitK * 4 + (DOG.happyT > 0 ? 9 : 0) + (follow ? 4 : 0);
+  poseDog(dt, follow);
   // hearts
   for (let i = DOG.hearts.length - 1; i >= 0; i--) {
     const h = DOG.hearts[i]; h.ttl -= dt;

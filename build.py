@@ -35,7 +35,40 @@ for name in ("morelife", "nwts", "tulsi"):
 texjs = "window.TEX={" + ",".join(tex_items) + "};"
 
 parts = sorted(glob.glob(os.path.join(SRC, "part_*.js")))
-game = "\n;\n".join(open(p, encoding="utf-8").read() for p in parts)
+# staged boot: the whole game lives in one async closure (shared lexical scope, same load order) that only runs on PLAY.
+# Between parts the loader gets a real progress step (stage text + cumulative %), yielding frames so the UI stays fluid.
+STAGES = {
+    "part_01_core.js":      ("RENDERER · TONE MAPPING · BEDROOM SHELL", 9),
+    "part_02_props.js":     ("BEDROOM FURNITURE + MATERIAL KIT", 7),
+    "part_02b_living.js":   ("LIVING ROOM · KITCHEN · BATHROOM", 9),
+    "part_03_player.js":    ("PLAYER · PHYSICS · CONTROLS", 7),
+    "part_04_post.js":      ("LIGHTING · POST-PROCESSING", 9),
+    "part_05_char_net.js":  ("CHARACTER RIGS · MULTIPLAYER", 11),
+    "part_06_fight.js":     ("WEAPONS · COMBAT · ROUNDS", 9),
+    "part_07_extras.js":    ("CUSTOMIZER · BOOMBOX · HEAL BOTTLE", 4),
+    "part_08_optimize.js":  ("MESH MERGE / DRAW-CALL PASS", 3),
+    "part_09_audio.js":     ("AUDIO ENGINE + SOUNDS", 4),
+    "part_10_features.js":  ("HIT FX · JAZZY · BOTS · LEVELS", 7),
+    "part_11_peta.js":      ("PETA CUTSCENE", 2),
+    "part_12_debug.js":     ("DEBUG TOOLS", 1),
+    "part_13_hangout.js":   ("TV · LOUNGE · LIGHT SWITCHES", 4),
+    "part_14_props.js":     ("PROP PHYSICS", 5),
+    "part_15_voice.js":     ("VOICE · EMOTE WHEEL", 4),
+    "part_16_screen.js":    ("DESK PC SCREEN SHARE", 2),
+    "part_17_settings.js":  ("SETTINGS · FINAL TOUCHES", 3),
+}
+step_code = []
+cum = 0
+for p in parts:
+    name = os.path.basename(p)
+    label, weight = STAGES.get(name, ("LOADING", 2))
+    cum = min(100, cum + weight)
+    step_code.append(open(p, encoding="utf-8").read())
+    step_code.append(";try { if (window.__boot) await window.__boot.step('%s', %d); } catch (e) { }" % (label.replace("'", ""), cum))
+game = ("window.__startRoomGame = function () { return (async function () {\n"
+        + "\n;\n".join(step_code)
+        + "\n;\n})().then(function () { try { if (window.__boot) window.__boot.finish(); } catch (e) { } })"
+        + ".catch(function (e) { console.error(e); try { if (window.__boot) window.__boot.fail(e); } catch (_) { } }); };\n")
 game = game.replace("</script", "<\\/script")
 
 out = tpl.replace("/*__CSS__*/", css).replace("/*__THREE__*/", three).replace("/*__TEX__*/", texjs).replace("/*__GAME__*/", game)
