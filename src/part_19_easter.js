@@ -1,7 +1,7 @@
-/* ================= PART 19 · EASTER EGG: TV COMBO -> HOUSE EXPLOSION -> OSTRICH BOSS =================
+/* ================= PART 19 · EASTER EGG: TV COMBO -> HOUSE EXPLOSION -> THE PROPHET BOSS =================
    Trigger: stand at the TV (sq near-hint hgNearTVAt) while the TV is ON (hgTv.on) in free roam and chain
    LIGHT, LIGHT, HEAVY, LIGHT, JUMP.  The whole house then blows up (local ~3 s cutscene) and the lobby is
-   sent to the ostrich boss stage (src/part_18_boss.js exposes window.__bossStage).
+   sent to THE PROPHET boss stage (src/part_18_boss.js exposes window.__bossStage).
 
    Everything lives in this IIFE (like part_11) so no top-level name can collide with part_18; the only
    things it touches outside are the shared bindings it wraps (triggerAttack, doJump, handleExtraMsg),
@@ -749,7 +749,7 @@
     if (A && typeof A.stopMusic === 'function') { try { A.stopMusic(0.25); } catch (e) { } }
     if (win) {
       if (!quiet) bossAudioCall('playSfx', 'victory');
-      try { showToast('JAZZY IS DISAPPOINTED — THE OSTRICH IS DOWN', 'rare'); } catch (e) { }
+      try { showToast('JAZZY IS DISAPPOINTED — THE PROPHET HAS FALLEN', 'rare'); } catch (e) { }
       b19FadePulse();
     }
     bossStageCall('stop');
