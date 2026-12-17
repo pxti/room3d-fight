@@ -462,9 +462,11 @@ if (IS_MOBILE) {
       btn.classList.add('active');
       if (typeof haptic === 'function') haptic('tap');
       try { btn.setPointerCapture(e.pointerId); } catch (err) { }
-      if (act === 'light') triggerAttack('light');
-      else if (act === 'heavy') triggerAttack('heavy');
-      else if (act === 'kick') triggerAttack('kick');
+      if (act === 'light' || act === 'heavy' || act === 'kick') {
+        // while carrying a prop the attack buttons throw it instead of punching
+        if (typeof window !== 'undefined' && window.__carryK > 0.5 && window.__props && typeof window.__props.throwHeld === 'function') { window.__props.throwHeld(); }
+        else triggerAttack(act);
+      }
       else if (act === 'roll') startRoll();
       else if (act === 'jump') doJump();
       else if (act === 'view') setThirdPerson(!thirdPerson);

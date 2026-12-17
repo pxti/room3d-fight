@@ -448,6 +448,7 @@ function hgNearSwitchAt(lx, lz) { return lx > -2.9 && lx < 2.95 && lz > 2.06 && 
 function hgComputeChoice() {
   hgChoice.code = 0; hgChoice.idx = -1; hgChoice.d = 1e9;
   if (lounge.on) { hgChoice.code = 1; return hgChoice; }
+  if (typeof window !== 'undefined' && window.__cutscene && window.__cutscene.active) return hgChoice;
   if (!playing || seated || (FIGHT && FIGHT.dead)) return hgChoice;
   const px = player.x, pz = player.z;
   const lx = px / hgK, lz = pz / hgK;

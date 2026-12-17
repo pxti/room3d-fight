@@ -227,7 +227,7 @@ function updateFx(dt) {
 }
 
 /* ============================== 4. IMPACT FRAMES + HIT-STOP (HEAVY WEAPON HITS) ============================== */
-const IMPACT = { t: 0, dur: 0.15, str: 1, realLast: performance.now() };
+const IMPACT = { t: 0, dur: 0.15, str: 1, realLast: performance.now(), fovSet: false };
 let impactEl = null, impactCv = null, impactKey = '';
 const BASE_FOV = camera.fov;
 const IMP_FREEZE = 0.035, IMP_STYL = 0.075;   // freeze beat, then styled beat, then fade back (total 0.15 s)
@@ -249,7 +249,7 @@ function clearImpactStyle() {
   impactKey = '';
   if (impactCv) { impactCv.style.filter = ''; impactCv.style.transform = ''; }
   if (impactEl) { impactEl.className = ''; impactEl.style.opacity = '0'; }
-  if (camera.fov !== BASE_FOV) { camera.fov = BASE_FOV; camera.updateProjectionMatrix(); }
+  if (IMPACT.fovSet) { camera.fov = BASE_FOV; camera.updateProjectionMatrix(); IMPACT.fovSet = false; }
 }
 function updateImpact(now) {
   const rdt = Math.min(0.06, Math.max(0, (now - IMPACT.realLast) / 1000)); IMPACT.realLast = now;
@@ -278,7 +278,7 @@ function updateImpact(now) {
       }
     }
     const punch = e < IMP_STYL ? 3.5 * s : 0;
-    if (Math.abs(camera.fov - (BASE_FOV - punch)) > 0.01) { camera.fov = BASE_FOV - punch; camera.updateProjectionMatrix(); }
+    if (punch > 0 && Math.abs(camera.fov - (BASE_FOV - punch)) > 0.01 && !(typeof window !== 'undefined' && window.__cutscene && window.__cutscene.active)) { camera.fov = BASE_FOV - punch; camera.updateProjectionMatrix(); IMPACT.fovSet = true; }
   } else if (impactKey) {
     clearImpactStyle();
   }

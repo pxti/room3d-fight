@@ -58,7 +58,7 @@ function hostLike() { return MP.isHost || !mpNetActive(); }   // offline host / 
 var FIGHT = {
   hp: 300, dead: false, deadAt: -99, deathK: 0, wpn: '', ammo: 0, en: 100, noEnT: 0, cd: 0, hitFlash: 0, hitMark: 0, hitCount: 0,
   atk: { on: false, t: 0, def: attackSpec('', 'light'), ac: 0, hitDone: false, kind: 'light', action: 'light', step: 1, stopT: 0 },
-  downed: false, downT: 0, killedBy: '', buffer: null, comboN: 0, comboT: 0, comboShow: 0, finisher: null, hitLog: {},
+  downed: false, downT: 0, killedBy: '', buffer: null, comboN: 0, comboT: 0, comboShow: 0, finisher: null, hitLog: {}, propHitT: 0,
   weapons: new Map(), round: { st: 'idle', t: 0, seq: 0, order: [], winner: null, wpnSpawned: false, room: 'bedroom' }
 };
 /* ---- combos, critical hits & downed-state finishers ---- */
@@ -1539,6 +1539,8 @@ function killSelf() {
 }
 function applyHit(d) {
   if (FIGHT.dead || FIGHT.downed || !roundAllowsFight()) return;
+  // a thrown prop can arrive twice (victim-local simulation + the thrower's hit report): apply once
+  if (d.w === 'prop') { if (FIGHT.propHitT > 0) return; FIGHT.propHitT = 0.45; }
   if (MOVE.invuln > 0) return;                        // roll i-frames (victim-authoritative)
   let dmg = Math.max(1, Math.min(140, +d.d || 10));
   const action = d.a || 'light';
@@ -1736,6 +1738,7 @@ frameHooks.push((dt) => {
   }
   updateFinisher(dt);
   FIGHT.cd = Math.max(0, FIGHT.cd - dt);
+  if (FIGHT.propHitT > 0) FIGHT.propHitT = Math.max(0, FIGHT.propHitT - dt);
   FIGHT.hitFlash = Math.max(0, FIGHT.hitFlash - dt * 2.2);
   FIGHT.hitMark = Math.max(0, FIGHT.hitMark - dt);
   FIGHT.noEnT = Math.max(0, FIGHT.noEnT - dt);
