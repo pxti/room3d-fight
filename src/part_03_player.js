@@ -15,7 +15,7 @@ const keys = Object.create(null);
 const TOUCH = { joyActive: false, joyId: null, joyX: 0, joyY: 0, lookId: null, lookX: 0, lookY: 0, run: false };
 let playing = false, redOn = true, lampOn = true, showMap = true, hintTimer = 0, bobAmp = 0;
 let thirdPerson = false, selfBodyReady = false;
-const MOVE = { blocking: false, rollT: 0, rollCd: 0, invuln: 0, guardBreak: 0, rollDirX: 0, rollDirZ: 0 };
+const MOVE = { blocking: false, rollT: 0, rollCd: 0, invuln: 0, guardBreak: 0, rollDirX: 0, rollDirZ: 0, stunT: 0 };
 let renderFn = null;   // part_04 swaps this for the post-processing composer
 let skipRender = false; // test hook: simulate without drawing
 const frameHooks = [];   // part_05 (character body + multiplayer) pushes per-frame callbacks here
@@ -192,6 +192,7 @@ function supportAt(x, z) {
 }
 function doJump() {
   if (seated) { standUp(); return; }
+  if (MOVE.stunT > 0) return;
   if (!player.onGround || MOVE.rollT > 0 || MOVE.blocking) return;
   player.vy = JUMP_V; player.onGround = false;
 }
@@ -393,7 +394,7 @@ $('#overlay').addEventListener('click', requestPlay);
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === renderer.domElement;
   if (locked) setPlaying(true);
-  else if (QS.get('nolock') !== '1') { if (window.__sbxCursor) return; setPlaying(false); $('#overlay').querySelector('.cta').textContent = 'Click to resume'; }
+  else if (QS.get('nolock') !== '1') { if (window.__sbxCursor) return; setPlaying(false); $('#overlay').querySelector('.cta').textContent = 'ENTER'; }
 });
 const pitchLo = () => thirdPerson ? -0.95 : (seated ? -0.95 : -1.25);
 const pitchHi = () => thirdPerson ? 0.78 : (seated ? 0.85 : 1.25);
@@ -713,8 +714,10 @@ function frame(now) {
   MOVE.rollCd = Math.max(0, MOVE.rollCd - dt);
   MOVE.invuln = Math.max(0, MOVE.invuln - dt);
   MOVE.guardBreak = Math.max(0, MOVE.guardBreak - dt);
+  MOVE.stunT = Math.max(0, MOVE.stunT - dt);
+  if (MOVE.stunT > 0) { mf = 0; ms = 0; joyMag = 0; }
   if (MOVE.rollT > 0) MOVE.rollT = Math.max(0, MOVE.rollT - dt);
-  MOVE.blocking = playing && !!keys.KeyQ && !(FIGHT && (FIGHT.dead || FIGHT.downed)) && MOVE.rollT <= 0 && MOVE.guardBreak <= 0 && !seated;
+  MOVE.blocking = playing && !!keys.KeyQ && MOVE.stunT <= 0 && !(FIGHT && (FIGHT.dead || FIGHT.downed)) && MOVE.rollT <= 0 && MOVE.guardBreak <= 0 && !seated;
   const crouching = playing && (keys.KeyC || keys.ControlLeft || keys.ControlRight);
   crouchAmt += ((crouching ? 1 : 0) - crouchAmt) * (1 - Math.exp(-dt * 14));
   eyeH = EYE_STAND + (EYE_CROUCH - EYE_STAND) * crouchAmt;
@@ -790,7 +793,7 @@ function frame(now) {
   if (typeof updateAtmosphere === 'function') updateAtmosphere(dt, totalT);
   if (typeof updateLivingDust === 'function') updateLivingDust(totalT);
 
-  if (playing) { hintTimer += dt; if (hintTimer > 8) document.body.classList.add('hintfade'); }
+  if (playing) { const ht0 = hintTimer; hintTimer += dt; if (ht0 <= 8 && hintTimer > 8) document.body.classList.add('hintfade'); }   // touch the DOM once, not every frame
   drawMinimap();
 
   fpsGuardTick(rawDt);

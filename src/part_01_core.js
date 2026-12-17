@@ -9,11 +9,7 @@ ui.innerHTML = `
 <div id="fps"></div>
 <div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>LMB</b> light attack</span><span><b>RMB</b> heavy attack</span><span><b>Q</b> block</span><span><b>V</b> kick</span><span><b>X</b> dodge</span><span><b>Space</b> jump</span><span><b>Shift</b> sprint</span><span><b>T</b> third person</span><span><b>N</b> talk</span><span><b>B</b> emotes</span><span><b>K</b> cam lock</span><span><b>Enter</b> chat</span><span><b>E</b> use</span><span><b>C</b> crouch</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
 <div id="overlay">
-  <div class="kicker">1V1 ARENA</div>
-  <h1>THE ROOM<small>1v1 Death Battle...</small></h1>
-  <div class="keys"><span><b>W A S D</b> — move</span><span><b>Mouse</b> — look</span><span><b>Left click</b> — light attack</span><span><b>Right click</b> — heavy attack</span><span><b>Q</b> — block</span><span><b>V</b> — kick</span><span><b>X</b> — dodge roll</span><span><b>Space</b> — jump (onto the bed & desk)</span><span><b>T</b> — third person</span><span><b>C</b> / Ctrl — crouch</span><span><b>E</b> — sit</span><span><b>Shift</b> — sprint</span><span><b>N</b> — hold to talk</span><span><b>B</b> — emote wheel</span><span><b>K</b> — smart camera lock</span><span><b>Enter</b> — chat</span><span><b>Multiplayer</b> — host / join in the top-left panel</span></div>
-  <div class="cta">Click to enter</div>
-  <div class="note">Q blocks · heavy attacks break guard · X dodges · N voice · B emotes · K camera lock · Enter chat · esc releases the mouse</div>
+  <div class="cta">ENTER</div>
 </div>
 <div id="toast"></div>
 <div id="mobile">
@@ -49,8 +45,7 @@ const IS_MOBILE = QS.get('mobile') === '1'
   || (navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches);
 document.body.classList.toggle('mobile', IS_MOBILE);
 if (IS_MOBILE) {
-  const cta = $('#overlay .cta'); if (cta) cta.textContent = 'Tap to enter';
-  const note = $('#overlay .note'); if (note) note.textContent = 'swipe right to look · use the on-screen controls';
+  const cta = $('#overlay .cta'); if (cta) cta.textContent = 'ENTER';
 }
 const ROOM = { hw: 1.8, hd: 1.8, h: 2.6 };            // half-width (x), half-depth (z), height
 const WORLD_SCALE = 1.25;                               // arena enlargement while keeping the room design
@@ -537,8 +532,13 @@ const beamTex = canvasTex(64, 128, (g, w, h) => {
   const gr = g.createLinearGradient(0, 0, 0, h);
   gr.addColorStop(0, 'rgba(225,238,255,.16)'); gr.addColorStop(0.55, 'rgba(220,234,255,.06)'); gr.addColorStop(1, 'rgba(220,234,255,0)');
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  // fade both sides out so the shaft has soft edges instead of a visible quad outline
+  g.globalCompositeOperation = 'destination-in';
+  const hg = g.createLinearGradient(0, 0, w, 0);
+  hg.addColorStop(0, 'rgba(0,0,0,0)'); hg.addColorStop(0.3, 'rgba(0,0,0,1)'); hg.addColorStop(0.7, 'rgba(0,0,0,1)'); hg.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = hg; g.fillRect(0, 0, w, h);
 });
-const winBeam = mesh(new THREE.PlaneGeometry(wW * 0.92, 2.0), new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), wcx, 0.95, -R.hd + 0.72, { parent: winG, rx: -0.92, cast: false, recv: false });
+const winBeam = mesh(new THREE.PlaneGeometry(wW * 0.92, 2.0), new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), wcx, 0.95, -R.hd + 0.72, { parent: winG, rx: -0.92, cast: false, recv: false });
 
 // outside view: bright hazy daytime courtyard — long low garage block with roller shutters, dry-grass yard (image backdrop, fills the window)
 const outsideTex = imgTex('fl_city_evening');

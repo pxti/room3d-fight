@@ -75,6 +75,19 @@ else:
     print("hero: vendor/hero_cc0.glb missing -> procedural characters stay")
 glbjs += '\nwindow.__HERO_GLB_B64="' + _hero_b64 + '";'
 
+# D4N1GX fight music (cust_audio/d4_audio/PHASE{1,2,3}_MUSIC.mp3) -> base64 data URLs so the single-file build plays
+# them offline and on Pages without a sibling folder. Missing file => key omitted => part_23 keeps its synth fallback.
+_D4_AUDIO = [("d4_p1", "cust_audio/d4_audio/PHASE1_MUSIC.mp3"), ("d4_p2", "cust_audio/d4_audio/PHASE2_MUSIC.mp3"),
+             ("d4_p3", "cust_audio/d4_audio/PHASE3_MUSIC.mp3")]
+_d4_items = []
+for _ak, _ap in _D4_AUDIO:
+    _full = os.path.join(ROOT, _ap)
+    if os.path.exists(_full):
+        _d4_items.append('"%s":"data:audio/mpeg;base64,%s"' % (_ak, base64.b64encode(open(_full, "rb").read()).decode("ascii")))
+    else:
+        print("d4 audio: %s missing -> key '%s' skipped (synth fallback stays)" % (_ap, _ak))
+glbjs += '\nwindow.__D4_AUDIO_B64={' + ",".join(_d4_items) + '};'
+
 parts = sorted(glob.glob(os.path.join(SRC, "part_*.js")))
 # staged boot: the whole game lives in one async closure (shared lexical scope, same load order) that only runs on PLAY.
 # Between parts the loader gets a real progress step (stage text + cumulative %), yielding frames so the UI stays fluid.

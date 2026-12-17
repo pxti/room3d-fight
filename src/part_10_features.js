@@ -929,6 +929,34 @@ const BOT_PERSONAS = {
 const BOT_PERSONA_KEYS = ['brawler', 'dodger', 'goofy'];
 const BOT_EMOTES = ['👋', '😂', '🤪', '💃', '🎉', '🤷', '😎', '👀'];
 function botPickPersona() { return BOT_PERSONA_KEYS[Math.floor(Math.random() * BOT_PERSONA_KEYS.length)]; }
+/* random bot appearance pool: rolls a fresh look on every add and every new round */
+const BOT_SKINS = [0xf2c9a5, 0xe8b894, 0xd49a6a, 0xb97a4f, 0x8a5a3a, 0x5e3d28, 0xc98f68, 0xf6d6bd];
+const BOT_SHIRTS = [0xe0603a, 0x6b4fe0, 0x2f8f6a, 0xd9b23a, 0x3a7fd0, 0xc94f7a, 0x3d3f4a, 0xe8e2d4, 0x8a3a2e, 0x2a8a8a];
+const BOT_PANTS = [0x1b1d24, 0x23252e, 0x2f3f5a, 0x3a4a3a, 0x4a3f36, 0x555a66, 0x1f2a3a];
+const BOT_SHOES = [0x111216, 0x2a2c33, 0x5a5f6a, 0x7a3a2a, 0xcfd2d8];
+const BOT_HAIRS = [0x1a1310, 0x161310, 0x2a1c14, 0x4a2f1c, 0x8a6a3a, 0xb98a4a, 0xd9c08a, 0x777777, 0x3a2a4a];
+const BOT_EYES = [0x2c5a8a, 0x3a7a52, 0x4a3221, 0x1a1a1a, 0x6a8a9a];
+const BOT_BODIES = ['slim', 'average', 'athletic', 'heavy'];
+const BOT_HAIRSTYLES = ['short', 'buzz', 'long', 'bun', 'mohawk'];
+const BOT_TOPS = ['tee', 'hoodie', 'jacket'];
+const BOT_BOTTOMS = ['jeans', 'shorts'];
+const BOT_SHOESTYLES = ['sneakers', 'canvas'];
+function botRandomLook(prev) {
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const lk = {
+    skin: pick(BOT_SKINS), shirt: pick(BOT_SHIRTS), pants: pick(BOT_PANTS), shoes: pick(BOT_SHOES),
+    hair: pick(BOT_HAIRS), eye: pick(BOT_EYES), body: pick(BOT_BODIES), height: +(0.94 + Math.random() * 0.12).toFixed(2),
+    hairStyle: pick(BOT_HAIRSTYLES), top: pick(BOT_TOPS), bottom: pick(BOT_BOTTOMS), shoeStyle: pick(BOT_SHOESTYLES),
+    belt: Math.random() < 0.6, headphones: Math.random() < 0.45, glasses: Math.random() < 0.3, cap: Math.random() < 0.35, beard: Math.random() < 0.3
+  };
+  if (prev) {
+    // never repeat the same shirt / hair / skin two rolls in a row
+    if (lk.shirt === prev.shirt) lk.shirt = BOT_SHIRTS[(BOT_SHIRTS.indexOf(prev.shirt) + 1 + Math.floor(Math.random() * 3)) % BOT_SHIRTS.length];
+    if (lk.hairStyle === prev.hairStyle) lk.hairStyle = BOT_HAIRSTYLES[(BOT_HAIRSTYLES.indexOf(prev.hairStyle) + 1) % BOT_HAIRSTYLES.length];
+    if (lk.skin === prev.skin) lk.skin = BOT_SKINS[(BOT_SKINS.indexOf(prev.skin) + 2) % BOT_SKINS.length];
+  }
+  return lk;
+}
 function botEmote(b) {
   const txt = BOT_EMOTES[Math.floor(Math.random() * BOT_EMOTES.length)];
   const msg = { t: 'chat', i: b.id, n: b.name, text: txt };
@@ -938,13 +966,14 @@ function botEmote(b) {
 function botMake(def, idx) {
   const sp = SPAWNS[(idx + 1) % SPAWNS.length];
   const pk = botPickPersona(), ps = BOT_PERSONAS[pk];
+  const look = botRandomLook(null);
   return {
-    id: def.id, name: def.name + ' · ' + ps.name, persona: pk, ps, color: def.color, look: def.look,
+    id: def.id, baseName: def.name, name: def.name + ' · ' + ps.name, persona: pk, ps, color: look.shirt, look,
     goofT: 0, goofX: 0, goofZ: 0, emoteT: 1.5 + Math.random() * 2, counterT: 0, wasTgtAtk: false,
     x: sp[0], z: sp[1], y: 0, vy: 0, onGround: true, vx: 0, vz: 0,
     yaw: sp[2], v: 0, hp: maxHpVal(), dead: false, down: false, downT: 0, wpn: '', ac: 0, ak: 'light', hc: 0, bl: 0,
     atk: null, cd: 1.0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, stuckT: 0, jitT: 0, jitX: 0, jitZ: 0, thinkT: 0, seen: 0,
-    path: null, pathI: 0, pathT: 0, goalX: 0, goalZ: 0, goalH: 0, aimX: 0, aimZ: 0, aimH: 0, jumpCd: 0
+    path: null, pathI: 0, pathT: 0, goalX: 0, goalZ: 0, goalH: 0, aimX: 0, aimZ: 0, aimH: 0, jumpCd: 0, stunT: 0
   };
 }
 function addBot(n) {
@@ -967,20 +996,32 @@ function clearBots() {
   updateBotButton();
 }
 function botFinish(id) { const b = BOT.list.find(x => x.id === id); if (b && b.down) { b.down = false; b.dead = true; b.atk = null; b.path = null; } }
+/* bot difficulty ramps up with every match played: match 1 is medium, then damage/cadence/speed climb for ~6 matches */
+function botDiff() {
+  const n = Math.max(0, Math.min(6, ((typeof MATCH !== 'undefined' && MATCH.count) || 1) - 1));
+  const t = n / 6;
+  return { level: n + 1, dmg: 0.70 + 0.55 * t, cd: 1.30 - 0.45 * t, spd: 0.90 + 0.16 * t, pause: 0.42 - 0.30 * t };
+}
 function botRecvFight(msg) {
   if (!msg || msg.t !== 'hit') return;
   const b = BOT.list.find(x => x.id === msg.to); if (!b || b.dead || b.down) return;
   if (!roundAllowsFight()) return;
-  const dmg = Math.max(1, Math.min(220, +msg.d || 10));
+  let dmg = Math.max(1, Math.min(220, +msg.d || 10));
+  if (msg.head) dmg = Math.round(dmg * 1.25);   // head hits hurt 25% more
   b.hp = Math.max(0, b.hp - Math.round(dmg)); b.hc++;
   if (msg.i !== MP.myId) {
-    if (typeof spawnHitFx === 'function') spawnHitFx({ x: b.x, y: b.y + 1.32, z: b.z }, null, { heavy: msg.a === 'heavy', blocked: false, weapon: msg.w || '' });
+    if (typeof spawnHitFx === 'function') spawnHitFx({ x: b.x, y: b.y + (msg.head ? 1.58 : 1.32), z: b.z }, null, { heavy: msg.a === 'heavy', blocked: false, weapon: msg.w || '' });
     if ((msg.crit || (msg.a === 'heavy' && msg.w && msg.w !== 'gun')) && typeof impactFrame === 'function') impactFrame(1);
   }
+  if (msg.stun && b.hp > 0) { b.stunT = Math.max(b.stunT || 0, +msg.stun || 2); b.atk = null; b.path = null; b.v = 0; }
   if (b.hp <= 0) { b.down = true; b.downT = 0; b.atk = null; b.v = 0; b.path = null; }   // downed: a human can pick a finisher
 }
 function botSendHit(b, targetId, def) {
-  const msg = { t: 'hit', i: b.id, to: targetId, d: def.dmg, w: def.key, a: def.action, kb: def.knock };
+  const D = botDiff();
+  const head = Math.random() < (def.action === 'heavy' ? 0.28 : 0.14);
+  const stun = (head && def.action === 'heavy' && Math.random() < 0.07) ? 2 : 0;
+  const dmg = Math.max(1, Math.round(def.dmg * D.dmg * (head ? 1.25 : 1)));
+  const msg = { t: 'hit', i: b.id, to: targetId, d: dmg, w: def.key, a: def.action, kb: def.knock, head: head ? 1 : 0, stun };
   if (mpNetActive() && MP.isHost) mpRelay(msg, null);
   if (targetId === MP.myId) applyHit(msg);
 }
@@ -1188,6 +1229,16 @@ function botPlan(b, gx, gz, gh) {
       botPlan(b, gx, gz, gh || 0);   // re-plan immediately with the door open
     }
   }
+  // same for the spare game-room door on the hallway south wall
+  if (typeof SPARE_DOOR !== 'undefined' && SPARE_DOOR && !SPARE_DOOR.open) {
+    const inSpare = b.z > SPARE.z1;
+    if (inSpare !== ((gz || 0) > SPARE.z1) && Math.hypot(b.x - SPARE_DOOR.cx, b.z - SPARE_DOOR.cz) < 1.7) {
+      SPARE_DOOR.open = true;
+      if (typeof sfx === 'function') sfx('door', 0.5);
+      NAV.dirty = true;
+      botPlan(b, gx, gz, gh || 0);
+    }
+  }
   b.path = navFindPath(b.x, b.z, b.y, gx, gz, gh || 0);
   b.pathI = 0; b.goalX = gx; b.goalZ = gz; b.goalH = gh || 0; b.pathT = 0.55 + Math.random() * 0.25;
   return b.path;
@@ -1241,9 +1292,14 @@ function botNavigate(b, gx, gz, gh, speed, dt) {
   if (b.pathT > 0.12) b.pathT = 0.12;
   return false;
 }
+/* true when (x, z) is inside the portal bathroom (the separate east room reached through the door) */
+function botInBathPos(x, z) {
+  return (typeof BATH !== 'undefined') && x > BATH.x1 && x < BATH.x2 && z > BATH.z1 && z < BATH.z2;
+}
 function botTick(dt, now) {
   if (!botHostActive()) { if (BOT.list.length) botPushStates(dt); return; }
   const R = FIGHT.round, live = R.st === 'live';
+  const D = botDiff();
   if (R.st === 'countdown' && BOT.roundSeq !== R.seq) {
     BOT.roundSeq = R.seq;
     // bots spawn in the SAME room the round spawned the players in (same slot order as humans)
@@ -1253,7 +1309,10 @@ function botTick(dt, now) {
       const sp = set[(oi >= 0 ? oi : (i + 1)) % set.length];
       b.x = sp[0]; b.z = sp[1]; b.yaw = sp[2] || 0; b.y = 0; b.vy = 0; b.onGround = true; b.vx = 0; b.vz = 0;
       b.hp = maxHpVal(); b.dead = false; b.down = false; b.downT = 0; b.wpn = ''; b.atk = null; b.v = 0; b.hc = 0;
-      b.cd = 0.9 + i * 0.35; b.stuckT = 0; b.jitT = 0; b.bl = 0; b.path = null; b.pathI = 0; b.pathT = 0; b.jumpCd = 0; b.counterT = 0; b.wasTgtAtk = false; b.goofT = 0; b.emoteT = 1.2 + i * 0.8;
+      b.cd = (0.9 + i * 0.35) * D.cd + D.pause; b.stunT = 0; b.stuckT = 0; b.jitT = 0; b.bl = 0; b.path = null; b.pathI = 0; b.pathT = 0; b.jumpCd = 0; b.counterT = 0; b.wasTgtAtk = false; b.goofT = 0; b.emoteT = 1.2 + i * 0.8;
+      // shuffled appearance + persona every round
+      b.look = botRandomLook(b.look); b.color = b.look.shirt;
+      b.persona = botPickPersona(); b.ps = BOT_PERSONAS[b.persona]; b.name = (b.baseName || 'BOT') + ' · ' + b.ps.name;
     });
   }
   for (const b of BOT.list) {
@@ -1265,13 +1324,32 @@ function botTick(dt, now) {
       b.v = Math.hypot(b.vx, b.vz);
       continue;
     }
+    // heavy head-hit stun: frozen in place, cannot attack or move
+    if (b.stunT > 0) {
+      b.stunT = Math.max(0, b.stunT - dt);
+      b.v = 0; b.atk = null; b.path = null; b.vx = 0; b.vz = 0; b.bl = 0;
+      botGravity(b, dt);
+      continue;
+    }
+    // the portal bathroom has no walking connection to the house: bots only fight targets that share
+    // their side (inside the bathroom vs. the rest of the house) so they never path into its walls
+    let bBath = botInBathPos(b.x, b.z);
+    // between rounds / free roam: never leave a bot trapped in the bathroom once the player is outside
+    if (!live && bBath && !botInBathPos(player.x, player.z)) {
+      const idx = BOT.list.indexOf(b);
+      const sp = SPAWN_ROOMS.bedroom[(idx + 1) % SPAWN_ROOMS.bedroom.length];
+      b.x = sp[0]; b.z = sp[1]; b.y = 0; b.vy = 0; b.onGround = true; b.vx = 0; b.vz = 0; b.path = null; b.pathT = 0; b.stuckT = 0;
+      bBath = false;
+    }
+    const sameArea = (x, z) => (typeof BATH === 'undefined') || (botInBathPos(x, z) === bBath);
     // pick the nearest living human target (3D distance so a player on furniture still gets chased)
     let tgt = null, best = 1e9;
     const addCand = (id, x, y, z, dead) => { if (dead) return; const d = Math.hypot(x - b.x, z - b.z) + Math.abs((y || 0) - b.y) * 1.2; if (d < best) { best = d; tgt = { id, x, y: y || 0, z }; } };
-    if (!inBath()) addCand(MP.myId, player.x, player.y, player.z, FIGHT.dead);
+    if (sameArea(player.x, player.z)) addCand(MP.myId, player.x, player.y, player.z, FIGHT.dead);
     MP.remotes.forEach((r, id) => {
       if (r.isBot || !r.tgt || r.tgt.dead || r.tgt.dn) return;
       if (totalT - r.seen > 5) return;
+      if (!sameArea(r.cur.x, r.cur.z)) return;
       addCand(id, r.cur.x, r.cur.y, r.cur.z, false);
     });
     const px0 = b.x, pz0 = b.z;
@@ -1279,7 +1357,7 @@ function botTick(dt, now) {
     let weaponRun = null;
     if (!b.wpn && R.t >= 8 && FIGHT.weapons.size) {
       let wb = null, wd = 1e9;
-      FIGHT.weapons.forEach((w, k) => { if (k === 'gun') return; const d = Math.hypot(w.x - b.x, w.z - b.z); if (d < wd) { wd = d; wb = { k, x: w.x, z: w.z }; } });
+      FIGHT.weapons.forEach((w, k) => { if (k === 'gun' || !sameArea(w.x, w.z)) return; const d = Math.hypot(w.x - b.x, w.z - b.z); if (d < wd) { wd = d; wb = { k, x: w.x, z: w.z }; } });
       if (wb) weaponRun = wb;
     }
     let moving = false, moveSpeed = 0;
@@ -1289,7 +1367,7 @@ function botTick(dt, now) {
         mpRelay({ t: 'take', k: weaponRun.k, by: b.id }, null);
         b.path = null;
       } else {
-        moveSpeed = 1.85; moving = true;
+        moveSpeed = 1.85 * D.spd; moving = true;
         botNavigate(b, weaponRun.x, weaponRun.z, 0, moveSpeed, dt);
       }
     } else if (tgt) {
@@ -1322,7 +1400,7 @@ function botTick(dt, now) {
           if (pl && pl.length && Math.random() < 0.7) {
             let bd = 1e9;
             for (let i = 0; i < pl.length; i++) {
-              const pp = pl[i]; if (pp.held || pp.heldBy) continue;
+              const pp = pl[i]; if (pp.held || pp.heldBy || !sameArea(pp.x, pp.z)) continue;
               const dd = Math.hypot(pp.x - tgt.x, pp.z - tgt.z) + Math.hypot(pp.x - b.x, pp.z - b.z) * 0.5;
               if (dd < bd && Math.abs(pp.y || 0) < 0.5) { bd = dd; gx = pp.x; gz = pp.z; picked = true; }
             }
@@ -1331,25 +1409,26 @@ function botTick(dt, now) {
             const spots = (typeof ROOM_WSPOTS !== 'undefined' && ROOM_WSPOTS[R.room]) || SPAWNS;
             const sp = spots[Math.floor(Math.random() * spots.length)];
             gx = sp[0] + (Math.random() - 0.5) * 0.7; gz = sp[1] + (Math.random() - 0.5) * 0.7;
+            if (!sameArea(gx, gz)) { gx = tgt.x; gz = tgt.z; }
           }
           b.goofX = gx; b.goofZ = gz; b.path = null; b.pathT = 0;
         }
         const goofDist = Math.hypot(b.goofX - b.x, b.goofZ - b.z);
         if (goofDist > 0.45 && dist > 1.15) {
-          moveSpeed = 1.3 * (P.speed || 1); moving = true;
+          moveSpeed = 1.3 * (P.speed || 1) * D.spd; moving = true;
           botNavigate(b, b.goofX, b.goofZ, supportAt(b.goofX, b.goofZ), moveSpeed, dt);
           if (b.onGround && b.jumpCd <= 0 && Math.random() < dt * 0.6) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.9; }
           if (!b.atk && b.cd <= 0 && dist <= range + 0.1 && dy < 0.85 && Math.random() < 0.5) {
             const spec = attackSpec(b.wpn, Math.random() < 0.5 ? 'kick' : 'light');
             b.atk = { t: 0, dur: spec.dur, hitT: spec.hitT, def: spec, done: false, targetId: tgt.id };
-            b.ak = spec.action || 'kick'; b.ac++; b.cd = spec.cd * P.cdMul + 0.3;
+            b.ak = spec.action || 'kick'; b.ac++; b.cd = spec.cd * P.cdMul * D.cd + 0.3 + D.pause;
           }
           handled = true;
         }
       }
       if (!handled) {
         if (dist > wantDist + (P.hold ? 0.3 : 0.05) || dy > 0.8) {
-          moveSpeed = (dist > 2.2 ? 1.95 : 1.65) * (P.speed || 1); moving = true;
+          moveSpeed = (dist > 2.2 ? 1.95 : 1.65) * (P.speed || 1) * D.spd; moving = true;
           botNavigate(b, tgt.x, tgt.z, tgt.y, moveSpeed, dt);   // approaches / hops up when the target is on furniture
           if (P.rushJump && b.onGround && b.jumpCd <= 0 && dist > 1.3 && dist < 2.5 && Math.random() < dt * 1.1) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.8; }
         } else if ((backoff > 0 || dist < wantDist * 0.55) && !(P.counter && b.counterT > 0)) {
@@ -1381,7 +1460,7 @@ function botTick(dt, now) {
             const spec = attackSpec(b.wpn, action);
             b.atk = { t: 0, dur: spec.dur, hitT: spec.hitT, def: spec, done: false, targetId: tgt.id };
             b.ak = action; b.ac++;
-            b.cd = spec.cd * P.cdMul * (b.counterT > 0 ? 0.55 : 1.0) + 0.1;
+            b.cd = spec.cd * P.cdMul * D.cd * (b.counterT > 0 ? 0.55 : 1.0) + 0.1 + D.pause;
           }
         }
       }
@@ -1603,8 +1682,13 @@ frameHooks.push((dt) => {
   if (R.st === 'ended' && XP.awardSeq !== R.seq) {
     XP.awardSeq = R.seq;
     const win = !!(R.winner && R.winner.i === MP.myId);
-    const base = win ? 260 : 110;
-    const bonus = Math.min(180, Math.round(DMG_DEALT * 0.45));
+    // bot fights give 80 % less XP than fights with real players
+    let humanOpp = false;
+    try { MP.remotes.forEach((r, id) => { if (id && id !== MP.myId && !r.isBot && !String(id).startsWith('bot')) humanOpp = true; }); } catch (e) { }
+    const botFight = !humanOpp && BOT.list.length > 0;
+    const xpMul = botFight ? 0.2 : 1;
+    const base = Math.round((win ? 260 : 110) * xpMul);
+    const bonus = Math.round(Math.min(180, Math.round(DMG_DEALT * 0.45)) * xpMul);
     setTimeout(() => { try { addXP(base + bonus, win); } catch (e) { } }, 500);
   }
   if (R.st === 'idle') { if (XP.lastSeq !== R.seq) XP.lastSeq = R.seq; if (XP.awardSeq !== R.seq) XP.awardSeq = R.seq; }
@@ -1636,8 +1720,8 @@ window.__lvl = {
   state: () => ({ name: PROG.name, xp: PROG.xp, level: PROG.level, title: levelTitle(PROG.level), info: xpInfo(PROG.xp), buff: { pet: { kind: BUF.pet.kind, t: +BUF.pet.t.toFixed(2), dur: BUF.pet.dur, str: BUF.pet.str }, frenzy: +BUF.frenzy.t.toFixed(2) }, dmgDealt: DMG_DEALT, regenT: +regenT.toFixed(2) })
 };
 window.__bots = {
-  BOT, add: addBot, clear: clearBots, hostActive: botHostActive, ids: botIds, count: botCount, NAV, navBuild, navFindPath, navIdx, navNearest, PERSONAS: BOT_PERSONAS, setPersona: (id, k) => { const b = BOT.list.find(x => x.id === id); if (b && BOT_PERSONAS[k]) { b.persona = k; b.ps = BOT_PERSONAS[k]; b.name = b.name.replace(/ · [A-Z]+$/, '') + ' · ' + b.ps.name; botPushState(b, false); return true; } return false; },
-  state: () => ({ count: BOT.list.length, hostActive: botHostActive(), round: { ...FIGHT.round }, bots: BOT.list.map(b => ({ id: b.id, persona: b.persona, name: b.name, x: +b.x.toFixed(2), y: +b.y.toFixed(2), z: +b.z.toFixed(2), ground: b.onGround, hp: +b.hp.toFixed(1), dead: b.dead, wpn: b.wpn, v: +b.v.toFixed(2), atk: !!b.atk, path: b.path ? b.path.length : 0, pi: b.pathI })) })
+  BOT, add: addBot, clear: clearBots, hostActive: botHostActive, ids: botIds, count: botCount, diff: botDiff, NAV, navBuild, navFindPath, navIdx, navNearest, PERSONAS: BOT_PERSONAS, setPersona: (id, k) => { const b = BOT.list.find(x => x.id === id); if (b && BOT_PERSONAS[k]) { b.persona = k; b.ps = BOT_PERSONAS[k]; b.name = b.name.replace(/ · [A-Z]+$/, '') + ' · ' + b.ps.name; botPushState(b, false); return true; } return false; },
+  state: () => ({ count: BOT.list.length, hostActive: botHostActive(), round: { ...FIGHT.round }, bots: BOT.list.map(b => ({ id: b.id, persona: b.persona, name: b.name, x: +b.x.toFixed(2), y: +b.y.toFixed(2), z: +b.z.toFixed(2), ground: b.onGround, hp: +b.hp.toFixed(1), dead: b.dead, wpn: b.wpn, v: +b.v.toFixed(2), atk: !!b.atk, stun: +(b.stunT || 0).toFixed(2), path: b.path ? b.path.length : 0, pi: b.pathI })) })
 };
 window.__fx = { spawnHitFx, impactFrame, updateImpact, FX, IMPACT, globalTimeScale, state: () => ({ parts: FX.parts.length, splats: FX.splats.length, impactT: +IMPACT.t.toFixed(3), timeScale: globalTimeScale() }) };
 

@@ -102,7 +102,7 @@ const P2 = (() => {
     parent.add(m); return m;
   };
   const wallShadow = (w, h, x, y, z, o = {}) => mesh(new THREE.PlaneGeometry(w, h), wallShadowMat, x, y, z, Object.assign({ cast: false, recv: false }, o));
-  return { weaveB, brush, T, rep, tex2, M, fabric, leather, wood, paint, lam, plastic, metal, chrome, rubber, glassPanel, soft, wallShadow, wallShadowMat };
+  return { weaveB, brush, woodBump, T, rep, tex2, M, fabric, leather, wood, paint, lam, plastic, metal, chrome, rubber, glassPanel, soft, wallShadow, wallShadowMat };
 })();
 const P2_ZERO_LAB = canvasTex(128, 64, (c, w, h) => { c.fillStyle = '#f4f1ea'; c.fillRect(0, 0, w, h); c.fillStyle = '#d5281e'; c.fillRect(0, 0, w, 14); c.fillStyle = '#20242c'; c.font = 'bold 30px Arial'; c.textAlign = 'center'; c.fillText('ZERO', w / 2, 50); });
 
@@ -957,8 +957,10 @@ const dustPts = new THREE.Points(dustGeo, new THREE.PointsMaterial({
   blending: THREE.AdditiveBlending, color: 0xfff0d6, sizeAttenuation: true, fog: false, toneMapped: false
 }));
 scene.add(dustPts);
+let dustAtmoF = 0;
 function updateAtmosphere(dt, t) {
   if (!dustPts.visible) return;                            // hidden in low quality: skip the per-frame buffer rewrite
+  if ((dustAtmoF++ & 1) !== 0) return;                     // dust drifts very slowly: refresh the buffer at 30 Hz (half the uploads, same look)
   for (let i = 0; i < dustN; i++) {
     const j = i * 3, sp = 0.18 + (i % 7) * 0.035;
     dustPos[j] = dustHome[j] + Math.sin(t * sp + i * 1.73) * 0.10 + Math.sin(t * sp * 0.37 + i) * 0.05;

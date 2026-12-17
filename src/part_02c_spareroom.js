@@ -19,7 +19,7 @@ const SPARE_DOOR = { open: false, k: 0, vel: 0, bumpCd: -9, pivot: null, collide
 const SG = {
   ps4On: false, busy: false, bootT: -1, punches: 0,
   ledMat: null, ps4Light: null, screenM: null, screenTex: null, screenCtx: null, screenW: 0, screenH: 0, screenDraw: null, monL: null,
-  cracks: [], roomSpot: null,
+  cracks: [], roomSpot: null, trophyG: null, trophy: false,
   // world-space monitor screen centre (design 6.08 / y 1.1125 / 6.73, livingG is scaled by WORLD_SCALE)
   monitorWorld: { x: 6.08 * WORLD_SCALE, y: (0.7575 + 0.17 + 0.185) * WORLD_SCALE, z: 6.73 * WORLD_SCALE },
   ps4World: { x: 6.64 * WORLD_SCALE, y: 0.80 * WORLD_SCALE, z: 6.07 * WORLD_SCALE }
@@ -255,6 +255,18 @@ function spareDoorTick(dt) {
   // controller lying beside the console on the wing
   rbox(0.12, 0.03, 0.075, 0.022, P2.lam('sparectrl', 0x17181c, { roughness: 0.4 }), 6.60, TOP + 0.017, 5.83, { ry: 1.15, parent: livingG });
   for (const sx of [-1, 1]) sph(0.016, P2.rubber('sparewheel', 0x0c0d10), 6.60 + sx * 0.03, TOP + 0.03, 5.83 - sx * 0.02, { parent: livingG, cast: false });
+
+  /* little blue victory trophy on the wing next to the PS4 — hidden until D4N1GX-48 is beaten (session only) */
+  const trophyG = new THREE.Group(); trophyG.position.set(6.82, TOP, 5.84); trophyG.rotation.y = -0.35; trophyG.visible = false; livingG.add(trophyG);
+  const trophyM = P2.M('sparetrophy', { color: 0x2f7fff, roughness: 0.22, metalness: 0.85, emissive: 0x0a2a6a, emissiveIntensity: 0.45 });
+  const trophyDk = P2.lam('sparetrophybase', 0x14203a, { roughness: 0.35, metalness: 0.5 });
+  rbox(0.10, 0.022, 0.10, 0.006, trophyDk, 0, 0.011, 0, { parent: trophyG });
+  rbox(0.07, 0.014, 0.07, 0.004, trophyM, 0, 0.029, 0, { parent: trophyG, cast: false });
+  cyl(0.012, 0.02, 0.055, trophyM, 0, 0.064, 0, { parent: trophyG, seg: 12 });
+  cyl(0.052, 0.022, 0.085, trophyM, 0, 0.134, 0, { parent: trophyG, seg: 16 });
+  cyl(0.056, 0.056, 0.008, trophyM, 0, 0.178, 0, { parent: trophyG, seg: 16, cast: false });
+  for (const sx of [-1, 1]) mesh(new THREE.TorusGeometry(0.03, 0.006, 6, 14, Math.PI), trophyM, sx * 0.055, 0.14, 0, { parent: trophyG, rz: sx * -Math.PI / 2, cast: false });
+  SG.trophyG = trophyG; SG.trophy = false;
 
   /* keyboard: thin body with a key-grid texture on top, on the desk mat in front of the monitor */
   const kbTex = canvasTex(512, 192, (g, w, h) => {
@@ -580,7 +592,9 @@ window.__spareGame = {
   monitorWorld: SG.monitorWorld, ps4World: SG.ps4World,
   setBusy: (v) => { SG.busy = !!v; },
   onReturn: () => { SG.bootT = -1; if (SG.ledMat) SG.ledMat.color.setRGB(0.35, 0.72, 2.3); if (SG.ps4Light) SG.ps4Light.intensity = 0.55; },
-  state: () => ({ ps4On: SG.ps4On, busy: SG.busy, bootT: +SG.bootT.toFixed(2), punches: SG.punches, prompt: spareGamePrompt(), led: SG.ledMat ? SG.ledMat.color.toArray().map(v => +v.toFixed(2)) : null, emissive: SG.screenM ? +SG.screenM.emissiveIntensity.toFixed(2) : null })
+  awardTrophy: () => { SG.trophy = true; if (SG.trophyG) SG.trophyG.visible = true; return true; },
+  get trophy() { return SG.trophy; },
+  state: () => ({ ps4On: SG.ps4On, busy: SG.busy, bootT: +SG.bootT.toFixed(2), punches: SG.punches, prompt: spareGamePrompt(), led: SG.ledMat ? SG.ledMat.color.toArray().map(v => +v.toFixed(2)) : null, emissive: SG.screenM ? +SG.screenM.emissiveIntensity.toFixed(2) : null, trophy: SG.trophy })
 };
 
 window.__spare = {

@@ -792,6 +792,58 @@ function chHeroMatKit(skin, shirt, pants, shoes, hair, eye) {
   HERO_MAT_KIT.set(key, K);
   return K;
 }
+/* ---------- closed-fist mitten covers for the CC0 open hands ----------
+   The CC0 hand is a flat open mitten (thumb, no finger bones) so it cannot be curled in the rig. Instead the hand
+   bone is scaled down (HERO_FIST.scale) so the open hand collapses to a short stump at the wrist (all hand verts
+   are ~100% hand-weighted, the few blend verts sit at the wrist under the cuff), and a stylised closed-fist cover
+   mitten is attached to the same bone, counter-scaled by 1/scale so it stays real size. Geometry is authored in
+   hand-bone local space at rest (all hero bones have identity rest rotation = model axes; +x is the character's
+   left, -y runs down the arm toward the fingertips, -z is front), mirrored in x for the right hand. The same
+   builder feeds the third-person skinned hero bones (part_05 chHeroAttach) and the first-person arm mini rigs
+   (part_06 fpHeroMakeArmInstance), so both show the identical fist. Materials come from the shared per-look kit:
+   'skin' for the fist, 'outfit_primary' for the wrist cuff. */
+const HERO_FIST = { scale: 0.48 };
+function chHeroFistBuild(side, MK, opts) {
+  const g = new THREE.Group(); g.name = 'HeroFist' + side;
+  const sx = side === 'L' ? 1 : -1;
+  const cast = !(opts && opts.cast === false);
+  const skin = (MK && MK.skin) || null, cloth = (MK && (MK.outfit_primary || MK.outfit_secondary)) || null;
+  const put = (m, slot) => { m.userData.fistSlot = slot; const mat = slot === 'skin' ? skin : cloth; if (mat) m.material = mat; return m; };
+  const X = sx * 0.012;
+  // sleeve cuff: short elliptical ring that swallows the collapsed wrist and the sleeve opening
+  put(cyl(0.047, 0.052, 0.062, cloth, X, -0.004, -0.002, { parent: g, cast, seg: 18, sc: [0.90, 1, 1.14] }), 'outfit_primary');
+  put(mesh(new THREE.TorusGeometry(0.049, 0.0075, 8, 20), cloth, X, -0.036, -0.002, { parent: g, cast: false, rx: Math.PI / 2, sc: [0.90, 1.14, 1] }), 'outfit_primary');
+  // palm / back of the hand: one smooth rounded mass from the wrist to the knuckles
+  put(sph(0.050, skin, X, -0.072, -0.002, { parent: g, cast, ws: 18, hs: 14, sc: [0.96, 1.12, 1.06] }), 'skin');
+  // four curled fingers side by side along z: knuckle bump + folded finger capsule + tucked fingertip
+  for (let i = 0; i < 4; i++) {
+    const z = -0.044 + i * 0.025;
+    put(sph(0.019, skin, X + sx * 0.020, -0.094, z, { parent: g, cast, ws: 12, hs: 10, sc: [0.92, 1.0, 0.94] }), 'skin');
+    put(mesh(gCap(0.0155, 0.036, 5, 12), skin, X + sx * 0.022, -0.124, z, { parent: g, cast: false }), 'skin');
+    put(sph(0.016, skin, X + sx * 0.006, -0.146, z, { parent: g, cast: false, ws: 12, hs: 10, sc: [1.1, 0.95, 1.0] }), 'skin');
+  }
+  // thumb folded across the front of the curled fingers (index side, -z)
+  put(mesh(gCap(0.020, 0.046, 5, 12), skin, X - sx * 0.006, -0.086, -0.070, { parent: g, cast, rx: Math.PI / 2 - 0.25, rz: sx * 0.62, ry: sx * 0.34 }), 'skin');
+  put(sph(0.021, skin, X + sx * 0.026, -0.108, -0.064, { parent: g, cast: false, ws: 12, hs: 10 }), 'skin');
+  return g;
+}
+/* attach the shrink + fist cover to the two hand bones of a skinned hero clone */
+function chHeroFistsAttach(H, MK) {
+  H.fists = [];
+  for (const side of ['L', 'R']) {
+    const bone = H.bones['hand' + side]; if (!bone) continue;
+    bone.scale.multiplyScalar(HERO_FIST.scale);
+    const cov = chHeroFistBuild(side, MK, { cast: true });
+    cov.scale.setScalar(1 / HERO_FIST.scale);
+    bone.add(cov);
+    cov.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+      H.meshes.push({ mesh: o, part: '', slot: o.userData.fistSlot || 'skin' });
+    });
+    H.fists.push(cov);
+  }
+}
 /* r147 has no SkeletonUtils: clone the hierarchy, then rebind every SkinnedMesh to a Skeleton built from the
    matching cloned bones (same boneInverses, same bindMatrix). Geometry and boneInverses are shared with the proto. */
 function chHeroCloneSkinned(src) {
@@ -850,7 +902,9 @@ function chHeroApplyLook(g, look) {
       if (!hv) v = false;
       else if (nm === 'cap') v = !!L.cap;
       else if (nm === 'glasses') v = !!L.glasses;
-      else v = !L.cap && nm === hairNode;          // cap is a hard hat covering the whole skull -> hair hidden
+      // the CC0 cap node leaves the back of the skull open: keep the short-hair node (it carries the full
+      // head skin) visible under the cap; longer styles stay hidden because the cap covers them
+      else v = nm === hairNode || (L.cap && nm === 'hair_short');
     } else if (nm === 'acc_belt') v = L.belt !== false;
     else v = nm === topNode || nm === bottomNode || nm === shoeNode;
     H.parts[nm].visible = v;
@@ -898,6 +952,8 @@ function chHeroAttach(g) {
     a.position.set(HERO_HP.ax, HERO_HP.ay, HERO_HP.az);
     H.bones.head.add(a); H.hpAnchor = a;
   }
+  /* closed fists (only for the skinned CC0 body; procedural fallback rigs keep their own fists) */
+  chHeroFistsAttach(H, chHeroMatKit(0xd7a07e, 0x3b6ea8, 0x23252e, 0x14151a, 0x2a1c14, 0x4a3221));
   ud.hero = H; ud.skinned = true; ud.procMeshes = procMeshes;
   ud.syncHero = () => chHeroSync(g);
   for (let i = 0; i < procMeshes.length; i++) procMeshes[i].visible = false;
@@ -1807,7 +1863,15 @@ const mpStatus = (s) => {
   MP.status = s; $('#mp-status').textContent = s;
   const dot = $('#mp-dot'); dot.className = (MP.isHost || MP.hostConn) ? 'on' : 'off';
 };
-$('#mp-name').value = 'Player' + Math.floor(10 + Math.random() * 89);
+/* username is persistent: the level record is keyed by it, so a random name every load would lose all progress */
+(function initPlayerName() {
+  const el = $('#mp-name'); if (!el) return;
+  let saved = ''; try { saved = (localStorage.getItem('room3d-name') || '').trim().slice(0, 12); } catch (e) { }
+  el.value = saved || ('Player' + Math.floor(10 + Math.random() * 89));
+  const saveName = () => { try { const v = el.value.trim(); if (v) localStorage.setItem('room3d-name', v.slice(0, 12)); } catch (e) { } };
+  saveName();
+  el.addEventListener('input', saveName); el.addEventListener('change', saveName);
+})();
 $('#mp-host').addEventListener('click', e => { e.stopPropagation(); mpHost(); });
 $('#mp-join').addEventListener('click', e => { e.stopPropagation(); mpJoin(); });
 for (const id of ['#mp-name', '#mp-code']) $(id).addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') mpJoin(); });

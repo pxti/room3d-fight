@@ -166,9 +166,9 @@ const BLOOM_PLAN = {
 /* SSAO tiers: cheap half-res AO at desktop 6-7 (default auto), full-res stronger AO at 8+, ULTRA tier at 10 */
 /* SSAO_PLAN units: radius / minD (bias) / maxD (range cutoff) are in METRES (view space), strength is linear occlusion gain */
 const SSAO_PLAN = {
-  cheap: { res: 0.5, radius: 0.30, minD: 0.018, maxD: 0.42, strength: 1.35, blur: 1.0 },
-  high: { res: 1.0, radius: 0.36, minD: 0.018, maxD: 0.52, strength: 1.45, blur: 1.1 },
-  ultra: { res: 1.0, radius: 0.42, minD: 0.020, maxD: 0.62, strength: 1.6, blur: 1.2 }
+  cheap: { res: 0.5, radius: 0.15, minD: 0.026, maxD: 0.24, strength: 0.85, blur: 0.8 },
+  high: { res: 1.0, radius: 0.17, minD: 0.026, maxD: 0.28, strength: 0.9, blur: 0.85 },
+  ultra: { res: 1.0, radius: 0.21, minD: 0.028, maxD: 0.34, strength: 1.0, blur: 0.9 }
 };
 function ssaoPlan(level) {
   if (IS_MOBILE || !ssaoPass) return null;
@@ -417,8 +417,9 @@ if (POST.available) {
             if (depth >= 0.99999) { gl_FragColor = vec4(1.0); return; }   // sky / background: never occluded
             vec3 viewPos = viewPosFromDepth(vUv, depth);
             vec3 normal = normalize(unpackRGBToNormal(texture2D(tNormal, vUv).xyz));
-            // random rotation around the normal from the 4x4 tiling noise (stable orthonormal basis, no NaN)
-            float rnd = texture2D(tNoise, vUv * (resolution / 4.0)).r;
+            // per-pixel interleaved gradient noise rotation: no repeating 4x4 tile (the old noise texture
+            // showed up as a dotted grid on flat walls/ceilings)
+            float rnd = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
             float ang = rnd * 6.28318530718;
             vec3 up = abs(normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
             vec3 t0 = normalize(cross(up, normal));
@@ -491,10 +492,12 @@ if (POST.available) {
               float pxWorld = 2.0 * abs(centerZ) / (uProjScale * uDepthRes.y);
               float sigma = max(pxWorld * 1.6, max(gx, gy) * 1.15);
               float sum = 0.0, wsum = 0.0;
-              for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+              // 5x5 depth/normal-aware bilateral blur: removes the per-pixel kernel rotation grain while keeping
+              // creases crisp and never bleeding AO across object silhouettes
+              for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) {
                 vec2 uv = vUv + vec2(float(i), float(j)) * texel;
                 float dz = viewZAt(uv) - centerZ;
-                float w = exp(-0.5 * dz * dz / (sigma * sigma));
+                float w = exp(-0.5 * dz * dz / (sigma * sigma)) * exp(-0.22 * float(i * i + j * j));
                 vec3 n2 = normalize(unpackRGBToNormal(texture2D(tNormal, uv).xyz));
                 w *= smoothstep(0.55, 0.88, dot(N, n2));
                 if (abs(dz) > sigma * 3.0) w = 0.0;
@@ -505,7 +508,7 @@ if (POST.available) {
               ao = clamp(ao, 0.0, 1.0);
               // linear occlusion gain (no pow curve that amplifies edge rings); hard floor keeps light in deep creases
               ao = 1.0 - (1.0 - ao) * uAOStrength;
-              ao = clamp(ao, 0.35, 1.0);
+              ao = clamp(ao, 0.68, 1.0);
               gl_FragColor = vec4(vec3(ao), 1.0);
             }`,
           depthTest: false, depthWrite: false
@@ -550,7 +553,9 @@ if (POST.available) {
           if (!o.visible) return;
           if (o.isMesh || o.isSprite) {
             const ms = Array.isArray(o.material) ? o.material : [o.material];
-            if (ms.some(m => m && (m.transparent || m.blending === THREE.AdditiveBlending || m.depthWrite === false || (m.isMeshBasicMaterial && m.toneMapped === false)))) hide(o);
+            // alpha-tested cutouts (ivy leaves, decals) are drawn as full quads by the normal material: keep them out of
+            // the AO depth/normal buffer so they do not paint square AO halos on the wall behind them
+            if (ms.some(m => m && (m.transparent || m.alphaTest > 0 || m.blending === THREE.AdditiveBlending || m.depthWrite === false || (m.isMeshBasicMaterial && m.toneMapped === false)))) hide(o);
           }
         });
       };

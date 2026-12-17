@@ -1,20 +1,22 @@
 /* ================= DEBUG TOOLS: F7 DIAGNOSTIC OVERLAY, ANTI-SOFTLOCK (U), KO SPECTATE, HOST UTILITIES ================= */
 (function initDebugTools() {
   /* ---- static config (allocated once) ---- */
-  const ROOM_LABEL = { bedroom: 'BEDROOM', living: 'LIVING ROOM', hall: 'HALLWAY', bath: 'BATHROOM' };
-  const ROOM_KEYS = ['bedroom', 'living', 'hall', 'bath'];
+  const ROOM_LABEL = { bedroom: 'BEDROOM', living: 'LIVING ROOM', hall: 'HALLWAY', bath: 'BATHROOM', spare: 'GAME ROOM' };
+  const ROOM_KEYS = ['bedroom', 'living', 'hall', 'bath', 'spare'];
   const FALLBACK_SAFE = {
     bedroom: [[-0.725, 0.575, -0.24], [-0.6875, -0.3125, -2.18], [1.0625, 0.9, 0.965], [-1.1875, 0.9375, -1.124], [0.0625, -0.875, 2.678]],
     living: [[-2.6875, 5.6875, -1.6], [3.0625, 3.6875, 1.1], [0.6875, 7.3125, 0.2], [3.1875, 7.5625, 2.2], [-1.0625, 5.6875, 1.6]],
     hall: [[5.125, 3.875, -Math.PI / 2], [6.75, 3.875, -Math.PI / 2], [7.775, 3.875, -Math.PI / 2], [5.9375, 3.875, Math.PI / 2]],
-    bath: [[12.025, 0.3125, -0.5], [12.6875, 0.0625, 0.2], [11.3125, -0.15, 0.8], [12.225, -0.4, 0.4]]
+    bath: [[12.025, 0.3125, -0.5], [12.6875, 0.0625, 0.2], [11.3125, -0.15, 0.8], [12.225, -0.4, 0.4]],
+    spare: [[6.625, 5.375, -0.5], [7.9375, 5.5, 0.7], [7.4375, 6.3125, 2.4]]
   };
   // Prefer the game's own validated spawn spots (already in world units) for each room.
   const SAFE = (typeof SPAWN_ROOMS !== 'undefined' && SPAWN_ROOMS && SPAWN_ROOMS.living) ? {
     bedroom: SPAWN_ROOMS.bedroom.map(s => [s[0], s[1], s[2] || 0]),
     living: SPAWN_ROOMS.living.map(s => [s[0], s[1], s[2] || 0]),
     hall: SPAWN_ROOMS.hall.map(s => [s[0], s[1], s[2] || 0]),
-    bath: SPAWN_ROOMS.bath.map(s => [s[0], s[1], s[2] || 0])
+    bath: SPAWN_ROOMS.bath.map(s => [s[0], s[1], s[2] || 0]),
+    spare: (SPAWN_ROOMS.spare || []).map(s => [s[0], s[1], s[2] || 0])
   } : FALLBACK_SAFE;
   if (typeof START !== 'undefined' && START && SAFE.bedroom) SAFE.bedroom.push([START.x, START.z, START.yaw || 0]);
   if (typeof BATH_SPAWN !== 'undefined' && BATH_SPAWN && BATH_SPAWN.bathIn && SAFE.bath) SAFE.bath.push([BATH_SPAWN.bathIn.x, BATH_SPAWN.bathIn.z, 0]);
@@ -150,6 +152,7 @@
     if (key === 'livingroom' || key === 'liv') key = 'living';
     if (key === 'hallway' || key === 'hall') key = 'hall';
     if (key === 'bathroom' || key === 'bath') key = 'bath';
+    if (key === 'gameroom' || key === 'spareroom' || key === 'spare') key = 'spare';
     if (!SAFE[key]) { toast('UNKNOWN ROOM · ' + String(name)); return null; }
     const sp = pickSafeIn(key, player.x, player.z) || pickAnySafe(player.x, player.z);
     if (!sp) { toast('NO SAFE SPOT IN ' + ROOM_LABEL[key]); return null; }
@@ -287,7 +290,8 @@
     mkBtn('BEDROOM', () => actTeleport('bedroom')),
     mkBtn('LIVING ROOM', () => actTeleport('living')),
     mkBtn('HALLWAY', () => actTeleport('hall')),
-    mkBtn('BATHROOM', () => actTeleport('bath'))
+    mkBtn('BATHROOM', () => actTeleport('bath')),
+    mkBtn('GAME ROOM', () => actTeleport('spare'))
   ]);
   addSec('Player');
   addBtnRow([

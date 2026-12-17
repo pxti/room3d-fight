@@ -44,17 +44,19 @@ const SPAWN_ROOMS = {
   bedroom: SPAWNS,
   living: [[-2.15, 4.55, -1.6], [2.45, 2.95, 1.1], [0.55, 5.85, 0.2], [2.55, 6.05, 2.2], [-0.85, 4.55, 1.6]].map(([x, z, yaw]) => [x * KMP, z * KMP, yaw]),
   hall: [[4.10, 3.10, -Math.PI / 2], [5.40, 3.10, -Math.PI / 2], [6.20, 3.10, -Math.PI / 2], [4.75, 3.10, Math.PI / 2]].map(([x, z, yaw]) => [x * KMP, z * KMP, yaw]),
-  bath: [[9.62, 0.25, -0.5], [10.15, 0.05, 0.2], [9.05, -0.12, 0.8], [9.78, -0.32, 0.4]].map(([x, z, yaw]) => [x * KMP, z * KMP, yaw])
+  bath: [[9.62, 0.25, -0.5], [10.15, 0.05, 0.2], [9.05, -0.12, 0.8], [9.78, -0.32, 0.4]].map(([x, z, yaw]) => [x * KMP, z * KMP, yaw]),
+  spare: [[5.30, 4.30, -0.5], [6.35, 4.40, 0.7], [5.95, 5.05, 2.4], [6.25, 5.55, 1.2], [5.55, 6.05, 0.2]].map(([x, z, yaw]) => [x * KMP, z * KMP, yaw])
 };
-const ROOM_NAMES = ['bedroom', 'living', 'hall', 'bath'];
+const ROOM_NAMES = ['bedroom', 'living', 'hall', 'bath', 'spare'];
 const ROOM_WSPOTS = {
   bedroom: WSPOTS,
   living: [[-2.15, 4.55], [2.55, 6.05], [0.55, 5.85], [2.45, 2.95], [-0.85, 4.55]].map(([x, z]) => [x * KMP, z * KMP]),
   hall: [[4.25, 3.10], [5.15, 3.10], [6.05, 3.10]].map(([x, z]) => [x * KMP, z * KMP]),
-  bath: [[9.62, 0.25], [9.78, -0.32], [9.05, -0.12]].map(([x, z]) => [x * KMP, z * KMP])
+  bath: [[9.62, 0.25], [9.78, -0.32], [9.05, -0.12]].map(([x, z]) => [x * KMP, z * KMP]),
+  spare: [[5.95, 4.85], [6.35, 5.50], [5.20, 4.40]].map(([x, z]) => [x * KMP, z * KMP])
 };
-const FREE_SPOTS = [...ROOM_WSPOTS.bedroom, ...ROOM_WSPOTS.living, ...ROOM_WSPOTS.hall, ...ROOM_WSPOTS.bath];
-const MATCH = { started: false, freeDeadT: 0 };
+const FREE_SPOTS = [...ROOM_WSPOTS.bedroom, ...ROOM_WSPOTS.living, ...ROOM_WSPOTS.hall, ...ROOM_WSPOTS.bath, ...ROOM_WSPOTS.spare];
+const MATCH = { started: false, freeDeadT: 0, count: 0 };
 function randomRoom() { return ROOM_NAMES[Math.floor(Math.random() * ROOM_NAMES.length)]; }
 function hostLike() { return MP.isHost || !mpNetActive(); }   // offline host / solo also owns free-roam weapons
 /* open peer connections without allocating an array every frame (was [...MP.conns.values()].filter(...)) */
@@ -908,7 +910,7 @@ const fistL = buildViewFist(); viewG.add(fistL);
 const FIST_REST = { p: new THREE.Vector3(0.225, -0.205, -0.40), r: new THREE.Euler(0.18, -0.14, -0.06) };
 const FIST_REST_L = { p: new THREE.Vector3(-0.225, -0.205, -0.40), r: new THREE.Euler(0.18, 0.14, 0.06) };
 const wpnHand = new THREE.Group(); viewG.add(wpnHand);
-const WPN_REST = { p: new THREE.Vector3(0.30, -0.30, -0.52), r: new THREE.Euler(-0.95, 0.30, 0.20) };
+const WPN_REST = { p: new THREE.Vector3(0.27, -0.25, -0.50), r: new THREE.Euler(-0.92, 0.20, 0.16) };
 const wpnArmG = new THREE.Group(); wpnHand.add(wpnArmG);
 {
   cyl(0.055, 0.044, 1.75, viewSleeveM, 0, -0.015, 0.855, { rx: Math.PI / 2, parent: wpnArmG, seg: 20 });
@@ -964,22 +966,25 @@ kickLeg.traverse(o => { if (o.isMesh) o.castShadow = false; });
    ====================================================================================== */
 const FP_OLD_VIEW_MESHES = [];
 for (const g of [fistL, fistR, wpnHand, wpnArmG]) g.traverse(o => { if (o.isMesh) FP_OLD_VIEW_MESHES.push(o); });
-const FP_HERO = { built: false, top: '', list: [], meshes: [] };
+const FP_HERO = { built: false, top: '', list: [], meshes: [], coverMeshes: [] };
 /* tune table: target = hand-centre position in the parent pivot's local space (same spot the old
    fist/palm occupied), rot = extra euler applied in parent space (rotates about the hand centre),
    scale = uniform scale of the arm rig. */
 const FP_ARM_TUNE = {
-  fistR: { target: [0, -0.004, -0.13], scale: 1.0, rot: [0, 0, 0] },
-  fistL: { target: [0, -0.004, -0.13], scale: 1.0, rot: [0, 0, 0] },
-  wpn: { target: [0, -0.008, -0.10], scale: 1.0, rot: [0, 0, 0] }
+  fistR: { target: [0.03, -0.02, -0.12], scale: 0.92, rot: [0.46, 0.26, -0.08] },
+  fistL: { target: [-0.03, -0.02, -0.12], scale: 0.92, rot: [0.46, -0.26, 0.08] },
+  // weapon hand: the hand anchor sits ON the weapon grip (wpnHand origin) so the fist wraps the handle
+  wpn: { target: [0.0, -0.005, 0.0], scale: 0.92, rot: [0.50, 0.30, -0.02] }
 };
 /* A-pose model space -> FP hand frame: (x, y, z) -> (-x, z, y); i.e. arm (-Y) -> +Z (toward camera),
    character back (+Z) -> +Y (up), palm side (+X for the right hand) -> -X (toward screen centre). */
 const FP_ARM_Q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI)
   .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
+/* only the forearm + hand are cropped for the FP arms: the upper arm / shoulder would sit right in
+   front of the camera and fill the screen */
 const FP_ARM_SIDE = {
-  R: { set: { armR: 1, forearmR: 1, handR: 1 }, arm: 'armR', forearm: 'forearmR', hand: 'handR' },
-  L: { set: { armL: 1, forearmL: 1, handL: 1 }, arm: 'armL', forearm: 'forearmL', hand: 'handL' }
+  R: { set: { forearmR: 1, handR: 1 }, arm: 'armR', forearm: 'forearmR', hand: 'handR' },
+  L: { set: { forearmL: 1, handL: 1 }, arm: 'armL', forearm: 'forearmL', hand: 'handL' }
 };
 /* keep only the triangles whose three vertices are all dominated by one of the arm bones; also reports
    the hand bbox centre (bind-pose model space) used as the hand pivot anchor. */
@@ -1073,6 +1078,9 @@ function fpHeroMakeArmInstance(side, key, tpl) {
   for (const nm of ['pelvis', 'torso', cfg.arm, cfg.forearm, cfg.hand]) { if (!map[nm]) return null; chain[nm] = map[nm]; }
   // neutralise the baked 12 deg A-pose out-swing so the FP arm reads as a straight forward arm
   chain[cfg.arm].rotation.z += side === 'R' ? 0.21 : -0.21;
+  // collapse the flat open hand onto its wrist and parent the closed-fist cover to the same hand bone
+  const fistScale = (typeof HERO_FIST !== 'undefined') ? HERO_FIST.scale : 1;
+  chain[cfg.hand].scale.setScalar(fistScale);
   const meshes = [];
   for (const t of tl) {
     const skel = new THREE.Skeleton(t.jointNames.map(nm => map[nm] || map.torso), t.inverses);
@@ -1084,7 +1092,17 @@ function fpHeroMakeArmInstance(side, key, tpl) {
   }
   wrap.updateMatrixWorld(true);
   const pivot = tpl.handLocal[side].clone().applyMatrix4(chain[cfg.hand].matrixWorld);
-  const inst = { key, side, wrap, meshes, chain, pivot, tune: FP_ARM_TUNE[key] };
+  const inst = { key, side, wrap, meshes, chain, pivot, tune: FP_ARM_TUNE[key], cover: null, coverMeshes: [] };
+  if (typeof chHeroFistBuild === 'function') {
+    const L = (typeof PLAYER_LOOK !== 'undefined') ? PLAYER_LOOK : {};
+    const kit = chHeroMatKit(L.skin ?? 0xd7a07e, L.shirt ?? 0x3b6ea8, L.pants ?? 0x23252e, L.shoes ?? 0x14151a, L.hair ?? 0x2a1c14, L.eye ?? 0x4a3221);
+    const cov = chHeroFistBuild(side, kit, { cast: false });
+    cov.scale.setScalar(1 / fistScale);
+    cov.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; o.userData.fpSlot = o.userData.fistSlot || 'skin'; } });
+    chain[cfg.hand].add(cov);
+    inst.cover = cov;
+    cov.traverse(o => { if (o.isMesh) inst.coverMeshes.push(o); });
+  }
   fpHeroApplyInstancePose(inst);
   return inst;
 }
@@ -1094,6 +1112,10 @@ function fpHeroArmApplyLook() {
   const kit = chHeroMatKit(L.skin ?? 0xd7a07e, L.shirt ?? 0x3b6ea8, L.pants ?? 0x23252e, L.shoes ?? 0x14151a, L.hair ?? 0x2a1c14, L.eye ?? 0x4a3221);
   for (let i = 0; i < FP_HERO.meshes.length; i++) {
     const m = FP_HERO.meshes[i], mat = kit[m.userData.fpSlot];
+    if (mat && m.material !== mat) m.material = mat;
+  }
+  for (let i = 0; i < FP_HERO.coverMeshes.length; i++) {
+    const m = FP_HERO.coverMeshes[i], mat = kit[m.userData.fpSlot];
     if (mat && m.material !== mat) m.material = mat;
   }
   // outfit top change (tee / hoodie / jacket) swaps sleeve geometry
@@ -1106,7 +1128,7 @@ function fpHeroBuildArms(force) {
   const topName = (typeof HERO_TOP_NODE !== 'undefined' && HERO_TOP_NODE[L.top]) || 'top_tshirt';
   if (FP_HERO.built && !force && FP_HERO.top === topName) { fpHeroArmApplyLook(); return true; }
   for (const inst of FP_HERO.list) if (inst.wrap.parent) inst.wrap.parent.remove(inst.wrap);
-  FP_HERO.list.length = 0; FP_HERO.meshes.length = 0; FP_HERO.built = false;
+  FP_HERO.list.length = 0; FP_HERO.meshes.length = 0; FP_HERO.coverMeshes.length = 0; FP_HERO.built = false;
   const tpl = fpHeroBuildTemplates(topName);
   if (!tpl) return false;
   FP_HERO.top = topName;
@@ -1117,6 +1139,7 @@ function fpHeroBuildArms(force) {
     parent.add(inst.wrap);
     FP_HERO.list.push(inst);
     for (const m of inst.meshes) FP_HERO.meshes.push(m);
+    for (const m of inst.coverMeshes) FP_HERO.coverMeshes.push(m);
   }
   FP_HERO.built = FP_HERO.meshes.length > 0;
   if (FP_HERO.built) {
@@ -1126,7 +1149,7 @@ function fpHeroBuildArms(force) {
   return FP_HERO.built;
 }
 window.__fpv = {
-  state: () => ({ built: FP_HERO.built, top: FP_HERO.top, meshes: FP_HERO.meshes.length, tris: FP_HERO.meshes.reduce((n, m) => n + (m.geometry.index ? m.geometry.index.count / 3 : 0), 0), tune: FP_ARM_TUNE, list: FP_HERO.list.map(i => ({ key: i.key, side: i.side, pos: i.wrap.position.toArray().map(v => +v.toFixed(3)), pivot: i.pivot.toArray().map(v => +v.toFixed(3)) })) }),
+  state: () => ({ built: FP_HERO.built, top: FP_HERO.top, meshes: FP_HERO.meshes.length, coverMeshes: FP_HERO.coverMeshes.length, tris: FP_HERO.meshes.reduce((n, m) => n + (m.geometry.index ? m.geometry.index.count / 3 : 0), 0), tune: FP_ARM_TUNE, list: FP_HERO.list.map(i => ({ key: i.key, side: i.side, pos: i.wrap.position.toArray().map(v => +v.toFixed(3)), pivot: i.pivot.toArray().map(v => +v.toFixed(3)) })) }),
   tune(key, patch) { if (!FP_ARM_TUNE[key]) return null; Object.assign(FP_ARM_TUNE[key], patch); for (const inst of FP_HERO.list) if (inst.key === key) fpHeroApplyInstancePose(inst); return FP_ARM_TUNE[key]; },
   bone: (key, name, euler) => { for (const inst of FP_HERO.list) if (inst.key === key && inst.chain[name]) inst.chain[name].rotation.set(euler[0], euler[1], euler[2]); return true; },
   bbox: () => FP_HERO.list.map(i => { const b = new THREE.Box3(); let n = 0; for (const m of i.meshes) { const pos = m.geometry.attributes.position, idx = m.geometry.index; for (let t = 0; t < idx.count; t++) { const v = idx.getX(t); b.expandByPoint(new THREE.Vector3(pos.getX(v), pos.getY(v), pos.getZ(v)).applyMatrix4(m.matrixWorld)); n++; } } const s = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()); return { key: i.key, verts: n, size: s.toArray().map(v => +v.toFixed(3)), center: c.toArray().map(v => +v.toFixed(3)) }; }),
@@ -1242,26 +1265,27 @@ const VM_CLIPS = {};
   const hG = attackSpec('gun', 'light').hitT / attackSpec('gun', 'light').dur;
   /* --- unarmed: light = alternating left jab / right cross, heavy = overhand right --- */
   VM_CLIPS.punchL = vmAttackClip('punchL', hP,
-    { lx: -0.06, ly: -0.025, lz: 0.08, lrx: -0.18, lry: 0.12, lrz: -0.08, ry: 0.05, rz: -0.05, rrx: 0.18, rry: 0.10, vry: -0.03, vx: -0.006, vy: -0.008, vrz: 0.02 },
-    { lx: -0.072, ly: -0.03, lz: 0.095, lrx: -0.23, lry: 0.14, lrz: -0.09, ry: 0.055, rz: -0.055, rrx: 0.20, rry: 0.11, vry: -0.038, vx: -0.008, vy: -0.010, vrz: 0.025 },
-    { lx: 0.185, ly: 0.105, lz: -0.30, lrx: 0.42, lry: -0.22, lrz: 0.30, ry: 0.02, rrx: 0.10, vx: -0.012, vz: -0.018, vry: 0.035, vy: -0.012, vrz: -0.03 });
+    { lx: -0.075, ly: -0.03, lz: 0.10, lrx: -0.22, lry: 0.16, lrz: -0.10, ry: 0.06, rz: -0.06, rrx: 0.22, rry: 0.12, vry: -0.045, vx: -0.008, vy: -0.010, vrz: 0.03 },
+    { lx: -0.09, ly: -0.035, lz: 0.115, lrx: -0.28, lry: 0.18, lrz: -0.12, ry: 0.065, rz: -0.065, rrx: 0.24, rry: 0.13, vry: -0.055, vx: -0.010, vy: -0.012, vrz: 0.038 },
+    { lx: 0.20, ly: 0.10, lz: -0.34, lrx: 0.50, lry: -0.26, lrz: 0.34, ry: 0.02, rrx: 0.12, vx: -0.016, vz: -0.026, vry: 0.05, vy: -0.014, vrz: -0.045 });
   VM_CLIPS.punchR = vmAttackClip('punchR', hP,
-    { rx: 0.07, ry: -0.03, rz: 0.09, rrx: -0.20, rry: -0.14, rrz: 0.08, lx: 0.04, ly: 0.03, lz: -0.05, lrx: 0.14, lry: -0.10, vry: 0.04, vx: 0.008, vy: -0.008, vrz: -0.025 },
-    { rx: 0.082, ry: -0.034, rz: 0.105, rrx: -0.25, rry: -0.16, rrz: 0.09, lx: 0.045, ly: 0.034, lz: -0.055, lrx: 0.16, lry: -0.11, vry: 0.048, vx: 0.010, vy: -0.010, vrz: -0.03 },
-    { rx: -0.185, ry: 0.11, rz: -0.30, rrx: 0.42, rry: 0.22, rrz: -0.30, lx: -0.03, ly: 0.02, lrx: 0.10, vx: 0.014, vz: -0.02, vry: -0.045, vy: -0.014, vrz: 0.035 });
+    { rx: 0.085, ry: -0.035, rz: 0.11, rrx: -0.24, rry: -0.16, rrz: 0.10, lx: 0.05, ly: 0.035, lz: -0.06, lrx: 0.16, lry: -0.12, vry: 0.05, vx: 0.010, vy: -0.010, vrz: -0.032 },
+    { rx: 0.10, ry: -0.04, rz: 0.13, rrx: -0.30, rry: -0.19, rrz: 0.12, lx: 0.058, ly: 0.04, lz: -0.07, lrx: 0.19, lry: -0.14, vry: 0.062, vx: 0.013, vy: -0.013, vrz: -0.04 },
+    { rx: -0.20, ry: 0.11, rz: -0.34, rrx: 0.50, rry: 0.26, rrz: -0.34, lx: -0.04, ly: 0.025, lrx: 0.12, vx: 0.018, vz: -0.028, vry: -0.06, vy: -0.016, vrz: 0.05 });
   VM_CLIPS.punchHeavy = vmAttackClip('punchHeavy', hPh,
-    { rx: 0.09, ry: 0.01, rz: 0.14, rrx: -0.38, rry: -0.18, rrz: 0.16, lx: 0.02, ly: 0.09, lz: -0.10, lrx: 0.32, lry: -0.16, lrz: 0.14, vx: 0.020, vz: 0.030, vry: 0.10, vy: 0.012, vrx: -0.02, vrz: -0.05 },
-    { rx: 0.105, ry: 0.012, rz: 0.16, rrx: -0.45, rry: -0.21, rrz: 0.18, lx: 0.022, ly: 0.10, lz: -0.11, lrx: 0.36, lry: -0.17, lrz: 0.15, vx: 0.025, vz: 0.042, vry: 0.13, vy: 0.018, vrx: -0.03, vrz: -0.065 },
-    { rx: -0.22, ry: 0.13, rz: -0.35, rrx: 0.52, rry: 0.28, rrz: -0.36, lx: -0.02, ly: 0.05, lz: -0.04, lrx: 0.20, lry: -0.12, lrz: 0.10, vx: -0.022, vz: -0.045, vry: -0.11, vy: -0.028, vrx: 0.045, vrz: 0.07 });
+    { rx: 0.10, ry: 0.02, rz: 0.16, rrx: -0.48, rry: -0.22, rrz: 0.20, lx: 0.02, ly: 0.10, lz: -0.11, lrx: 0.36, lry: -0.18, lrz: 0.16, vx: 0.024, vz: 0.038, vry: 0.12, vy: 0.016, vrx: -0.03, vrz: -0.06 },
+    { rx: 0.12, ry: 0.025, rz: 0.19, rrx: -0.58, rry: -0.26, rrz: 0.24, lx: 0.025, ly: 0.115, lz: -0.12, lrx: 0.40, lry: -0.20, lrz: 0.18, vx: 0.030, vz: 0.052, vry: 0.15, vy: 0.022, vrx: -0.04, vrz: -0.08 },
+    { rx: -0.24, ry: 0.13, rz: -0.40, rrx: 0.66, rry: 0.32, rrz: -0.42, lx: -0.03, ly: 0.05, lz: -0.05, lrx: 0.24, lry: -0.14, lrz: 0.12, vx: -0.028, vz: -0.062, vry: -0.14, vy: -0.036, vrx: 0.065, vrz: 0.095 });
   /* --- melee weapons: per-weapon light swing / heavy swing (compiled from each hitT) ---
      deltas are authored for the wpnHand rest (-0.95, 0.30, 0.20) = weapon tip forward-up ~39 deg:
      wind-up raises the tip up-right, the strike sweeps it across to forward-left / forward-down (never behind). */
-  const SWING_L_TELE = { wx: 0.07, wy: 0.10, wz: 0.11, wrx: -0.26, wry: -0.72, wrz: -0.72, vx: 0.016, vz: 0.015, vry: -0.05, vy: 0.01, vrz: 0.035 };
-  const SWING_L_DEEP = { wx: 0.085, wy: 0.12, wz: 0.13, wrx: -0.18, wry: -0.68, wrz: -0.80, vx: 0.018, vz: 0.022, vry: -0.06, vy: 0.014, vrz: 0.04 };
-  const SWING_L_STRIKE = { wx: -0.27, wy: 0.05, wz: -0.20, wrx: -0.86, wry: 0.12, wrz: 0.16, vx: -0.020, vz: -0.032, vry: 0.055, vy: -0.018, vrx: 0.02, vrz: -0.06 };
-  const SWING_H_TELE = { wx: 0.11, wy: 0.15, wz: 0.15, wrx: -0.06, wry: -0.52, wrz: -0.72, vx: 0.030, vz: 0.038, vry: -0.10, vy: 0.022, vrx: -0.02, vrz: 0.06 };
-  const SWING_H_DEEP = { wx: 0.125, wy: 0.165, wz: 0.16, wrx: -0.06, wry: -0.68, wrz: -0.80, vx: 0.034, vz: 0.045, vry: -0.12, vy: 0.028, vrx: -0.03, vrz: 0.065 };
-  const SWING_H_STRIKE = { wx: -0.32, wy: 0.00, wz: -0.25, wrx: -1.02, wry: 0.08, wrz: 0.08, vx: -0.036, vz: -0.055, vry: 0.11, vy: -0.034, vrx: 0.05, vrz: -0.10 };
+  // rotation deltas stay modest: the forearm is attached to the weapon hand, so big wrist rolls swing the arm across the view
+  const SWING_L_TELE = { wx: 0.07, wy: 0.10, wz: 0.09, wrx: -0.16, wry: -0.38, wrz: -0.42, vx: 0.016, vz: 0.015, vry: -0.05, vy: 0.01, vrz: 0.035 };
+  const SWING_L_DEEP = { wx: 0.085, wy: 0.12, wz: 0.11, wrx: -0.12, wry: -0.36, wrz: -0.48, vx: 0.018, vz: 0.022, vry: -0.06, vy: 0.014, vrz: 0.04 };
+  const SWING_L_STRIKE = { wx: -0.16, wy: -0.04, wz: -0.20, wrx: -0.42, wry: 0.10, wrz: 0.14, vx: -0.020, vz: -0.032, vry: 0.055, vy: -0.018, vrx: 0.02, vrz: -0.06 };
+  const SWING_H_TELE = { wx: 0.10, wy: 0.14, wz: 0.12, wrx: -0.10, wry: -0.30, wrz: -0.40, vx: 0.030, vz: 0.038, vry: -0.10, vy: 0.022, vrx: -0.02, vrz: 0.06 };
+  const SWING_H_DEEP = { wx: 0.115, wy: 0.16, wz: 0.13, wrx: -0.10, wry: -0.38, wrz: -0.46, vx: 0.034, vz: 0.045, vry: -0.12, vy: 0.028, vrx: -0.03, vrz: 0.065 };
+  const SWING_H_STRIKE = { wx: -0.20, wy: -0.08, wz: -0.24, wrx: -0.55, wry: 0.08, wrz: 0.10, vx: -0.036, vz: -0.055, vry: 0.11, vy: -0.034, vrx: 0.05, vrz: -0.10 };
   for (const wk in WEAPONS) {
     if (wk === 'gun') continue;
     const sl = attackSpec(wk, 'light'), sh = attackSpec(wk, 'heavy');
@@ -1406,11 +1430,16 @@ function vmTick(dt, atk) {
     o[21] += Math.sin(totalT * 1.3) * 0.006 * ab;
     o[4] += Math.sin(totalT * 1.1) * 0.005 * ab;
   }
-  // left guard hand rises into view for light punches or blocking
+  // left guard hand rises into view only for LEFT-hand light punches or blocking (never for right-hand punches)
   const bareAtkNow = atk.on && !FIGHT.wpn && !kickAction && !gunAction;
-  const lightPunchNow = bareAtkNow && atk.action === 'light';
-  if (lightPunchNow || bb > 0.02) VM.leftShow = Math.min(1, VM.leftShow + dt * 16);
-  else VM.leftShow = Math.max(0, VM.leftShow - dt * 11);
+  const leftAtkNow = bareAtkNow && atk.action === 'light' && ((atk.ac & 1) !== 0);
+  if (leftAtkNow) {
+    // follow the punch clip: hand is up until the recovery starts, then sinks out of view as the clip returns to rest
+    const k = Math.min(1, atk.t / (atk.def.dur || 0.34));
+    const goal = k < 0.76 ? 1 : Math.max(0, 1 - (k - 0.76) / 0.2);
+    VM.leftShow = Math.min(Math.min(1, VM.leftShow + dt * 20), goal);
+  } else if (bb > 0.02 && !bareAtkNow) VM.leftShow = Math.min(1, VM.leftShow + dt * 16);
+  else VM.leftShow = Math.max(0, VM.leftShow - dt * 14);
   const showVM = playing && sitBlend < 0.55 && !thirdPerson && VM.downK < 0.5 && !finSelfRole();
   const wpnShown = showVM && !!FIGHT.wpn;
   const bareShown = showVM && !FIGHT.wpn;
@@ -1425,9 +1454,12 @@ function vmTick(dt, atk) {
   const swayX = Math.cos(player.bob * 0.9) * 0.007 * bobAmp * (1 - crouchAmt * 0.5);
   const swayY = Math.sin(player.bob * 1.8) * 0.008 * bobAmp - landSquash * 0.03 + (crouchAmt * 0.02);
   const R = VM_REST;
-  viewG.position.set(swayX + o[0], swayY + o[1], o[2]);
-  viewG.rotation.set(o[3], o[4], o[5]);
-  fistL.position.set(R.lP.x + o[6] + bx, R.lP.y + o[7], R.lP.z + o[8]);
+  // subtle idle breathing so the hands / weapon never sit frozen when the player stands still
+  const br = 1 - VM.downK;
+  viewG.position.set(swayX + o[0] + Math.sin(totalT * 0.81 + 0.7) * 0.0016 * br, swayY + o[1] + Math.sin(totalT * 1.45) * 0.0032 * br + Math.sin(totalT * 0.62) * 0.0012 * br, o[2]);
+  viewG.rotation.set(o[3], o[4], o[5] + Math.sin(totalT * 1.45) * 0.0025 * br);
+  // while leftShow fades the hand also drops below the view edge, so it never sits at rest and then pops off
+  fistL.position.set(R.lP.x + o[6] + bx, R.lP.y + o[7] - (1 - VM.leftShow) * 0.24, R.lP.z + o[8]);
   fistL.rotation.set(R.lR.x + o[9], R.lR.y + o[10], R.lR.z + o[11]);
   fistR.position.set(R.rP.x + o[12] + bx, R.rP.y + o[13], R.rP.z + o[14]);
   fistR.rotation.set(R.rR.x + o[15], R.rR.y + o[16], R.rR.z + o[17]);
@@ -1640,6 +1672,7 @@ function startMatch() {
   if (n < 2) { showToast('NEED AN OPPONENT — ADD A BOT OR INVITE A FRIEND', false); return; }
   MATCH.started = true;
   if (FIGHT.round.st === 'live' || FIGHT.round.st === 'countdown') return;
+  MATCH.count = (MATCH.count || 0) + 1;   // bots get stronger with every match
   hostStartCountdown();
   if (typeof sfx === 'function') sfx('round', 0.8);
 }
@@ -1719,12 +1752,15 @@ function showToast(text, rare, crit) {
   toastTimer = setTimeout(() => { el.classList.remove('show'); el.classList.remove('crit'); }, 2600);
 }
 function roundAllowsFight() {
-  return true;   // the game is always live sandbox free-roam; the 1v1 rounds are opt-in
+  // sandbox free-roam / idle are always live; during a match nobody can hit before the 3-2-1 countdown ends
+  // (or after the round has ended)
+  const st = FIGHT.round && FIGHT.round.st;
+  return st !== 'countdown' && st !== 'ended';
 }
 
 /* ---------- attack / damage ---------- */
 function startRoll() {
-  if (!playing || seated || (FIGHT && (FIGHT.dead || FIGHT.downed)) || MOVE.rollT > 0 || MOVE.rollCd > 0) return;
+  if (!playing || seated || (FIGHT && (FIGHT.dead || FIGHT.downed)) || MOVE.rollT > 0 || MOVE.rollCd > 0 || MOVE.stunT > 0) return;
   if (FIGHT.finisher && FIGHT.finisher.cut) return;   // inputs locked during the finisher cutscene
   if (FIGHT.en < ENERGY.costs.roll) { FIGHT.noEnT = 0.35; return; }
   let mf = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
@@ -1742,7 +1778,7 @@ function startRoll() {
   if (mpNetActive()) mpSendState();
 }
 function triggerAttack(action = 'light') {
-  if (!playing || FIGHT.dead || FIGHT.downed) return;
+  if (!playing || FIGHT.dead || FIGHT.downed || MOVE.stunT > 0) return;
   if (!roundAllowsFight()) return;
   if (FIGHT.finisher && FIGHT.finisher.active) return;
   if (FIGHT.cd > 0 || FIGHT.atk.on) { FIGHT.buffer = { action, t: 0.26 }; return; }   // input buffer: chain follow-ups smoothly
@@ -1889,7 +1925,7 @@ function remoteGunShot(r, tgt, spec) {
   if (typeof sfx === 'function') sfx('shot', 0.45);
 }
 function doHit(def) {
-  if (FIGHT.dead || FIGHT.downed) return;
+  if (FIGHT.dead || FIGHT.downed || !roundAllowsFight()) return;
   if (def.key === 'gun') { fireGun(def); return; }
   // prop strike hook (part_14_props implements strikeSweep): knock props around the swing arc, even on a whiff
   if (typeof window.__props !== 'undefined' && window.__props && typeof window.__props.strikeSweep === 'function') window.__props.strikeSweep(player.x, player.y + 0.9, player.z, player.yaw, def.range, def.heavy ? 1.6 : 1.0);
@@ -1907,14 +1943,28 @@ function doHit(def) {
     const isCounter = !!(r.atk || (r.tgt.atk === 1));
     const crit = rollCrit(step, isCounter, !!def.heavy);
     if (crit) anyCrit = true; if (isCounter) counter = true;
-    const dmg = Math.max(1, Math.round(def.dmg * (crit ? COMBOS.critMul : 1)));
+    // head hit: the crosshair ray passes through the opponent's head sphere
+    const headY = (r.cur.y || 0) + (r.cur.cr > 0.5 ? 1.26 : 1.63);
+    const eyeY = player.y + (typeof eyeH === 'number' ? eyeH : 1.62);
+    const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
+    const ax = -Math.sin(player.yaw) * cp, ay = sp, az = -Math.cos(player.yaw) * cp;
+    const hx = r.cur.x - player.x, hy = headY - eyeY, hz = r.cur.z - player.z;
+    const proj = hx * ax + hy * ay + hz * az;
+    let head = false;
+    if (proj > 0.05) {
+      const ox = hx - ax * proj, oy = hy - ay * proj, oz = hz - az * proj;
+      head = Math.hypot(ox, oy, oz) < 0.20;
+    }
+    const stun = (head && def.heavy && Math.random() < 0.07) ? 2 : 0;
+    const dmg = Math.max(1, Math.round(def.dmg * (crit ? COMBOS.critMul : 1) * (head ? 1.25 : 1)));
     const kb = def.knock * (crit ? COMBOS.critKnock : 1);
     if (!fxDone && typeof spawnHitFx === 'function') {
       fxDone = true;
       const dd = d || 1;
-      spawnHitFx({ x: r.cur.x - dx / dd * 0.16, y: (r.cur.y || 0) + 1.32, z: r.cur.z - dz / dd * 0.16 }, { x: dx, z: dz }, { heavy: def.heavy, blocked: false, weapon: def.key });
+      spawnHitFx({ x: r.cur.x - dx / dd * 0.16, y: (r.cur.y || 0) + (head ? 1.58 : 1.32), z: r.cur.z - dz / dd * 0.16 }, { x: dx, z: dz }, { heavy: def.heavy, blocked: false, weapon: def.key });
     }
-    sendFight({ t: 'hit', i: MP.myId, to: id, d: dmg, w: def.key, a: def.action, kb, crit: crit ? 1 : 0 });
+    sendFight({ t: 'hit', i: MP.myId, to: id, d: dmg, w: def.key, a: def.action, kb, crit: crit ? 1 : 0, head: head ? 1 : 0, stun });
+    if (head) showToast('HEAD HIT! +25%', true);
     FIGHT.hitLog[id] = totalT;
   });
   if (any) {
@@ -1943,10 +1993,12 @@ function killSelf() {
 }
 function applyHit(d) {
   if (FIGHT.dead || FIGHT.downed || !roundAllowsFight()) return;
+  if (FIGHT.round && (FIGHT.round.st === 'countdown' || FIGHT.round.st === 'ended')) return;
   // a thrown prop can arrive twice (victim-local simulation + the thrower's hit report): apply once
   if (d.w === 'prop') { if (FIGHT.propHitT > 0) return; FIGHT.propHitT = 0.45; }
   if (MOVE.invuln > 0) return;                        // roll i-frames (victim-authoritative)
   let dmg = Math.max(1, Math.min(220, +d.d || 10));
+  if (d.head) dmg = Math.round(dmg * 1.25);           // head hits hurt 25% more
   const action = d.a || 'light';
   const atk = MP.remotes.get(d.i);
   let blocked = false;
@@ -1984,6 +2036,12 @@ function applyHit(d) {
     player.vx += dx / L * kb; player.vz += dz / L * kb;
   }
   if (d.crit) { showToast('CRITICAL HIT!', true, true); playCritSfx(); camShake = Math.max(camShake, 0.75); if (typeof impactFrame === 'function') impactFrame(0.95); }
+  if (d.stun) {
+    // heavy head hit stun: 2 s where the victim cannot move, block, roll or attack
+    MOVE.stunT = Math.max(MOVE.stunT, +d.stun || 2);
+    FIGHT.atk.on = false; MOVE.blocking = false; MOVE.rollT = 0;
+    showToast('STUNNED!', true);
+  }
   if (FIGHT.hp <= 0) {
     const hostile = d.i && d.i !== MP.myId;
     if ((mpNetActive() || (typeof botHostActive === 'function' && botHostActive())) && FIGHT.round.st === 'live' && !blocked && hostile) enterDowned(d.i);
@@ -2252,6 +2310,33 @@ frameHooks.push((dt) => {
   updateFightUI(dt);
 });
 
+/* ---------- R: revive when dead and put the player back at the spawn of the current round room ---------- */
+function reviveAtSpawn() {
+  if (!FIGHT.dead && !FIGHT.downed) return false;
+  if (typeof window !== 'undefined') {
+    if (window.__cutscene && window.__cutscene.active) return false;
+    const bs = window.__bossStage; if (bs && bs.active) return false;
+    const ds = window.__d4Stage; if (ds && ds.active) return false;
+  }
+  const R = FIGHT.round;
+  const room = (R && SPAWN_ROOMS[R.room]) ? R.room : 'bedroom';
+  const set = SPAWN_ROOMS[room] || SPAWN_ROOMS.bedroom;
+  const oi = (R && R.order) ? R.order.indexOf(MP.myId) : -1;
+  const sp = set[(oi >= 0 ? oi : 0) % set.length];
+  resetSelf();
+  teleportPlayer(sp[0], sp[1], sp[2] || 0);
+  if (typeof sfx === 'function') sfx('pickup', 0.6);
+  if (mpNetActive()) mpSendState();
+  if (typeof showToast === 'function') showToast('REVIVED', false);
+  return true;
+}
+addEventListener('keydown', e => {
+  if (e.code !== 'KeyR' || e.repeat) return;
+  if (document.body.classList.contains('modal-open')) return;
+  if (window.__d4Stage && window.__d4Stage.active) return;
+  if (reviveAtSpawn()) e.preventDefault();
+});
+
 /* ---------- ROOM panel: START MATCH / FREE ROAM buttons ---------- */
 (function initMatchButtons() {
   const anchor = document.getElementById('mp-customize');
@@ -2269,7 +2354,7 @@ window.__fight = {
     state: () => { const F = FIGHT.finisher; return F && F.cut ? { cut: true, role: finSelfRole(), style: F.style | 0, ct: +F.ct.toFixed(3), dur: F.dur, kill: F.kill, killed: !!F.killed, ev: F.ev, att: F.att, victim: F.victim, active: !!F.active, incoming: !!F.incoming } : null; } },
   WEAPONS, PUNCH, ACTIONS, FIGHT, MATCH, SPAWN_ROOMS, ROOM_WSPOTS, FREE_SPOTS, COMBOS, FINISHERS, attack: triggerAttack, roll: startRoll, applyHit, killSelf, resetSelf, hostSpawnWeapons, setWeapons, attackSpec, pickDropKey, showToast, startMatch, endMatch, hostStartCountdown, hostFreeInitial, chooseFinisher, enterDowned, onFinishMsg,
   viewMesh: () => viewWeaponMesh,   // debug: current first-person view-model group (part_22 revolver clone when loaded)
-  state: () => ({ hp: FIGHT.hp, dead: FIGHT.dead, wpn: FIGHT.wpn, ammo: FIGHT.ammo, en: +FIGHT.en.toFixed(1), noEnT: +FIGHT.noEnT.toFixed(2), round: { ...FIGHT.round }, weapons: [...FIGHT.weapons.keys()], atk: { on: FIGHT.atk.on, t: +FIGHT.atk.t.toFixed(2), kind: FIGHT.atk.kind, action: FIGHT.atk.action }, block: MOVE.blocking, rollT: +MOVE.rollT.toFixed(2), rollCd: +MOVE.rollCd.toFixed(2), invuln: +MOVE.invuln.toFixed(2), hitMark: FIGHT.hitMark, gunFx: gunFx.length, doHit })
+  state: () => ({ hp: FIGHT.hp, dead: FIGHT.dead, wpn: FIGHT.wpn, ammo: FIGHT.ammo, en: +FIGHT.en.toFixed(1), noEnT: +FIGHT.noEnT.toFixed(2), round: { ...FIGHT.round }, weapons: [...FIGHT.weapons.keys()], atk: { on: FIGHT.atk.on, t: +FIGHT.atk.t.toFixed(2), kind: FIGHT.atk.kind, action: FIGHT.atk.action }, block: MOVE.blocking, rollT: +MOVE.rollT.toFixed(2), rollCd: +MOVE.rollCd.toFixed(2), invuln: +MOVE.invuln.toFixed(2), stun: +MOVE.stunT.toFixed(2), hitMark: FIGHT.hitMark, gunFx: gunFx.length, doHit })
 };
 /* ================= PREWARM TASK (built during the loader, see build.py) =================
    Builds every weapon template + pickup prop (rings, ground glow, label canvases) once, then the warm-up renders

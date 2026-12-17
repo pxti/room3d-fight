@@ -309,8 +309,13 @@ const livingBeams = new THREE.Group(); livingG.add(livingBeams);
     const gr = g.createLinearGradient(0, 0, 0, h);
     gr.addColorStop(0, 'rgba(255,244,220,.26)'); gr.addColorStop(0.5, 'rgba(255,240,214,.09)'); gr.addColorStop(1, 'rgba(255,240,214,0)');
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    // fade the sides out so each shaft reads as a soft beam, not a flat sheet with hard edges
+    g.globalCompositeOperation = 'destination-in';
+    const hg = g.createLinearGradient(0, 0, w, 0);
+    hg.addColorStop(0, 'rgba(0,0,0,0)'); hg.addColorStop(0.3, 'rgba(0,0,0,1)'); hg.addColorStop(0.7, 'rgba(0,0,0,1)'); hg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = hg; g.fillRect(0, 0, w, h);
   });
-  const bm = new THREE.MeshBasicMaterial({ map: beamTex2, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const bm = new THREE.MeshBasicMaterial({ map: beamTex2, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
   // slanted shafts from the east-wall window down into the room
   for (const [bz, w, len, yaw] of [[5.98, 0.46, 2.5, 0.10], [6.30, 0.60, 2.9, 0.0], [6.62, 0.44, 2.4, -0.10]]) {
     const g = new THREE.PlaneGeometry(w, len); g.rotateX(0.95); g.rotateY(Math.PI / 2 + yaw);
@@ -327,8 +332,10 @@ const livingDust = (() => {
   pts.userData.home = new Float32Array(pos); pts.userData.n = N;
   livingG.add(pts); return pts;
 })();
+let livDustF = 0;
 function updateLivingDust(t) {
   if (typeof livingDust === 'undefined' || !livingDust || !livingDust.visible) return;
+  if ((livDustF++ & 1) !== 0) return;                      // slow ambient dust: refresh the 260-point buffer at 30 Hz instead of every frame
   const home = livingDust.userData.home, N = livingDust.userData.n, arr = livingDust.geometry.attributes.position.array;
   for (let i = 0; i < N; i++) {
     const j = i * 3, sp = 0.14 + (i % 9) * 0.03;
