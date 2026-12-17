@@ -38,24 +38,26 @@ parts = sorted(glob.glob(os.path.join(SRC, "part_*.js")))
 # staged boot: the whole game lives in one async closure (shared lexical scope, same load order) that only runs on PLAY.
 # Between parts the loader gets a real progress step (stage text + cumulative %), yielding frames so the UI stays fluid.
 STAGES = {
-    "part_01_core.js":      ("RENDERER · TONE MAPPING · BEDROOM SHELL", 9),
+    "part_01_core.js":      ("RENDERER · TONE MAPPING · BEDROOM SHELL", 8),
     "part_02_props.js":     ("BEDROOM FURNITURE + MATERIAL KIT", 7),
-    "part_02b_living.js":   ("LIVING ROOM · KITCHEN · BATHROOM", 9),
+    "part_02b_living.js":   ("LIVING ROOM · KITCHEN · BATHROOM", 8),
     "part_03_player.js":    ("PLAYER · PHYSICS · CONTROLS", 7),
     "part_04_post.js":      ("LIGHTING · POST-PROCESSING", 9),
-    "part_05_char_net.js":  ("CHARACTER RIGS · MULTIPLAYER", 11),
-    "part_06_fight.js":     ("WEAPONS · COMBAT · ROUNDS", 9),
+    "part_05_char_net.js":  ("CHARACTER RIGS · MULTIPLAYER", 10),
+    "part_06_fight.js":     ("WEAPONS · COMBAT · ROUNDS", 8),
     "part_07_extras.js":    ("CUSTOMIZER · BOOMBOX · HEAL BOTTLE", 4),
     "part_08_optimize.js":  ("MESH MERGE / DRAW-CALL PASS", 3),
     "part_09_audio.js":     ("AUDIO ENGINE + SOUNDS", 4),
-    "part_10_features.js":  ("HIT FX · JAZZY · BOTS · LEVELS", 7),
+    "part_10_features.js":  ("HIT FX · JAZZY · BOTS · LEVELS", 6),
     "part_11_peta.js":      ("PETA CUTSCENE", 2),
     "part_12_debug.js":     ("DEBUG TOOLS", 1),
-    "part_13_hangout.js":   ("TV · LOUNGE · LIGHT SWITCHES", 4),
+    "part_13_hangout.js":   ("TV · LOUNGE · LIGHT SWITCHES", 3),
     "part_14_props.js":     ("PROP PHYSICS", 5),
     "part_15_voice.js":     ("VOICE · EMOTE WHEEL", 4),
     "part_16_screen.js":    ("DESK PC SCREEN SHARE", 2),
     "part_17_settings.js":  ("SETTINGS · FINAL TOUCHES", 3),
+    "part_18_boss.js":      ("BOSS ARENA · THE GREAT OSTRICH", 4),
+    "part_19_easter.js":    ("EASTER EGG · HOUSE EXPLOSION", 2),
 }
 step_code = []
 cum = 0

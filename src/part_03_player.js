@@ -2,6 +2,8 @@
 const player = { x: -0.58 * WORLD_SCALE, z: 0.46 * WORLD_SCALE, y: 0, vy: 0, onGround: true, yaw: -0.24, pitch: -0.04, vx: 0, vz: 0, bob: 0, radius: 0.22, speed: 1.55, sprint: 2.55 };
 const START = { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch };
 const EYE_STAND = EYE, EYE_CROUCH = 1.02, GRAV = 14.5, JUMP_V = 5.45, STEP = 0.24, CEIL = ROOM.h - 0.12;
+// boss-fight arena (part_18 easter egg) supplies its own camera/ceiling bounds while active
+function bossCamBounds() { return (typeof window !== 'undefined' && window.__bossStage && window.__bossStage.active && typeof window.__bossStage.cameraBounds === 'function') ? window.__bossStage.cameraBounds() : null; }
 let eyeH = EYE, crouchAmt = 0, yVis = 0, landSquash = 0, camShake = 0;
 const keys = Object.create(null);
 const TOUCH = { joyActive: false, joyId: null, joyX: 0, joyY: 0, lookId: null, lookX: 0, lookY: 0, run: false };
@@ -96,14 +98,21 @@ function applyPose() {
     tpDir.copy(tpWant).sub(tpTarget).normalize();
     camera.position.copy(tpTarget).addScaledVector(tpDir, camDist);
     const cpx = camera.position.x, cpz = camera.position.z;
-    if (cpz > ROOM.hd - 0.14 && cpx > LIVING.x1 + 0.14 && cpx < LIVING.x2 - 0.14) {
-      camera.position.x = clamp(cpx, LIVING.x1 + 0.14, LIVING.x2 - 0.14);
-      camera.position.z = clamp(cpz, -ROOM.hd + 0.14, LIVING.z2 - 0.14);
+    const bcb = bossCamBounds();
+    if (bcb) {
+      camera.position.x = clamp(cpx, bcb.x1, bcb.x2);
+      camera.position.z = clamp(cpz, bcb.z1, bcb.z2);
+      camera.position.y = clamp(camera.position.y, bcb.y1, bcb.y2);
     } else {
-      camera.position.x = clamp(cpx, -ROOM.hw + 0.14, ROOM.hw - 0.14);
-      camera.position.z = clamp(cpz, -ROOM.hd + 0.14, ROOM.hd - 0.14);
+      if (cpz > ROOM.hd - 0.14 && cpx > LIVING.x1 + 0.14 && cpx < LIVING.x2 - 0.14) {
+        camera.position.x = clamp(cpx, LIVING.x1 + 0.14, LIVING.x2 - 0.14);
+        camera.position.z = clamp(cpz, -ROOM.hd + 0.14, LIVING.z2 - 0.14);
+      } else {
+        camera.position.x = clamp(cpx, -ROOM.hw + 0.14, ROOM.hw - 0.14);
+        camera.position.z = clamp(cpz, -ROOM.hd + 0.14, ROOM.hd - 0.14);
+      }
+      camera.position.y = clamp(camera.position.y, 0.28, ROOM.h - 0.28);
     }
-    camera.position.y = clamp(camera.position.y, 0.28, ROOM.h - 0.28);
     tpSample.copy(tpTarget).addScaledVector(tpFwd, 0.62).addScaledVector(tpRight, 0.10);
     camera.lookAt(tpSample);
     camera.rotateZ(rollK * 0.42);
@@ -607,7 +616,7 @@ function stepMovement(h, tvx, tvz) {
       if (typeof sfx === 'function' && landSquash > 0.25) { /* land sound handled by part_09 ground detector */ }
     }
   }
-  if (player.y + eyeH > CEIL) { player.y = CEIL - eyeH; player.vy = Math.min(player.vy, 0); }
+  if (player.y + eyeH > CEIL && !bossCamBounds()) { player.y = CEIL - eyeH; player.vy = Math.min(player.vy, 0); }
 }
 function frame(now) {
   requestAnimationFrame(frame);
