@@ -4,3 +4,8 @@ analysis/grid/
 analysis/crops/
 photos/
 __pycache__/
+
+# keep reference photos out of the published repo
+analysis/
+photos/
+capserv.py

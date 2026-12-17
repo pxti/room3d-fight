@@ -318,6 +318,7 @@ if (IS_MOBILE) {
       else if (act === 'view') setThirdPerson(!thirdPerson);
       else if (act === 'sit') {
         if (typeof interactBoombox === 'function' && interactBoombox()) { }
+        else if (typeof interactDog === 'function' && interactDog()) { }
         else if (typeof interactBathroom === 'function' && interactBathroom()) { }
         else if (typeof interactDoor === 'function' && interactDoor()) { }
         else if (seated) standUp(); else if (canSit()) sitDown();
@@ -351,6 +352,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyP' && document.pointerLockElement) document.exitPointerLock();
   if (e.code === 'KeyE' && playing) {
     if (typeof interactBoombox === 'function' && interactBoombox()) { e.preventDefault(); return; }
+    if (typeof interactDog === 'function' && interactDog()) { e.preventDefault(); return; }
     if (typeof interactBathroom === 'function' && interactBathroom()) { e.preventDefault(); return; }
     if (typeof interactDoor === 'function' && interactDoor()) { e.preventDefault(); return; }
     if (seated) standUp(); else if (canSit()) sitDown();
@@ -399,6 +401,7 @@ function drawMinimap() {
     mctx.beginPath(); mctx.roundRect(X(c.x1), Z(c.z1), (c.x2 - c.x1) * sc, (c.z2 - c.z1) * sc, 5); mctx.fill();
   });
   mctx.globalAlpha = 1;
+  if (typeof drawMinimapExtras === 'function') drawMinimapExtras(mctx, X, Z, sc);
   const px = X(player.x), pz = Z(player.z);
   mctx.save(); mctx.translate(px, pz); mctx.rotate(-player.yaw);
   mctx.fillStyle = '#ff5a40'; mctx.beginPath(); mctx.moveTo(0, -14); mctx.lineTo(10, 11); mctx.lineTo(0, 5); mctx.lineTo(-10, 11); mctx.closePath(); mctx.fill();
@@ -415,7 +418,9 @@ function drawMinimap() {
 let last = performance.now(), fpsAcc = 0, fpsN = 0, fpsT = 0, totalT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  let dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now; totalT += dt;
+  let dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
+  if (typeof globalTimeScale === 'function') { const ts = globalTimeScale(); if (ts > 0 && ts !== 1) dt *= ts; }
+  totalT += dt;
 
   // --- input & horizontal movement ---
   let mf = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
@@ -439,7 +444,7 @@ function frame(now) {
   eyeH = EYE_STAND + (EYE_CROUCH - EYE_STAND) * crouchAmt;
 
   const blocking = MOVE.blocking;
-  const sp = ((keys.ShiftLeft || keys.ShiftRight || TOUCH.run) ? player.sprint : player.speed) * (1 - 0.55 * crouchAmt) * (player.onGround ? 1 : 0.94) * (blocking ? 0.55 : 1) * joyMag;
+  const sp = ((keys.ShiftLeft || keys.ShiftRight || TOUCH.run) ? player.sprint : player.speed) * (1 - 0.55 * crouchAmt) * (player.onGround ? 1 : 0.94) * (blocking ? 0.55 : 1) * joyMag * (typeof speedMul === 'function' ? speedMul() : 1);
   const len = Math.hypot(mf, ms) || 1;
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
   let tvx = (fx * mf + rx * ms) / len * sp * (playing ? 1 : 0), tvz = (fz * mf + rz * ms) / len * sp * (playing ? 1 : 0);
@@ -483,6 +488,7 @@ function frame(now) {
   let wantPrompt = '';
   if (playing) {
     if (typeof doorPrompt === 'function') wantPrompt = doorPrompt();
+    if (!wantPrompt && typeof dogPrompt === 'function') wantPrompt = dogPrompt();
     if (!wantPrompt && typeof bathPrompt === 'function') wantPrompt = bathPrompt();
     if (!wantPrompt && typeof boomboxPrompt === 'function') wantPrompt = boomboxPrompt();
     if (!wantPrompt) wantPrompt = seated ? (IS_MOBILE ? 'TAP STAND — STAND UP' : 'E — stand up') : (canSit() ? (IS_MOBILE ? 'TAP SIT — SIT' : 'E — sit in the chair') : '');

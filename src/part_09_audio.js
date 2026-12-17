@@ -154,6 +154,19 @@ function sfx(name, vol = 1) {
       blip(d, t, 'sine', 220, 440, 0.12, 0.2 * v, 0.003);
       blip(d, t + 0.1, 'sine', 330, 660, 0.16, 0.16 * v, 0.003);
       break;
+    case 'woof':
+      blip(d, t, 'sawtooth', 270, 150, 0.11, 0.28 * v, 0.004, 900);
+      burst(d, t, 0.09, 0.22 * v, 'bandpass', 900, 420, 1.4);
+      blip(d, t + 0.13, 'sawtooth', 310, 170, 0.09, 0.2 * v, 0.004, 950);
+      break;
+    case 'levelup':
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => blip(d, t + i * 0.085, 'triangle', f, f, 0.24, 0.16 * v, 0.004));
+      break;
+    case 'impact':
+      blip(d, t, 'sine', 150, 38, 0.3, 0.55 * v, 0.001);
+      burst(d, t, 0.16, 0.4 * v, 'lowpass', 2600, 200, 0.6);
+      blip(d, t, 'square', 90, 50, 0.1, 0.12 * v, 0.002, 700);
+      break;
   }
 }
 window.__audio = AUDIO;

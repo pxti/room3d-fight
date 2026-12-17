@@ -453,7 +453,7 @@ function drawHealBottle(msg) {
   const vis = new THREE.Group(); vis.position.set(pos.x, pos.y + 0.26, pos.z); scene.add(vis);
   const glowMat = new THREE.SpriteMaterial({ map: dustTex, color: 0xff4958, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
   const glow = new THREE.Sprite(glowMat); glow.scale.set(0.55, 0.55, 1); vis.add(glow);
-  const tag = weaponTag('HEALTH +50', 0xff5a5a); tag.position.set(0, 0.42, 0); tag.scale.multiplyScalar(0.84); vis.add(tag);
+  const tag = weaponTag('HEALTH +100', 0xff5a5a); tag.position.set(0, 0.42, 0); tag.scale.multiplyScalar(0.84); vis.add(tag);
   HEAL.used = false; HEAL.idx = idx; HEAL.x = pos.x; HEAL.y = pos.y; HEAL.z = pos.z; HEAL.active = true;
   HEAL.liquid = liquid; HEAL.liquidMat = lm; HEAL.visual = vis; HEAL.glowMat = glowMat; HEAL.glow = glow; HEAL.tag = tag;
 }
@@ -470,9 +470,9 @@ function applyHealMsg(d) {
     if (d.i === MP.myId) {
       if (!FIGHT.dead) {
         const before = FIGHT.hp;
-        FIGHT.hp = Math.min(100, FIGHT.hp + 50);
+        FIGHT.hp = Math.min(maxHpVal(), FIGHT.hp + 100);
         if (typeof sfx === 'function') sfx('heal');
-        showToast(FIGHT.hp > before ? 'HEALTH BOTTLE · +50 HP' : 'HEALTH BOTTLE · ALREADY FULL', 'heal');
+        showToast(FIGHT.hp > before ? 'HEALTH BOTTLE · +100 HP' : 'HEALTH BOTTLE · ALREADY FULL', 'heal');
         if (FIGHT.hp > before && mpNetActive()) mpSendState();
       }
     } else if (d.n) {
@@ -482,8 +482,9 @@ function applyHealMsg(d) {
 }
 function hostHealTick() {
   if (!HEAL.spawned) {
-    let low = (!FIGHT.dead && FIGHT.hp > 0 && FIGHT.hp <= 10);
-    if (!low) MP.remotes.forEach(r => { const t = r.tgt; if (t && !t.dead && t.hp > 0 && t.hp <= 10) low = true; });
+    const lowHp = 0.1 * maxHpVal();
+    let low = (!FIGHT.dead && FIGHT.hp > 0 && FIGHT.hp <= lowHp);
+    if (!low) MP.remotes.forEach(r => { if (r.isBot) return; const t = r.tgt; if (t && !t.dead && t.hp > 0 && t.hp <= lowHp) low = true; });
     if (!low || !BOTTLE_PROPS.length) return;
     const idx = Math.floor(Math.random() * BOTTLE_PROPS.length);
     const p = bottleWorldPos(idx); if (!p) return;
@@ -499,7 +500,7 @@ function hostHealTick() {
     if (d < best) { best = d; winner = MP.myId; }
   }
   MP.remotes.forEach((r, id) => {
-    if (!r.tgt || r.tgt.dead) return;
+    if (r.isBot || !r.tgt || r.tgt.dead) return;
     const d = Math.hypot(r.cur.x - HEAL.x, r.cur.z - HEAL.z);
     if (d < best) { best = d; winner = id; }
   });
@@ -560,7 +561,7 @@ frameHooks.push((dt) => {
     if (HEAL.visual) HEAL.visual.position.y = HEAL.y + 0.26 + Math.sin(totalT * 2.1) * 0.008;
     if (FIGHT.round.st !== 'live') hideHealBottle();
   }
-  if (MP.isHost && mpNetActive() && FIGHT.round.st === 'live') hostHealTick();
+  if ((MP.isHost || (typeof botHostActive === 'function' && botHostActive())) && FIGHT.round.st === 'live') hostHealTick();
 });
 
 /* ---------- debug hooks ---------- */
