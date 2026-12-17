@@ -22,12 +22,15 @@
   const skipRoots = [];
   const addSkip = (o) => { if (o) skipRoots.push(o); };
   addSkip(typeof DOOR !== 'undefined' && DOOR.pivot);
+  addSkip(typeof SPARE_DOOR !== 'undefined' && SPARE_DOOR.pivot);
   addSkip(typeof fanBlades !== 'undefined' && fanBlades);
   addSkip(typeof lamp !== 'undefined' && lamp);
   addSkip(typeof ledGroup !== 'undefined' && ledGroup);
   addSkip(typeof livingBeams !== 'undefined' && livingBeams);
   addSkip(typeof BOOMBOX !== 'undefined' && BOOMBOX.group);
   addSkip(typeof winBeam !== 'undefined' && winBeam);
+  addSkip(window.__deskMouseProc);          // part_22 swaps in the Razer Viper GLB and hides this fallback
+  addSkip(window.__deskHpProc);             // part_22 swaps in the FiiO FT1 GLB and hides this fallback
   const isSkipped = (o) => { for (let p = o; p; p = p.parent) if (skipRoots.indexOf(p) >= 0) return true; return false; };
 
   const sigOf = (m) => [

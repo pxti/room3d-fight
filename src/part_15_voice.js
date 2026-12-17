@@ -49,6 +49,7 @@ const V2 = {
 function roomOf(x, z) {
   const K = WORLD_SCALE;
   if (x >= BATH.x1 && x <= BATH.x2 && z >= BATH.z1 && z <= BATH.z2) return 'bathroom';
+  if (x >= SPARE.x1 && x <= SPARE.x2 && z >= SPARE.z1 && z <= SPARE.z2) return 'spare room';
   if (x >= LIVING.x1 && x <= LIVING.x2 && z >= LIVING.z1 && z <= LIVING.z2) return 'living';
   if (x >= HALL.x1 && x <= HALL.x2 && z >= HALL.z1 && z <= HALL.z2) return 'hall';
   if (x > -ROOM.hw * K && x < ROOM.hw * K && z > -ROOM.hd * K && z < ROOM.hd * K) return 'bedroom';

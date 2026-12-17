@@ -41,7 +41,10 @@ custWrap.innerHTML = `
       </div>
       <div class="cust-fields">
         <label class="cust-field"><span>BODY</span><select id="cust-body"><option value="slim">Slim</option><option value="average">Average</option><option value="athletic">Athletic</option><option value="heavy">Heavy</option></select></label>
-        <label class="cust-field"><span>HAIR STYLE</span><select id="cust-hairstyle"><option value="short">Short</option><option value="buzz">Buzz</option><option value="long">Long</option><option value="bun">Bun</option></select></label>
+        <label class="cust-field"><span>HAIR STYLE</span><select id="cust-hairstyle"><option value="short">Short</option><option value="buzz">Buzz</option><option value="long">Long</option><option value="bun">Bun</option><option value="mohawk">Mohawk</option></select></label>
+        <label class="cust-field"><span>TOP</span><select id="cust-top"><option value="tee">T-Shirt</option><option value="hoodie">Hoodie</option><option value="jacket">Jacket</option></select></label>
+        <label class="cust-field"><span>BOTTOM</span><select id="cust-bottom"><option value="jeans">Jeans</option><option value="shorts">Shorts</option></select></label>
+        <label class="cust-field"><span>SHOES STYLE</span><select id="cust-shoestyle"><option value="sneakers">Sneakers</option><option value="canvas">Canvas</option></select></label>
         <label class="cust-field cust-range"><span>HEIGHT</span><input type="range" id="cust-height" min="0.9" max="1.1" step="0.01"></label>
         <label class="cust-field"><span>EYE</span><input type="color" id="cust-eye"></label>
         <label class="cust-field"><span>SHIRT</span><input type="color" id="cust-shirt"></label>
@@ -53,6 +56,7 @@ custWrap.innerHTML = `
           <label class="cust-check"><input type="checkbox" id="cust-headphones"><span>Headphones</span></label>
           <label class="cust-check"><input type="checkbox" id="cust-glasses"><span>Glasses</span></label>
           <label class="cust-check"><input type="checkbox" id="cust-cap"><span>Cap</span></label>
+          <label class="cust-check"><input type="checkbox" id="cust-belt"><span>Belt</span></label>
           <label class="cust-check"><input type="checkbox" id="cust-beard"><span>Beard</span></label>
         </div>
         <div class="cust-saved">Saved on this device and shared with everyone in the room.</div>
@@ -69,14 +73,14 @@ let custOpen = false, custPreviewReady = false, custPreviewFailed = false;
 let custRenderer = null, custScene = null, custCam = null, custChar = null, custRAF = 0;
 let custSendTimer = 0;
 const custColorInputs = { shirt: $('#cust-shirt'), pants: $('#cust-pants'), shoes: $('#cust-shoes'), hair: $('#cust-hair'), skin: $('#cust-skin'), eye: $('#cust-eye') };
-const custChecks = { headphones: $('#cust-headphones'), glasses: $('#cust-glasses'), cap: $('#cust-cap'), beard: $('#cust-beard') };
-const custSelects = { body: $('#cust-body'), hairStyle: $('#cust-hairstyle') };
+const custChecks = { headphones: $('#cust-headphones'), glasses: $('#cust-glasses'), cap: $('#cust-cap'), belt: $('#cust-belt'), beard: $('#cust-beard') };
+const custSelects = { body: $('#cust-body'), hairStyle: $('#cust-hairstyle'), top: $('#cust-top'), bottom: $('#cust-bottom'), shoeStyle: $('#cust-shoestyle') };
 const custHeight = $('#cust-height');
 
 function colorHex(v) { return '#' + (v >>> 0 & 0xffffff).toString(16).padStart(6, '0'); }
 function syncCustInputs() {
   for (const k of LOOK_COLOR_KEYS) { const el = custColorInputs[k]; if (el) el.value = colorHex(PLAYER_LOOK[k]); }
-  for (const k of ['headphones', 'glasses', 'cap', 'beard']) { const el = custChecks[k]; if (el) el.checked = !!PLAYER_LOOK[k]; }
+  for (const k in custChecks) { const el = custChecks[k]; if (el) el.checked = !!PLAYER_LOOK[k]; }
   for (const k in custSelects) { const el = custSelects[k]; if (el) el.value = PLAYER_LOOK[k]; }
   if (custHeight) custHeight.value = String(PLAYER_LOOK.height);
 }
@@ -95,7 +99,7 @@ function applyLookFromInputs() {
     const v = parseInt(String(el.value).replace('#', ''), 16);
     if (Number.isFinite(v)) PLAYER_LOOK[k] = v & 0xffffff;
   }
-  for (const k of ['headphones', 'glasses', 'cap', 'beard']) { const el = custChecks[k]; if (el) PLAYER_LOOK[k] = !!el.checked; }
+  for (const k in custChecks) { const el = custChecks[k]; if (el) PLAYER_LOOK[k] = !!el.checked; }
   for (const k in custSelects) { const el = custSelects[k]; if (el) PLAYER_LOOK[k] = el.value; }
   if (custHeight) PLAYER_LOOK.height = Math.max(0.9, Math.min(1.1, parseFloat(custHeight.value) || 1));
   pushCustLook();
@@ -192,7 +196,9 @@ function randomizeLook() {
   PLAYER_LOOK.shirt = pick(shirt); PLAYER_LOOK.pants = pick(pants); PLAYER_LOOK.shoes = pick([0x14151a, 0x2a2c33, 0x3e2b20, 0xdddad2, 0x5c2e2e, 0x2f4a3a]);
   PLAYER_LOOK.skin = pick(skins); PLAYER_LOOK.hair = pick(hairs);
   PLAYER_LOOK.headphones = Math.random() < 0.55; PLAYER_LOOK.glasses = Math.random() < 0.3; PLAYER_LOOK.cap = Math.random() < 0.35; PLAYER_LOOK.beard = Math.random() < 0.3;
-  PLAYER_LOOK.body = pick(['slim', 'average', 'athletic', 'heavy']); PLAYER_LOOK.hairStyle = pick(['short', 'buzz', 'long', 'bun']);
+  PLAYER_LOOK.belt = Math.random() < 0.8;
+  PLAYER_LOOK.body = pick(['slim', 'average', 'athletic', 'heavy']); PLAYER_LOOK.hairStyle = pick(['short', 'buzz', 'long', 'bun', 'mohawk']);
+  PLAYER_LOOK.top = pick(['tee', 'hoodie', 'jacket']); PLAYER_LOOK.bottom = pick(['jeans', 'shorts']); PLAYER_LOOK.shoeStyle = pick(['sneakers', 'canvas']);
   PLAYER_LOOK.eye = pick([0x4a3221, 0x2c5a8a, 0x3a7a52, 0x5a6670, 0x7a5a2a, 0x1d1f24]); PLAYER_LOOK.height = Math.round((0.93 + Math.random() * 0.13) * 100) / 100;
   syncCustInputs(); pushCustLook();
 }

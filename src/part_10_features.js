@@ -119,32 +119,106 @@ function onMeleeLand(def) {
       showToast('FRENZY! +20% DAMAGE · 7s', true);
       if (typeof sfx === 'function') sfx('pickup');
     }
-    impactFrame(1);
+    // impact frame for heavy weapon hits is triggered centrally in doHit (all heavy/crit/finisher hits)
   }
 }
 
 /* ============================== 3. HIT FX: BLOOD, SPARKS, SPLATS ============================== */
 const FX = { parts: [], splats: [] };
-const fxBloodA = new THREE.SpriteMaterial({ map: dustTex, color: 0x9a1512, transparent: true, opacity: 0.95, depthWrite: false, fog: false });
-const fxBloodB = new THREE.SpriteMaterial({ map: dustTex, color: 0x660a09, transparent: true, opacity: 0.95, depthWrite: false, fog: false });
-const fxSparkM = new THREE.SpriteMaterial({ map: dustTex, color: 0xffe8a8, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
-const splatTex = canvasTex(128, 128, (g, w, h) => {
+/* grayscale FX sprite sources (white -> tinted by material colour): droplet / spark / mist / splat / ring */
+const fxCv = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); return c; };
+const fxDropCanvas = fxCv(64, 64, (g, w, h) => {
   g.clearRect(0, 0, w, h);
-  g.fillStyle = 'rgba(122,10,10,0.92)';
-  g.beginPath(); g.ellipse(64, 64, 30, 24, 0.3, 0, 7); g.fill();
-  g.beginPath(); g.ellipse(50, 70, 18, 14, -0.4, 0, 7); g.fill();
-  for (let k = 0; k < 16; k++) {
-    const a = rr(0, 6.3), d = rr(26, 56);
-    g.beginPath(); g.arc(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, rr(2, 8), 0, 7); g.fill();
-  }
+  // teardrop: round head + short tail (motion-stretched droplet)
+  const gr = g.createRadialGradient(28, 30, 2, 30, 32, 26);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(235,235,235,.92)');
+  gr.addColorStop(0.8, 'rgba(180,180,180,.42)'); gr.addColorStop(1, 'rgba(160,160,160,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(30, 32, 20, 0, 6.2832); g.fill();
+  const tail = g.createLinearGradient(30, 12, 44, 4);
+  tail.addColorStop(0, 'rgba(230,230,230,.9)'); tail.addColorStop(1, 'rgba(200,200,200,0)');
+  g.fillStyle = tail; g.beginPath(); g.moveTo(22, 20); g.quadraticCurveTo(38, 10, 46, 3); g.quadraticCurveTo(37, 16, 34, 24); g.closePath(); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(24, 26, 4.4, 0, 6.2832); g.fill();
 });
-const fxRingTex = canvasTex(96, 96, (g, w, h) => {
+const fxSparkCanvas = fxCv(64, 64, (g, w, h) => {
   g.clearRect(0, 0, w, h);
-  const gr = g.createRadialGradient(48, 48, 24, 48, 48, 46);
-  gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.55, 'rgba(255,232,196,.9)'); gr.addColorStop(1, 'rgba(255,170,110,0)');
-  g.fillStyle = gr; g.beginPath(); g.arc(48, 48, 46, 0, 6.3); g.fill();
+  // 4-point hot star + diagonal secondary spikes, additive-friendly soft falloff
+  const star = (pts, len, wd, a) => {
+    g.save(); g.translate(32, 32); g.rotate(pts);
+    const gr = g.createLinearGradient(0, 0, len, 0);
+    gr.addColorStop(0, 'rgba(255,255,255,' + a + ')'); gr.addColorStop(0.35, 'rgba(255,238,200,' + (a * 0.8) + ')'); gr.addColorStop(1, 'rgba(255,200,120,0)');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(0, -wd); g.lineTo(len, 0); g.lineTo(0, wd); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(0, -wd); g.lineTo(-len * 0.45, 0); g.lineTo(0, wd); g.closePath(); g.fill();
+    g.restore();
+  };
+  star(0, 30, 4.2, 0.95); star(Math.PI / 2, 30, 4.2, 0.95);
+  star(Math.PI / 4, 19, 2.6, 0.65); star(-Math.PI / 4, 19, 2.6, 0.65);
+  const core = g.createRadialGradient(32, 32, 0, 32, 32, 13);
+  core.addColorStop(0, 'rgba(255,255,255,1)'); core.addColorStop(0.4, 'rgba(255,244,214,.85)'); core.addColorStop(1, 'rgba(255,200,120,0)');
+  g.fillStyle = core; g.beginPath(); g.arc(32, 32, 13, 0, 6.2832); g.fill();
+});
+const fxMistCanvas = fxCv(128, 128, (g, w, h) => {
+  g.clearRect(0, 0, w, h);
+  const puff = (x, y, r, a) => {
+    const gr = g.createRadialGradient(x, y, r * 0.15, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,' + a + ')'); gr.addColorStop(0.55, 'rgba(240,240,240,' + (a * 0.5) + ')'); gr.addColorStop(1, 'rgba(230,230,230,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill();
+  };
+  puff(58, 64, 40, 0.55); puff(78, 58, 34, 0.45); puff(48, 74, 26, 0.4); puff(84, 78, 24, 0.35); puff(64, 46, 24, 0.3);
+});
+const fxDropTex = new THREE.CanvasTexture(fxDropCanvas);
+const fxSparkTex = new THREE.CanvasTexture(fxSparkCanvas);
+const fxMistTex = new THREE.CanvasTexture(fxMistCanvas);
+[fxDropTex, fxSparkTex, fxMistTex].forEach(t => { t.encoding = THREE.sRGBEncoding; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; });
+const fxBloodA = new THREE.SpriteMaterial({ map: fxDropTex, color: 0xb01a16, transparent: true, opacity: 0.95, depthWrite: false, fog: false });
+const fxBloodB = new THREE.SpriteMaterial({ map: fxDropTex, color: 0x7c0d0c, transparent: true, opacity: 0.95, depthWrite: false, fog: false });
+const fxSparkM = new THREE.SpriteMaterial({ map: fxSparkTex, color: 0xffe8a8, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+const splatTex = canvasTex(160, 160, (g, w, h) => {
+  g.clearRect(0, 0, w, h);
+  const cx = 80, cy = 80;
+  const lobe = (x, y, rx, ry, rot, a) => { g.fillStyle = 'rgba(116,9,10,' + a + ')'; g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, 6.2832); g.fill(); };
+  lobe(cx, cy, 33, 26, 0.3, 0.94);
+  lobe(cx - 15, cy + 7, 20, 15, -0.4, 0.94);
+  lobe(cx + 18, cy - 6, 17, 13, 0.8, 0.94);
+  // radial impact streaks
+  for (let k = 0; k < 26; k++) {
+    const a = (k / 26) * 6.2832 + 0.17, d0 = 22 + (k % 3) * 5, len = 8 + ((k * 37) % 24);
+    g.strokeStyle = 'rgba(116,9,10,' + (0.5 + (k % 4) * 0.12).toFixed(2) + ')';
+    g.lineWidth = 1.1 + (k % 3) * 1.0; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(cx + Math.cos(a) * d0, cy + Math.sin(a) * d0); g.lineTo(cx + Math.cos(a) * (d0 + len), cy + Math.sin(a) * (d0 + len)); g.stroke();
+  }
+  // satellite droplets (elliptical, pointing away from centre)
+  for (let k = 0; k < 24; k++) {
+    const a = rr(0, 6.2832), d = rr(34, 68), rx = rr(1.8, 6.5);
+    g.fillStyle = 'rgba(116,9,10,' + rr(0.68, 0.95).toFixed(2) + ')';
+    g.beginPath(); g.ellipse(cx + Math.cos(a) * d, cy + Math.sin(a) * d, rx, rx * 0.72, a, 0, 6.2832); g.fill();
+  }
+  // wet sheen
+  const hl = g.createRadialGradient(cx - 10, cy - 10, 0, cx - 10, cy - 10, 15);
+  hl.addColorStop(0, 'rgba(255,130,118,.38)'); hl.addColorStop(1, 'rgba(255,130,118,0)');
+  g.fillStyle = hl; g.beginPath(); g.arc(cx - 10, cy - 10, 15, 0, 6.2832); g.fill();
+});
+const fxRingTex = canvasTex(128, 128, (g, w, h) => {
+  g.clearRect(0, 0, w, h);
+  // crisp shockwave: bright leading edge, soft inner wake, faint 12-spoke burst
+  const gr = g.createRadialGradient(64, 64, 34, 64, 64, 62);
+  gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.62, 'rgba(255,236,206,.28)');
+  gr.addColorStop(0.86, 'rgba(255,244,222,.95)'); gr.addColorStop(1, 'rgba(255,180,120,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(64, 64, 62, 0, 6.2832); g.fill();
+  g.save(); g.translate(64, 64); g.rotate(0.2);
+  for (let i = 0; i < 12; i++) {
+    g.rotate(Math.PI / 6);
+    const len = i % 2 ? 26 : 36;
+    const sg = g.createLinearGradient(18, 0, 18 + len, 0);
+    sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(0.7, 'rgba(255,246,224,.75)'); sg.addColorStop(1, 'rgba(255,200,130,0)');
+    g.fillStyle = sg; g.beginPath(); g.moveTo(18, 0); g.lineTo(18 + len, -1.6); g.lineTo(18 + len, 1.6); g.closePath(); g.fill();
+  }
+  g.restore();
 });
 const fxRingM = new THREE.SpriteMaterial({ map: fxRingTex, color: 0xffe2b8, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+/* pooled hit-fx resources: one shared plane geometry for splats + reusable mist / splat materials (were created and
+   disposed per hit → garbage + geometry re-upload on every punch) */
+const fxSplatGeo = new THREE.PlaneGeometry(1, 1);
+const fxMistPool = [], fxSplatMatPool = [];
 function addFxPart(sp, vx, vy, vz, ttl, grav, grow) {
   scene.add(sp);
   FX.parts.push({ sp, vx, vy, vz, ttl, max: ttl, grav: grav === undefined ? 7.5 : grav, grow: grow || 0, s0: sp.scale.x });
@@ -176,8 +250,10 @@ function spawnHitFx(pos, dir, opts) {
     const fwd = rr(0.6, heavy ? 3.2 : 2.2), side = rr(-1.5, 1.5), up = rr(0.5, 2.3);
     addFxPart(sp, dx * fwd + rx * side, up, dz * fwd + rz * side, rr(0.35, 0.68), 8.5, 0);
   }
-  // mist puff (own material so it can fade)
-  const mist = new THREE.Sprite(new THREE.SpriteMaterial({ map: dustTex, color: 0x8a1210, transparent: true, opacity: 0.55, depthWrite: false, fog: false }));
+  // mist puff (own material so it can fade — reused from a small pool)
+  const mistM = fxMistPool.pop() || new THREE.SpriteMaterial({ map: fxMistTex, color: 0x96140f, transparent: true, opacity: 0.55, depthWrite: false, fog: false });
+  mistM.__pooled = 1; mistM.opacity = 0.55;
+  const mist = new THREE.Sprite(mistM);
   mist.position.set(pos.x, pos.y, pos.z); const ms = heavy ? 0.34 : 0.24; mist.scale.set(ms, ms, 1);
   addFxPart(mist, dx * 0.5, 0.35, dz * 0.5, 0.24, 0.5, 2.2);
   // ULTRA+ showcase: shockwave ring + extra additive sparks on every hit
@@ -196,9 +272,9 @@ function spawnHitFx(pos, dir, opts) {
   const nSplat = heavy ? 2 : 1;
   for (let i = 0; i < nSplat; i++) {
     const sx = pos.x + dx * rr(0.25, 0.8) + rx * rr(-0.4, 0.4), sz = pos.z + dz * rr(0.25, 0.8) + rz * rr(-0.4, 0.4);
-    const m = new THREE.MeshBasicMaterial({ map: splatTex, transparent: true, opacity: 0.82, depthWrite: false, fog: false });
-    const g = new THREE.PlaneGeometry(1, 1);
-    const pl = new THREE.Mesh(g, m); pl.rotation.x = -Math.PI / 2; pl.rotation.z = rr(0, 6.3);
+    const m = fxSplatMatPool.pop() || new THREE.MeshBasicMaterial({ map: splatTex, transparent: true, opacity: 0.82, depthWrite: false, fog: false });
+    m.opacity = 0.82;
+    const pl = new THREE.Mesh(fxSplatGeo, m); pl.rotation.x = -Math.PI / 2; pl.rotation.z = rr(0, 6.3);
     const ws = rr(0.28, 0.5) * (heavy ? 1.15 : 1);
     pl.scale.set(ws, ws, 1);
     pl.position.set(sx, (typeof supportAt === 'function' ? supportAt(sx, sz) : 0) + 0.013, sz);
@@ -206,12 +282,17 @@ function spawnHitFx(pos, dir, opts) {
     scene.add(pl);
     FX.splats.push({ mesh: pl, mat: m, ttl: 14, max: 14 });
   }
-  while (FX.splats.length > 24) { const old = FX.splats.shift(); scene.remove(old.mesh); old.mat.dispose(); }
+  while (FX.splats.length > 24) { const old = FX.splats.shift(); scene.remove(old.mesh); fxSplatMatPool.push(old.mat); }
 }
 function updateFx(dt) {
   for (let i = FX.parts.length - 1; i >= 0; i--) {
     const p = FX.parts[i]; p.ttl -= dt;
-    if (p.ttl <= 0) { scene.remove(p.sp); if (p.sp.material && p.sp.material !== fxBloodA && p.sp.material !== fxBloodB && p.sp.material !== fxSparkM) p.sp.material.dispose(); FX.parts.splice(i, 1); continue; }
+    if (p.ttl <= 0) {
+      scene.remove(p.sp);
+      const pm = p.sp.material;
+      if (pm && pm !== fxBloodA && pm !== fxBloodB && pm !== fxSparkM) { if (pm.__pooled && fxMistPool.length < 8) { fxMistPool.push(pm); pm.opacity = 0; } else pm.dispose(); }
+      FX.parts.splice(i, 1); continue;
+    }
     p.vy -= p.grav * dt;
     p.sp.position.x += p.vx * dt; p.sp.position.y += p.vy * dt; p.sp.position.z += p.vz * dt;
     if (p.grow) { const s = p.s0 * (1 + (1 - p.ttl / p.max) * p.grow); p.sp.scale.set(s, s, 1); }
@@ -221,28 +302,49 @@ function updateFx(dt) {
   }
   for (let i = FX.splats.length - 1; i >= 0; i--) {
     const s = FX.splats[i]; s.ttl -= dt;
-    if (s.ttl <= 0) { scene.remove(s.mesh); s.mat.dispose(); FX.splats.splice(i, 1); continue; }
+    if (s.ttl <= 0) { scene.remove(s.mesh); fxSplatMatPool.push(s.mat); FX.splats.splice(i, 1); continue; }
     if (s.ttl < 2.5) s.mat.opacity = Math.max(0, 0.82 * (s.ttl / 2.5));
   }
 }
 
-/* ============================== 4. IMPACT FRAMES + HIT-STOP (HEAVY WEAPON HITS) ============================== */
-const IMPACT = { t: 0, dur: 0.15, str: 1, realLast: performance.now(), fovSet: false };
-let impactEl = null, impactCv = null, impactKey = '';
+/* ============================== 4. IMPACT FRAMES + HIT-STOP (HEAVY WEAPON HITS, CRITS, FINISHERS) ============================== */
+const IMPACT = { t: 0, dur: 0.19, str: 1, realLast: performance.now(), fovSet: false };
+let impactEl = null, impactCv = null, impactKey = '', impSpeedEl = null, impSpeedAnim = null;
 const BASE_FOV = camera.fov;
-const IMP_FREEZE = 0.035, IMP_STYL = 0.075;   // freeze beat, then styled beat, then fade back (total 0.15 s)
+const IMP_FREEZE = 0.055, IMP_STYL = 0.105;   // freeze beat, then styled beat, then fade back (total 0.19 s)
 function impactFrame(strength) {
   if (typeof globalThis !== 'undefined' && globalThis.__ultra && typeof globalThis.__ultra.impact === 'function') globalThis.__ultra.impact(strength || 1);
   impactEl = impactEl || document.getElementById('impact');
-  IMPACT.dur = 0.15; IMPACT.t = IMPACT.dur; IMPACT.str = Math.max(0.4, Math.min(1, strength || 1));
-  camShake = Math.max(camShake, 0.45 * IMPACT.str);
-  if (typeof sfx === 'function') sfx('impact', 0.85);
+  IMPACT.dur = 0.19; IMPACT.t = IMPACT.dur; IMPACT.str = Math.max(0.4, Math.min(1, strength || 1));
+  impactKey = '';
+  if (impactEl) {
+    // NOTE: the old code did `impactEl.className = ''; void impactEl.offsetWidth; impactEl.className = 'on'` to force the
+    // CSS speed-line animation to restart — reading offsetWidth forces a synchronous layout of the whole HUD, which
+    // measured ~65 ms per heavy hit / crit (a visible hitch on every big hit). Between impacts the element is
+    // display:none again (clearImpactStyle), so simply re-adding the class shows it, and the speed-line burst is
+    // restarted through the Web Animations API — no layout read at all.
+    impactEl.className = 'on';
+    impactEl.style.opacity = String(IMPACT.str * 0.9);
+    impSpeedEl = impSpeedEl || document.getElementById('imp-speed');
+    if (impSpeedEl && impSpeedEl.animate) {
+      try {
+        if (impSpeedAnim) impSpeedAnim.cancel();
+        impSpeedAnim = impSpeedEl.animate([
+          { opacity: 0.95, transform: 'scale(1.55) rotate(0deg)' },
+          { opacity: 0.85, transform: 'scale(1.14) rotate(3.5deg)', offset: 0.55 },
+          { opacity: 0, transform: 'scale(1.02) rotate(5.5deg)' }
+        ], { duration: 190, easing: 'ease-out', fill: 'forwards' });
+      } catch (e) { }
+    }
+  }
+  camShake = Math.max(camShake, 0.60 * IMPACT.str);
+  if (typeof sfx === 'function') sfx('impact', 0.9);
 }
 function globalTimeScale() {
   if (IMPACT.t <= 0) return 1;
   const e = IMPACT.dur - IMPACT.t;
-  if (e < IMP_FREEZE) return 0.05;   // hit-stop freeze
-  if (e < IMP_STYL) return 0.5;      // short slow-motion beat
+  if (e < IMP_FREEZE) return 0.04;   // hit-stop freeze (~55 ms)
+  if (e < IMP_STYL) return 0.45;     // short slow-motion beat (~50 ms)
   return 1;
 }
 function clearImpactStyle() {
@@ -260,12 +362,12 @@ function updateImpact(now) {
     // The impact frame IS the live rendered frame, restyled in place: a negative flash, then a hard
     // high-contrast desaturated frame (game still readable), then a quick fade back to normal.
     let f, zoom, ov;
-    if (e < IMP_FREEZE) { f = 'invert(1) contrast(1.25) saturate(1.3)'; zoom = 1.045; ov = s * 0.9; }
-    else if (e < IMP_STYL) { f = 'grayscale(1) contrast(2.05) brightness(1.12)'; zoom = 1.06; ov = s * 0.85; }
+    if (e < IMP_FREEZE) { f = 'invert(1) contrast(1.32) saturate(1.45)'; zoom = 1.062; ov = s * 0.95; }
+    else if (e < IMP_STYL) { f = 'grayscale(1) contrast(2.2) brightness(1.16)'; zoom = 1.08; ov = s * 0.92; }
     else {
       const k = Math.max(0, 1 - (e - IMP_STYL) / Math.max(0.01, IMPACT.dur - IMP_STYL));
-      f = 'grayscale(' + (k * 0.8).toFixed(2) + ') contrast(' + (1 + k * 0.7).toFixed(2) + ')';
-      zoom = 1 + 0.06 * k; ov = k * 0.85 * s;
+      f = 'grayscale(' + (k * 0.85).toFixed(2) + ') contrast(' + (1 + k * 0.8).toFixed(2) + ')';
+      zoom = 1 + 0.08 * k; ov = k * 0.9 * s;
     }
     const cv = impactCv || (impactCv = renderer.domElement);
     const key = f + '|' + zoom.toFixed(3) + '|' + ov.toFixed(2);
@@ -277,7 +379,7 @@ function updateImpact(now) {
         impactEl.style.opacity = String(ov);
       }
     }
-    const punch = e < IMP_STYL ? 3.5 * s : 0;
+    const punch = e < IMP_STYL ? 6.0 * s : 0;
     if (punch > 0 && Math.abs(camera.fov - (BASE_FOV - punch)) > 0.01 && !(typeof window !== 'undefined' && window.__cutscene && window.__cutscene.active)) { camera.fov = BASE_FOV - punch; camera.updateProjectionMatrix(); IMPACT.fovSet = true; }
   } else if (impactKey) {
     clearImpactStyle();
@@ -290,21 +392,27 @@ const DOG = {
   x: -1.70 * WORLD_SCALE, z: 2.95 * WORLD_SCALE, yaw: 2.2,
   wp: 0, wpDir: 1, pauseT: 0, happyT: 0, sitK: 0, petT: 0, petIdleT: 0, petSeq: -1,
   v: 0, phase: 0, wag: 0, t: 0, stuckT: 0, sidestep: 0, sitNear: 0,
+  gait: 0, gaitAmp: 0, happyK: 0, hYaw: 0, hPitch: 0, hRoll: 0,   // segmented-GLB animation state
   g: null, P: {}, rig: null, shadow: null, bandana: null, tongue: null, glb: false, pending: false, hearts: []
 };
 /* ---- Jazzy model rig ----------------------------------------------------------------
-   The live dog is the approved Blender model (analysis/dog-model/jazzy_dog.glb, 22.3k tris, 3 baked material
-   groups Body/Details/Feathers, no rig). build.py inlines it as base64 into window.__JAZZY_GLB_B64; when that
-   is missing (or parsing fails) the procedural setter below is built instead — same poseDog contract.
-   glb axes: +X = forward (nose), +Y = up, +Z = left; 0.62 m at the withers, paws at y = 0.026. */
+   The live dog is the approved Blender model (analysis/dog-model/jazzy_dog.glb, 22.3k tris, SEGMENTED export:
+   Jazzy → Jazzy_Body, Jazzy_NeckHead (neck pivot), Jazzy_Tail (tail root), Jazzy_LegFL/FR/BL/BR (shoulder/hip
+   pivots) with feather/paw children; all 9 material colours baked as baseColorFactor). build.py inlines it as
+   base64 into window.__JAZZY_GLB_B64; when that is missing (or parsing fails) the procedural setter below is
+   built instead — same poseDog contract. poseDogGLB animates the part nodes (diagonal trot, tail wag, head
+   tracking, hind-leg sit fold) and falls back to the old whole-body wiggle if the part nodes are absent.
+   glb axes: +X = forward (nose), +Y = up, +Z = dog's RIGHT (L legs at −Z); 0.62 m at the withers. */
 const DOG_GLB = {
   scale: 1.045,                // glb withers 0.594 m above the paw line -> 0.62 m shoulder height (same as the old dog)
   feetY: 0.026,                // paw sole height (glb units) -> dropped to y = 0
   centerX: 0.15,               // glb x of the torso centre -> shifted to 0 so DOG.x/z is the body centre (nose 0.47 ahead, tail 0.96 behind)
   fwd: Math.PI / 2,            // glb faces +X; the game's dog faces local -z at yaw 0 -> +90° about Y
-  pivotY: 0.45, pivotZ: -0.12, // anim pivot = chest height; wag pivot just ahead of the shoulders
-  // Blender palette (HEX / mat_coat in analysis/dog-model/dog_build.py). The glTF export dropped
-  // baseColorFactor from the four noise-driven coat materials, so they load white and are recoloured here.
+  pivotY: 0.45, pivotZ: -0.12, // old whole-body wag pivot (kept for the unsegmented fallback)
+  sitPivotY: 0.532, sitPivotZ: -0.057, // front-shoulder line in game space: sit tilts about it so the front paws stay planted
+  // Blender palette (HEX / mat_coat in analysis/dog-model/dog_build.py). The segmented glb already carries
+  // these as linear baseColorFactor (verified: coat_main loads as 0.098,0.017,0.006 ≈ sRGB #592412), so the
+  // recolour below is only a safety net for an export that ships white coat materials.
   cols: { coat_main: 0x592412, coat_feather: 0x753313, coat_light: 0x7e3916, coat_dark: 0x31150a }
 };
 const DOG_WP = [[-1.70, 2.95], [-1.25, 3.65], [-0.85, 4.70], [-0.35, 5.85], [0.85, 6.15], [1.95, 6.10], [2.00, 4.75], [1.95, 3.65]].map(([x, z]) => [x * WORLD_SCALE, z * WORLD_SCALE]);
@@ -322,7 +430,7 @@ function buildDogRig(g) {
   //     └ wag (tail + rump sweep, head turns the other way, pivot just ahead of the shoulders)
   //        └ model (glb wrapper: rotated +90° about Y so the glb's +X nose points to the game's -z forward)
   //           └ gltf.scene
-  const rig = { anim: new THREE.Group(), wag: new THREE.Group(), model: new THREE.Group(), glb: null, feathers: null, built: false };
+  const rig = { anim: new THREE.Group(), wag: new THREE.Group(), model: new THREE.Group(), glb: null, feathers: null, parts: null, segOK: false, built: false };
   g.add(rig.anim);
   rig.anim.add(rig.wag);
   rig.wag.add(rig.model);
@@ -363,15 +471,34 @@ function attachDogGLB(gltf) {
     for (const m of list) {
       if (!m) continue;
       const c = DOG_GLB.cols[m.name];
-      if (c !== undefined) { m.color.setHex(c).convertSRGBToLinear?.(); m.needsUpdate = true; }   // coat materials load white (see DOG_GLB.cols); palette is sRGB (Blender) → linear for legacy-mode THREE.Color
-      if (m.sheen > 0) { m.sheen = 0.05; m.sheenRoughness = 0.75; }   // glTF sheen exports at full strength (orange glow over the whole coat) — match Blender's subtle 0.04
+      // segmented glb ships baseColorFactor already (sRGB palette → linear). Only recolour a coat material that
+      // still came in white (older export) so we never double-convert / darken the approved mahogany.
+      if (c !== undefined && m.color && m.color.r > 0.9 && m.color.g > 0.9 && m.color.b > 0.9) {
+        m.color.setHex(c).convertSRGBToLinear?.(); m.needsUpdate = true;
+      }
+      if (m.sheen > 0) { m.sheen = 0.05; m.sheenRoughness = 0.75; }   // glTF sheen exports at full strength (old export); segmented glb has none
       if (m.envMapIntensity !== undefined) m.envMapIntensity = 0.55;      // same IBL level the room materials use
       if (m.name === 'glint' && m.emissiveIntensity > 2) m.emissiveIntensity = 2;   // keep the eye glint from blooming out
     }
   });
   rig.glb = root;
-  rig.feathers = root.getObjectByName('Jazzy_Feathers') || null;
+  const byName = n => root.getObjectByName(n) || null;
+  const parts = {
+    body: byName('Jazzy_Body'), bodyFeathers: byName('Jazzy_BodyFeathers'),
+    head: byName('Jazzy_NeckHead'), headDetails: byName('Jazzy_HeadDetails'), headFeathers: byName('Jazzy_NeckHead_Feathers'),
+    tail: byName('Jazzy_Tail'), tailFeathers: byName('Jazzy_TailFeathers'),
+    legFL: byName('Jazzy_LegFL'), legFR: byName('Jazzy_LegFR'), legBL: byName('Jazzy_LegBL'), legBR: byName('Jazzy_LegBR'),
+    pawFL: byName('Jazzy_LegFL_Paw'), pawFR: byName('Jazzy_LegFR_Paw'), pawBL: byName('Jazzy_LegBL_Paw'), pawBR: byName('Jazzy_LegBR_Paw'),
+    feathers: byName('Jazzy_Feathers')   // single feather group of the old unsegmented export
+  };
+  // segmented rig is usable only when every animated pivot exists; otherwise poseDogGLB keeps the whole-body wiggle
+  rig.parts = parts;
+  rig.segOK = !!(parts.head && parts.tail && parts.legFL && parts.legFR && parts.legBL && parts.legBR);
+  rig.feathers = parts.feathers;   // old single feather group (unsegmented fallback path)
+  DOG.gait = 0; DOG.gaitAmp = 0; DOG.happyK = 0; DOG.hYaw = 0; DOG.hPitch = 0; DOG.hRoll = 0;
   DOG.bandana = buildDogBandanaGLB(root);
+  // parent the bandana to the neck pivot (same rest placement) so it follows head turns/nods
+  if (parts.head) { parts.head.add(DOG.bandana); DOG.bandana.position.set(-parts.head.position.x, -parts.head.position.y, -parts.head.position.z); }
   DOG.bandana.visible = hasReward(3);
   DOG.tongue = null;
   rig.model.add(root);
@@ -517,15 +644,17 @@ function dogInLivingArea(x, z) {
   return x > LIVING.x1 + m && x < LIVING.x2 - m && z > LIVING.z1 + m && z < LIVING.z2 - m;
 }
 function dogCanStand(x, z) { return dogInLivingArea(x, z) && !hits(x, z, 0); }
+const DOG_PET = { reach: 2.2, aimY: 0.66, aimDot: 0.68, idleCd: 12 };
 function dogNearPlayer() {
-  return !seated && playing && dogInLivingArea(player.x, player.z) && Math.hypot(player.x - DOG.x, player.z - DOG.z) < 2.1 && lookingAt(DOG.x, 0.62, DOG.z, 0.72);
+  return !seated && playing && dogInLivingArea(player.x, player.z) && Math.hypot(player.x - DOG.x, player.z - DOG.z) < DOG_PET.reach && lookingAt(DOG.x, DOG_PET.aimY, DOG.z, DOG_PET.aimDot);
 }
 function canPetDog() {
   if (seated || !playing || FIGHT.dead || !dogNearPlayer()) return false;
   const R = FIGHT.round;
   if (R.st === 'live') return DOG.petSeq !== R.seq;
-  if (!mpNetActive() && !botHostActive()) return DOG.petIdleT <= 0;   // solo sandbox: 45 s between pets
-  return false;
+  // free roam / countdown / ended: short personal cooldown. Do NOT gate on !mpNetActive(): the game auto-joins the
+  // shared lobby on boot, so MP.peer/hostConn are open even when playing alone -> that gate made Jazzy unpettable.
+  return DOG.petIdleT <= 0;
 }
 function spawnHearts(n) {
   for (let i = 0; i < n; i++) {
@@ -539,7 +668,7 @@ function spawnHearts(n) {
 function petDog() {
   if (!canPetDog()) return false;
   const R = FIGHT.round;
-  if (R.st === 'live') DOG.petSeq = R.seq; else DOG.petIdleT = 45;
+  if (R.st === 'live') DOG.petSeq = R.seq; else DOG.petIdleT = DOG_PET.idleCd;
   DOG.happyT = 2.8; DOG.v = 0; spawnHearts(6);
   const pick = Math.floor(Math.random() * 4);
   const kind = ['dmg', 'regen', 'speed', 'cd'][pick];
@@ -630,6 +759,10 @@ function dogTick(dt) {
   DOG.v += (spv - DOG.v) * (1 - Math.exp(-dt * 8));
   DOG.sitK += ((wantSit ? 1 : 0) - DOG.sitK) * (1 - Math.exp(-dt * 6));
   DOG.phase += dt * (3.2 + DOG.v * 4.6);
+  // segmented-GLB gait: stride phase advances with distance covered, swing amplitude fades in/out with speed
+  if (DOG.v > 0.01) DOG.gait += DOG.v * dt * 10.5;
+  const gt = DOG.v < 0.05 ? 0 : Math.min(1.05, DOG.v / 1.45);
+  DOG.gaitAmp += (gt - DOG.gaitAmp) * (1 - Math.exp(-dt * 7));
   DOG.wag = 9 + DOG.sitK * 4 + (DOG.happyT > 0 ? 9 : 0) + (follow ? 4 : 0);
   poseDog(dt, follow);
   // hearts
@@ -651,7 +784,7 @@ function poseDog(dt, pIn) {
   g.position.set(DOG.x, 0.002 + (sit * 0.0) + (DOG.happyT > 0 ? Math.abs(Math.sin(DOG.t * 12)) * 0.025 : 0), DOG.z);
   g.rotation.y = DOG.yaw;
   if (DOG.shadow) { DOG.shadow.position.set(DOG.x, 0.015, DOG.z); DOG.shadow.rotation.z = -DOG.yaw; }
-  if (DOG.glb && DOG.rig) { poseDogGLB(sit, mv, ph, bob, pIn); return; }
+  if (DOG.glb && DOG.rig) { poseDogGLB(dt, sit, mv, ph, bob, pIn); return; }
   if (!P || !P.body) return;      // glb still parsing (or fallback not built yet): group already placed above
   P.body.position.y = 0.52 - 0.11 * sit + bob;
   P.body.rotation.x = 0.34 * sit - 0.03 * mv;
@@ -681,21 +814,91 @@ function poseDog(dt, pIn) {
   if (DOG.tongue) { DOG.tongue.visible = DOG.happyT > 0; if (DOG.tongue.visible) DOG.tongue.rotation.x = 0.35 + Math.sin(DOG.t * 13) * 0.15; }
   if (DOG.bandana) DOG.bandana.visible = hasReward(3);
 }
-/* lightweight procedural motion for the static glb (no allocations): whole-body bob / sit / pitch / roll,
-   a wag+look pivot ahead of the shoulders (rump + tail sweep one way, head the other) and feather rustle. */
-function poseDogGLB(sit, mv, ph, bob, pIn) {
-  const rig = DOG.rig, anim = rig.anim, wag = rig.wag, t = DOG.t, happy = DOG.happyT > 0;
-  anim.position.y = -0.09 * sit + bob;
-  anim.rotation.x = 0.24 * sit - 0.02 * mv + Math.sin(ph * 2) * 0.012 * mv;          // +x = chest up (sit tilts back)
-  anim.rotation.z = Math.sin(ph) * 0.035 * mv + (happy ? Math.sin(t * 14) * 0.045 : 0) + sit * 0.03 * Math.sin(t * 1.3);
-  wag.rotation.y = Math.sin(t * DOG.wag) * (0.055 + 0.02 * sit + (happy ? 0.03 : 0)) + Math.sin(t * 0.5) * 0.035 * (1 - sit);
-  wag.rotation.x = Math.sin(t * 1.7) * 0.018;
-  wag.rotation.z = sit * 0.06 * Math.sin(t * 0.9) + (happy ? Math.sin(t * 11) * 0.045 : 0);   // cute head tilt
-  const f = rig.feathers;
-  if (f) {
-    f.rotation.y = Math.sin(t * 1.3 + ph * 0.5) * 0.014 * (0.5 + mv) + (happy ? Math.sin(t * 12) * 0.012 : 0);
-    f.rotation.z = Math.sin(t * 2.1) * 0.006;
+/* procedural animation for the segmented GLB (no per-frame allocations): node refs live on rig.parts,
+   phase/head state on DOG.
+   - legs pivot at shoulder/hip about glb Z: diagonal trot FL+BR vs FR+BL at ±0.58 rad·gaitAmp, body bobs 2×
+     the stride with slight pitch/roll sway; sit folds hind legs forward (+0.82 rad) while front legs
+     counter-rotate so they stay planted vertical (body tilts 0.36 rad about the front-shoulder line).
+   - tail pivots at the tail root: Y wag driven by DOG.wag (freq 9..22 rad/s, amp 0.08 idle .. 0.58 happy),
+     Z lift so it lies along the floor when sitting; tail feathers follow with a small lag.
+   - neck/head pivots at the neck base: Y tracks the player within 3.5 m (±0.7 rad), Z looks up at them and
+     nods with the trot, X cocks sideways while petted; ears/crest feathers get a tiny secondary sway.
+   Falls back to the old whole-body wiggle if the segmented pivots are missing. */
+function poseDogGLB(dt, sit, mv, ph, bob, pIn) {
+  const rig = DOG.rig, anim = rig.anim, wag = rig.wag, t = DOG.t;
+  const happy = DOG.happyT > 0;
+  DOG.happyK += ((happy ? 1 : 0) - DOG.happyK) * (1 - Math.exp(-dt * 6));
+  const happyK = DOG.happyK;
+  const P = rig.parts;
+  if (!rig.segOK || !P) {
+    // ---- unsegmented fallback: gentle whole-body bob/sit/wag (no part pivots available) ----
+    anim.position.set(0, -0.09 * sit + bob, 0);
+    anim.rotation.x = 0.24 * sit - 0.02 * mv + Math.sin(ph * 2) * 0.012 * mv;
+    anim.rotation.z = Math.sin(ph) * 0.035 * mv + (happy ? Math.sin(t * 14) * 0.045 : 0) + sit * 0.03 * Math.sin(t * 1.3);
+    wag.rotation.y = Math.sin(t * DOG.wag) * (0.055 + 0.02 * sit + (happy ? 0.03 : 0)) + Math.sin(t * 0.5) * 0.035 * (1 - sit);
+    wag.rotation.x = Math.sin(t * 1.7) * 0.018;
+    wag.rotation.z = sit * 0.06 * Math.sin(t * 0.9) + (happy ? Math.sin(t * 11) * 0.045 : 0);
+    const f = rig.feathers;
+    if (f) {
+      f.rotation.y = Math.sin(t * 1.3 + ph * 0.5) * 0.014 * (0.5 + mv) + (happy ? Math.sin(t * 12) * 0.012 : 0);
+      f.rotation.z = Math.sin(t * 2.1) * 0.006;
+    }
+    if (DOG.bandana) DOG.bandana.visible = hasReward(3);
+    return;
   }
+  const gait = DOG.gait, gK = DOG.gaitAmp, g2 = gait * 2;
+  // ---- body: sit tilt about the front-shoulder line (front paws stay planted) + 2×-stride trot bob/sway ----
+  const sT = 0.36 * sit, cT = Math.cos(sT), sn = Math.sin(sT);
+  anim.rotation.x = sT + Math.sin(g2) * 0.018 * gK - 0.012 * gK;
+  anim.rotation.z = Math.sin(gait) * 0.024 * gK;
+  anim.position.y = DOG_GLB.sitPivotY * (1 - cT) + DOG_GLB.sitPivotZ * sn
+    + Math.abs(Math.sin(gait)) * 0.022 * gK + happyK * Math.abs(Math.sin(t * 11)) * 0.016;
+  anim.position.z = DOG_GLB.sitPivotZ * (1 - cT) - DOG_GLB.sitPivotY * sn;
+  wag.rotation.set(0, 0, 0);            // retire the old whole-body wag pivot: the tail node wags itself now
+  // ---- legs (glb Z = fore/aft swing; + = forward): diagonal pairs + hind fold when sitting ----
+  const sw = Math.sin(gait) * 0.58 * gK;
+  if (P.legFL) P.legFL.rotation.z = -sT + sw;
+  if (P.legBR) P.legBR.rotation.z = 0.82 * sit + sw;
+  if (P.legFR) P.legFR.rotation.z = -sT - sw;
+  if (P.legBL) P.legBL.rotation.z = 0.82 * sit - sw;
+  // ---- tail: root-pivot wag (DOG.wag = 9..22 rad/s → amp 0.08 idle .. 0.58 near player/petting), lifted flat when sitting ----
+  const wt = Math.min(1, Math.max(0, (DOG.wag - 9) / 13));
+  const tailAmp = 0.08 + 0.5 * wt, tw = t * DOG.wag;
+  if (P.tail) {
+    P.tail.rotation.y = Math.sin(tw) * tailAmp + Math.sin(gait) * 0.07 * gK;
+    P.tail.rotation.z = -0.07 - 0.8 * sit + Math.sin(t * 1.6) * 0.05 + Math.sin(g2 + 0.6) * 0.04 * gK;
+  }
+  if (P.tailFeathers) {
+    P.tailFeathers.rotation.y = Math.sin(tw - 0.5) * 0.08 * (0.4 + wt);
+    P.tailFeathers.rotation.z = Math.sin(g2 + 1.1) * 0.03 * gK;
+  }
+  // ---- neck/head: track the player within 3.5 m (clamped ±0.7), look up at them, nod with the trot, cock when petted ----
+  let tYaw = Math.sin(t * 0.42) * 0.22 + Math.sin(t * 0.27 + 1.3) * 0.10;
+  let tPitch = 0.02, tRoll = 0.0;
+  if (typeof player !== 'undefined' && !seated && playing && dogInLivingArea(player.x, player.z)) {
+    const dx = player.x - DOG.x, dz = player.z - DOG.z, dP = Math.hypot(dx, dz);
+    if (dP > 0.05 && dP < 3.5) {
+      let dy = Math.atan2(-dx, -dz) - DOG.yaw;
+      while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+      const prox = Math.min(1, (3.5 - dP) / 1.2);
+      tYaw = Math.max(-0.7, Math.min(0.7, dy)) * prox;
+      tPitch = 0.02 + 0.24 * prox;      // first-person player is taller than the dog
+    }
+  }
+  if (happyK > 0.01) { tPitch += 0.14 * happyK; tRoll = 0.20 * happyK + Math.sin(t * 9) * 0.05 * happyK; }
+  const kh = 1 - Math.exp(-dt * 5.5);
+  DOG.hYaw += (tYaw - DOG.hYaw) * kh;
+  DOG.hPitch += (tPitch - DOG.hPitch) * kh;
+  DOG.hRoll += (tRoll - DOG.hRoll) * kh;
+  if (P.head) {
+    // -0.36·sit keeps the head level against the sitting chest tilt
+    P.head.rotation.set(DOG.hRoll, DOG.hYaw + Math.sin(gait) * 0.04 * gK, DOG.hPitch - sT + Math.sin(g2) * 0.045 * gK);
+  }
+  if (P.headFeathers) {   // ears / crest / throat ruff secondary sway
+    P.headFeathers.rotation.z = Math.sin(g2 + 0.8) * 0.03 * gK + Math.sin(t * 1.3) * 0.015 - DOG.hRoll * 0.25;
+    P.headFeathers.rotation.x = Math.sin(t * 2.1) * 0.012 + Math.sin(gait + 0.4) * 0.02 * gK;
+  }
+  if (DOG.bandana) DOG.bandana.visible = hasReward(3);
 }
 
 /* ============================== 6. BOTS ============================== */
@@ -768,11 +971,11 @@ function botRecvFight(msg) {
   if (!msg || msg.t !== 'hit') return;
   const b = BOT.list.find(x => x.id === msg.to); if (!b || b.dead || b.down) return;
   if (!roundAllowsFight()) return;
-  const dmg = Math.max(1, Math.min(140, +msg.d || 10));
+  const dmg = Math.max(1, Math.min(220, +msg.d || 10));
   b.hp = Math.max(0, b.hp - Math.round(dmg)); b.hc++;
   if (msg.i !== MP.myId) {
     if (typeof spawnHitFx === 'function') spawnHitFx({ x: b.x, y: b.y + 1.32, z: b.z }, null, { heavy: msg.a === 'heavy', blocked: false, weapon: msg.w || '' });
-    if (msg.a === 'heavy' && msg.w && msg.w !== 'gun' && typeof impactFrame === 'function') impactFrame(1);
+    if ((msg.crit || (msg.a === 'heavy' && msg.w && msg.w !== 'gun')) && typeof impactFrame === 'function') impactFrame(1);
   }
   if (b.hp <= 0) { b.down = true; b.downT = 0; b.atk = null; b.v = 0; b.path = null; }   // downed: a human can pick a finisher
 }
@@ -783,10 +986,26 @@ function botSendHit(b, targetId, def) {
 }
 
 /* ---------- bot navigation: height-aware grid + A* over the live colliders (hops onto low furniture) ---------- */
-const NAV = { cell: 0.1, x0: -4.2, z0: -2.2, x1: 13.8, z1: 9.6, cols: 0, rows: 0, h: null, ok: null, builtAt: -9 };
+const NAV = { cell: 0.1, x0: -4.2, z0: -2.2, x1: 13.8, z1: 9.6, cols: 0, rows: 0, h: null, ok: null, builtAt: -9, sig: 0, dirty: true };
 const NAV_MAX_UP = 0.97;   // highest ledge a bot can hop (jump apex ~1.0 m; covers bed/chair/desk tops)
 let navGS = null, navFrom = null, navClosed = null, navHeapK = [], navHeapF = [];
-function navBuild() {
+/* the nav grid only depends on the live collider list (+ the living-room door state). Hashing those is ~50 integer ops,
+   so the grid is rebuilt only when something actually moved — it used to rebuild unconditionally every 1.2 s while bots
+   were alive (21k cells x every collider, twice), a periodic hitch for the whole match. */
+function navSig(doorOpen) {
+  const cs = colliders; let h = Math.imul(cs.length + 1, 2654435761);
+  for (let i = 0; i < cs.length; i++) {
+    const c = cs[i];
+    h = Math.imul(h ^ ((c.x1 * 100) | 0), 16777619);
+    h = Math.imul(h ^ ((c.z1 * 100) | 0), 16777619);
+    h = Math.imul(h ^ ((c.x2 * 100) | 0), 16777619);
+    h = Math.imul(h ^ ((c.z2 * 100) | 0), 16777619);
+    h = Math.imul(h ^ (((c.top * 100) | 0) + (c.off ? 7919 : 0)), 16777619);
+  }
+  return Math.imul(h ^ (doorOpen ? 104729 : 0), 16777619);
+}
+function navDoorOpen() { return (typeof DOOR !== 'undefined' && DOOR && DOOR.open) ? 1 : 0; }
+function navBuild(sig) {
   const c = NAV.cell;
   NAV.cols = Math.ceil((NAV.x1 - NAV.x0) / c);
   NAV.rows = Math.ceil((NAV.z1 - NAV.z0) / c);
@@ -802,6 +1021,8 @@ function navBuild() {
     }
   }
   NAV.builtAt = typeof totalT === 'number' ? totalT : 0;
+  NAV.sig = sig === undefined ? navSig(navDoorOpen()) : sig;
+  NAV.dirty = false;
 }
 function navIdx(x, z) {
   const i = Math.floor((x - NAV.x0) / NAV.cell), j = Math.floor((z - NAV.z0) / NAV.cell);
@@ -875,7 +1096,9 @@ function navSmooth(sx, sz, sh, path) {
   return out;
 }
 function navFindPath(sx, sz, sh, gx, gz, gh) {
-  if (!NAV.ok || (typeof totalT === 'number' && totalT - NAV.builtAt > 1.2)) navBuild();
+  const doorOpen = navDoorOpen();
+  const sig = navSig(doorOpen);
+  if (!NAV.ok || NAV.dirty || sig !== NAV.sig) navBuild(sig);
   const cols = NAV.cols, rows = NAV.rows, n = cols * rows;
   const start = navNearest(sx, sz, sh), goal = navNearest(gx, gz, gh);
   if (start < 0 || goal < 0) return null;
@@ -961,7 +1184,7 @@ function botPlan(b, gx, gz, gh) {
     if (across && Math.hypot(b.x - DOOR.cx, b.z - DOOR.cz) < 1.5) {
       DOOR.open = true;
       if (typeof sfx === 'function') sfx('door', 0.5);
-      NAV.builtAt = -99;   // force a nav rebuild now that the doorway is passable
+      NAV.dirty = true;   // force a nav rebuild now that the doorway is passable
       botPlan(b, gx, gz, gh || 0);   // re-plan immediately with the door open
     }
   }
@@ -1211,9 +1434,13 @@ function botPushStates(dt) {
 /* ============================== 7. UI: LEVEL WIDGET, BUFFS, LEVELS MODAL, BOTS BUTTON ============================== */
 const uiWrap = document.createElement('div');
 uiWrap.innerHTML = `
+  <style id="fx-impact-style">
+    #imp-speed{position:absolute;inset:-14%;display:none;pointer-events:none;background:repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,250,235,0) 0deg,rgba(255,250,235,0) 1.5deg,rgba(255,250,235,.62) 2.0deg,rgba(255,250,235,0) 2.5deg,rgba(255,250,235,0) 3.9deg);-webkit-mask-image:radial-gradient(circle at 50% 50%,transparent 23%,#000 60%);mask-image:radial-gradient(circle at 50% 50%,transparent 23%,#000 60%);mix-blend-mode:screen;opacity:0}
+    #impact.on #imp-speed{display:block}
+  </style>
   <div id="prog"><div class="pg-top"><span id="pg-lv">LV 1</span><span id="pg-title">ROOKIE</span></div><div class="pg-bar"><i id="pg-fill"></i></div><div class="pg-xp" id="pg-xp">0 / 80 XP</div><div class="pg-next" id="pg-next"></div></div>
   <div id="buffrow"></div>
-  <div id="impact"></div>
+  <div id="impact"><i id="imp-speed"></i></div>
   <div id="healshine"></div>`;
 document.body.appendChild(uiWrap);
 const lvlWrap = document.createElement('div');
@@ -1230,22 +1457,31 @@ lvlWrap.innerHTML = `
   </div>`;
 document.body.appendChild(lvlWrap);
 let levelsOpen = false, buffSig = '', crownMesh = null;
+let pgEls = null, pgSig = '', buffRowEl = null, selfCardEl = null, healShineEl = null;
 function updateProgUI(force) {
   const info = xpInfo(PROG.xp);
   const lv = info.level;
-  const pg = document.getElementById('prog'); if (!pg) return;
-  const elLv = document.getElementById('pg-lv'), elT = document.getElementById('pg-title'), elF = document.getElementById('pg-fill'), elX = document.getElementById('pg-xp'), elN = document.getElementById('pg-next');
+  if (!pgEls) {
+    const pg = document.getElementById('prog'); if (!pg) return;
+    pgEls = { pg: pg, lv: document.getElementById('pg-lv'), t: document.getElementById('pg-title'), f: document.getElementById('pg-fill'), x: document.getElementById('pg-xp'), n: document.getElementById('pg-next') };
+  }
+  const sig = lv + '|' + Math.round(PROG.xp) + '|' + info.pct.toFixed(1);
+  if (!force && sig === pgSig) return;          // nothing changed since the last 0.25 s poll: no DOM writes
+  pgSig = sig;
+  const elLv = pgEls.lv, elT = pgEls.t, elF = pgEls.f, elX = pgEls.x, elN = pgEls.n;
   if (elLv) elLv.textContent = 'LV ' + lv;
   if (elT) elT.textContent = levelTitle(lv);
   if (elF) elF.style.width = info.pct.toFixed(1) + '%';
   if (elX) elX.textContent = lv >= MAX_LEVEL ? 'MAX LEVEL · ' + Math.round(PROG.xp) + ' XP' : Math.round(info.rem) + ' / ' + info.need + ' XP';
   const nr = REWARD_BY_LV[lv + 1];
   if (elN) elN.textContent = lv >= MAX_LEVEL ? 'All rewards unlocked' : 'Next LV ' + (lv + 1) + ': ' + (nr ? nr.name : '');
-  pg.className = lv >= 20 ? 'frm-legend' : lv >= 18 ? 'frm-gold' : lv >= 12 ? 'frm-silver' : lv >= 5 ? 'frm-bronze' : '';
+  pgEls.pg.className = lv >= 20 ? 'frm-legend' : lv >= 18 ? 'frm-gold' : lv >= 12 ? 'frm-silver' : lv >= 5 ? 'frm-bronze' : '';
   const sn = document.getElementById('selfname'); if (sn) sn.textContent = 'YOU · ' + levelTitle(lv);
 }
 function updateBuffHud() {
-  const row = document.getElementById('buffrow'); if (!row) return;
+  const row = buffRowEl || (buffRowEl = document.getElementById('buffrow')); if (!row) return;
+  // fast path (every frame while no buff is running): zero allocations, zero DOM work
+  if (!(BUF.pet.t > 0) && !(BUF.frenzy.t > 0)) { if (buffSig !== '') { buffSig = ''; row.innerHTML = ''; } return; }
   const items = [];
   if (BUF.pet.t > 0) {
     const k = BUF.pet.kind, str = BUF.pet.str;
@@ -1345,7 +1581,7 @@ frameHooks.push((dt) => {
   // buff timers
   if (BUF.pet.t > 0) BUF.pet.t = Math.max(0, BUF.pet.t - dt);
   if (BUF.frenzy.t > 0) { BUF.frenzy.t = Math.max(0, BUF.frenzy.t - dt); if (BUF.frenzy.t <= 0) showToast('FRENZY ENDED', false); }
-  if (healFlash > 0) { healFlash = Math.max(0, healFlash - dt * 2.2); const hs = document.getElementById('healshine'); if (hs) hs.style.opacity = (healFlash * 0.55).toFixed(3); }
+  if (healFlash > 0) { healFlash = Math.max(0, healFlash - dt * 2.2); const hs = healShineEl || (healShineEl = document.getElementById('healshine')); if (hs) hs.style.opacity = (healFlash * 0.55).toFixed(3); }
   // pet regen buff + stamina rule: at >= 75% stamina, heal 5% max HP every 3 s
   if (playing && !FIGHT.dead && FIGHT.hp > 0 && R.st !== 'countdown' && R.st !== 'ended') {
     if (petActive('regen') && FIGHT.hp < maxHpVal()) FIGHT.hp = Math.min(maxHpVal(), FIGHT.hp + 5 * BUF.pet.str * dt);
@@ -1360,7 +1596,7 @@ frameHooks.push((dt) => {
         if (mpNetActive()) mpSendState();
       }
     } else if (FIGHT.en < ENERGY.max * th) regenT = 0;
-    const sc = document.getElementById('selfcard'); if (sc) sc.classList.toggle('regening', FIGHT.en >= ENERGY.max * th && FIGHT.hp < maxHpVal());
+    const sc = selfCardEl || (selfCardEl = document.getElementById('selfcard')); if (sc) sc.classList.toggle('regening', FIGHT.en >= ENERGY.max * th && FIGHT.hp < maxHpVal());
   } else { regenT = 0; }
   // round transitions: reset per-round trackers, award XP at the end of every fight
   if (R.st === 'countdown' && XP.lastSeq !== R.seq) { XP.lastSeq = R.seq; DMG_DEALT = 0; regenT = 0; }
@@ -1391,7 +1627,7 @@ addEventListener('keydown', e => { if (levelsOpen && e.key === 'Escape') closeLe
 
 window.__dog = {
   DOG, BUF, pet: petDog, interact: interactDog, prompt: dogPrompt, canPet: canPetDog, wp: DOG_WP,
-  state: () => ({ x: +DOG.x.toFixed(2), z: +DOG.z.toFixed(2), yaw: +DOG.yaw.toFixed(2), inLiving: dogInLivingArea(DOG.x, DOG.z), sit: +DOG.sitK.toFixed(2), v: +DOG.v.toFixed(2), happy: +DOG.happyT.toFixed(2), petSeq: DOG.petSeq, petIdleT: +DOG.petIdleT.toFixed(1), glb: !!DOG.glb, glbLoading: !!DOG.pending, buff: { kind: BUF.pet.kind, t: +BUF.pet.t.toFixed(2), str: BUF.pet.str } })
+  state: () => ({ x: +DOG.x.toFixed(2), z: +DOG.z.toFixed(2), yaw: +DOG.yaw.toFixed(2), inLiving: dogInLivingArea(DOG.x, DOG.z), sit: +DOG.sitK.toFixed(2), v: +DOG.v.toFixed(2), gait: +DOG.gait.toFixed(2), gaitAmp: +DOG.gaitAmp.toFixed(2), happy: +DOG.happyT.toFixed(2), petSeq: DOG.petSeq, petIdleT: +DOG.petIdleT.toFixed(1), glb: !!DOG.glb, glbLoading: !!DOG.pending, seg: !!(DOG.rig && DOG.rig.segOK), parts: DOG.rig && DOG.rig.parts ? Object.keys(DOG.rig.parts).filter(k => DOG.rig.parts[k]).length : 0, buff: { kind: BUF.pet.kind, t: +BUF.pet.t.toFixed(2), str: BUF.pet.str } })
 };
 window.__lvl = {
   PROG, REWARDS, MAX_LEVEL, xpInfo, xpNeed, addXP, hasReward, modifyAttackSpec, playerLevel,
@@ -1404,3 +1640,16 @@ window.__bots = {
   state: () => ({ count: BOT.list.length, hostActive: botHostActive(), round: { ...FIGHT.round }, bots: BOT.list.map(b => ({ id: b.id, persona: b.persona, name: b.name, x: +b.x.toFixed(2), y: +b.y.toFixed(2), z: +b.z.toFixed(2), ground: b.onGround, hp: +b.hp.toFixed(1), dead: b.dead, wpn: b.wpn, v: +b.v.toFixed(2), atk: !!b.atk, path: b.path ? b.path.length : 0, pi: b.pathI })) })
 };
 window.__fx = { spawnHitFx, impactFrame, updateImpact, FX, IMPACT, globalTimeScale, state: () => ({ parts: FX.parts.length, splats: FX.splats.length, impactT: +IMPACT.t.toFixed(3), timeScale: globalTimeScale() }) };
+
+/* ================= PREWARM TASK (built during the loader, see build.py) =================
+   The level-15 crown mesh and the impact-frame DOM handles are created here instead of on the first level-up / first
+   heavy hit, so nothing allocates new geometry mid-fight. */
+(function registerFeaturesPrewarm() {
+  if (typeof window === 'undefined') return;
+  (window.__prewarm = window.__prewarm || []).push({
+    run: function () {
+      try { if (!crownMesh) crownMesh = buildCrown(); } catch (e) { }
+      try { if (!impactEl) impactEl = document.getElementById('impact'); if (!impSpeedEl) impSpeedEl = document.getElementById('imp-speed'); } catch (e) { }
+    }
+  });
+})();

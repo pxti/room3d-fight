@@ -77,7 +77,7 @@ function set17BuildModal() {
         <div class="set-row set-btns">
           <button id="set-ultra" class="ghost-btn" style="border-color:rgba(255,150,80,.7)">⚠ ULTRA+ · OFF</button>
         </div>
-        <div class="set-note">Sensitivity and FOV apply instantly. Volume / mute (also F8) controls all game audio. Vibration: light haptics on mobile for hits, crits, parries and button taps. Smart Lock: soft camera assist that keeps the opponent framed (also V). Auto Quality: steps pixel ratio / shadows down automatically if frame times drop. O opens this panel.</div>
+        <div class="set-note">Sensitivity and FOV apply instantly. Volume / mute (also F8) controls all game audio. Vibration: light haptics on mobile for hits, crits, parries and button taps. Smart Lock: soft camera assist that keeps the opponent framed (also V). Auto Quality: steps pixel ratio / shadows down automatically if frame times drop. Quality 1-10 scales pixel ratio, MSAA anti-aliasing (2x at 5-6, 4x at 7+), shadows, bloom and SSAO ambient occlusion (half-res AO at 6-7, full-res at 8-9, 10 = ULTRA+). O opens this panel.</div>
       </div>
       <div class="modal-foot"><span></span><button class="primary-btn" id="set-done">DONE</button></div>
     </div>`;
@@ -218,7 +218,7 @@ requestAnimationFrame(() => { requestAnimationFrame(() => set17HideBoot()); });
 
 window.__settings = {
   SET, open: set17Open, close: set17Close, toggle: set17Toggle,
-  state: () => ({ sens: SET.v.sens, fov: SET.v.fov, vol: SET.v.vol, muted: SET.v.muted, vibrate: SET.v.vibrate, lockOn: SET.v.lockOn, autoQuality: SET.v.autoQuality, qualityLevel: (typeof window !== 'undefined' && window.__qlevel) ? window.__qlevel.level : SET.v.qualityLevel, qualityAuto: (typeof window !== 'undefined' && window.__qlevel) ? window.__qlevel.auto : null, qualityOverride: SET.v.qualityOverride, ultra: SET.v.ultra, ultraState: (typeof window !== 'undefined' && window.__ultra) ? window.__ultra.state() : null, open: SET.open, quality: (typeof QUALITY !== 'undefined') ? QUALITY.high : null }),
+  state: () => ({ sens: SET.v.sens, fov: SET.v.fov, vol: SET.v.vol, muted: SET.v.muted, vibrate: SET.v.vibrate, lockOn: SET.v.lockOn, autoQuality: SET.v.autoQuality, qualityLevel: (typeof window !== 'undefined' && window.__qlevel) ? window.__qlevel.level : SET.v.qualityLevel, qualityAuto: (typeof window !== 'undefined' && window.__qlevel) ? window.__qlevel.auto : null, qualityOverride: SET.v.qualityOverride, ultra: SET.v.ultra, ultraState: (typeof window !== 'undefined' && window.__ultra) ? window.__ultra.state() : null, open: SET.open, quality: (typeof QUALITY !== 'undefined') ? QUALITY.high : null, msaa: (typeof window !== 'undefined' && window.__post) ? window.__post.msaa : null, ssaoScale: (typeof window !== 'undefined' && window.__post) ? window.__post.ssaoScale : null }),
   haptic, ultra: set17Ultra, setQuality: (l) => { SET.v.qualityLevel = Math.max(1, Math.min(10, Math.round(l))); SET.v.qualityOverride = true; set17Save(); if (window.__qlevel && window.__qlevel.set) window.__qlevel.set(SET.v.qualityLevel, true); if (SET.open && SET.sync) SET.sync(); },
   set: (o) => {
     Object.assign(SET.v, o || {}); set17ApplyAudio(); set17Save();

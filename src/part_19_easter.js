@@ -13,7 +13,10 @@
    `bossAudioCfg` below or call at runtime:
        window.__bossAudio.set({ music: 'audio/boss_music.mp3', phase2: 'audio/boss_music_p2.mp3' })
    Every slot whose url is '' falls back to the built-in WebAudio synth, so the feature works asset-free.
-   Slots: explosion, roar, intro, music (loop), phase2 (loop), victory, defeat + musicVol, sfxVol.
+   Slots: explosion, roar, intro, music (loop), phase2 (loop), victory, defeat,
+          blade (golden blade spawn chime), quake (phase-2 tremor rumble), distant (far-off nuke boom),
+          kick (heavy kick impact), kickTele (kick wind-up warning) + musicVol, sfxVol.
+   e.g. window.__bossAudio.set({ blade: 'cust_audio/blade.mp3', quake: 'cust_audio/quake.mp3', distant: 'cust_audio/distant.mp3' })
    `window.__bossAudio.cfg` is the live config object; `state()` reports what is currently playing.
    --------------------------------------------------------------------------------------------------- */
 (() => {
@@ -30,6 +33,11 @@
     phase2: '',      // LOOP: boss fight phase 2 (enrage; playMusic('phase2') cross-fades to it)
     victory: '',     // one-shot: boss defeated sting
     defeat: '',      // one-shot: player lost sting
+    blade: '',       // one-shot: golden HOLY BLADE spawn cue (phase-2 entry, ~1.2 s golden chime)
+    quake: '',       // one-shot: phase-2 continuous earthquake rumble pulse (~1.2–1.8 s)
+    distant: '',     // one-shot: phase-2 far-off horizon mushroom-cloud boom (deep, lowpassed)
+    kick: '',        // one-shot: close-range heavy kick impact
+    kickTele: '',    // one-shot: kick wind-up warning cue (~0.55 s)
     musicVol: 0.55,  // 0..1  (also applies live to running music)
     sfxVol: 0.9      // 0..1
   };
@@ -301,20 +309,25 @@
   /* ================================================================================================
      4. BOSS AUDIO MANAGER — window.__bossAudio  (custom url slots + WebAudio synth fallback)
      ================================================================================================ */
-  const BOSS_SFX_KEYS = { explosion: 1, roar: 1, intro: 1, victory: 1, defeat: 1 };
+  const BOSS_SFX_KEYS = { explosion: 1, roar: 1, intro: 1, victory: 1, defeat: 1, blade: 1, quake: 1, distant: 1, kick: 1, kickTele: 1 };
   // extra names the boss stage plays through window.__bossAudio.playSfx() that have no slot of their own:
   // forwarded to part_09's built-in sfx() table (a custom file can still be attached via set({ stomp: 'audio/…' }))
   const BOSS_EXTRA_SFX = { stomp: 'land', peck: 'swing_heavy', death: 'ko', hit: 'hit', hurt: 'hurt' };
-  const BOSS_URL_KEYS = ['explosion', 'roar', 'intro', 'music', 'phase2', 'victory', 'defeat'];
+  const BOSS_URL_KEYS = ['explosion', 'roar', 'intro', 'music', 'phase2', 'victory', 'defeat', 'blade', 'quake', 'distant', 'kick', 'kickTele'];
   const BOSS_AUDIO = {
     buf: {}, bufLoading: {}, bufBad: {},          // decoded SFX buffers keyed by slot (url-tagged)
-    musicKey: '',                                  // 'music' | 'phase2' | ''
+    musicKey: '',                                  // 'music' | 'phase2' | ''  (phase2 without its own url keeps 'music')
     musicKind: '',                                 // 'el' | 'synth' | ''
     musicEl: null, musicUrl: '',
     sfxEls: [], sfxBufs: [],                       // live HTMLAudioElement one-shots / BufferSources
-    voice: { on: false, timer: 0, el: null, url: '', token: 0 },   // looping boss voice line (roar slot)
+    // looping boss voice line (roar slot): timer = gap/retry timeout, fbTimer = per-line 'ended never fired' fallback
+    voice: { on: false, timer: 0, fbTimer: 0, el: null, url: '', token: 0, nextAt: 0, nextInMs: 0, gapMs: 0, plays: 0 },
     synth: { on: false, key: '', timer: 0, gain: null, next: 0, step: 0 }
   };
+
+  function bossNowMs() {
+    return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  }
 
   /* ---- procedural boss loop: dark pulsing drone + minor bass arpeggio + kick/snare/hats (fallback) ---- */
   const BOSS_BPM = { music: 104, phase2: 132 };
@@ -455,6 +468,50 @@
         }
         blip(d, t + 0.8, 'sine', 70, 30, 1.1, 0.55 * v, 0.01);
         burst(d, t + 0.8, 1.0, 0.25 * v, 'lowpass', 500, 60, 0.8);
+      } else if (key === 'blade') {
+        // golden HOLY BLADE spawn: bright ascending harp/chime arpeggio (~1.2 s) + shimmer burst
+        const notes = [587.33, 739.99, 880.0, 1108.73, 1174.66, 1479.98, 1760.0];       // D major-ish golden ascent
+        for (let i = 0; i < notes.length; i++) {
+          const tt = t + i * 0.085;
+          blip(d, tt, 'triangle', notes[i], notes[i], 0.5, 0.16 * v, 0.004, 5200);        // harp pluck
+          blip(d, tt, 'sine', notes[i] * 2, notes[i] * 2, 0.34, 0.065 * v, 0.004);        // octave sparkle
+          blip(d, tt + 0.02, 'sine', notes[i], notes[i], 0.62, 0.06 * v, 0.01);           // soft body
+        }
+        blip(d, t, 'sine', 146.83, 146.83, 1.2, 0.15 * v, 0.05);                          // warm low pad
+        blip(d, t, 'triangle', 293.66, 293.66, 1.15, 0.09 * v, 0.06, 1800);
+        for (let i = 0; i < 5; i++) {                                                     // high shimmer twinkles
+          const sf2 = 2349.32 + i * 196;
+          blip(d, t + 0.52 + i * 0.055, 'sine', sf2, sf2, 0.36, 0.04 * v, 0.002);
+        }
+        burst(d, t + 0.6, 0.75, 0.12 * v, 'highpass', 6200, 0, 0.6);                      // golden shimmer burst
+        burst(d, t + 0.08, 0.5, 0.055 * v, 'bandpass', 4200, 8200, 1.4);
+      } else if (key === 'quake') {
+        // phase-2 continuous earthquake: low sub rumble sweep ~1.2–1.8 s
+        const qd = 1.25 + Math.random() * 0.45;
+        blip(d, t, 'sine', 64, 26, qd * 0.85, 0.55 * v, 0.05);
+        blip(d, t, 'sine', 43, 22, qd, 0.34 * v, 0.08);
+        blip(d, t + 0.1, 'triangle', 31, 24, qd * 0.8, 0.26 * v, 0.06);
+        burst(d, t, qd * 0.9, 0.42 * v, 'lowpass', 170, 34, 1.1);
+        burst(d, t + 0.18, qd * 0.75, 0.3 * v, 'lowpass', 85, 28, 1.2);
+      } else if (key === 'distant') {
+        // far-off mushroom-cloud boom: deep, heavily lowpassed, with a long rolling tail
+        blip(d, t, 'sine', 52, 20, 1.35, 0.5 * v, 0.02);
+        blip(d, t + 0.05, 'sawtooth', 38, 18, 1.2, 0.14 * v, 0.05, 110);
+        burst(d, t, 1.5, 0.42 * v, 'lowpass', 190, 34, 0.9);
+        burst(d, t + 0.14, 1.3, 0.28 * v, 'lowpass', 90, 26, 1.0);
+        burst(d, t + 0.55, 1.1, 0.16 * v, 'lowpass', 60, 22, 0.8);
+      } else if (key === 'kick') {
+        // heavy boot connect: whoosh + body thud + crunch
+        burst(d, t, 0.1, 0.42 * v, 'bandpass', 320, 1400, 1.2);
+        blip(d, t + 0.02, 'sine', 130, 30, 0.4, 0.95 * v, 0.002);
+        burst(d, t + 0.02, 0.3, 0.6 * v, 'lowpass', 1500, 120, 0.8);
+        blip(d, t + 0.05, 'sawtooth', 78, 26, 0.35, 0.3 * v, 0.004, 220);
+      } else if (key === 'kickTele') {
+        // kick wind-up warning (~0.55 s): rising growl + boot scrape
+        blip(d, t, 'sawtooth', 62, 148, 0.5, 0.28 * v, 0.03, 520);
+        blip(d, t, 'sine', 46, 96, 0.52, 0.24 * v, 0.04);
+        burst(d, t, 0.5, 0.2 * v, 'bandpass', 240, 900, 1.6);
+        blip(d, t + 0.36, 'square', 110, 180, 0.14, 0.08 * v, 0.004, 900);
       } else return false;
     } catch (e) { return false; }
     return true;
@@ -501,6 +558,7 @@
         try { src.disconnect(); g.disconnect(); } catch (e) { }
         const i = A.sfxBufs.indexOf(src); if (i >= 0) A.sfxBufs.splice(i, 1);
       };
+      try { src._b19Key = key; } catch (e) { }     // lets the voice loop kill stray roar one-shots (BufferSource)
       A.sfxBufs.push(src);
       src.start(0);
       return true;
@@ -533,17 +591,21 @@
     let el;
     try { el = new Audio(); } catch (e) { return false; }
     try { el.setAttribute('playsinline', ''); } catch (e) { }
-    el.preload = 'auto'; el.loop = true; el.volume = 0; el.src = url;
-    A.musicEl = el; A.musicKind = 'el'; A.musicUrl = url;
+    el.preload = 'auto'; el.loop = true; el.volume = 0;
     let fell = false;
     const fallback = () => {
       if (fell) return; fell = true;
+      el._b19Dead = true;
       if (A.musicEl !== el) return;
       try { el.pause(); } catch (e) { }
       A.musicEl = null; A.musicUrl = '';
+      // only the slot that is really playing right now may swap to the synth placeholder
       if (A.musicKey === key) A.musicKind = bossSynthStart(key) ? 'synth' : '';
     };
+    el._b19Key = key; el._b19Url = url; el._b19Err = fallback;
     el.addEventListener('error', fallback);
+    el.src = url;
+    A.musicEl = el; A.musicKind = 'el'; A.musicUrl = url;
     try {
       const p = el.play();
       if (p && p.catch) p.catch(() => { if (el.error) fallback(); });
@@ -551,53 +613,172 @@
     bossElFade(el, Math.max(0, Math.min(1, +bossAudioCfg.musicVol || 0)), 0.45);
     return true;
   }
+  // resume a custom music element that got paused (autoplay policy / tab suspended) WITHOUT restarting it
+  function bossMusicResume(el) {
+    if (!el || el._b19Dead) return false;
+    try {
+      const p = el.play();
+      if (p && p.catch) p.catch(() => { if (el.error && el._b19Err) el._b19Err(); });
+      return true;
+    } catch (e) { return false; }
+  }
 
-  /* ---- ostrich voice-line loop: plays from the moment the fight starts and repeats with a 4 s gap ---- */
-  const BOSS_VOICE_GAP = 4000;                       // ms of silence between two voice lines
-  const BOSS_VOICE_LEN = 2600;                       // approx synth roar length when there is no custom file
+  /* ---- ostrich voice line loop (roar slot): first line at fight start, then repeat forever with a RANDOM
+         8–12 s gap after each line ends. Next cycle is driven by 'ended' AND a duration-based fallback
+         timer (for when 'ended' never fires); a blocked/rejected play() retries after 1.5 s. Only one
+         voice element is ever live: previous line + stray roar one-shots are paused before each line. ---- */
+  const BOSS_VOICE_GAP_MIN = 8000;                   // ms of silence between two voice lines (inclusive range)
+  const BOSS_VOICE_GAP_MAX = 12000;
+  const BOSS_VOICE_RETRY_MS = 1500;                  // retry delay when play() is blocked/rejected
+  const BOSS_VOICE_ASSUMED_MS = 6500;                // assumed line length while metadata is not loaded yet
+  const BOSS_VOICE_SYNTH_MS = 2600;                  // approx synth roar length (no custom file)
+
+  function bossVoiceGap() {
+    return Math.round(BOSS_VOICE_GAP_MIN + Math.random() * (BOSS_VOICE_GAP_MAX - BOSS_VOICE_GAP_MIN));
+  }
+  // pause/kill any other element (or WebAudio source) still playing the roar slot so two voices never overlap
+  function bossVoiceKillStray() {
+    const A = BOSS_AUDIO;
+    for (let i = A.sfxEls.length - 1; i >= 0; i--) {
+      const r = A.sfxEls[i];
+      if (r && r.key === 'roar') {
+        try { r.el.pause(); r.el.removeAttribute('src'); } catch (e) { }
+        A.sfxEls.splice(i, 1);
+      }
+    }
+    for (let i = A.sfxBufs.length - 1; i >= 0; i--) {
+      const s = A.sfxBufs[i];
+      if (s && s._b19Key === 'roar') {
+        try { s.onended = null; s.stop(); } catch (e) { }
+        A.sfxBufs.splice(i, 1);
+      }
+    }
+  }
   function bossVoiceLoopStop() {
     const V = BOSS_AUDIO.voice;
     V.on = false; V.token++;
     if (V.timer) { clearTimeout(V.timer); V.timer = 0; }
+    if (V.fbTimer) { clearTimeout(V.fbTimer); V.fbTimer = 0; }
+    V.nextAt = 0; V.nextInMs = 0; V.gapMs = 0;
     const el = V.el; V.el = null; V.url = '';
     if (el) { try { el.pause(); el.removeAttribute('src'); } catch (e) { } }
+    try { bossVoiceKillStray(); } catch (e) { }
     return true;
   }
-  function bossVoiceLoopNext() {
+  function bossVoiceArm(token, ms) {
+    const V = BOSS_AUDIO.voice;
+    if (!V.on || V.token !== token) return;
+    if (V.timer) clearTimeout(V.timer);
+    ms = Math.max(0, Math.round(+ms || 0));
+    V.nextAt = bossNowMs() + ms; V.nextInMs = ms;
+    V.timer = setTimeout(() => {
+      V.timer = 0; V.nextAt = 0; V.nextInMs = 0;
+      if (!V.on || V.token !== token) return;
+      bossVoiceLoopPlay(token);
+    }, ms);
+  }
+  function bossVoiceLoopPlay(token) {
     const V = BOSS_AUDIO.voice, C = bossAudioCfg;
-    if (!V.on) return;
-    const token = V.token;
-    const arm = (ms) => { if (V.on && V.token === token && !V.timer) V.timer = setTimeout(() => { V.timer = 0; if (V.on && V.token === token) bossVoiceLoopNext(); }, ms); };
+    if (!V.on || V.token !== token) return;
+    if (V.timer) { clearTimeout(V.timer); V.timer = 0; }
+    if (V.fbTimer) { clearTimeout(V.fbTimer); V.fbTimer = 0; }
+    V.nextAt = 0; V.nextInMs = 0;
+    // never overlap: drop the previous line + any stray roar one-shot before starting a new one
+    if (V.el) { const prev = V.el; V.el = null; try { prev.pause(); } catch (e) { } }
+    try { bossVoiceKillStray(); } catch (e) { }
+    V.plays = (V.plays || 0) + 1;
     const url = (typeof C.roar === 'string') ? C.roar.trim() : '';
-    if (url) {
-      let el = null;
-      try { el = new Audio(); } catch (e) { el = null; }
-      if (el) {
-        try { el.setAttribute('playsinline', ''); } catch (e) { }
-        el.preload = 'auto'; el.src = url;
-        el.volume = Math.max(0, Math.min(1, (+C.sfxVol || 0.9)));
-        V.el = el; V.url = url;
-        let done = false;
-        const finish = (fb) => {
-          if (done) return; done = true;
-          if (V.el === el) V.el = null;
-          if (V.on && V.token === token) arm(fb ? BOSS_VOICE_LEN + BOSS_VOICE_GAP : BOSS_VOICE_GAP);
-        };
-        el.addEventListener('ended', () => finish(false));
-        el.addEventListener('error', () => { if (V.on && V.token === token) { try { bossSynthSfx('roar', 1); } catch (e) { } } finish(true); });
-        try { const p = el.play(); if (p && p.catch) p.catch(() => { if (el.error) finish(true); }); } catch (e) { finish(true); }
+    const tokenAlive = () => V.on && V.token === token;
+    if (!url) {
+      // no custom file: built-in synth roar on the same cadence
+      const g = bossVoiceGap(); V.gapMs = g;
+      if (tokenAlive()) { try { bossSynthSfx('roar', 1); } catch (e) { } }
+      bossVoiceArm(token, BOSS_VOICE_SYNTH_MS + g);
+      return;
+    }
+    let el = null;
+    try { el = new Audio(); } catch (e) { el = null; }
+    if (!el) {
+      const g = bossVoiceGap(); V.gapMs = g;
+      if (tokenAlive()) { try { bossSynthSfx('roar', 1); } catch (e) { } }
+      bossVoiceArm(token, BOSS_VOICE_SYNTH_MS + g);
+      return;
+    }
+    try { el.setAttribute('playsinline', ''); } catch (e) { }
+    el.preload = 'auto';
+    try { el.volume = Math.max(0, Math.min(1, (+C.sfxVol || 0.9))); } catch (e) { }
+    V.el = el; V.url = url;
+
+    let finished = false;
+    let fbWaits = 0;
+    let fbLate = false;
+    const lineGap = bossVoiceGap();                 // random 8–12 s gap to use after this line
+    V.gapMs = lineGap;
+    const clearFb = () => { if (V.fbTimer) { clearTimeout(V.fbTimer); V.fbTimer = 0; } };
+    const finish = (delayMs) => {
+      if (finished) return;
+      finished = true;
+      clearFb();
+      if (V.el === el) V.el = null;
+      try { el.pause(); } catch (e) { }
+      if (!tokenAlive()) return;
+      bossVoiceArm(token, delayMs);
+    };
+    const estDurMs = () => {
+      const d = +el.duration;
+      return (isFinite(d) && d > 0.05) ? Math.round(d * 1000) : BOSS_VOICE_ASSUMED_MS;
+    };
+    const fbCheck = () => {
+      V.fbTimer = 0;
+      if (finished || !tokenAlive() || V.el !== el) return;
+      // if the element is genuinely still playing (metadata was missing when we armed, so the 6.5 s guess was short),
+      // wait for the real end instead of cutting the line off or overlapping the next one
+      const d = +el.duration, ct = +el.currentTime;
+      if (!el.paused && !el.ended && isFinite(d) && d > 0.05 && ct < d - 0.1 && fbWaits < 2) {
+        fbWaits++; fbLate = true;
+        V.fbTimer = setTimeout(fbCheck, Math.max(800, Math.round((d - ct) * 1000)) + 400);
         return;
       }
-    }
-    // no custom file (or Audio() unavailable): built-in synth roar on the same cadence
-    if (V.on && V.token === token) { try { bossSynthSfx('roar', 1); } catch (e) { } }
-    arm(BOSS_VOICE_LEN + BOSS_VOICE_GAP);
+      if (fbLate) { finish(lineGap); return; }                    // waited for the real end: now wait the normal gap
+      // no usable duration / element already stopped, yet 'ended' never fired: the fallback timer already spans
+      // duration (or the 6.5 s assumption) + gap → pause the old line (never overlap) and start the next one now
+      finish(0);
+    };
+    const armFb = () => {
+      if (finished || !tokenAlive()) return;
+      clearFb();
+      fbWaits = 0; fbLate = false;
+      V.fbTimer = setTimeout(fbCheck, estDurMs() + 400 + lineGap);
+    };
+    el.addEventListener('ended', () => finish(lineGap));
+    el.addEventListener('loadedmetadata', () => armFb());       // replace the 6.5 s guess with the real duration
+    el.addEventListener('error', () => {
+      if (finished || !tokenAlive()) return;
+      try { bossSynthSfx('roar', 1); } catch (e) { }            // custom file broken: fall back to the synth roar once
+      finish(BOSS_VOICE_SYNTH_MS + bossVoiceGap());
+    });
+    el.src = url;
+    try {
+      const p = el.play();
+      if (p && p.catch) p.catch(() => {
+        if (finished) return;
+        if (el.error) {
+          if (tokenAlive()) { try { bossSynthSfx('roar', 1); } catch (e) { } }
+          finish(BOSS_VOICE_SYNTH_MS + bossVoiceGap());
+        } else {
+          finish(BOSS_VOICE_RETRY_MS);              // play() blocked (autoplay policy etc): retry shortly, no spin
+        }
+      });
+    } catch (e) { finish(BOSS_VOICE_RETRY_MS); }
+    armFb();
   }
   function bossVoiceLoopStart() {
     const V = BOSS_AUDIO.voice;
     if (V.on) return true;
-    V.on = true; V.token++;
-    bossVoiceLoopNext();
+    V.on = true; V.token++; V.plays = 0; V.nextAt = 0; V.nextInMs = 0; V.gapMs = 0;
+    // the stage's own one-shot roar (part_18 start() calls bossSfx('roar') just before us) is dropped by the first line
+    if (V.el) { const old = V.el; V.el = null; try { old.pause(); } catch (e) { } }
+    bossVoiceLoopPlay(V.token);
     return true;
   }
 
@@ -620,17 +801,35 @@
       if (typeof key === 'string' && BOSS_SFX_KEYS[key] === 1) return bossPlaySfx(key);
       return false;
     }
-    const live = (A.musicKind === 'el' && A.musicEl && !A.musicEl.paused) || (A.musicKind === 'synth' && A.synth.on);
-    if (!force && A.musicKey === key && live) return true;
-    const url = (typeof C[key] === 'string') ? C[key].trim() : '';
-    // phase 2 with no dedicated track: keep the fight music that is already looping instead of switching to the synth
-    if (key === 'phase2' && !url) {
-      const uM = (typeof C.music === 'string') ? C.music.trim() : '';
-      if (uM && A.musicKey === 'music' && ((A.musicKind === 'el' && A.musicEl) || (A.musicKind === 'synth' && A.synth.on))) return true;
+    const ownUrl = (typeof C[key] === 'string') ? C[key].trim() : '';
+    const baseUrl = (typeof C.music === 'string') ? C.music.trim() : '';
+    // Phase 2 with no dedicated track: the base boss loop IS the phase-2 track. Never fall through to the
+    // synth placeholder while a custom loop url is configured, whatever state the music slot is in.
+    const borrow = (key === 'phase2' && !ownUrl && !!baseUrl);
+    const url = ownUrl || (borrow ? baseUrl : '');
+    const slotKey = borrow ? 'music' : key;          // keep musicKey 'music' so the base loop keeps ownership
+    if (!url) {
+      // no custom asset for this phase: built-in synth (phase 2 has its own faster arrangement)
+      if (!force && A.musicKind === 'synth' && A.synth.on && A.synth.key === key) { A.musicKey = key; return true; }
+      bossStopMusic(0.45);
+      A.musicKey = key;
+      A.musicKind = bossSynthStart(key) ? 'synth' : '';
+      return A.musicKind === 'synth';
     }
-    bossStopMusic(0.45);                      // fade out whatever was playing (music -> phase2 cross-fade)
-    A.musicKey = key;
-    if (url && bossMusicTryEl(key, url)) return true;
+    // this exact custom loop is already loaded: keep the same element playing uninterrupted (no stop, no restart,
+    // no cross-fade); resume it in place if it was paused/suspended, and shut the placeholder up if it crept in
+    if (!force && A.musicKind === 'el' && A.musicEl && !A.musicEl._b19Dead && A.musicUrl === url) {
+      A.musicKey = slotKey;
+      if (A.synth.on) bossSynthStop();
+      if (A.musicEl.paused) bossMusicResume(A.musicEl);
+      return true;
+    }
+    bossStopMusic(0.45);                      // switching tracks: fade out whatever was playing (music -> phase2 cross-fade)
+    A.musicKey = slotKey;
+    if (bossMusicTryEl(slotKey, url)) {
+      if (A.synth.on) bossSynthStop();
+      return true;
+    }
     A.musicKind = bossSynthStart(key) ? 'synth' : '';
     return A.musicKind === 'synth';
   }
@@ -681,6 +880,7 @@
     if (typeof cfg.sfxVol === 'number' && isFinite(cfg.sfxVol)) C.sfxVol = Math.max(0, Math.min(2, cfg.sfxVol));
     // live volume updates
     if (A.musicEl && !A.musicEl._b19FT) { try { A.musicEl.volume = Math.max(0, Math.min(1, C.musicVol)); } catch (e) { } }
+    if (A.voice.el) { try { A.voice.el.volume = Math.max(0, Math.min(1, (+C.sfxVol || 0.9))); } catch (e) { } }
     if (A.synth.on && A.synth.gain && AUDIO.ctx) { try { A.synth.gain.gain.setTargetAtTime(Math.max(0.0002, 0.85 * C.musicVol), AUDIO.ctx.currentTime, 0.06); } catch (e) { } }
     // a changed url for the slot that is playing right now: reload it in place
     if (musicChanged && (A.musicKey === 'music' || A.musicKey === 'phase2')) {
@@ -696,7 +896,11 @@
       musicKey: A.musicKey || '', musicKind: A.musicKind || '', musicUrl: A.musicUrl || '',
       el: !!A.musicEl, synth: !!A.synth.on, synthKey: A.synth.key || '',
       sfxEls: A.sfxEls.length, sfxBufs: A.sfxBufs.length, buffers: bufs,
-      voice: { on: A.voice.on, el: !!A.voice.el, waiting: !!A.voice.timer, url: A.voice.url || '' },
+      voice: {
+        on: A.voice.on, el: !!A.voice.el, waiting: !!A.voice.timer, url: A.voice.url || '',
+        nextInMs: (A.voice.on && A.voice.timer) ? Math.max(0, Math.round((A.voice.nextAt || 0) - bossNowMs())) : 0,
+        gapMs: A.voice.gapMs || 0, plays: A.voice.plays || 0
+      },
       urls: urls, musicVol: C.musicVol, sfxVol: C.sfxVol, ctx: !!(AUDIO.ctx && AUDIO.ready)
     };
   }
@@ -749,7 +953,7 @@
     if (A && typeof A.stopMusic === 'function') { try { A.stopMusic(0.25); } catch (e) { } }
     if (win) {
       if (!quiet) bossAudioCall('playSfx', 'victory');
-      try { showToast('JAZZY IS DISAPPOINTED — THE PROPHET HAS FALLEN', 'rare'); } catch (e) { }
+      try { showToast('THE PROPHET HAS FALLEN — THE ROOM IS SAVED', 'rare'); } catch (e) { }
       b19FadePulse();
     }
     bossStageCall('stop');
@@ -780,6 +984,7 @@
      6. CUTSCENE (local to every client: shake, flash, fireballs, smoke, debris, TV static, boom)
      ================================================================================================ */
   function b19CutCancel() {
+    try { bossVoiceLoopStop(); } catch (e) { }
     b19FxReset();
     B19.shake = 0;
     b19OverlayReset();
@@ -848,7 +1053,7 @@
     const started = bossStageCall('start');
     B19.autoEndT = started ? 0 : 3.0;      // no boss stage in this build: return to the room after a beat
     bossAudioCall('playMusic', 'music');
-    bossVoiceLoopStart();                    // ostrich voice line repeats with 4 s gaps for the whole fight
+    bossVoiceLoopStart();                    // voice line repeats for the whole fight with a random 8–12 s gap
     b19FadeTo(0, 0.8);
   }
 
@@ -970,6 +1175,33 @@
       if (B19.autoEndT > 0) { B19.autoEndT -= dt; if (B19.autoEndT <= 0) bossHandleEnd({ win: false, auto: true }); }
     }
   });
+
+  /* ================================================================================================
+     9b. PREWARM (staged loader): build the explosion FX pool now and render one warm frame with the
+     FX point lights switched on (intensity 0). The blast activates 3 PointLights; before this, that
+     changed NUM_POINT_LIGHTS and three.js recompiled every lit material in the room on the explosion
+     frame (the hitch right at the cutscene blast). The pool + that shader variant now compile in the
+     loader; hide() resets everything to the dormant state.
+     ================================================================================================ */
+  try {
+    (window.__prewarm = window.__prewarm || []).push({
+      run: function () { try { b19FxBuild(); } catch (e) { } },
+      show: function () {
+        if (!FX.built || B19.phase !== 'idle') return;
+        for (let i = 0; i < FX.lights.length; i++) { FX.lights[i].intensity = 0; FX.lights[i].visible = true; }
+        // put one fire/smoke sprite + the ember points straight ahead of the camera so the FX canvas textures and the
+        // point-buffer upload during the warm frame too (opacity 0 → invisible, but still drawn/uploaded)
+        try {
+          const d = camera.getWorldDirection(new THREE.Vector3());
+          const ax = camera.position.x + d.x * 1.4, ay = camera.position.y + d.y * 1.4, az = camera.position.z + d.z * 1.4;
+          for (let i = 0; i < FX.fire.length; i++) { const f = FX.fire[i]; f.mat.opacity = 0; f.spr.position.set(ax, ay, az); f.spr.scale.set(0.4, 0.4, 1); f.spr.visible = true; }
+          for (let i = 0; i < FX.smoke.length; i++) { const s = FX.smoke[i]; s.mat.opacity = 0; s.spr.position.set(ax, ay, az); s.spr.scale.set(0.4, 0.4, 1); s.spr.visible = true; }
+          if (FX.pts) { FX.emberMat.opacity = 0; FX.pts.visible = true; }
+        } catch (e) { }
+      },
+      hide: function () { try { b19FxReset(); } catch (e) { } }
+    });
+  } catch (e) { }
 
   /* ================================================================================================
      10. PUBLIC TEST API

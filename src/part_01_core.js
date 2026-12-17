@@ -7,7 +7,7 @@ ui.innerHTML = `
 <div id="prompt"></div>
 <canvas id="minimap" width="340" height="340"></canvas>
 <div id="fps"></div>
-<div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>LMB</b> light attack</span><span><b>RMB</b> heavy attack</span><span><b>Q</b> block</span><span><b>V</b> kick</span><span><b>X</b> dodge</span><span><b>Space</b> jump</span><span><b>Shift</b> sprint</span><span><b>T</b> third person</span><span><b>N</b> talk</span><span><b>B</b> emotes</span><span><b>K</b> cam lock</span><span><b>Enter</b> chat</span><span><b>E</b> use</span><span><b>C</b> crouch</span><span><b>F</b> red LED</span><span><b>L</b> lamp</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
+<div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>LMB</b> light attack</span><span><b>RMB</b> heavy attack</span><span><b>Q</b> block</span><span><b>V</b> kick</span><span><b>X</b> dodge</span><span><b>Space</b> jump</span><span><b>Shift</b> sprint</span><span><b>T</b> third person</span><span><b>N</b> talk</span><span><b>B</b> emotes</span><span><b>K</b> cam lock</span><span><b>Enter</b> chat</span><span><b>E</b> use</span><span><b>C</b> crouch</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
 <div id="overlay">
   <div class="kicker">1V1 ARENA</div>
   <h1>THE ROOM<small>1v1 Death Battle...</small></h1>
@@ -60,7 +60,10 @@ const rr = (a, b) => a + (b - a) * rng();
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const TONE_EXPOSURE = 1.04;                             // single source of truth for exposure (the post grade pass reads this too)
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+let ENV_INTENSITY_SCALE = 1;                            // 1 across the closure; part_04 lowers it when the IBL cube is captured without ACES tone mapping
+const ENV_METAL = 1.35, ENV_DIELECTRIC = 0.62;          // IBL reflection strengths (mat() + part_04 buildIBL share these)
+// antialias: true covers the no-post (low quality) path with the canvas' own MSAA; the post path uses multisampled render targets (part_04)
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', stencil: false });
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, IS_MOBILE ? 1.25 : 1.75));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
@@ -101,6 +104,15 @@ function imgTex(name) {
   const t = new THREE.TextureLoader().load(window.TEX[name]);
   t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t;
 }
+// bundled image texture with explicit tiling (imgTex leaves wrap/repeat at defaults): rx,ry tiles; o.linear for data maps
+function imgTexR(name, rx, ry, o = {}) {
+  const t = imgTex(name);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, ry === undefined ? rx : ry);
+  if (o.linear) t.encoding = THREE.LinearEncoding;
+  t.needsUpdate = true;
+  return t;
+}
 function mat(o) {
   const q = Object.assign({}, o);                        // never mutate the caller's options (callers reuse the object)
   if (q.roughness === undefined && q.roughnessMap === undefined) q.roughness = 0.8;
@@ -113,7 +125,7 @@ function mat(o) {
     if (q.bumpMap === undefined && q.bumpScale === undefined && q.roughness >= 0.8 && metal < 0.5) { q.bumpMap = microBumpTex; q.bumpScale = 0.0016; }
   }
   // matching IBL defaults for materials created after the cube capture (part_04 applies the same numbers to the room)
-  if (q.envMapIntensity === undefined) q.envMapIntensity = (q.metalness || 0) > 0.5 ? 1.25 : 0.55;
+  if (q.envMapIntensity === undefined) q.envMapIntensity = ((q.metalness || 0) > 0.5 ? ENV_METAL : ENV_DIELECTRIC) * ENV_INTENSITY_SCALE;
   return new THREE.MeshStandardMaterial(q);
 }
 function mesh(geo, m, x, y, z, o = {}) {
@@ -153,46 +165,11 @@ function blob(w, d, x, z, op = 0.45, y = 0.004) {
 }
 
 /* ---------- shared textures ---------- */
-const floorTex = canvasTex(1024, 1024, (g, w, h) => {
-  g.fillStyle = '#7e7870'; g.fillRect(0, 0, w, h);
-  const n = 6, pw = w / n;
-  for (let i = 0; i < n; i++) {
-    const x0 = i * pw; const tone = rr(-11, 11);
-    g.fillStyle = `rgb(${128 + tone},${122 + tone},${114 + tone})`; g.fillRect(x0, 0, pw, h);
-    for (let k = 0; k < 56; k++) { // wood grain streaks
-      const gx = x0 + rr(4, pw - 4); g.strokeStyle = `rgba(${rr(55, 88)},${rr(50, 80)},${rr(44, 70)},${rr(0.07, 0.20)})`;
-      g.lineWidth = rr(0.7, 2.1); g.beginPath(); g.moveTo(gx, 0);
-      for (let y = 0; y <= h; y += 64) g.lineTo(gx + rr(-4.5, 4.5), y); g.stroke();
-    }
-    for (let k = 0; k < 2; k++) { // subtle knots
-      g.fillStyle = 'rgba(54,46,38,.18)'; g.beginPath();
-      g.ellipse(x0 + rr(18, pw - 18), rr(40, h - 40), rr(3, 6), rr(10, 22), rr(-0.2, 0.2), 0, 7); g.fill();
-    }
-    g.fillStyle = 'rgba(26,22,19,.62)'; g.fillRect(x0 - 1.5, 0, 3, h);
-    const joint = ((i * 341 + 120) % (h - 140)) + 70;
-    g.fillStyle = 'rgba(26,22,19,.56)'; g.fillRect(x0, joint, pw, 2.5);
-    g.fillStyle = 'rgba(255,248,238,.05)'; g.fillRect(x0 + 3, 0, 2, h);
-  }
-}, { repeat: [2.2, 2.2] });
-
-const floorRoughTex = (() => {
-  const t = canvasTex(512, 512, (g, w, h) => {
-    g.fillStyle = 'rgb(162,162,162)'; g.fillRect(0, 0, w, h);
-    const n = 6, pw = w / n;
-    for (let i = 0; i < n; i++) {
-      const x0 = i * pw, v = Math.floor(rr(142, 178));
-      g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x0, 0, pw, h);
-      for (let k = 0; k < 28; k++) {
-        const gx = x0 + rr(3, pw - 3), sv = Math.floor(rr(125, 200));
-        g.strokeStyle = `rgba(${sv},${sv},${sv},.35)`; g.lineWidth = rr(0.8, 2);
-        g.beginPath(); g.moveTo(gx, 0); g.lineTo(gx + rr(-3, 3), h); g.stroke();
-      }
-      g.fillStyle = 'rgb(240,240,240)'; g.fillRect(x0 - 1, 0, 2, h);
-    }
-  }, { repeat: [2.2, 2.2] });
-  t.encoding = THREE.LinearEncoding; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
-  return t;
-})();
+// warm oak plank floor — pre-rendered 1024px tile (1.64 m): 8 full-length boards (20 cm wide) with
+// staggered end joints, cathedral grain, knots, bevel gaps and low-frequency sheen variation.
+// Bump + ORM are rendered from the same per-plank parameters so seams / grain line up 1:1.
+const floorTex = imgTexR('fl_oak_floor', 2.2, 2.2);
+const floorRoughTex = imgTexR('fl_oak_bump', 2.2, 2.2, { linear: true });   // plank bump map (linear)
 
 const woodTex = canvasTex(512, 512, (g, w, h) => {
   g.fillStyle = '#8b6543'; g.fillRect(0, 0, w, h);
@@ -265,7 +242,8 @@ const ledTex = canvasTex(128, 8, (g, w, h) => {
 ledTex.wrapS = THREE.RepeatWrapping;
 
 const shadowBlobTex = canvasTex(128, 128, (g, w, h) => {
-  const gr = g.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  const gr = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(0,0,0,.68)'); gr.addColorStop(0.55, 'rgba(0,0,0,.34)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
 });
 
@@ -280,16 +258,40 @@ const fabricBump = (() => {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
 })();
 
-// woven fabric texture (colour-neutral, used as map + bump on sofas, armchairs, rugs, curtains)
+// woven twill fabric texture (colour-neutral, used as map + bump on sofas, armchairs, rugs, curtains)
 const weaveTex = (() => {
-  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
-  g.fillStyle = '#d6d6d6'; g.fillRect(0, 0, 128, 128);
-  for (let y = 0; y < 128; y += 4) for (let x = 0; x < 128; x += 4) {
-    const on = ((x + y) / 4) % 2 === 0;
-    g.fillStyle = on ? `rgba(255,255,255,${0.12 + 0.08 * rng()})` : `rgba(0,0,0,${0.10 + 0.10 * rng()})`;
-    g.fillRect(x, y, 3, 3);
+  const S = 256, T = 4;
+  const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  g.fillStyle = '#b8b8b8'; g.fillRect(0, 0, S, S);
+  // 2/2 twill: each 4px cell is a warp (vertical) or weft (horizontal) yarn crossing, with soft round shading
+  for (let y = 0; y < S; y += T) for (let x = 0; x < S; x += T) {
+    const warpTop = (((x + y) / T) & 3) < 2;
+    const tone = 196 + Math.floor(rr(-20, 22));
+    let gr;
+    if (warpTop) {
+      gr = g.createLinearGradient(x, 0, x + T, 0);
+      gr.addColorStop(0, `rgb(${tone - 34},${tone - 34},${tone - 34})`);
+      gr.addColorStop(0.42, `rgb(${tone + 20},${tone + 20},${tone + 20})`);
+      gr.addColorStop(1, `rgb(${tone - 28},${tone - 28},${tone - 28})`);
+    } else {
+      gr = g.createLinearGradient(0, y, 0, y + T);
+      gr.addColorStop(0, `rgb(${tone - 30},${tone - 30},${tone - 30})`);
+      gr.addColorStop(0.42, `rgb(${tone + 16},${tone + 16},${tone + 16})`);
+      gr.addColorStop(1, `rgb(${tone - 26},${tone - 26},${tone - 26})`);
+    }
+    g.fillStyle = gr; g.fillRect(x, y, T, T);
   }
-  for (let k = 0; k < 400; k++) { g.fillStyle = `rgba(${rng() > 0.5 ? 255 : 0},${rng() > 0.5 ? 255 : 0},${rng() > 0.5 ? 255 : 0},.05)`; g.fillRect(rr(0, 128), rr(0, 128), 2, 2); }
+  // slub / heather flecks (yarn thickness + dye variation) so the weave is not mechanical
+  for (let k = 0; k < 90; k++) {
+    const vx = Math.floor(rr(0, S / T)) * T, len = rr(3, 14) * T, yy = rr(0, S);
+    g.fillStyle = rng() > 0.5 ? `rgba(255,255,255,${rr(0.04, 0.11)})` : `rgba(0,0,0,${rr(0.04, 0.11)})`;
+    if (rng() > 0.5) g.fillRect(vx, yy, T, len); else g.fillRect(yy, vx, len, T);
+  }
+  for (let k = 0; k < 26; k++) { // faint full-length warp / weft streaks
+    const vx = Math.floor(rr(0, S / T)) * T, a = rr(0.03, 0.08);
+    g.fillStyle = rng() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a})`;
+    if (rng() > 0.5) g.fillRect(vx, 0, T, S); else g.fillRect(0, vx, S, T);
+  }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5, 5); t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.encoding = THREE.sRGBEncoding; return t;
 })();
 const weaveBump = linearTex(weaveTex);
@@ -314,22 +316,7 @@ function makeORM(size, draw, repeat) {
   t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
   return t;
 }
-const floorORM = makeORM(512, (g, w, h) => {
-  g.fillStyle = 'rgb(240,150,0)'; g.fillRect(0, 0, w, h);
-  const n = 6, pw = w / n;
-  for (let i = 0; i < n; i++) {
-    const x0 = i * pw, ao = Math.floor(rr(224, 248)), ro = Math.floor(rr(130, 180));
-    g.fillStyle = `rgb(${ao},${ro},0)`; g.fillRect(x0, 0, pw, h);
-    g.globalCompositeOperation = 'lighter';
-    for (let k = 0; k < 40; k++) {
-      const gx = x0 + rr(3, pw - 3); g.strokeStyle = `rgb(0,${Math.floor(rr(8, 36))},0)`; g.lineWidth = rr(0.8, 2.4);
-      g.beginPath(); g.moveTo(gx, 0); g.lineTo(gx + rr(-4, 4), h); g.stroke();
-    }
-    g.globalCompositeOperation = 'source-over';
-    g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(x0 - 1.5, 0, 3, h);
-    const joint = ((i * 341 + 120) % (h - 140)) + 70; g.fillRect(x0, joint, pw, 2.5);
-  }
-}, [2.2, 2.2]);
+const floorORM = imgTexR('fl_oak_orm', 2.2, 2.2, { linear: true });   // R=AO, G=roughness (satin boards + matte gaps), B=0
 const woodORM = makeORM(512, (g, w, h) => {
   g.fillStyle = 'rgb(242,150,0)'; g.fillRect(0, 0, w, h);
   g.globalCompositeOperation = 'lighter';
@@ -342,31 +329,27 @@ const woodORM = makeORM(512, (g, w, h) => {
   for (let k = 0; k < 4; k++) { const gr = g.createRadialGradient(rr(60, w - 60), rr(60, h - 60), 4, rr(60, w - 60), rr(60, h - 60), rr(40, 90)); gr.addColorStop(0, 'rgba(0,0,0,.16)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }
 }, [1, 1]);
 const weaveORM = makeORM(256, (g, w, h) => {
-  g.fillStyle = 'rgb(228,225,0)'; g.fillRect(0, 0, w, h);
-  for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) {
-    const on = ((x + y) / 4) % 2 === 0;
-    g.fillStyle = on ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.07)'; g.fillRect(x, y, 3, 3);
+  // per-thread AO + roughness (warp/weft slightly differ) so rugs & sofas get a real woven relief
+  const T = 4;
+  for (let y = 0; y < h; y += T) for (let x = 0; x < w; x += T) {
+    const warpTop = (((x + y) / T) & 3) < 2;
+    const ao = Math.floor(warpTop ? rr(214, 236) : rr(222, 242));
+    const ro = Math.floor(warpTop ? rr(224, 244) : rr(216, 238));
+    g.fillStyle = `rgb(${ao},${ro},0)`; g.fillRect(x, y, T, T);
   }
-  // soft sheen / wear patches (roughness variation)
+  // soft sheen / wear patches (roughness variation) — wrapped blobs keep the tile seamless
   g.globalCompositeOperation = 'lighter';
-  for (let k = 0; k < 9; k++) {
-    const cx = rr(0, w), cy = rr(0, h), r = rr(30, 80);
-    const gr = g.createRadialGradient(cx, cy, 0, cx, cy, r); gr.addColorStop(0, 'rgba(0,34,0,.55)'); gr.addColorStop(1, 'rgba(0,34,0,0)');
-    g.fillStyle = gr; g.fillRect(cx - r, cy - r, r * 2, r * 2);
+  for (let k = 0; k < 14; k++) {
+    const cx = rr(0, w), cy = rr(0, h), r = rr(26, 78);
+    for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) {
+      const gr = g.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, r);
+      gr.addColorStop(0, `rgba(0,${Math.floor(rr(16, 36))},0,.55)`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(cx + ox - r, cy + oy - r, r * 2, r * 2);
+    }
   }
   g.globalCompositeOperation = 'source-over';
 }, [5, 5]);
-const plasterORM = makeORM(256, (g, w, h) => {
-  g.fillStyle = 'rgb(240,225,0)'; g.fillRect(0, 0, w, h);
-  g.globalCompositeOperation = 'lighter';
-  for (let k = 0; k < 70; k++) {
-    const cx = rr(0, w), cy = rr(0, h), r = rr(14, 52);
-    const gr = g.createRadialGradient(cx, cy, 0, cx, cy, r); gr.addColorStop(0, `rgba(0,${Math.floor(rr(8, 26))},0,.5)`); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr; g.fillRect(cx - r, cy - r, r * 2, r * 2);
-  }
-  g.globalCompositeOperation = 'source-over';
-  for (let k = 0; k < 12; k++) { g.fillStyle = 'rgba(0,0,0,.05)'; g.beginPath(); g.ellipse(rr(0, w), rr(0, h), rr(10, 40), rr(6, 22), rr(0, 3), 0, 7); g.fill(); }
-}, [3, 2]);
+const plasterORM = imgTexR('fl_plaster_orm', 3, 2, { linear: true });   // R=AO, G=roughness (matte paint + soft sheen patches)
 
 /* ---------- shared micro-detail maps for mat(): tiling roughness variation + fine bump (cached, never per-object) ---------- */
 const mrng = (seed => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296)(0x51f3);
@@ -408,17 +391,15 @@ const leafMats = [0x6ea844, 0x4d8434, 0x2f5f24, 0x86b957].map(c => mat({ map: le
 
 /* ---------- materials ---------- */
 // subtle plaster roller texture so walls catch the light instead of reading flat
-const plasterBump = (() => {
-  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
-  const img = g.createImageData(256, 256); const d = img.data;
-  for (let i = 0; i < 256 * 256; i++) { const v = 128 + Math.floor(rr(-34, 34)); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
-  g.putImageData(img, 0, 0);
-  g.globalAlpha = 0.16; g.fillStyle = '#fff'; for (let k = 0; k < 120; k++) { g.beginPath(); g.arc(rr(0, 256), rr(0, 256), rr(2, 9), 0, 7); g.fill(); }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 2); t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
-})();
-const wallMat = mat({ color: 0x4a4753, roughness: 1, metalness: 0, bumpMap: plasterBump, bumpScale: 0.008, roughnessMap: plasterORM, aoMap: plasterORM, aoMapIntensity: 0.35 });
-const ceilMat = mat({ color: 0x2c2933, roughness: 1, bumpMap: plasterBump, bumpScale: 0.006, roughnessMap: plasterORM });
-const floorMat = new THREE.MeshPhysicalMaterial({ map: floorTex, roughnessMap: floorORM, metalnessMap: floorORM, aoMap: floorORM, aoMapIntensity: 0.65, bumpMap: floorRoughTex, bumpScale: 0.004, color: 0xafa79c, roughness: 1.0, metalness: 0.02, clearcoat: 0.4, clearcoatRoughness: 0.24 });
+// (pre-rendered: trowel undulation + orange-peel roller stipple + roller lap streaks)
+const plasterBump = imgTexR('fl_plaster_bump', 3, 2, { linear: true });
+const wallTex = imgTexR('fl_plaster_col', 3, 2);          // paint tone variation, roller stipple, hairline cracks
+const ceilTex = imgTexR('fl_ceil_col', 2.2, 2.2);         // ceiling paint + faint water / age marks
+// NOTE: wallTex/ceilTex average ~0.84 linear, so the base colour is lifted ~15% vs pre-texture (0x4a4753 -> 0x5c5865)
+// to keep the walls the same warm neutral plaster instead of flat dark mauve; bump kept subtle (no sandpaper grain).
+const wallMat = mat({ color: 0x5c5865, map: wallTex, roughness: 1, metalness: 0, bumpMap: plasterBump, bumpScale: 0.0035, roughnessMap: plasterORM, aoMap: plasterORM, aoMapIntensity: 0.3 });
+const ceilMat = mat({ color: 0x3a3643, map: ceilTex, roughness: 1, bumpMap: plasterBump, bumpScale: 0.0028, roughnessMap: plasterORM });
+const floorMat = new THREE.MeshPhysicalMaterial({ map: floorTex, roughnessMap: floorORM, metalnessMap: floorORM, aoMap: floorORM, aoMapIntensity: 0.80, bumpMap: floorRoughTex, bumpScale: 0.006, color: 0xffffff, roughness: 1.0, metalness: 0.02, clearcoat: 0.34, clearcoatRoughness: 0.26 });
 const whitePlastic = mat({ color: 0xe8e6e0, roughness: 0.50 });
 const whiteMatte = mat({ color: 0xdcdad4, roughness: 0.85 });
 const blackMat = mat({ color: 0x121214, roughness: 0.55 });
@@ -426,7 +407,7 @@ const blackSoft = mat({ color: 0x19181c, roughness: 0.92 });
 const steel = mat({ color: 0x9a9da4, roughness: 0.28, metalness: 0.88 });
 const darkSteel = mat({ color: 0x2c2d31, roughness: 0.42, metalness: 0.68 });
 const chrome = mat({ color: 0xd8dce4, roughness: 0.14, metalness: 0.96 });
-const glassM = new THREE.MeshPhysicalMaterial({ color: 0xaac0d6, roughness: 0.08, metalness: 0.1, clearcoat: 1.0, clearcoatRoughness: 0.05, transparent: true, opacity: 0.18 });
+const glassM = new THREE.MeshPhysicalMaterial({ color: 0xd2dde0, roughness: 0.08, metalness: 0.1, clearcoat: 1.0, clearcoatRoughness: 0.05, transparent: true, opacity: 0.12 });
 const redGlow = new THREE.MeshBasicMaterial({ color: 0xff3014 });
 // HDR boost on the LED strip so only it crosses the bloom threshold (> 1.0)
 const LED_HDR = new THREE.Color(3.4, 3.4, 3.4);
@@ -460,8 +441,8 @@ for (const [a, b] of [[-R.hw, -1.23], [-0.24, 0.785], [1.705, R.hw]]) rbox(b - a
 /* ---------- baked-style contact occlusion: soft dark gradients where walls meet the floor and at corners (1 draw call, no lights) ---------- */
 const aoGradTex = canvasTex(128, 64, (g, w, h) => {
   g.clearRect(0, 0, w, h);
-  for (let y = 0; y < h; y++) { const a = Math.pow(y / (h - 1), 1.6) * 0.58; g.fillStyle = `rgba(0,0,0,${a.toFixed(3)})`; g.fillRect(0, y, 60, 1); }      // left half: wall-base gradient (dark at floor)
-  for (let x = 0; x < 64; x++) { const a = Math.pow(1 - x / 63, 1.8) * 0.46; g.fillStyle = `rgba(0,0,0,${a.toFixed(3)})`; g.fillRect(64 + x, 0, 1, h); }     // right half: corner gradient (dark at its left edge)
+  for (let y = 0; y < h; y++) { const a = Math.pow(y / (h - 1), 1.65) * 0.70; g.fillStyle = `rgba(0,0,0,${a.toFixed(3)})`; g.fillRect(0, y, 60, 1); }      // left half: wall-base gradient (dark at floor)
+  for (let x = 0; x < 64; x++) { const a = Math.pow(1 - x / 63, 2.0) * 0.64; g.fillStyle = `rgba(0,0,0,${a.toFixed(3)})`; g.fillRect(64 + x, 0, 1, h); }     // right half: corner gradient (dark at its left edge)
 });
 aoGradTex.generateMipmaps = false; aoGradTex.minFilter = aoGradTex.magFilter = THREE.LinearFilter;
 aoGradTex.wrapS = aoGradTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -559,37 +540,10 @@ const beamTex = canvasTex(64, 128, (g, w, h) => {
 });
 const winBeam = mesh(new THREE.PlaneGeometry(wW * 0.92, 2.0), new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), wcx, 0.95, -R.hd + 0.72, { parent: winG, rx: -0.92, cast: false, recv: false });
 
-// outside world backdrop (bright daylight) — sized to fill the window view
-const outsideTex = canvasTex(1024, 640, (g, w, h) => {
-  const sky = g.createLinearGradient(0, 0, 0, h * 0.42); sky.addColorStop(0, '#b9d4f2'); sky.addColorStop(1, '#f3e6cf');
-  g.fillStyle = sky; g.fillRect(0, 0, w, h);
-  // pale sunlit yard
-  const gr = g.createLinearGradient(0, h * 0.5, 0, h); gr.addColorStop(0, '#dccfae'); gr.addColorStop(1, '#a8956e');
-  g.fillStyle = gr; g.fillRect(0, h * 0.5, w, h * 0.5);
-  // wooden building + white garage doors (right half)
-  g.fillStyle = '#a9753f'; g.fillRect(w * 0.42, h * 0.12, w * 0.58, h * 0.5);
-  for (let x = w * 0.42; x < w; x += 30) { g.fillStyle = `rgba(90,55,25,${0.10 + 0.08 * Math.abs(Math.sin(x * 0.07))})`; g.fillRect(x, h * 0.12, 3, h * 0.5); }
-  g.fillStyle = '#e9e4d8'; g.fillRect(w * 0.5, h * 0.26, w * 0.16, h * 0.36); g.fillRect(w * 0.72, h * 0.26, w * 0.17, h * 0.36);
-  g.fillStyle = '#b9b4a8'; for (const dx of [0.5, 0.72]) for (let i = 1; i < 5; i++) g.fillRect(w * dx, h * (0.26 + i * 0.072), w * 0.16, 3);
-  // fence + hedge
-  g.fillStyle = '#b39368'; g.fillRect(w * 0.25, h * 0.44, w * 0.2, h * 0.1);
-  for (let x = w * 0.25; x < w * 0.45; x += 24) { g.fillStyle = 'rgba(85,60,30,.4)'; g.fillRect(x, h * 0.44, 3, h * 0.1); }
-  // dry grass tufts
-  for (let i = 0; i < 500; i++) { const x = rr(0, w), y = rr(h * 0.55, h * 0.96); g.fillStyle = `rgba(${rr(150, 205)},${rr(130, 175)},${rr(70, 105)},.6)`; g.fillRect(x, y, 2, rr(4, 14)); }
-  // parked dark SUV on the left
-  g.fillStyle = '#14151a'; g.beginPath(); g.roundRect(w * 0.03, h * 0.40, w * 0.30, h * 0.24, 22); g.fill();
-  g.beginPath(); g.roundRect(w * 0.09, h * 0.26, w * 0.18, h * 0.2, 20); g.fill();
-  g.fillStyle = '#39424f'; g.beginPath(); g.roundRect(w * 0.11, h * 0.29, w * 0.14, h * 0.12, 8); g.fill();
-  g.fillStyle = '#ff3a24'; g.fillRect(w * 0.29, h * 0.46, 10, 16);
-  for (const cx of [w * 0.10, w * 0.27]) { g.fillStyle = '#08080a'; g.beginPath(); g.arc(cx, h * 0.65, 40, 0, 7); g.fill(); g.fillStyle = '#9aa1ac'; g.beginPath(); g.arc(cx, h * 0.65, 20, 0, 7); g.fill(); }
-  // twiggy sapling in front of the right pane
-  g.strokeStyle = '#5d4a34'; g.lineWidth = 6; g.beginPath(); g.moveTo(w * 0.66, h * 0.9); g.lineTo(w * 0.65, h * 0.36); g.stroke();
-  for (let i = 0; i < 12; i++) { g.lineWidth = 2.5; g.beginPath(); const y = h * (0.40 + i * 0.04); g.moveTo(w * 0.655, y); g.lineTo(w * (0.655 + rr(-0.07, 0.07)), y - rr(24, 70)); g.stroke(); }
-  // foreground grass shadow line
-  g.fillStyle = 'rgba(70,55,30,.28)'; g.fillRect(0, h * 0.93, w, h * 0.07);
-});
+// outside view: bright hazy daytime courtyard — long low garage block with roller shutters, dry-grass yard (image backdrop, fills the window)
+const outsideTex = imgTex('fl_city_evening');
 const backdrop = mesh(new THREE.PlaneGeometry(4.6, 2.9), new THREE.MeshBasicMaterial({ map: outsideTex, fog: false, toneMapped: false }), -0.45, 1.62, -4.2, { cast: false, recv: false });
-backdrop.material.color.setScalar(0.95);
+backdrop.material.color.setScalar(1.0);
 
 /* ---------- curtain (dark olive-charcoal drape on full rod above window) ---------- */
 const curtainMat = mat({ color: 0x2c302c, roughness: 0.94, bumpMap: fabricBump, bumpScale: 0.015, side: THREE.DoubleSide });
@@ -633,25 +587,26 @@ const lamp = mesh(new THREE.BoxGeometry(0.44, 0.03, 0.44), lampMat, 0, R.h - 0.0
 box(0.5, 0.012, 0.5, mat({ color: 0xcfc9c4, roughness: 0.6 }), 0, R.h - 0.04, 0.1, { cast: false });
 
 /* ---------- lights: cool window key + warm lamp/LED accent + fill/rim (2 shadow maps total: sun + lamp spot) ---------- */
-scene.add(new THREE.HemisphereLight(0x8e96bd, 0x2a2421, 0.15));
-scene.add(new THREE.AmbientLight(0x282a34, 0.08));
+// cool sky / warm ground hemisphere + a touch less flat ambient = deeper form shading (kept below the "pastel" threshold)
+scene.add(new THREE.HemisphereLight(0x929bc4, 0x2f2723, 0.18));
+scene.add(new THREE.AmbientLight(0x2a2c38, 0.075));
 
-const sun = new THREE.DirectionalLight(0xe2edff, 0.95);
+const sun = new THREE.DirectionalLight(0xe2edff, 1.03);
 sun.position.set(-0.45, 4.4, -5.0); sun.target.position.set(-0.28, 0.05, 0.42); scene.add(sun); scene.add(sun.target);
 sun.castShadow = true; { const sm = IS_MOBILE ? 1024 : 2048; sun.shadow.mapSize.set(sm, sm); } sun.shadow.radius = 3.0;
 sun.shadow.camera.left = -3.6; sun.shadow.camera.right = 3.6; sun.shadow.camera.top = 9.4; sun.shadow.camera.bottom = -3.0;
 sun.shadow.camera.near = 1.5; sun.shadow.camera.far = 22; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035;
 
 // warm bounce / rim from the desk + LED side so furniture fronts and characters separate from the dark walls
-const bounce = new THREE.DirectionalLight(0xffcf9e, 0.15);
+const bounce = new THREE.DirectionalLight(0xffcf9e, 0.19);
 bounce.position.set(0.75, 2.0, 1.85); bounce.target.position.set(0, 0.85, -0.55); scene.add(bounce); scene.add(bounce.target);
 // faint cool rim from the window side: grazing light that lifts silhouettes off the walls (no shadow)
-const rimLight = new THREE.DirectionalLight(0xb8ccff, 0.13);
+const rimLight = new THREE.DirectionalLight(0xb8ccff, 0.15);
 rimLight.position.set(-0.55, 2.7, -3.4); rimLight.target.position.set(0.05, 0.95, 0.75); scene.add(rimLight); scene.add(rimLight.target);
 
-const winFill = new THREE.PointLight(0xcfe0ff, 0.24, 4.2, 2); winFill.position.set(-0.35, 1.62, -1.28); scene.add(winFill);
+const winFill = new THREE.PointLight(0xeef1ec, 0.34, 4.2, 2); winFill.position.set(-0.35, 1.62, -1.28); scene.add(winFill);
 // soft daylight shaft from the bedroom window (no shadow map of its own — the sun already casts the window/mullion shadows)
-const winSpot = new THREE.SpotLight(0xcfe0ff, 0.86, 9.5, 0.86, 0.72, 1.5);
+const winSpot = new THREE.SpotLight(0xf4f3ea, 1.06, 9.5, 0.86, 0.72, 1.5);
 winSpot.position.set(-0.35, 1.85, -1.72); winSpot.target.position.set(-0.05, 0.15, 1.0); scene.add(winSpot); scene.add(winSpot.target);
 
 const redLights = [];

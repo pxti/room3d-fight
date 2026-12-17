@@ -10,6 +10,39 @@
    (expansion seconds), bx, bz (boss pos) } — every client replays the same roar → leap → beak beam →
    ground ring wave timeline locally and tests its OWN player jump at the wavefront crossing.
 
+   PHASE 2 (ENRAGED) — everything below is replayed locally by every client, authority decides:
+     · cadence ≈ half the old phase 2: stomp cd 1.35 → 0.68, boom cd 2.1 → 1.05, barrage gap 0.56 → 0.28 s,
+       boom fuse 1.55–1.7 → 1.28–1.42 s (still dodgeable), stomp fuse 1.05 → 0.8 s;
+     · TRIPLE EXPLOSION: every phase-2 boom cast telegraphs the main blast on the player and 3 SUB-blasts at
+       random angles 3–4 m around them (clamped to the arena, sub fuses main ±0.18 s clamped 1.16–1.55 s). Each
+       sub is its own telegraph slot (pool of 20) with its own mushroom cloud, dust, shake and damage; all are
+       mirrored with the normal `tele` / `atk` packets (x/z/r/dur + extra `sub`, `nv` fields) so every client
+       tests its own local player and detonates them at the same visual scale;
+     · blasts read as nukes: VISUAL scale NUKE_VIS 1.55 (main) / 1.4 (sub) on the mushroom stem/cap/flash/shock
+       ring + particles; the damage radius stays BOMB_R2 2.25 m so it remains dodgeable;
+     · earthquake: camShake kick up to 3.4 + a rolling quadratic-decay rumble tail (0.86 s nukes / 0.68 s big /
+       0.5 s small) accumulated additively into camShake (hard cap SHAKE_CAP 4.0);
+     · dust: pooled sprites (80) — ground clouds rolling out from the blast, debris falling from the air, and a
+       1.15–1.5 s low haze near the crater;
+     · the HOLY BLADE (100 / 128 dmg) staggers on every landed hit (stagT 0.7 s recoil, attack delay, cast
+       wind-up cancelled), breaks a running sky-beam special (once per cast, latched by SPEC.broke, broadcast as
+       {t:'boss', a:'break'} and replayed by peers) and reaches the boss while airborne up to HOLY_AIR_MAX 14.5 m
+       (the old 2 m limit still applies to every other weapon).
+     · CLOSE-RANGE KICK PUNISH (both phases): hugging the target inside KICK_RANGE 2.5 m for KICK_BUILD 2.0 s
+       continuously (timer collapses when they back off, paused while blade-staggered) makes the Prophet
+       plant his feet and wind up a heavy KICK for KICK_TELE 0.62 s ('kick' pose + kickTele sfx), then
+       strike. Anyone still inside KICK_HIT_R 2.4 m in front of him takes 30% of max HP (breaks guard, not
+       halved), is launched by a short kinematic flight to the far side of the arena and briefly stunned on
+       landing; running out of range/arc or roll i-frames make it whiff. Mirrored as
+       { t:'boss', a:'kick', ph:'tele'|'hit', x, z, yaw, r, dmg } — every client replays the pose + sound
+       and runs the hit test on its OWN player. Cooldown 4.5–6 s.
+     · WORLD THEATRE (phase 2, continuous until death/stop): blood-red sky/lighting lerped over 1.2 s (red
+       sky glow dome, enlarged crimson blood moon + halo, fog #3a0a08, red hemi/ambient/key/rim, flaring
+       braziers), earthquakes every 4–7 s (addQuake + camShake + `quake` rumble + rising dust puffs) and
+       huge distant horizon mushroom-cloud bursts every 5–9 s (~170–260 m out, pooled sprites + one
+       directional sky-flash light + delayed `distant` boom), plus three transition flashes.
+     · `blade` audio slot cue when the golden blade spawns (part_19 synth: golden chime arpeggio + shimmer).
+
    Public API (window.__bossStage):
      { active, HPMax, start(opts), stop(), handleMsg(d), state(), cameraBounds() }
 
@@ -38,11 +71,27 @@
   /* escape windows: long fuse + compact radius so a running/sprinting player can clear the ring */
   const BOMB_R1 = 2.3, BOMB_R2 = 2.25;      // telegraphed explosion radius (phase 1 / phase 2)
   const BOMB_DUR1_MIN = 1.9, BOMB_DUR1_MAX = 2.1;
-  const BOMB_DUR2_MIN = 1.55, BOMB_DUR2_MAX = 1.7;
+  /* phase 2 is enraged: fuses drop from 1.55–1.7 s to 1.28–1.42 s (still jumpable/dodgeable, not instant) */
+  const BOMB_DUR2_MIN = 1.28, BOMB_DUR2_MAX = 1.42;
+  /* phase-2 TRIPLE EXPLOSION: the main telegraph sits on the player; 3 subs land 3–4 m around them */
+  const SUB_COUNT = 3, SUB_DIST_MIN = 3.0, SUB_DIST_MAX = 4.0, SUB_DUR_VAR = 0.18;
+  const BOMB_DUR2_SUB_MIN = 1.16, BOMB_DUR2_SUB_MAX = 1.55;
+  /* phase-2 blasts read as nukes: VISUAL scale only (mushroom/ring/shake/dust), damage radius stays BOMB_R2 */
+  const NUKE_VIS = 1.55, NUKE_VIS_SUB = 1.4;
+  /* phase-2 cadence — roughly half the old phase-2 timers (was stomp cd 1.35 / boom cd 2.1 / combo gap 0.56) */
+  const P2_STOMP_CD = 0.68, P2_STOMP_LOCK = 0.28, P2_STOMP_DUR = 0.8;
+  const P2_BOOM_CD = 1.05, P2_BOOM_LOCK = 0.45, P2_COMBO_GAP = 0.28, P2_COMBO_LOCK = 0.26;
+  const P2_COMBO2_CHANCE = 0.45;
   const STOMP_R = 2.7, STOMP_DUR = 1.05;
   /* golden HOLY BLADE pickup (spawned at the phase-2 transition) */
   const HOLY_X = STAGE_X, HOLY_Z = STAGE_Z - 5.0;
-  const HOLY_DMG = 160, HOLY_DMG_HEAVY = 170;
+  const HOLY_DMG = 100, HOLY_DMG_HEAVY = 128;
+  /* holy-blade dominance: every landed hit staggers + breaks a running special, and it reaches a higher boss.
+     HOLY_AIR_MAX covers the whole sky-beam leap (apex 14 m) so the blade can always cut a running cast short;
+     every other weapon stays capped at the original 2 m airborne limit. */
+  const HOLY_STAG_T = 0.7, HOLY_AIR_MAX = 14.5;
+  /* earthquake: hard cap on camShake + rolling, decaying rumble tail that is fed additively into camShake */
+  const SHAKE_CAP = 4.0, QUAKE_CAP = 3.4, QUAKE_FEED = 8.5;
   /* phase-2 SKY BEAM special timeline (seconds from the wave packet / local start) */
   const SPECIAL_USES = 3;
   const SKY_H = 14;                                   // leap height (m)
@@ -66,38 +115,70 @@
     { t: 1.55, dx: -0.4, dz: 1.6, r: 4.0 }, { t: 2.10, dx: 1.0, dz: 0.9, r: 4.4 },
     { t: 2.65, dx: 0.0, dz: 0.0, r: 5.6 }
   ];
-  const SFX_FB = { roar: 'ko', explosion: 'impact', stomp: 'land', peck: 'swing_heavy', death: 'ko', hit: 'hit', hurt: 'hurt' };
+  /* phase-2 world theatre: red sky lerp time, continuous earthquake cadence, distant horizon nuke cadence */
+  const RED_LERP_T = 1.2;
+  const TREMOR_MIN = 4.0, TREMOR_MAX = 7.0;
+  const DIST_MIN = 5.0, DIST_MAX = 9.0;
+  /* close-range KICK punish (both phases): 2 s proximity build-up → telegraphed heavy kick → launch across the arena */
+  const KICK_RANGE = 2.5;              // player must stay within this of the boss for KICK_BUILD seconds
+  const KICK_BUILD = 2.0;
+  const KICK_TELE = 0.62;              // wind-up telegraph (dodge window)
+  const KICK_HIT_R = 2.4;              // kick reach measured from the boss
+  const KICK_ARC_COS = 0.25;           // must be in the front arc (~±75°) of the boss to be hit
+  const KICK_JUMP_DODGE = 1.5;         // feet above this clear the kick
+  const KICK_DMG_FRAC = 0.30;          // 30% of max HP (300 → 90)
+  const KICK_CD_MIN = 4.5, KICK_CD_MAX = 6.0;
+  const KICK_RECOVER = 0.35;
+  const KICK_FLY_T = 0.55;             // launch flight duration (s)
+  const KICK_FLY_H = 1.6;              // flight arc height (m)
+  const KICK_STUN = 0.35;              // landing stun (s) where player velocity is zeroed
+  const KICK_LAND_MAX = ARENA - 2.9;   // landing target stays inside the arena rim (16.7 m from centre)
+  const SFX_FB = { roar: 'ko', explosion: 'impact', stomp: 'land', peck: 'swing_heavy', death: 'ko', hit: 'hit', hurt: 'hurt', blade: 'levelup', quake: 'impact', distant: 'explosion', kick: 'hit', kickTele: 'swing_heavy' };
 
   /* ---------- runtime state (single object, no per-frame allocations) ---------- */
   const B = {
     active: false, built: false, hp: BOSS_HP_MAX, phase: 1,
     t: 0, over: false, overT: 0, finStep: 0, endSent: false, endPending: false, victory: false, dead: false,
-    anim: 'idle', animT: 0, animDur: 1e9, animLock: 0, flinchT: 0, hitFlashT: 0,
+    anim: 'idle', animT: 0, animDur: 1e9, animLock: 0, animLockT: 0, flinchT: 0, hitFlashT: 0,
     x: STAGE_X, z: STAGE_Z - 12, yaw: Math.PI, netX: STAGE_X, netZ: STAGE_Z - 12, walkPhase: 0,
     atkCd: 2.6, lockMove: 0, comboLeft: 0, comboT: 0,
     specialLeft: 0, specialCd: 0, holySpawned: false, holyHeld: false,
+    stagT: 0, subCount: 0,
+    /* close-range kick state + phase-2 world theatre (redK 0→1 lerp, randomized event timers) */
+    closeT: 0, kickCd: 0, kickT: 0, kickYaw: 0,
+    redK: 0, redTarget: 0, quakeNext: 4, distNext: 5, distN: 0,
     respawnT: 0, respawnN: 0,
     saved: null, savedFar: 0, savedFogD: 0, savedFogC: 0, savedBgC: 0, savedWorldVis: true, envSet: false,
     botSaved: null, hudSig: '', colRefs: []
   };
   const TGT = { has: false, x: STAGE_X, z: 12, d: 0 };
-  /* phase-2 sky beam + ground ring wave event (replayed identically on every client) */
+  /* phase-2 sky beam + ground ring wave event (replayed identically on every client).
+     broke = the golden blade already cancelled this cast (one interrupt per cast). */
   const SPEC = {
     on: false, t: 0, x: STAGE_X, z: STAGE_Z, dmg: 0, r: WAVE_R, dur: WAVE_DUR,
-    tested: false, impacted: false, landed: false, jumpY: 0, aimAng: 0
+    tested: false, impacted: false, landed: false, jumpY: 0, aimAng: 0, broke: false
   };
+  /* earthquake rumble tail: remaining time, its total duration and the (capped, additive) amplitude */
+  const QUAKE = { t: 0, dur: 0.8, amp: 0 };
+  /* kick launch flight (client-side replay of the knockback): from (x0,z0) over dur to (tx,tz) with an arc */
+  const KFLY = { on: false, t: 0, dur: KICK_FLY_T, x0: 0, z0: 0, tx: 0, tz: 0, stun: 0 };
+  /* pooled distant horizon mushroom-cloud explosions (phase-2 world theatre) */
+  const DISTANT = [];
+  let distLight = null, distLightT = 0;
 
   let stageG = null, bossRig = null, explLight = null, explLightT = 0, hudEls = null, hudStyle = null;
   let glowTex = null, teleTex = null, fireTex = null, smokeTex = null, beamTexV = null, ringBandTex = null;
   const SLOTS = [];    // telegraph decals (authority & visual-only)
   const BOOMS = [];    // pooled explosion sparks/rings
   const CLOUDS = [];   // pooled mushroom-cloud explosions (fire + smoke + flash + shock ring)
+  const DUST = [];     // pooled dust: rolling ground clouds, falling debris, lingering low haze
+  let dustIdx = 0;
   const GOLDS = [];    // pooled golden holy-blade hit bursts
   const FLOATS = [];   // pooled floating damage numbers
   let floatIdx = 0;
   let beacon = null;   // golden holy-blade pickup beacon
   let skyFx = null;    // pooled sky beam + ring wave visuals
-  const stageAnim = { flames: [], lights: [], embers: [], floorMat: null };
+  const stageAnim = { flames: [], lights: [], embers: [], floorMat: null, pal: null };
 
   /* ---------- tiny helpers ---------- */
   let _seed = 0x51f15e;
@@ -274,7 +355,22 @@
       for (let i = 0; i < 9; i++) { const a = i * 2.1, r = 8 + (i % 3) * 9; g.beginPath(); g.arc(64 + Math.cos(a) * r, 64 + Math.sin(a) * r, 4 + (i % 3) * 2.5, 0, 6.3); g.fill(); }
     });
     const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: moonTex, color: 0xffd0b0, transparent: true, opacity: 0.92, fog: false, depthWrite: false }));
-    moon.scale.set(36, 36, 1); moon.position.set(-56, 64, -112); S.add(moon);
+    moon.scale.set(36, 36, 1); moon.position.set(-56, 64, -112); moon.renderOrder = 1; S.add(moon);
+    /* --- phase-2 world theatre sky extras (driven by applyRed / B.redK): additive blood-red horizon dome
+       + a crimson halo behind the blood moon. Both live in the stage group and stay in the render graph
+       from build time (opacity 0 in phase 1) so nothing is created mid-fight. --- */
+    const redSkyTex = canvasTex(64, 256, (g, w, h) => {
+      const gr = g.createLinearGradient(0, 0, 0, h);
+      gr.addColorStop(0, 'rgba(110,8,6,0.04)'); gr.addColorStop(0.42, 'rgba(150,16,8,0.20)');
+      gr.addColorStop(0.66, 'rgba(226,38,16,0.52)'); gr.addColorStop(0.84, 'rgba(255,70,26,0.66)');
+      gr.addColorStop(1, 'rgba(50,6,4,0.08)');
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    });
+    const redSkyMat = new THREE.MeshBasicMaterial({ map: redSkyTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false });
+    const redSky = new THREE.Mesh(new THREE.SphereGeometry(146, 20, 12), redSkyMat);
+    redSky.position.set(0, -8, 0); redSky.renderOrder = 1; S.add(redSky);
+    const moonGlowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xff3a1c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+    const moonGlow = new THREE.Sprite(moonGlowMat); moonGlow.position.set(-56, 64, -112); moonGlow.scale.set(36, 36, 1); moonGlow.renderOrder = 0; S.add(moonGlow);
 
     /* --- stone materials --- */
     const rockA = new THREE.MeshStandardMaterial({ color: 0x201c22, roughness: 0.95, metalness: 0.02, flatShading: true, envMapIntensity: 0.15 });
@@ -379,9 +475,18 @@
     }
 
     /* --- stage lighting (no shadows: cheap, dramatic) --- */
-    S.add(new THREE.HemisphereLight(0x6a4a80, 0x2a120a, 0.62));
+    const hemiL = new THREE.HemisphereLight(0x6a4a80, 0x2a120a, 0.62); S.add(hemiL);
+    const ambL = new THREE.AmbientLight(0x221a20, 0.10); S.add(ambL);
     const key = new THREE.DirectionalLight(0xffb27a, 1.25); key.position.set(-14, 24, 14); key.target.position.set(0, 3, 0); S.add(key); S.add(key.target);
     const rim = new THREE.DirectionalLight(0x6f80ff, 0.4); rim.position.set(14, 12, -20); rim.target.position.set(0, 3, 0); S.add(rim); S.add(rim.target);
+    /* palette refs for the phase-2 red-sky lerp (applyRed): base = phase 1 look, red = enraged look */
+    stageAnim.pal = {
+      skyMat: sky.material, redSkyMat: redSkyMat, moonMat: moon.material, moon: moon, moonGlowMat: moonGlowMat, moonGlow: moonGlow,
+      hemi: hemiL, amb: ambL, key: key, rim: rim, floorMat: floorMat,
+      moonBase: new THREE.Color(0xffd0b0), moonRed: new THREE.Color(0xff2a18),
+      base: { hemiSky: new THREE.Color(0x6a4a80), hemiGround: new THREE.Color(0x2a120a), amb: new THREE.Color(0x221a20), key: new THREE.Color(0xffb27a), rim: new THREE.Color(0x6f80ff), fog: new THREE.Color(0x1c0b0c), bg: new THREE.Color(0x080406), floorE: new THREE.Color(0xff6a22) },
+      red: { hemiSky: new THREE.Color(0xb22a1c), hemiGround: new THREE.Color(0x4e0e08), amb: new THREE.Color(0x6a1a12), key: new THREE.Color(0xff7756), rim: new THREE.Color(0xff3a22), fog: new THREE.Color(0x3a0a08), bg: new THREE.Color(0x1e0504), floorE: new THREE.Color(0xff3010) }
+    };
 
     /* --- colliders: floor slab + square wall ring (world coords, live in `colliders` while active) --- */
     addStageCol(-24, -24, 24, 24, 0);
@@ -725,14 +830,15 @@
     if (SLOTS.length) return;
     fxTextures();
     const planeGeo = new THREE.PlaneGeometry(1, 1);
-    for (let i = 0; i < 8; i++) {
+    // 20 slots: a phase-2 cast is 4 simultaneous telegraphs and barrages overlap the previous cast
+    for (let i = 0; i < 20; i++) {
       const m = new THREE.MeshBasicMaterial({ map: teleTex, color: 0xffb050, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
       const mesh = new THREE.Mesh(planeGeo, m); mesh.rotation.x = -Math.PI / 2; mesh.visible = false; mesh.renderOrder = 2; scene.add(mesh);
-      SLOTS.push({ on: false, auth: false, t: 0, dur: 2.0, x: 0, z: 0, r: 2.3, dmg: 0, kind: 'boom', mesh: mesh });
+      SLOTS.push({ on: false, auth: false, sub: false, t: 0, dur: 2.0, x: 0, z: 0, r: 2.3, dmg: 0, kind: 'boom', mesh: mesh });
     }
     const ringGeo = new THREE.RingGeometry(0.8, 1.0, 48, 1);
     BOOMS.length = 0;
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 10; i++) {
       const ringMat = new THREE.MeshBasicMaterial({ color: 0xffb050, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
       const ring = new THREE.Mesh(ringGeo, ringMat); ring.rotation.x = -Math.PI / 2; ring.visible = false; ring.renderOrder = 3; scene.add(ring);
       const coreMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xffe6b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
@@ -754,8 +860,8 @@
        normal-blended smoke stem/skirt/cap, hot flash sprite, ground shockwave ring --- */
     CLOUDS.length = 0;
     const cloudRingGeo = new THREE.RingGeometry(0.82, 1.0, 56, 1);
-    for (let ci = 0; ci < 3; ci++) {
-      const c = { on: false, t: 0, dur: 1.25, x: 0, z: 0, r: 2.3, seed: 0, fire: [], smoke: [], flash: null, flashMat: null, shock: null, shockMat: null };
+    for (let ci = 0; ci < 8; ci++) {
+      const c = { on: false, t: 0, dur: 1.25, x: 0, z: 0, r: 2.3, seed: 0, vis: 1, nuke: false, fire: [], smoke: [], flash: null, flashMat: null, shock: null, shockMat: null };
       for (let i = 0; i < 11; i++) {                 // 0..3 stem fire, 4 cap centre, 5..10 cap ring
         const cap = i >= 4;
         const fm = new THREE.SpriteMaterial({ map: fireTex, color: i === 4 ? 0xfff4d0 : (cap ? 0xffc46e : 0xffe2a0), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
@@ -775,6 +881,15 @@
       const shm = new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
       c.shock = new THREE.Mesh(cloudRingGeo, shm); c.shock.rotation.x = -Math.PI / 2; c.shock.visible = false; c.shock.renderOrder = 3; scene.add(c.shock); c.shockMat = shm;
       CLOUDS.push(c);
+    }
+
+    /* --- pooled dust / debris puffs (one sprite + material each: rolling ground dust, debris falling from
+       the air, and a lingering low haze around the crater). All state lives on the pool entries. --- */
+    DUST.length = 0; dustIdx = 0;
+    for (let di = 0; di < 80; di++) {
+      const dm = new THREE.SpriteMaterial({ map: smokeTex, color: 0x8c7c6a, transparent: true, opacity: 0, depthWrite: false, fog: false });
+      const sp = new THREE.Sprite(dm); sp.visible = false; sp.renderOrder = 2; scene.add(sp);
+      DUST.push({ on: false, sp: sp, mat: dm, mode: 0, t: 0, dur: 1, delay: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, sz: 1, grow: 1, op: 0.5, seed: 0 });
     }
 
     /* --- pooled golden hit bursts (holy blade) --- */
@@ -832,16 +947,18 @@
 
     /* --- golden beacon over the holy-blade pickup spot --- */
     if (!beacon) {
-      const bg = new THREE.Group(); bg.position.set(HOLY_X, 0, HOLY_Z); bg.visible = false; scene.add(bg);
+      const bg = new THREE.Group(); bg.position.set(HOLY_X, 0, HOLY_Z); scene.add(bg);
       const colMat = new THREE.MeshBasicMaterial({ map: beamTexV, color: 0xffd45a, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.85, 7.5, 24, 1, true), colMat); col.position.y = 3.75; bg.add(col);
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.85, 7.5, 24, 1, true), colMat); col.position.y = 3.75; col.visible = false; bg.add(col);
       const discMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffd45a, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(1.9, 32), discMat); disc.rotation.x = -Math.PI / 2; disc.position.y = 0.03; bg.add(disc);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(1.9, 32), discMat); disc.rotation.x = -Math.PI / 2; disc.position.y = 0.03; disc.visible = false; bg.add(disc);
       const torMat = new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
-      const tor = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.035, 8, 40), torMat); tor.rotation.x = Math.PI / 2; tor.position.y = 0.06; bg.add(tor);
+      const tor = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.035, 8, 40), torMat); tor.rotation.x = Math.PI / 2; tor.position.y = 0.06; tor.visible = false; bg.add(tor);
       const sprMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xffe9a0, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
-      const spr = new THREE.Sprite(sprMat); spr.position.y = 1.0; spr.scale.set(2.4, 2.4, 1); bg.add(spr);
-      const lt = new THREE.PointLight(0xffd67a, 1.3, 11, 2); lt.position.y = 1.4; bg.add(lt);
+      const spr = new THREE.Sprite(sprMat); spr.position.y = 1.0; spr.scale.set(2.4, 2.4, 1); spr.visible = false; bg.add(spr);
+      // the beacon's PointLight stays VISIBLE in the graph at all times (intensity 0 while hidden): toggling the parent
+      // group would add/remove a point light and recompile every lit material in the arena right at the phase-2 blade spawn
+      const lt = new THREE.PointLight(0xffd67a, 0, 11, 2); lt.position.y = 1.4; bg.add(lt);
       beacon = { group: bg, col: col, disc: disc, tor: tor, spr: spr, sprMat: sprMat, colMat: colMat, light: lt };
     }
 
@@ -854,6 +971,32 @@
         FLOATS.push({ cv: cv, tex: tex, mat: m, sp: sp, on: false, t: 0, dur: 0.85, x: 0, y: 0, z: 0 });
       }
     }
+
+    /* --- phase-2 world theatre: pooled DISTANT horizon mushroom-cloud bursts (3 slots, ~18 sprites total,
+       no per-frame allocations) + one sky-flash DirectionalLight that stays in the scene at intensity 0
+       (visible never toggled → stable light count). Each slot: 3 additive fire sprites (stem, cap, cap2),
+       3 smoke sprites (stem, cap, cap2) and 1 hot flash sprite, spawned 170–260 m beyond the arena rim. --- */
+    if (!DISTANT.length) {
+      const mkD = (tex, add, col, ro) => {
+        const m = new THREE.SpriteMaterial({ map: tex, color: col, transparent: true, opacity: 0, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false, fog: false, toneMapped: false });
+        const sp = new THREE.Sprite(m); sp.visible = false; sp.renderOrder = ro; scene.add(sp);
+        return { sp: sp, mat: m };
+      };
+      for (let i = 0; i < 3; i++) {
+        DISTANT.push({
+          on: false, t: 0, delay: 0, dur: 3.4, boomAt: 1.0, boomDone: true, flashed: false, seed: 0, ang: 0, rad: 200, s: 1, capY: 150, x: 0, z: 0,
+          fire: [mkD(fireTex, true, 0xffb468, 2), mkD(fireTex, true, 0xffd894, 2), mkD(fireTex, true, 0xff8238, 2)],
+          smoke: [mkD(smokeTex, false, 0x3c3430, 1), mkD(smokeTex, false, 0x2c2624, 1), mkD(smokeTex, false, 0x4a403a, 1)],
+          flash: mkD(glowTex, true, 0xfff0d8, 3)
+        });
+      }
+    }
+    if (!distLight) {
+      distLight = new THREE.DirectionalLight(0xff7a3a, 0);
+      distLight.position.set(STAGE_X, 90, 0); distLight.target.position.set(STAGE_X, 1, 0);
+      scene.add(distLight); scene.add(distLight.target);
+      distLightT = 0;
+    }
   }
 
   function spawnTelegraph(x, z, r, dmg, dur, kind, auth) {
@@ -862,7 +1005,7 @@
     if (!s) { for (let i = 0; i < SLOTS.length; i++) { if (!s || SLOTS[i].t > s.t) s = SLOTS[i]; } }
     if (!s) return null;
     x = clamp(x, STAGE_X - ARENA_CLAMP, STAGE_X + ARENA_CLAMP); z = clamp(z, -ARENA_CLAMP, ARENA_CLAMP);
-    s.on = true; s.auth = !!auth; s.t = 0; s.dur = Math.max(0.2, dur); s.x = x; s.z = z; s.r = r; s.dmg = dmg; s.kind = kind;
+    s.on = true; s.auth = !!auth; s.sub = false; s.t = 0; s.dur = Math.max(0.2, dur); s.x = x; s.z = z; s.r = r; s.dmg = dmg; s.kind = kind;
     s.mesh.position.set(x, 0.05, z); s.mesh.visible = true;
     s.mesh.scale.set(r * 2, r * 2, 1);
     s.mesh.material.color.setHex(kind === 'stomp' ? 0xffd070 : 0xffb050);
@@ -900,20 +1043,299 @@
       g2.flash.visible = false;
     }
   }
+  function clearDust() {
+    for (let i = 0; i < DUST.length; i++) { const e = DUST[i]; e.on = false; e.sp.visible = false; e.mat.opacity = 0; }
+  }
   function clearBooms() {
     for (let i = 0; i < BOOMS.length; i++) {
       const b = BOOMS[i]; b.on = false; b.ring.visible = false; b.core.visible = false;
       for (let p = 0; p < b.parts.length; p++) b.parts[p].sp.visible = false;
     }
     clearClouds();
+    clearDust();
+    clearDistant();
+    QUAKE.t = 0; QUAKE.amp = 0;
     if (explLight) { explLight.intensity = 0; explLightT = 0; }
   }
   function clearFloats() {
     for (let i = 0; i < FLOATS.length; i++) { const f = FLOATS[i]; f.on = false; f.sp.visible = false; }
   }
+  function clearDistant() {
+    for (let i = 0; i < DISTANT.length; i++) {
+      const e = DISTANT[i]; e.on = false; e.t = 0; e.flashed = false; e.boomDone = true;
+      for (let j = 0; j < e.fire.length; j++) { e.fire[j].sp.visible = false; e.fire[j].mat.opacity = 0; }
+      for (let j = 0; j < e.smoke.length; j++) { e.smoke[j].sp.visible = false; e.smoke[j].mat.opacity = 0; }
+      e.flash.sp.visible = false; e.flash.mat.opacity = 0;
+    }
+    if (distLight) distLight.intensity = 0;
+    distLightT = 0;
+  }
+  function distantActive() {
+    let n = 0;
+    for (let i = 0; i < DISTANT.length; i++) if (DISTANT[i].on) n++;
+    return n;
+  }
 
-  function triggerExplosion(x, z, r, big) {
+  /* ---------- earthquake: instant kick + rolling rumble tail (additive into camShake, hard-capped) ---------- */
+  function addQuake(amp, dur) {
+    const a = clamp(num(amp, 1), 0, QUAKE_CAP), d = clamp(num(dur, 0.7), 0.2, 1.2);
+    // fold whatever is left of the running tail into the new amplitude, capped
+    let cur = 0;
+    if (QUAKE.t > 0 && QUAKE.dur > 0) { const k = QUAKE.t / QUAKE.dur; cur = QUAKE.amp * k * k; }
+    const nd = Math.max(QUAKE.t, d);
+    QUAKE.dur = nd; QUAKE.t = nd;
+    QUAKE.amp = Math.min(QUAKE_CAP, cur + a);
+  }
+  function updateQuake(dt) {
+    if (QUAKE.t <= 0) return;
+    QUAKE.t = Math.max(0, QUAKE.t - dt);
+    const k = QUAKE.dur > 0 ? QUAKE.t / QUAKE.dur : 0;
+    const kk = k * k;                                    // quadratic decay → long rolling tail that dies out
+    const roll = 0.78 + 0.22 * Math.sin(B.t * 33.0 + Math.sin(B.t * 12.7) * 0.6);
+    // camShake itself decays at 8/s in the player update, so feeding it each frame keeps the ground rolling
+    camShake = Math.min(SHAKE_CAP, camShake + QUAKE.amp * kk * roll * QUAKE_FEED * dt);
+    if (QUAKE.t <= 0) { QUAKE.amp = 0; QUAKE.dur = 0; }
+  }
+
+  /* ---------- phase-2 WORLD THEATRE: red sky palette lerp ---------- */
+  /* k = 0 phase-1 look, k = 1 enraged blood-red look. All colours are pre-allocated THREE.Color objects;
+     only a handful of copy/lerp writes per call, no allocations. */
+  function applyRed(k) {
+    const P = stageAnim.pal; if (!P) return;
+    const t = k < 0 ? 0 : k > 1 ? 1 : k;
+    // sky dome: multiply tint toward red + additive blood-red horizon dome fades in
+    P.skyMat.color.setRGB(1 - 0.06 * t, 1 - 0.46 * t, 1 - 0.54 * t);
+    P.redSkyMat.opacity = 0.74 * t;
+    // blood moon: crimson, bigger, with a glowing red halo
+    P.moonMat.color.copy(P.moonBase).lerp(P.moonRed, t);
+    P.moonMat.opacity = 0.92 + 0.08 * t;
+    const ms = 36 * (1 + 0.5 * t); P.moon.scale.set(ms, ms, 1);
+    P.moonGlowMat.opacity = 0.62 * t;
+    const gs = 36 + 78 * t; P.moonGlow.scale.set(gs, gs, 1);
+    // stage lighting: hemi / ambient / key / rim pushed warm red (characters stay readable)
+    P.hemi.color.copy(P.base.hemiSky).lerp(P.red.hemiSky, t);
+    P.hemi.groundColor.copy(P.base.hemiGround).lerp(P.red.hemiGround, t);
+    P.hemi.intensity = 0.62 + 0.12 * t;
+    P.amb.color.copy(P.base.amb).lerp(P.red.amb, t);
+    P.amb.intensity = 0.10 + 0.25 * t;
+    P.key.color.copy(P.base.key).lerp(P.red.key, t);
+    P.key.intensity = 1.25 + 0.22 * t;
+    P.rim.color.copy(P.base.rim).lerp(P.red.rim, t);
+    P.rim.intensity = 0.40 + 0.26 * t;
+    P.floorMat.emissive.copy(P.base.floorE).lerp(P.red.floorE, t);
+    // stage fog / background: deep blood red (#3a0a08)
+    if (B.envSet && scene.fog) {
+      scene.fog.color.copy(P.base.fog).lerp(P.red.fog, t);
+      scene.fog.density = 0.0105 + 0.0022 * t;
+      if (scene.background && scene.background.isColor) scene.background.copy(P.base.bg).lerp(P.red.bg, t);
+    }
+  }
+
+  /* ---------- phase-2 WORLD THEATRE: continuous earthquakes (moderate, capped) ---------- */
+  function doTremor() {
+    const amp = srr(1.05, 1.5), dur = srr(0.68, 0.86);
+    addQuake(amp, dur);
+    camShake = Math.min(SHAKE_CAP, Math.max(camShake, srr(1.0, 1.3)));
+    bossSfx('quake', srr(0.75, 0.95));
+    // small dust puffs rising from the arena floor
+    for (let i = 0; i < 5; i++) {
+      const e = dustNext(); if (!e) break;
+      const a = sr() * Math.PI * 2, rr = 2 + sr() * 15;
+      e.on = true; e.mode = 3; e.t = 0; e.delay = sr() * 0.12; e.dur = 0.95 + sr() * 0.5;
+      e.x = clamp(STAGE_X + Math.cos(a) * rr, STAGE_X - 16.5, STAGE_X + 16.5);
+      e.z = clamp(Math.sin(a) * rr, -16.5, 16.5);
+      e.y = 0.18 + sr() * 0.12;
+      e.vx = (sr() - 0.5) * 0.5; e.vy = 0.55 + sr() * 0.5; e.vz = (sr() - 0.5) * 0.5;
+      e.sz = 0.55 + sr() * 0.45; e.grow = 1.3 + sr() * 0.5; e.op = 0.28 + sr() * 0.12;
+      e.mat.color.setRGB(0.56 + sr() * 0.08, 0.48 + sr() * 0.07, 0.41 + sr() * 0.06);
+      e.sp.scale.set(e.sz, e.sz * 0.85, 1); e.sp.position.set(e.x, e.y, e.z); e.sp.visible = true; e.mat.opacity = 0;
+    }
+  }
+
+  /* ---------- phase-2 WORLD THEATRE: huge distant horizon mushroom-cloud bursts ---------- */
+  function spawnDistant(delay, ang, rad, sc) {
+    if (!DISTANT.length) return null;
+    let e = null, old = null;
+    for (let i = 0; i < DISTANT.length; i++) {
+      if (!DISTANT[i].on) { e = DISTANT[i]; break; }
+      if (!old || DISTANT[i].t > old.t) old = DISTANT[i];
+    }
+    if (!e) e = old;
+    e.on = true; e.delay = Math.max(0, num(delay, 0)); e.t = -e.delay;
+    e.dur = 3.4 + Math.random() * 0.5;
+    e.ang = ang === undefined ? Math.random() * Math.PI * 2 : ang;
+    e.rad = rad === undefined ? 170 + Math.random() * 90 : rad;
+    e.s = sc === undefined ? 0.85 + Math.random() * 0.55 : sc;
+    e.capY = (120 + Math.random() * 46) * e.s;
+    e.x = STAGE_X + Math.cos(e.ang) * e.rad; e.z = Math.sin(e.ang) * e.rad;
+    e.boomAt = 0.55 + e.rad / 420;                       // seconds after the burst becomes visible (delayed sound)
+    e.boomDone = false; e.flashed = false; e.seed = Math.random() * 6.3;
+    for (let i = 0; i < e.fire.length; i++) { e.fire[i].mat.opacity = 0; e.fire[i].sp.visible = false; }
+    for (let i = 0; i < e.smoke.length; i++) { e.smoke[i].mat.opacity = 0; e.smoke[i].sp.visible = false; }
+    e.flash.mat.opacity = 0; e.flash.sp.visible = false;
+    B.distN++;
+    return e;
+  }
+  function flashDistant(e) {
+    // brief sky flash: one pre-existing directional light spikes warm orange from the burst's bearing
+    distLightT = 0.5;
+    if (distLight) {
+      distLight.intensity = 2.0 + Math.random() * 0.9;
+      distLight.position.set(STAGE_X + Math.cos(e.ang) * 90, 70, Math.sin(e.ang) * 90);
+      distLight.color.setRGB(1, 0.5 + Math.random() * 0.14, 0.3);
+    }
+  }
+  function updateDistant(dt) {
+    for (let di = 0; di < DISTANT.length; di++) {
+      const e = DISTANT[di]; if (!e.on) continue;
+      e.t += dt;
+      if (e.t < 0) continue;
+      if (!e.flashed) { e.flashed = true; flashDistant(e); }
+      if (!e.boomDone && e.t >= e.boomAt) { e.boomDone = true; bossSfx('distant', 0.75 + Math.random() * 0.2); }
+      const t = e.t;
+      if (t >= e.dur) {
+        e.on = false;
+        for (let i = 0; i < e.fire.length; i++) { e.fire[i].sp.visible = false; e.fire[i].mat.opacity = 0; }
+        for (let i = 0; i < e.smoke.length; i++) { e.smoke[i].sp.visible = false; e.smoke[i].mat.opacity = 0; }
+        e.flash.sp.visible = false; e.flash.mat.opacity = 0;
+        continue;
+      }
+      const S = e.s, capY = e.capY;
+      const rise = Math.min(1, t / 1.15), er = 1 - (1 - rise) * (1 - rise);
+      const fadeIn = Math.min(1, t / 0.08);
+      const fadeOut = 1 - clamp((t - 1.65) / (e.dur - 1.65), 0, 1);
+      const op = fadeIn * fadeOut;
+      const cy = capY * (0.58 + 0.42 * er) + t * 5 * S;                 // cap keeps climbing slowly
+      const cx = e.x + Math.sin(t * 0.7 + e.seed) * 4 * S;
+      // fire: tall bright stem + blooming cap + offset cap lobe
+      const sp0 = e.fire[0].sp, sp1 = e.fire[1].sp, sp2 = e.fire[2].sp;
+      sp0.visible = sp1.visible = sp2.visible = true;
+      sp0.position.set(e.x, cy * 0.38, e.z); sp0.scale.set(26 * S, cy * 0.78, 1);
+      e.fire[0].mat.opacity = op * 0.82 * Math.min(1, t / 0.12);
+      const cs = 0.3 + 0.7 * er;
+      sp1.position.set(cx, cy, e.z); sp1.scale.set(92 * S * cs, 74 * S * cs, 1);
+      e.fire[1].mat.opacity = op * (1 - 0.5 * clamp((t - 0.3) / 1.1, 0, 1));
+      sp2.position.set(cx + 30 * S * er, cy * 0.94, e.z + 14 * S * er); sp2.scale.set(64 * S * cs, 52 * S * cs, 1);
+      e.fire[2].mat.opacity = op * 0.68 * (1 - 0.35 * clamp((t - 0.3) / 1.1, 0, 1));
+      // smoke: stem column + massive cap + side lobe
+      const m0 = e.smoke[0].sp, m1 = e.smoke[1].sp, m2 = e.smoke[2].sp;
+      m0.visible = m1.visible = m2.visible = true;
+      m0.position.set(e.x, cy * 0.42, e.z); m0.scale.set(34 * S, cy * 0.9, 1);
+      e.smoke[0].mat.opacity = op * 0.5;
+      m1.position.set(cx, cy * 1.05, e.z); m1.scale.set(126 * S * cs, 88 * S * cs, 1);
+      e.smoke[1].mat.opacity = op * 0.6;
+      m2.position.set(cx - 34 * S * er, cy * 0.98, e.z - 12 * S); m2.scale.set(82 * S * cs, 62 * S * cs, 1);
+      e.smoke[2].mat.opacity = op * 0.48;
+      // hot flash at detonation
+      const fs = e.flash.sp;
+      fs.visible = true; fs.position.set(e.x, cy * 0.42, e.z);
+      const fSc = (190 + 320 * Math.min(1, t / 0.3)) * S;
+      fs.scale.set(fSc, fSc, 1);
+      e.flash.mat.opacity = Math.max(0, 1 - t / 0.2) * fadeIn;
+    }
+    if (distLightT > 0) {
+      distLightT -= dt;
+      if (distLight) {
+        if (distLightT <= 0) { distLight.intensity = 0; distLightT = 0; }
+        else distLight.intensity *= Math.pow(0.04, dt);
+      }
+    }
+  }
+
+  /* ---------- dust kick-up (pooled sprites; no per-frame allocations) ---------- */
+  function dustNext() {
+    if (!DUST.length) return null;
+    const e = DUST[dustIdx++ % DUST.length];
+    return e;
+  }
+  function triggerDust(x, z, r, vis, big) {
+    if (!DUST.length) return;
+    const v = (typeof vis === 'number' && vis > 0.3) ? Math.min(2.0, vis) : 1;
+    const nuke = v > 1.2;
+    const rr = r * v;
+    const nRoll = nuke ? 7 : (big ? 4 : 2);              // ground clouds rolling out from the blast
+    const nFall = nuke ? 5 : (big ? 3 : 1);              // dust / debris falling from the air
+    const nHaze = nuke ? 4 : (big ? 2 : 1);              // lingering low haze near the ground
+    for (let i = 0; i < nRoll; i++) {
+      const e = dustNext(); if (!e) break;
+      const a = (i / nRoll) * Math.PI * 2 + sr() * 0.7;
+      const d0 = rr * (0.18 + sr() * 0.30), spd = rr * (0.9 + sr() * 0.9);
+      e.on = true; e.mode = 0; e.t = 0; e.delay = 0; e.dur = 0.85 + sr() * 0.45;
+      e.x = x + Math.cos(a) * d0; e.y = 0.30 + sr() * 0.32; e.z = z + Math.sin(a) * d0;
+      e.vx = Math.cos(a) * spd; e.vy = 0.25 + sr() * 0.45; e.vz = Math.sin(a) * spd;
+      e.sz = rr * (0.44 + sr() * 0.30); e.grow = 1.5 + sr() * 0.6; e.op = 0.46 + sr() * 0.16;
+      e.mat.color.setRGB(0.58 + sr() * 0.1, 0.51 + sr() * 0.08, 0.43 + sr() * 0.07);
+      e.sp.scale.set(e.sz, e.sz * 0.82, 1); e.sp.position.set(e.x, e.y, e.z); e.sp.visible = true; e.mat.opacity = 0;
+    }
+    for (let i = 0; i < nFall; i++) {
+      const e = dustNext(); if (!e) break;
+      const a = sr() * Math.PI * 2, dd = rr * (0.15 + sr() * 0.95);
+      e.on = true; e.mode = 1; e.t = 0; e.delay = 0.05 + sr() * 0.3; e.dur = 0.85 + sr() * 0.4;
+      e.x = x + Math.cos(a) * dd; e.y = 4.5 + sr() * 5.0; e.z = z + Math.sin(a) * dd;
+      e.vx = (sr() - 0.5) * 1.8; e.vy = -0.6 - sr() * 1.2; e.vz = (sr() - 0.5) * 1.8;
+      e.sz = 0.16 + sr() * 0.26; e.grow = 0.45; e.op = 0.62;
+      e.mat.color.setRGB(0.40 + sr() * 0.1, 0.35 + sr() * 0.08, 0.30 + sr() * 0.06);
+      e.sp.scale.set(e.sz, e.sz, 1); e.sp.position.set(e.x, e.y, e.z); e.sp.visible = true; e.mat.opacity = 0;
+    }
+    for (let i = 0; i < nHaze; i++) {
+      const e = dustNext(); if (!e) break;
+      const a = sr() * Math.PI * 2, dd = rr * (0.10 + sr() * 0.55);
+      e.on = true; e.mode = 2; e.t = 0; e.delay = 0.05 + sr() * 0.25; e.dur = 1.15 + sr() * 0.35;
+      e.x = x + Math.cos(a) * dd; e.y = 0.34 + sr() * 0.30; e.z = z + Math.sin(a) * dd;
+      e.vx = Math.cos(a) * 0.3; e.vy = 0.10 + sr() * 0.1; e.vz = Math.sin(a) * 0.3;
+      e.sz = rr * (0.58 + sr() * 0.30); e.grow = 1.5 + sr() * 0.5; e.op = 0.30 + sr() * 0.12;
+      e.mat.color.setRGB(0.54 + sr() * 0.08, 0.47 + sr() * 0.07, 0.40 + sr() * 0.06);
+      e.sp.scale.set(e.sz, e.sz * 0.8, 1); e.sp.position.set(e.x, e.y, e.z); e.sp.visible = true; e.mat.opacity = 0;
+    }
+  }
+  function updateDust(dt) {
+    for (let i = 0; i < DUST.length; i++) {
+      const e = DUST[i]; if (!e.on) continue;
+      if (e.delay > 0) { e.delay -= dt; if (e.delay > 0) continue; }
+      e.t += dt; const k = e.t / e.dur;
+      if (k >= 1) { e.on = false; e.sp.visible = false; e.mat.opacity = 0; continue; }
+      const sp = e.sp;
+      if (e.mode === 0) {
+        // rolling ground dust: blasts outward fast, decelerates, billows up and widens
+        const f = 1 - k * 0.72;
+        e.x += e.vx * dt * f; e.y += e.vy * dt; e.z += e.vz * dt * f;
+        const eo = 1 - (1 - k) * (1 - k);
+        const s = e.sz * (1 + e.grow * eo);
+        sp.scale.set(s, s * 0.82, 1);
+        e.mat.opacity = e.op * Math.min(1, e.t / 0.07) * Math.pow(1 - k, 1.5);
+      } else if (e.mode === 1) {
+        // debris / dust falling from the air above the blast
+        e.vy -= 6.5 * dt; e.x += e.vx * dt; e.y += e.vy * dt; e.z += e.vz * dt;
+        if (e.y < 0.20) { e.y = 0.20; e.vy = 0; e.vx *= 0.4; e.vz *= 0.4; }
+        const s = e.sz * (1 + e.grow * k);
+        sp.scale.set(s, s, 1);
+        e.mat.opacity = e.op * Math.min(1, e.t / 0.05) * (1 - k * k);
+      } else if (e.mode === 2) {
+        // lingering low haze: drifts slowly, swells, fades over ~1–1.5 s
+        e.x += e.vx * dt; e.y += e.vy * dt; e.z += e.vz * dt;
+        const eo = 1 - Math.pow(1 - k, 1.6);
+        const s = e.sz * (1 + e.grow * eo);
+        sp.scale.set(s, s * 0.8, 1);
+        e.mat.opacity = e.op * Math.min(1, e.t / 0.22) * (1 - k);
+      } else {
+        // mode 3: rising tremor puff from the ground (phase-2 continuous earthquakes)
+        e.x += e.vx * dt; e.y += e.vy * dt; e.z += e.vz * dt;
+        const eo = 1 - Math.pow(1 - k, 1.5);
+        const s = e.sz * (1 + e.grow * eo);
+        sp.scale.set(s, s * 0.85, 1);
+        e.mat.opacity = e.op * Math.min(1, e.t / 0.14) * Math.pow(1 - k, 1.35);
+      }
+      sp.position.set(e.x, e.y, e.z);
+    }
+  }
+
+  /* vis: VISUAL scale (1 = phase 1 / normal, NUKE_VIS / NUKE_VIS_SUB = phase-2 nukes). The damage radius passed
+     to hitLocalInRadius is always the un-scaled r, so the extra size is cosmetic and stays dodgeable. */
+  function triggerExplosion(x, z, r, big, vis) {
     if (!BOOMS.length) return;
+    const v = (typeof vis === 'number' && vis > 0.3) ? Math.min(2.2, vis) : 1;
+    const vr = r * v;                                    // visual radius
+    const nuke = !!big && v > 1.2;
     let b = null, old = null;
     for (let i = 0; i < BOOMS.length; i++) {
       const e = BOOMS[i];
@@ -921,32 +1343,36 @@
       if (!old || e.t > old.t) old = e;
     }
     if (!b) b = old;
-    b.on = true; b.t = 0; b.x = x; b.z = z; b.r = r; b.big = !!big; b.dur = big ? 0.85 : 0.55;
-    b.ring.visible = true; b.ring.position.set(x, 0.07, z); b.ring.scale.set(r * 0.35, r * 0.35, 1);
-    b.ringMat.color.setHex(big ? 0xff9a40 : 0xffc070); b.ringMat.opacity = 0.95;
-    b.core.visible = true; b.core.position.set(x, big ? 1.6 : 0.9, z); b.coreMat.color.setHex(0xfff0c0); b.coreMat.opacity = 1;
-    const n = big ? 10 : 6;
+    b.on = true; b.t = 0; b.x = x; b.z = z; b.r = vr; b.big = !!big; b.vis = v; b.dur = big ? (nuke ? 1.0 : 0.85) : 0.55;
+    b.ring.visible = true; b.ring.position.set(x, 0.07, z); b.ring.scale.set(vr * 0.35, vr * 0.35, 1);
+    b.ringMat.color.setHex(big ? (nuke ? 0xffb060 : 0xff9a40) : 0xffc070); b.ringMat.opacity = 0.95;
+    const coreY = (big ? 1.6 : 0.9) * (0.7 + 0.3 * v);
+    b.core.visible = true; b.core.position.set(x, coreY, z); b.coreMat.color.setHex(0xfff0c0); b.coreMat.opacity = 1;
+    const n = big ? 10 : 6, pv = 0.75 + 0.25 * v;
     for (let p = 0; p < b.parts.length; p++) {
       const q = b.parts[p];
       if (p < n) {
         const a = (p / n) * Math.PI * 2 + Math.random() * 0.5;
-        const sp = (big ? 3.4 : 2.0) + Math.random() * 3.4;
-        q.x = x + (Math.random() - 0.5) * 0.7; q.y = 0.35 + Math.random() * 1.2; q.z = z + (Math.random() - 0.5) * 0.7;
+        const sp = ((big ? 3.4 : 2.0) + Math.random() * 3.4) * pv;
+        q.x = x + (Math.random() - 0.5) * 0.7 * v; q.y = 0.35 + Math.random() * 1.2; q.z = z + (Math.random() - 0.5) * 0.7 * v;
         q.vx = Math.cos(a) * sp * (big ? 1.15 : 0.85); q.vz = Math.sin(a) * sp * (big ? 1.15 : 0.85);
         q.vy = 2.2 + Math.random() * (big ? 5.6 : 3.2);
-        q.sz = (big ? 0.55 : 0.36) + Math.random() * 0.5;
+        q.sz = ((big ? 0.55 : 0.36) + Math.random() * 0.5) * v;
         q.mat.opacity = 1; q.sp.visible = true; q.sp.position.set(q.x, q.y, q.z); q.sp.scale.set(q.sz, q.sz, 1);
       } else q.sp.visible = false;
     }
     const pd = Math.hypot(player.x - x, player.z - z);
-    camShake = Math.max(camShake, clamp((big ? 3.2 : 2.1) * (1 - pd / 28), 0, 2.6));
-    if (explLight) { explLight.position.set(x, big ? 3.2 : 2.0, z); explLight.intensity = Math.max(explLight.intensity, big ? 14 : 6.5); explLightT = 0.45; }
-    triggerMushroom(x, z, big ? r : r * 0.72);
+    camShake = Math.max(camShake, clamp((big ? (nuke ? 4.6 : 3.2) : 2.1) * (1 - pd / (nuke ? 34 : 28)), 0, nuke ? 3.4 : 2.6));
+    // earthquake: a rolling rumble tail after the kick (bigger + longer for phase-2 nukes)
+    addQuake(nuke ? 2.9 : (big ? 1.4 : 0.6), nuke ? 0.86 : (big ? 0.68 : 0.5));
+    if (explLight) { explLight.position.set(x, big ? 3.2 : 2.0, z); explLight.intensity = Math.max(explLight.intensity, nuke ? 20 : big ? 14 : 6.5); explLightT = nuke ? 0.6 : 0.45; }
+    triggerMushroom(x, z, big ? vr : vr * 0.72, v);
+    triggerDust(x, z, big ? r : r * 0.7, big ? v : v * 0.8, !!big);
     bossSfx('explosion', big ? 1 : 0.6);
   }
 
   /* ---------- mushroom-cloud explosion (pooled; no per-frame allocations) ---------- */
-  function triggerMushroom(x, z, r) {
+  function triggerMushroom(x, z, r, vis) {
     if (!CLOUDS.length) return;
     let c = null, old = null;
     for (let i = 0; i < CLOUDS.length; i++) {
@@ -956,7 +1382,9 @@
     }
     if (!c) c = old;
     c.on = true; c.t = 0; c.x = x; c.z = z; c.r = r;
-    c.dur = clamp(0.95 + 0.12 * r, 0.9, 1.4);          // smoke lingers 0.9–1.4 s
+    c.vis = (typeof vis === 'number' && vis > 0.3) ? Math.min(2.2, vis) : 1;
+    c.nuke = c.vis > 1.2;
+    c.dur = clamp((0.95 + 0.12 * r) * (c.nuke ? 1.16 : 1), 0.9, 1.8);   // smoke lingers 0.9–1.4 s (nuke ~1.6 s)
     c.seed = Math.random() * 6.3;
     for (let i = 0; i < c.fire.length; i++) { c.fire[i].sp.visible = true; c.fire[i].mat.opacity = 0; }
     for (let i = 0; i < c.smoke.length; i++) { c.smoke[i].sp.visible = true; c.smoke[i].mat.opacity = 0; }
@@ -976,16 +1404,17 @@
         c.flash.visible = false; c.shock.visible = false;
         continue;
       }
-      const r = c.r, k = t / dur;
+      const r = c.r, k = t / dur, nuke = !!c.nuke;
       const up = Math.min(1, t / 0.42), rise = 1 - (1 - up) * (1 - up);
-      const capH = 1.05 + 0.35 * r * rise;                                       // cap centre rises to ~1.85 m at r=2.3
-      const fOp = Math.min(1, t / 0.045) * Math.max(0, 1 - Math.max(0, t - 0.10) / 0.58);
+      const capH = (1.05 + 0.35 * r * rise) * (nuke ? 1.05 : 1);                  // cap centre rises to ~1.85 m at r=2.3
+      const fireLife = 0.58 * (nuke ? c.vis : 1);                                // nuke fire burns ~1.5× longer
+      const fOp = Math.min(1, t / 0.045) * Math.max(0, 1 - Math.max(0, t - 0.10) / fireLife);
       const sIn = Math.min(1, t / 0.12), sFade = Math.max(0, 1 - Math.max(0, t - 0.32) / (dur - 0.32));
-      const sOp = 0.62 * sIn * sFade * sFade;
-      // hot-white flash sphere sprite (very brief)
+      const sOp = (nuke ? 0.72 : 0.62) * sIn * sFade * sFade;
+      // hot-white flash sphere sprite (nukes: bigger + brighter for longer)
       const fl = Math.min(1, t / 0.10);
-      c.flashMat.opacity = Math.max(0, 1 - t / 0.13);
-      const fs = r * (2.6 + 1.6 * fl);
+      c.flashMat.opacity = Math.max(0, 1 - t / (nuke ? 0.19 : 0.13));
+      const fs = r * (2.6 + 1.6 * fl) * (nuke ? 1.08 : 1);
       c.flash.scale.set(fs, fs, 1);
       // fire sprites: narrow bright stem column + rolling cap blooming up and out
       for (let i = 0; i < c.fire.length; i++) {
@@ -1043,12 +1472,12 @@
         }
         s.mat.color.setRGB(sc0 + 0.06, sc0 + 0.015, sc0 - 0.03);
       }
-      // ground shockwave ring
-      const sk = Math.min(1, t / 0.55);
+      // ground shockwave ring (nukes roll further and last longer)
+      const sk = Math.min(1, t / (nuke ? 0.68 : 0.55));
       if (sk >= 1) { if (c.shock.visible) c.shock.visible = false; }
       else {
         const e = 1 - (1 - sk) * (1 - sk);
-        const rs = r * (0.45 + 1.75 * e);
+        const rs = r * (0.45 + (nuke ? 2.15 : 1.75) * e);
         c.shock.scale.set(rs, rs, 1);
         c.shockMat.opacity = (1 - sk) * (1 - sk) * 0.9;
       }
@@ -1104,10 +1533,11 @@
       const rs = b.r * (0.35 + 0.92 * e);
       b.ring.scale.set(rs, rs, 1);
       b.ringMat.opacity = (1 - k) * (1 - k) * 0.95;
-      const cs = (b.big ? 3.3 : 1.9) * (0.55 + 0.9 * Math.sqrt(k)) * (1 - k * 0.3);
+      const bv = b.vis || 1;
+      const cs = (b.big ? 3.3 : 1.9) * bv * (0.55 + 0.9 * Math.sqrt(k)) * (1 - k * 0.3);
       b.core.scale.set(cs, cs, 1);
       b.coreMat.opacity = Math.max(0, 1 - k * 1.6);
-      b.core.position.y = (b.big ? 1.6 : 0.9) + k * 1.4;
+      b.core.position.y = (b.big ? 1.6 : 0.9) * (0.7 + 0.3 * bv) + k * 1.4;
       for (let p = 0; p < b.parts.length; p++) {
         const q = b.parts[p]; if (!q.sp.visible) continue;
         q.vy -= 10 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
@@ -1303,9 +1733,9 @@
   }
   function bossApplyDamage(n, byId, fx, fz, remote) {
     if (!B.active || B.dead || B.over) return;
-    n = Math.max(0, Math.min(200, Math.round(+n || 0)));
+    n = Math.max(0, Math.min(260, Math.round(+n || 0)));   // covers heavy weapon crits (max ~227)
     if (n <= 0) return;
-    B.flinchT = 0.3; B.hitFlashT = 1;
+    B.flinchT = Math.max(B.flinchT, 0.3); B.hitFlashT = 1;
     applyHpValue(B.hp - n, remote ? n : 0, num(fx, B.x), num(fz, B.z));
     bossBroadcast({ t: 'boss', a: 'hp', i: byId || MP.myId, hp: B.hp, n: n, x: +num(fx, B.x).toFixed(2), z: +num(fz, B.z).toFixed(2) });
   }
@@ -1321,6 +1751,14 @@
     bossSfx('roar', 1);
     bossPlayMusic('phase2');
     spawnHolyPickup();                                   // golden HOLY BLADE pickup on every client that saw the phase change
+    bossSfx('blade', 0.95);                              // golden blade spawn cue (new `blade` audio slot, synth fallback)
+    /* WORLD THEATRE: sky/lighting turns blood red (1.2 s lerp), cadence timers start, 3 transition sky flashes */
+    B.redTarget = 1;
+    B.quakeNext = srr(2.0, 3.2);
+    B.distNext = srr(3.2, 5.2);
+    spawnDistant(0.0, undefined, undefined, 1.2);
+    spawnDistant(0.38, undefined, undefined, 1.0);
+    spawnDistant(0.78, undefined, undefined, 1.3);
     if (typeof showToast === 'function') showToast('THE PROPHET IS ENRAGED! A GOLDEN BLADE APPEARS!', true);
   }
   function bossDie() {
@@ -1339,6 +1777,7 @@
   function setBossAnim(name, dur, lock) {
     B.anim = name; B.animT = 0; B.animDur = dur > 0 ? dur : 0.4;
     B.animLock = lock === undefined ? 0 : lock;
+    B.animLockT = B.animLock;                 // the AI gate can expire before the clip itself finishes (phase-2 cadence)
   }
   const _tg = { best: 0, x: 0, z: 0, has: false };
   function _targetRemote(r) {
@@ -1366,25 +1805,174 @@
     tz = clamp(tz + (Math.random() - 0.5) * 0.8, -ARENA_CLAMP, ARENA_CLAMP);
     spawnTelegraph(tx, tz, r, dmg, dur, 'boom', true);
     bossBroadcast({ t: 'boss', a: 'tele', i: MP.myId, k: 'boom', x: +tx.toFixed(2), z: +tz.toFixed(2), r: r, dur: dur, bx: +B.x.toFixed(2), bz: +B.z.toFixed(2) });
-    setBossAnim('cast', dur, dur);
+    /* phase-2 TRIPLE EXPLOSION: 3 sub-blasts land 3–4 m around the player at random angles (clamped to the
+       arena, fuses staggered ±SUB_DUR_VAR) so the cluster can still be escaped by running out of it. Each one
+       gets its own telegraph slot, mushroom cloud, dust, shake and damage, and is mirrored with the normal
+       tele/atk packets (x/z/r/dur) so every client tests its own local player. */
+    if (p2) {
+      const baseA = Math.random() * Math.PI * 2;
+      B.subCount = SUB_COUNT;
+      for (let i = 0; i < SUB_COUNT; i++) {
+        const ang = baseA + (i / SUB_COUNT) * Math.PI * 2 + srr(-0.5, 0.5);
+        const dist = srr(SUB_DIST_MIN, SUB_DIST_MAX);
+        const sx = clamp(tx + Math.cos(ang) * dist, STAGE_X - ARENA_CLAMP, STAGE_X + ARENA_CLAMP);
+        const sz = clamp(tz + Math.sin(ang) * dist, -ARENA_CLAMP, ARENA_CLAMP);
+        const sdur = +clamp(dur + srr(-SUB_DUR_VAR, SUB_DUR_VAR), BOMB_DUR2_SUB_MIN, BOMB_DUR2_SUB_MAX).toFixed(2);
+        const sdmg = Math.round(16 + Math.random() * 7);
+        const ss = spawnTelegraph(sx, sz, r, sdmg, sdur, 'boom', true);
+        if (ss) { ss.sub = true; ss.mesh.material.color.setHex(0xff8438); }
+        bossBroadcast({ t: 'boss', a: 'tele', i: MP.myId, k: 'boom', sub: 1, x: +sx.toFixed(2), z: +sz.toFixed(2), r: r, dur: sdur, bx: +B.x.toFixed(2), bz: +B.z.toFixed(2) });
+      }
+    }
+    // phase-2 cast pose may be re-triggered sooner: cap the lock at the (halved) boom cooldown so the attack gap
+    // really is ~half the old 2.1 s (the anim itself still plays out its full fuse)
+    setBossAnim('cast', dur, p2 ? Math.min(dur, P2_BOOM_CD) : dur);
     bossSfx('peck', 0.8);
   }
   function aiStartStomp(tx, tz) {
     const dx = tx - B.x, dz = tz - B.z, d = Math.hypot(dx, dz) || 1;
     const px = clamp(B.x + dx / d * 2.4, STAGE_X - ARENA_CLAMP, STAGE_X + ARENA_CLAMP);
     const pz = clamp(B.z + dz / d * 2.4, -ARENA_CLAMP, ARENA_CLAMP);
-    const r = STOMP_R, dur = STOMP_DUR;
+    const r = STOMP_R, dur = B.phase === 2 ? P2_STOMP_DUR : STOMP_DUR;
     const dmg = Math.round((B.phase === 2 ? 18 : 14) + Math.random() * 6);
     spawnTelegraph(px, pz, r, dmg, dur, 'stomp', true);
     bossBroadcast({ t: 'boss', a: 'tele', i: MP.myId, k: 'stomp', x: +px.toFixed(2), z: +pz.toFixed(2), r: r, dur: dur, bx: +B.x.toFixed(2), bz: +B.z.toFixed(2) });
-    setBossAnim('stomp', dur, dur + 0.1);
+    setBossAnim('stomp', dur, B.phase === 2 ? P2_STOMP_CD : dur + 0.1);
     bossSfx('stomp', 0.8);
+  }
+  /* ================= CLOSE-RANGE KICK PUNISH (both phases; authority AI + MP sync) =================
+     AI: hugging inside KICK_RANGE for KICK_BUILD s → startKick (wind-up KICK_TELE s, lockMove, kick pose,
+     kickTele sfx) → kickStrike: local hit test + broadcast `{a:'kick', ph:'hit'}`. Every client replays
+     kickResolveLocal on its OWN player: still inside KICK_HIT_R in front (and not roll-invulnerable /
+     jumping high) → 30% max HP (guard broken, not halved) + kinematic flight to the far side of the
+     arena + short landing stun; otherwise it whiffs (miss whoosh). ------------------------------- */
+  function startKick() {
+    if (!B.active || B.dead || B.over) return;
+    B.closeT = 0;
+    B.kickT = KICK_TELE;
+    B.kickYaw = B.yaw;
+    B.kickCd = KICK_TELE + srr(KICK_CD_MIN, KICK_CD_MAX);   // cooldown measured from the strike (~4.5–6 s)
+    B.lockMove = Math.max(B.lockMove, KICK_TELE + KICK_RECOVER);
+    B.comboLeft = 0;
+    setBossAnim('kick', KICK_TELE + 0.46, KICK_TELE + 0.22);
+    bossSfx('kickTele', 0.95);
+    const mid = (typeof MP !== 'undefined' && MP && MP.myId) || 'me';
+    bossBroadcast({ t: 'boss', a: 'kick', ph: 'tele', i: mid, x: +B.x.toFixed(2), z: +B.z.toFixed(2), yaw: +B.kickYaw.toFixed(3), dur: KICK_TELE });
+  }
+  function kickDmgValue() {
+    let mh = 300;
+    if (typeof maxHpVal === 'function') { try { mh = maxHpVal(); } catch (e) { } }
+    else if (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.maxHp) mh = FIGHT.maxHp;
+    if (!(mh > 0)) mh = 300;
+    return Math.max(1, Math.round(mh * KICK_DMG_FRAC));
+  }
+  function kickStrike() {
+    const x = B.x, z = B.z, yaw = B.kickYaw;
+    const dmg = kickDmgValue();
+    kickResolveLocal(x, z, yaw, dmg);
+    const mid = (typeof MP !== 'undefined' && MP && MP.myId) || 'me';
+    bossBroadcast({ t: 'boss', a: 'kick', ph: 'hit', i: mid, x: +x.toFixed(2), z: +z.toFixed(2), yaw: +yaw.toFixed(3), r: KICK_HIT_R, dmg: dmg });
+    B.lockMove = Math.max(B.lockMove, KICK_RECOVER * 0.6);
+    if (B.atkCd < 0.35) B.atkCd = 0.35;
+  }
+  function kickResolveLocal(x, z, yaw, dmg) {
+    const px = num(x, B.x), pz = num(z, B.z), fy = num(yaw, B.yaw);
+    const fx = -Math.sin(fy), fz = -Math.cos(fy);
+    // boot impact always reads: dust ring at the strike point + thud + shake (hit or whiff)
+    triggerDust(px + fx * 1.55, pz + fz * 1.55, 1.7, 0.95, false);
+    camShake = Math.min(SHAKE_CAP, Math.max(camShake, 0.95));
+    addQuake(0.9, 0.4);
+    if (!B.active || B.over || B.dead) return false;
+    if (typeof FIGHT === 'undefined' || FIGHT.dead || FIGHT.downed || B.respawnT > 0) { bossSfx('kick', 0.7); return false; }
+    const dx = player.x - px, dz = player.z - pz, d = Math.hypot(dx, dz) || 1e-3;
+    let hit = d <= KICK_HIT_R;
+    if (hit && d > 0.65) { const dot = (dx * fx + dz * fz) / d; if (dot < KICK_ARC_COS) hit = false; }
+    if (hit && player.y > KICK_JUMP_DODGE) hit = false;              // airborne / high jump clears the kick
+    if (!hit) { bossSfx('kick', 0.55); bossSfx('peck', 0.5); return false; }   // WHIFF: player ran out of the arc in time
+    bossSfx('kick', 1);
+    if (MOVE.invuln > 0) return false;                                // dodge-roll i-frames
+    // heavy hit: 30% max HP, bypasses block (a raised guard is broken instead of halving it)
+    if (MOVE.blocking) MOVE.guardBreak = Math.max(MOVE.guardBreak, 1.0);
+    const dmgV = Math.max(1, Math.round(num(dmg, kickDmgValue())));
+    FIGHT.hp = Math.max(0, FIGHT.hp - dmgV); FIGHT.hitCount++; FIGHT.hitFlash = 1;
+    camShake = Math.min(SHAKE_CAP, Math.max(camShake, 2.4));
+    if (typeof sfx === 'function') { try { sfx('hurt', 1); } catch (e) { } }
+    if (typeof vmPlay === 'function') { try { vmPlay('flinch', 0.45, 1); } catch (e) { } }
+    if (typeof spawnHitFx === 'function') {
+      try { spawnHitFx({ x: player.x - Math.sin(player.yaw) * 0.15, y: player.y + 1.1, z: player.z - Math.cos(player.yaw) * 0.15 }, { x: -dx, z: -dz }, { heavy: true, blocked: false, weapon: 'boss' }); } catch (e) { }
+    }
+    spawnFloat('-' + dmgV, player.x, 2.5, player.z, 0xff5a3a);
+    const sf = document.getElementById('selfbar');
+    if (sf) { const mhp = (typeof maxHpVal === 'function') ? maxHpVal() : 300; sf.style.width = Math.max(0, Math.min(100, FIGHT.hp / mhp * 100)) + '%'; }
+    if (FIGHT.hp <= 0) { bossDownLocal(); return true; }
+    startKickFlight(px, pz, fy);
+    if (typeof showToast === 'function') showToast('KICKED ACROSS THE ARENA!', false);
+    if (typeof mpSendState === 'function') { try { mpSendState(); } catch (e) { } }
+    return true;
+  }
+  /* launch the player to the far side of the arena (opposite the boss): kinematic arc flight, collisions ignored,
+     landing spot nudged out of props, short stun on touchdown */
+  function startKickFlight(x, z, yaw) {
+    let ax = player.x - x, az = player.z - z;
+    let L = Math.hypot(ax, az);
+    if (L < 0.08) { const fy = num(yaw, B.yaw); ax = -Math.sin(fy); az = -Math.cos(fy); L = 1; }
+    ax /= L; az /= L;
+    const lim = KICK_LAND_MAX;
+    const bx = clamp(STAGE_X + ax * 80, STAGE_X - lim, STAGE_X + lim);
+    const bz = clamp(az * 80, -lim, lim);
+    let tx = bx, tz = bz;
+    if (typeof hits === 'function' && hits(tx, tz, 0)) {
+      let ok = false;
+      for (let i = 0; i < 28 && !ok; i++) {
+        const a = (i % 2 ? 1 : -1) * Math.floor((i + 1) / 2) * 0.55, rr = 1.0 + i * 0.28;
+        const cx = clamp(bx + Math.sin(a) * rr, STAGE_X - lim, STAGE_X + lim);
+        const cz = clamp(bz + Math.cos(a) * rr, -lim, lim);
+        if (!hits(cx, cz, 0)) { tx = cx; tz = cz; ok = true; }
+      }
+    }
+    KFLY.on = true; KFLY.t = 0; KFLY.dur = KICK_FLY_T;
+    KFLY.x0 = player.x; KFLY.z0 = player.z; KFLY.tx = tx; KFLY.tz = tz; KFLY.stun = 0;
+    MOVE.rollT = 0; MOVE.blocking = false;
+    player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = false;
+  }
+  function updateKickFlight(dt) {
+    if (!KFLY.on && KFLY.stun <= 0) return;
+    if (!B.active || B.respawnT > 0 || (typeof FIGHT !== 'undefined' && FIGHT && (FIGHT.dead || FIGHT.downed))) { KFLY.on = false; KFLY.stun = 0; return; }
+    if (KFLY.stun > 0) {
+      KFLY.stun = Math.max(0, KFLY.stun - dt);
+      player.vx = 0; player.vz = 0;                       // brief landing stun: inputs do not accelerate away
+    }
+    if (!KFLY.on) return;
+    KFLY.t += dt;
+    const k = clamp(KFLY.t / KFLY.dur, 0, 1);
+    const e = 1 - (1 - k) * (1 - k);
+    player.x = KFLY.x0 + (KFLY.tx - KFLY.x0) * e;
+    player.z = KFLY.z0 + (KFLY.tz - KFLY.z0) * e;
+    player.y = Math.sin(Math.PI * k) * KICK_FLY_H;
+    player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = false;
+    yVis = player.y;
+    if (typeof applyPose === 'function') { try { applyPose(); } catch (e2) { } }
+    if (k >= 1) {
+      KFLY.on = false; KFLY.stun = KICK_STUN;
+      player.x = KFLY.tx; player.z = KFLY.tz; player.y = 0; player.vy = 0; player.onGround = true; yVis = 0;
+      camShake = Math.min(SHAKE_CAP, Math.max(camShake, 1.15));
+      addQuake(1.1, 0.45);
+      triggerDust(KFLY.tx, KFLY.tz, 2.1, 1.0, false);
+      bossSfx('stomp', 0.55);
+    }
   }
   function aiTick(dt) {
     if (B.lockMove > 0) B.lockMove = Math.max(0, B.lockMove - dt);
     if (B.over) return;
     if (B.specialCd > 0) B.specialCd = Math.max(0, B.specialCd - dt);
     if (SPEC.on) return;                                  // frozen while the sky beam special plays out
+    if (B.kickCd > 0) B.kickCd = Math.max(0, B.kickCd - dt);
+    if (B.kickT > 0) {
+      // kick wind-up: feet planted, aim locked; strike as soon as the telegraph runs out
+      B.kickT -= dt;
+      if (B.kickT <= 0) { B.kickT = 0; kickStrike(); }
+      return;
+    }
     updateTarget();
     const d = TGT.d;
     let moved = false;
@@ -1407,17 +1995,28 @@
       }
     }
     // base locomotion animation (attack/scream/death clips own the anim until they finish)
-    if (B.animLock <= 0 && B.anim !== 'dead' && B.anim !== 'scream' && B.anim !== 'cast' && B.anim !== 'stomp') {
+    if (B.animLock <= 0 && B.anim !== 'dead' && B.anim !== 'scream' && B.anim !== 'cast' && B.anim !== 'stomp' && B.anim !== 'kick') {
       const want = moved ? 'walk' : 'idle';
       if (B.anim !== want) { B.anim = want; B.animT = 0; B.animDur = 1e9; }
     }
     if (B.anim === 'walk') B.walkPhase += dt * (B.phase === 2 ? 6.2 : 4.4);
-    // phase-2 barrage sequence
+    /* CLOSE-RANGE KICK PUNISH: continuous proximity timer (collapses fast when the target backs off; paused
+       while blade-staggered; cooldown-gated) → startKick() when it reaches KICK_BUILD */
+    if (B.stagT <= 0 && TGT.has && d <= KICK_RANGE) {
+      if (B.closeT < KICK_BUILD) B.closeT = Math.min(KICK_BUILD, B.closeT + dt);
+      if (B.closeT >= KICK_BUILD && B.kickCd <= 0) { startKick(); return; }
+    } else if (B.closeT > 0) {
+      B.closeT = Math.max(0, B.closeT - dt * 3);
+    }
+    // phase-2 barrage sequence (phase-2 gap/atkCd roughly halved vs the old 0.56 s / 2.1 s values)
     if (B.comboLeft > 0) {
+      const p2c = B.phase === 2;
       B.comboT -= dt;
       if (B.comboT <= 0) {
         if (TGT.has) aiStartBoom(TGT.x, TGT.z);
-        B.comboLeft--; B.comboT = 0.56; B.lockMove = Math.max(B.lockMove, 0.5);
+        B.comboLeft--;
+        if (p2c) { B.comboT = P2_COMBO_GAP; B.lockMove = Math.max(B.lockMove, P2_COMBO_LOCK); }
+        else { B.comboT = 0.56; B.lockMove = Math.max(B.lockMove, 0.5); }
       }
       return;
     }
@@ -1431,10 +2030,10 @@
     }
     if (d < 5.8 && Math.random() < 0.62) {
       aiStartStomp(TGT.x, TGT.z);
-      B.atkCd = p2 ? 1.35 : 2.2; B.lockMove = 0.55;
+      B.atkCd = p2 ? P2_STOMP_CD : 2.2; B.lockMove = p2 ? P2_STOMP_LOCK : 0.55;
     } else if (p2) {
-      aiStartBoom(TGT.x, TGT.z);
-      B.comboLeft = Math.random() < 0.4 ? 2 : 1; B.comboT = 0.56; B.atkCd = 2.1; B.lockMove = 0.9;
+      aiStartBoom(TGT.x, TGT.z);                        // main + 3 subs (triple explosion)
+      B.comboLeft = Math.random() < P2_COMBO2_CHANCE ? 2 : 1; B.comboT = P2_COMBO_GAP; B.atkCd = P2_BOOM_CD; B.lockMove = P2_BOOM_LOCK;
     } else {
       aiStartBoom(TGT.x, TGT.z);
       B.comboLeft = Math.random() < 0.3 ? 1 : 0; B.comboT = 0.75; B.atkCd = 3.1; B.lockMove = 0.9;
@@ -1443,9 +2042,11 @@
   function explodeSlot(s) {
     s.on = false; s.mesh.visible = false;
     const big = s.kind !== 'stomp';
-    triggerExplosion(s.x, s.z, s.r, big);
+    const nuke = big && B.phase === 2;                  // phase-2 blasts are visually huge; damage radius is unchanged
+    const vis = nuke ? (s.sub ? NUKE_VIS_SUB : NUKE_VIS) : 1;
+    triggerExplosion(s.x, s.z, s.r, big, vis);
     hitLocalInRadius(s.x, s.z, s.r, s.dmg, big);
-    bossBroadcast({ t: 'boss', a: 'atk', i: MP.myId, k: big ? 'boom' : 'stomp', x: +s.x.toFixed(2), z: +s.z.toFixed(2), r: s.r, dmg: s.dmg, bx: +B.x.toFixed(2), bz: +B.z.toFixed(2) });
+    bossBroadcast({ t: 'boss', a: 'atk', i: MP.myId, k: big ? 'boom' : 'stomp', x: +s.x.toFixed(2), z: +s.z.toFixed(2), r: s.r, dmg: s.dmg, nv: +vis.toFixed(2), sub: s.sub ? 1 : 0, bx: +B.x.toFixed(2), bz: +B.z.toFixed(2) });
   }
   function updateSlots(dt) {
     for (let i = 0; i < SLOTS.length; i++) {
@@ -1519,10 +2120,10 @@
     SPEC.z = clamp(num(z, 0), -3, 3);
     SPEC.dmg = num(dmg, 30);
     SPEC.r = Math.max(8, num(r, WAVE_R)); SPEC.dur = Math.max(0.6, num(dur, WAVE_DUR));
-    SPEC.tested = false; SPEC.impacted = false; SPEC.landed = false; SPEC.jumpY = 0;
+    SPEC.tested = false; SPEC.impacted = false; SPEC.landed = false; SPEC.jumpY = 0; SPEC.broke = false;
     SPEC.aimAng = Math.atan2(player.z - SPEC.z, player.x - SPEC.x);
     B.specialLeft = Math.max(0, B.specialLeft - 1);       // every client mirrors the remaining uses
-    B.anim = 'idle'; B.animT = 0; B.animDur = 1e9; B.animLock = 0;
+    B.anim = 'idle'; B.animT = 0; B.animDur = 1e9; B.animLock = 0; B.animLockT = 0;
     bossSfx('roar', 1);
     camShake = Math.max(camShake, 0.5);
     if (typeof showToast === 'function') showToast('THE PROPHET CALLS THE SKY BEAM — JUMP THE RING!', true);
@@ -1650,6 +2251,40 @@
       hideSkyFx();
     }
   }
+  /* the golden blade cuts a running sky-beam cast short (once per cast: SPEC.broke latches until the next beginWave).
+     Authority decides and broadcasts {a:'break'}; every client replays it locally so the beam/ring vanish together. */
+  function breakSpecial() {
+    if (!SPEC.on) return false;
+    SPEC.on = false; SPEC.t = 0; SPEC.jumpY = 0; SPEC.broke = true;
+    hideSkyFx();
+    B.anim = 'idle'; B.animT = 0; B.animDur = 1e9; B.animLock = 0; B.animLockT = 0;
+    B.lockMove = Math.min(B.lockMove, 0.3);
+    B.specialCd = Math.max(B.specialCd, 6.0 + Math.random() * 3.0);   // breathing room after the interrupt
+    // the Prophet crashes back to the ground in a burst of dust and gold
+    triggerDust(B.x, B.z, 2.6, 1.5, true);
+    triggerGoldBurst(B.x, 3.2, B.z);
+    camShake = Math.max(camShake, 1.2);
+    addQuake(1.8, 0.6);
+    bossSfx('hit', 1);
+    if (typeof showToast === 'function') showToast('THE SKY BEAM IS BROKEN!', true);
+    return true;
+  }
+  /* HOLY BLADE dominance: every landed golden hit staggers the Prophet (clear recoil + attack delay, it also
+     interrupts his cast/barrage wind-up) and breaks a running special. Shared by the local hit path and the
+     host-side 'dmg' packet (holy:1) so peers replay the same stagger. */
+  function bossHolyStagger(byId, fx, fz) {
+    B.stagT = HOLY_STAG_T;
+    B.flinchT = Math.max(B.flinchT, 0.5);
+    B.hitFlashT = 1;
+    B.lockMove = Math.max(B.lockMove, 0.45);
+    if (B.atkCd < 0.55) B.atkCd = 0.55;
+    B.comboLeft = Math.max(0, B.comboLeft - 1);
+    if (B.anim === 'cast') { B.anim = 'idle'; B.animT = 0; B.animDur = 1e9; B.animLock = 0; B.animLockT = 0; }
+    const broke = breakSpecial();
+    if (broke && isAuth()) bossBroadcast({ t: 'boss', a: 'break', i: byId || MP.myId, x: +B.x.toFixed(2), z: +B.z.toFixed(2) });
+    triggerGoldBurst(num(fx, B.x), 3.0, num(fz, B.z));
+    return broke;
+  }
 
   /* ================= HOLY BLADE PICKUP (phase 2) ================= */
   function holyPresent() {
@@ -1663,10 +2298,21 @@
     if (holyPresent()) return;
     try { addWeaponModel('holy', HOLY_X, HOLY_Z); } catch (e) { }
   }
+  function setBeaconVisible(show) {
+    if (!beacon) return;
+    // children + light intensity only — the group (and its PointLight) stays in the scene graph so the shader light count
+    // never changes mid-fight
+    if (!beacon.group.visible) beacon.group.visible = true;
+    if (beacon.col.visible !== show) beacon.col.visible = show;
+    if (beacon.disc.visible !== show) beacon.disc.visible = show;
+    if (beacon.tor.visible !== show) beacon.tor.visible = show;
+    if (beacon.spr.visible !== show) beacon.spr.visible = show;
+    if (!show) beacon.light.intensity = 0;
+  }
   function updateBeacon() {
     if (!beacon) return;
     const show = B.active && B.holySpawned && holyPresent();
-    if (beacon.group.visible !== show) beacon.group.visible = show;
+    setBeaconVisible(show);
     if (!show) return;
     const t = B.t;
     beacon.tor.rotation.z = t * 1.3;
@@ -1719,6 +2365,20 @@
       tiltX = 0.1 * up - 0.16 * slam; tiltZ = 0.12 * up; bob = -0.05 * up - 0.14 * slam;
       neckLift = 0.25 * up - 0.55 * slam; headPitch = 0.15 * up - 0.35 * slam;
       beak = 0.08 + 0.5 * up + 0.3 * slam; wingOut = 0.3 * slam + 0.2 * up;
+    } else if (an === 'kick') {
+      // close-range KICK: wind up (leg back, knee cocked, body leans back, wings flare) → boot snaps
+      // forward at KICK_TELE → recover. Fired by startKick() on the authority and replayed on peers.
+      const wind = sm(clamp(at / (KICK_TELE * 0.82), 0, 1)) * (1 - sm(clamp((at - KICK_TELE + 0.07) / 0.1, 0, 1)));
+      const strike = sm(clamp((at - KICK_TELE + 0.04) / 0.09, 0, 1)) * (1 - sm(clamp((at - KICK_TELE - 0.24) / 0.24, 0, 1)));
+      liftR = -0.42 * wind + 1.62 * strike;
+      kneeR = 0.55 * wind + 0.18 * strike;
+      liftL = 0.12 * wind * (1 - strike); kneeL = 0.28 * wind * (1 - strike) + 0.16 * strike;
+      tiltX = 0.20 * wind - 0.34 * strike; tiltZ = -0.06 * wind + 0.10 * strike;
+      bob = -0.08 * wind - 0.12 * strike;
+      neckLift = 0.30 * wind - 0.55 * strike; headPitch = 0.18 * wind - 0.22 * strike;
+      beak = 0.08 + 0.45 * wind + 0.35 * strike;
+      wingOut = 0.55 * wind + 0.35 * strike;
+      yawShake = (wind + strike) * 0.02 * Math.sin(t * 38);
     } else if (an === 'dead') {
       const k = sm(clamp(at / 1.25, 0, 1));
       topple = 1.32 * k; dropRoot = -0.95 * k;
@@ -1766,6 +2426,21 @@
       }
     }
 
+    /* --- golden-blade stagger: applied after every clip so the flinch always reads (head snaps back, wings
+       flare, body rocks, roots shake) --- */
+    if (B.stagT > 0) {
+      const stk = Math.min(1, B.stagT / HOLY_STAG_T);
+      const sn = Math.sin(t * 46);
+      tiltX = tiltX * (1 - 0.5 * stk) + 0.26 * stk;
+      tiltZ += Math.sin(t * 31) * 0.06 * stk;
+      neckLift = neckLift * (1 - 0.4 * stk) + 0.55 * stk;
+      headPitch += 0.30 * stk;
+      beak = Math.max(beak, 0.08 + 0.55 * stk);
+      wingOut = Math.max(wingOut, 0.85 * stk);
+      bob -= 0.18 * stk;
+      yawShake += sn * 0.085 * stk;
+    }
+
     /* --- apply to rig --- */
     R.root.position.set(B.x, dropRoot + jumpY, B.z);
     R.root.rotation.y = B.yaw + yawShake;
@@ -1801,21 +2476,22 @@
 
   /* ================= STAGE AMBIENCE (flames, brazier lights, lava pulse, embers) ================= */
   function updateStageAmbient(dt) {
-    const t = B.t, p2 = B.phase === 2;
+    const t = B.t, p2 = B.phase === 2, rd = 1 + 0.55 * B.redK;
     const fl = stageAnim.flames;
     for (let i = 0; i < fl.length; i++) {
       const f = fl[i];
       const s = 1 + 0.2 * Math.sin(t * 11 + f.ph) + 0.1 * Math.sin(t * 23 + f.ph * 2);
-      f.m.scale.set(1 + 0.08 * Math.sin(t * 17 + f.ph), s, 1 + 0.08 * Math.cos(t * 13 + f.ph));
+      const fs = 1 + 0.28 * B.redK;                         // braziers flare up in the enraged red sky
+      f.m.scale.set(fs * (1 + 0.08 * Math.sin(t * 17 + f.ph)), s * fs, fs * (1 + 0.08 * Math.cos(t * 13 + f.ph)));
       f.m.rotation.y += dt * 1.6;
-      f.m.material.opacity = 0.62 + 0.22 * Math.sin(t * 15 + f.ph);
+      f.m.material.opacity = Math.min(1, 0.62 + 0.22 * Math.sin(t * 15 + f.ph) + 0.12 * B.redK);
     }
     const ls = stageAnim.lights;
     for (let i = 0; i < ls.length; i++) {
       const l = ls[i];
-      l.l.intensity = (l.base + 0.28 * Math.sin(t * 12 + i * 2.1) + 0.12 * Math.sin(t * 27 + i)) * (p2 ? 1.35 : 1);
+      l.l.intensity = (l.base + 0.28 * Math.sin(t * 12 + i * 2.1) + 0.12 * Math.sin(t * 27 + i)) * (p2 ? 1.35 : 1) * rd;
     }
-    if (stageAnim.floorMat) stageAnim.floorMat.emissiveIntensity = (1.05 + 0.22 * Math.sin(t * 1.6) + 0.08 * Math.sin(t * 4.3)) * (p2 ? 1.35 : 1);
+    if (stageAnim.floorMat) stageAnim.floorMat.emissiveIntensity = (1.05 + 0.22 * Math.sin(t * 1.6) + 0.08 * Math.sin(t * 4.3)) * (p2 ? 1.35 : 1) * (1 + 0.3 * B.redK);
     const em = stageAnim.embers;
     for (let i = 0; i < em.length; i++) {
       const e = em[i];
@@ -1828,11 +2504,19 @@
 
   /* ================= LOCAL PLAYER HITS THE BOSS (wrapped doHit -> bossPlayerHit) ================= */
   const _rayO = new THREE.Vector3(), _rayD = new THREE.Vector3();
+  /* crit-only combo chain for boss hits: the boss arena never runs doHit's remote-hit combo registration (so
+     FIGHT.comboN/comboT stay 0 and COMBOS.dmg[step] keeps boss damage numbers exactly as before). This mini-chain
+     mirrors the 1.35 s combo window purely so light hits can reach the step-3 crit roll on the Prophet. */
+  const BOSS_CRIT = { chain: 0, lastT: -999 };
   function bossPlayerHit(def) {
     if (!B.active || B.dead || B.over) return;
     if (typeof FIGHT === 'undefined' || FIGHT.dead || FIGHT.downed || B.respawnT > 0) return;
     if (!def || def.key === 'boss') return;
-    if (SPEC.on && SPEC.jumpY > 2.0) return;             // boss is 14 m up in the air during the sky beam special
+    const key = def.key || 'punch';
+    const holy = key === 'holy' || (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.wpn === 'holy');
+    /* airborne boss: normally untouchable once the sky-beam leap is above 2 m, but the golden blade reaches
+       much higher (HOLY_AIR_MAX) so the blade holder can still tag him mid-leap */
+    if (SPEC.on && SPEC.jumpY > (holy ? HOLY_AIR_MAX : 2.0)) return;
     const dx = B.x - player.x, dz = B.z - player.z, d = Math.hypot(dx, dz) || 1e-3;
     const ranged = !!def.ranged || def.key === 'gun';
     let hit = false;
@@ -1855,32 +2539,61 @@
       }
     }
     if (!hit) return;
-    const key = def.key || 'punch';
-    const holy = key === 'holy' || (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.wpn === 'holy');
+    const hv = !!def.heavy;
     let n;
-    if (holy) n = def.heavy ? HOLY_DMG_HEAVY : HOLY_DMG;    // golden blade: 160–170 per hit, bypasses the 28–80 clamp
-    else if (key === 'gun') n = Math.round(clamp((def.dmg || 30) * 1.6, 28, 80));
-    else if (key === 'punch') n = 12;
-    else if (key === 'kick') n = 16;
-    else n = Math.round(clamp((def.dmg || 20) * 1.6, 28, 80));
+    /* boss damage per weapon class (light -> heavy). def.dmg from attackSpec already carries the 1.6x
+       heavy scale for weapons, so the weapon branch only needs a higher clamp for heavies (the old 80
+       cap made heavy weapon swings deal the same boss damage as light ones). */
+    if (holy) n = hv ? HOLY_DMG_HEAVY : HOLY_DMG;                                   // golden blade: 100 / 128, bypasses the clamp
+    else if (key === 'gun') n = Math.round(clamp((def.dmg || 30) * 1.6, 28, 80));   // revolver unchanged
+    else if (key === 'punch') n = hv ? Math.round((def.dmg || 18) * 1.11) : Math.round((def.dmg || 11) * 1.09);   // fists: 12 light / 20 heavy (step-1 spec is 11 / 18)
+    else if (key === 'kick') n = hv ? 26 : 16;                                      // kick 16 / 26
+    else n = Math.round(clamp((def.dmg || 20) * 1.6, 28, hv ? 126 : 80));           // weapons: light 28-80, heavy ~1.6x
+    /* crits: same roll + multiplier as the room fights (holy blade is exempt so it stays at ~100).
+       Same rule as rollCrit: light/kick hits only crit from the 3rd chained hit onward (34%, counter n/a on
+       the boss); heavy hits roll at any step (24% s1 / 34% s3+); gun rolls at step 3 like fireGun (34%). */
+    let crit = false;
+    if (!holy && typeof rollCrit === 'function') {
+      const atkStep = (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.atk && FIGHT.atk.step) || 1;
+      const win = ((typeof COMBOS !== 'undefined' && COMBOS && COMBOS.window) || 1.35);
+      const now = (typeof totalT === 'number') ? totalT : 0;
+      if (now - BOSS_CRIT.lastT <= win) BOSS_CRIT.chain = Math.min(3, BOSS_CRIT.chain + 1);
+      else BOSS_CRIT.chain = 1;
+      BOSS_CRIT.lastT = now;
+      const step = (key === 'gun') ? 3 : Math.max(atkStep, BOSS_CRIT.chain);
+      crit = rollCrit(step, false, hv);
+      if (crit) n = Math.round(n * ((typeof COMBOS !== 'undefined' && COMBOS && COMBOS.critMul) || 1.8));
+    }
+    n = Math.max(1, Math.min(260, n));
 
     // local hit feedback (host & clients alike)
-    FIGHT.hitMark = holy ? 0.32 : 0.24;
-    camShake = Math.max(camShake, holy ? 0.62 : 0.22 + (def.heavy ? 0.14 : 0));
-    if (typeof sfx === 'function') sfx(holy ? 'impact' : (def.heavy ? 'impact' : 'hit'), holy ? 1 : 0.9);
+    FIGHT.hitMark = crit ? 0.34 : (holy ? 0.32 : 0.24);
+    camShake = Math.max(camShake, crit ? 0.95 : (holy ? 0.95 : 0.22 + (hv ? 0.14 : 0)));
+    if (typeof sfx === 'function') sfx(holy || crit ? 'impact' : (hv ? 'impact' : 'hit'), crit ? 1.15 : (holy ? 1 : 0.9));
+    if (crit) {
+      if (typeof playCritSfx === 'function') playCritSfx();
+      if (typeof showToast === 'function') showToast('CRITICAL HIT!', true, true);
+    }
     if (holy) {
       if (typeof sfx === 'function') { try { sfx('hit', 1); } catch (e) { } }   // layered, louder golden strike
       bossSfx('explosion', 0.35);
     }
+    // impact frame (+ global hit-stop via IMPACT) on holy, crit and heavy hits
+    if ((holy || crit || hv) && typeof impactFrame === 'function') impactFrame(holy || crit ? 1 : 0.9);
     const hx = B.x - dx / d * BODY_R, hz = B.z - dz / d * BODY_R;
     const hy = clamp(player.y + 1.45, 1.3, 4.3);
     if (typeof spawnHitFx === 'function') {
       try { spawnHitFx({ x: hx, y: hy, z: hz }, { x: dx, z: dz }, { heavy: !!def.heavy || holy, blocked: false, weapon: (key === 'punch' || key === 'kick') ? '' : key }); } catch (e) { }
     }
-    if (holy) triggerGoldBurst(hx, hy, hz);
-    spawnFloat('-' + n, hx, hy + 0.7, hz, holy ? 0xffd54a : ((key === 'punch' || key === 'kick') ? 0xffd0a0 : 0xffe27a));
+    if (holy) {
+      triggerGoldBurst(hx, hy, hz);
+      // HOLY BLADE dominance: stagger + cast/barrage interrupt + sky-beam break (once per cast)
+      bossHolyStagger(MP.myId, hx, hz);
+      addQuake(1.1, 0.45);
+    }
+    spawnFloat('-' + n + (crit ? '!' : ''), hx, hy + 0.7, hz, crit ? 0xffe14a : (holy ? 0xffd54a : ((key === 'punch' || key === 'kick') ? 0xffd0a0 : 0xffe27a)));
     if (isAuth()) bossApplyDamage(n, MP.myId, hx, hz, false);
-    else bossSendToHost({ t: 'boss', a: 'dmg', n: n, i: MP.myId, x: +hx.toFixed(2), z: +hz.toFixed(2) });
+    else bossSendToHost({ t: 'boss', a: 'dmg', n: n, i: MP.myId, x: +hx.toFixed(2), z: +hz.toFixed(2), holy: holy ? 1 : 0 });
   }
 
   /* ================= NETWORK MESSAGE HANDLING (routed here by part_19) ================= */
@@ -1908,20 +2621,48 @@
           return true;
         }
         const x = num(d.x, STAGE_X), z = num(d.z, 0), r = num(d.r, 2.3), big = d.k !== 'stomp';
+        // phase-2 blasts replay at the same visual scale the authority used (falls back to local phase if absent)
+        const defVis = (big && B.phase === 2) ? (d.sub ? NUKE_VIS_SUB : NUKE_VIS) : 1;
+        const vis = clamp(num(d.nv, defVis), 0.5, 2.2);
         hideSlotNear(x, z);
         if (!SPEC.on) setBossAnim('cast', 0.4, 0);   // quick head-snap on the detonation frame
-        triggerExplosion(x, z, r, big);
+        triggerExplosion(x, z, r, big, vis);
         hitLocalInRadius(x, z, r, num(d.dmg, 0), big);
+        return true;
+      }
+      if (a === 'break') {
+        // a golden-blade hit interrupted the sky-beam special on the authority
+        B.netX = num(d.bx, B.netX); B.netZ = num(d.bz, B.netZ);
+        breakSpecial();
+        return true;
+      }
+      if (a === 'kick') {
+        // close-range kick: every client replays the wind-up pose/cue and, on 'hit', tests its OWN player
+        B.netX = num(d.x, B.netX); B.netZ = num(d.z, B.netZ);
+        const kyaw = num(d.yaw, B.yaw);
+        B.kickYaw = kyaw;
+        if (!isAuth()) B.yaw = kyaw;                        // face the kick direction so the pose reads on peers
+        if (d.ph === 'tele') {
+          if (!SPEC.on) setBossAnim('kick', KICK_TELE + 0.46, 0.1);
+          bossSfx('kickTele', 0.95);
+        } else {
+          if (!SPEC.on && B.anim !== 'kick') setBossAnim('kick', KICK_TELE + 0.46, 0.1);
+          kickResolveLocal(num(d.x, B.x), num(d.z, B.z), kyaw, num(d.dmg, kickDmgValue()));
+        }
         return true;
       }
       if (a === 'hp') {
         const me = (typeof MP !== 'undefined' && MP && d.i === MP.myId);
-        if (!me) B.flinchT = 0.3;
+        if (!me) B.flinchT = Math.max(B.flinchT, 0.3);
         applyHpValue(d.hp, me ? 0 : (+d.n || 0), num(d.x, undefined), num(d.z, undefined));
         return true;
       }
       if (a === 'dmg') {
-        if (isAuth()) { B.flinchT = 0.3; bossApplyDamage(+d.n || 0, d.i, num(d.x, B.x), num(d.z, B.z), true); }
+        if (isAuth()) {
+          B.flinchT = Math.max(B.flinchT, 0.3);
+          if (d.holy) bossHolyStagger(d.i, num(d.x, B.x), num(d.z, B.z));   // blade hit from a peer: same stagger/break
+          bossApplyDamage(+d.n || 0, d.i, num(d.x, B.x), num(d.z, B.z), true);
+        }
         return true;
       }
       if (a === 'end') {
@@ -1942,10 +2683,13 @@
     B.t += dt;
     if (B.animT < 1e8) B.animT += dt;
     if (B.flinchT > 0) B.flinchT = Math.max(0, B.flinchT - dt);
+    if (B.stagT > 0) B.stagT = Math.max(0, B.stagT - dt);
+    // AI attack gate: expires on its own clock even if the cast/scream clip is still playing
+    if (B.animLockT > 0) { B.animLockT = Math.max(0, B.animLockT - dt); if (B.animLockT <= 0) B.animLock = 0; }
     if (B.hitFlashT > 0) B.hitFlashT = Math.max(0, B.hitFlashT - dt * 3.5);
     if (B.respawnT > 0) { B.respawnT -= dt; if (B.respawnT <= 0) bossRespawn(); }
     // one-shot clips (scream / cast / stomp) hand control back to idle when their clock runs out
-    if (B.anim !== 'idle' && B.anim !== 'walk' && B.anim !== 'dead' && B.animT > B.animDur) { B.anim = 'idle'; B.animT = 0; B.animDur = 1e9; B.animLock = 0; }
+    if (B.anim !== 'idle' && B.anim !== 'walk' && B.anim !== 'dead' && B.animT > B.animDur) { B.anim = 'idle'; B.animT = 0; B.animDur = 1e9; B.animLock = 0; B.animLockT = 0; }
 
     // holy blade carrier tracking: if the carrier goes down (boss or player kill) drop the pickup back at the beacon
     if (typeof FIGHT !== 'undefined' && FIGHT) {
@@ -1959,16 +2703,35 @@
     if (isAuth()) aiTick(dt);
     else { B.x += (B.netX - B.x) * Math.min(1, dt * 3.5); B.z += (B.netZ - B.z) * Math.min(1, dt * 3.5); }
 
+    // kick launch flight (client-side replay of the knockback + landing stun)
+    updateKickFlight(dt);
+
+    // phase-2 world theatre: blood-red sky lerp (1.2 s) → continuous earthquakes + distant horizon nukes
+    if (B.redK !== B.redTarget) {
+      const step = dt / RED_LERP_T;
+      B.redK = B.redTarget > B.redK ? Math.min(B.redTarget, B.redK + step) : Math.max(B.redTarget, B.redK - step);
+      applyRed(B.redK);
+    }
+    if (!B.over && !B.dead && B.phase === 2) {
+      B.quakeNext -= dt;
+      if (B.quakeNext <= 0) { B.quakeNext = srr(TREMOR_MIN, TREMOR_MAX); doTremor(); }
+      B.distNext -= dt;
+      if (B.distNext <= 0) { B.distNext = srr(DIST_MIN, DIST_MAX); spawnDistant(0); }
+    }
+
     updateSlots(dt);
     if (B.over) updateFinale(dt);
     poseBoss(dt);
     updateSky(dt);
     updateClouds(dt);
     updateBooms(dt);
+    updateDust(dt);
+    updateQuake(dt);
     updateFloats(dt);
     updateGolds(dt);
     updateBeacon();
     updateStageAmbient(dt);
+    updateDistant(dt);
     syncHud();
   });
 
@@ -2012,16 +2775,21 @@
     B.hp = BOSS_HP_MAX; B.phase = 1; B.dead = false; B.over = false; B.overT = 0; B.finStep = 0; B.endSent = false; B.endPending = false; B.victory = false;
     B.t = 0; B.x = STAGE_X; B.z = STAGE_Z - 12; B.yaw = Math.PI; B.netX = B.x; B.netZ = B.z;
     B.atkCd = 3.6; B.lockMove = 2.2; B.comboLeft = 0; B.comboT = 0; B.respawnT = 0; B.respawnN = 0;
-    B.flinchT = 0; B.hitFlashT = 0; B.walkPhase = 0; B.anim = 'scream'; B.animT = 0; B.animDur = 2.0; B.animLock = 2.0;
+    B.flinchT = 0; B.stagT = 0; B.subCount = 0; B.hitFlashT = 0; B.walkPhase = 0; B.anim = 'scream'; B.animT = 0; B.animDur = 2.0; B.animLock = 2.0; B.animLockT = 2.0;
     B.specialLeft = 0; B.specialCd = 0; B.holySpawned = false; B.holyHeld = false;
-    SPEC.on = false; SPEC.t = 0; SPEC.jumpY = 0; SPEC.tested = false;
+    B.closeT = 0; B.kickCd = 0; B.kickT = 0; B.kickYaw = 0;
+    B.redK = 0; B.redTarget = 0; B.quakeNext = 4; B.distNext = 5; B.distN = 0;
+    KFLY.on = false; KFLY.t = 0; KFLY.stun = 0;
+    SPEC.on = false; SPEC.t = 0; SPEC.jumpY = 0; SPEC.tested = false; SPEC.broke = false;
+    QUAKE.t = 0; QUAKE.dur = 0; QUAKE.amp = 0;
     clearSlots(); clearBooms(); clearFloats(); hideSkyFx();
-    if (beacon) beacon.group.visible = false;
+    setBeaconVisible(false);
     resetBossRig();
 
     stageG.visible = true; bossRig.root.visible = true;
     B.active = true; API.active = true;
     applyStageEnv(true);
+    applyRed(0);
 
     // re-enable the player & move them to the stage spawn
     if (FIGHT.dead || FIGHT.downed) { if (typeof resetSelf === 'function') resetSelf(); }
@@ -2040,7 +2808,7 @@
   function stop() {
     if (!B.active) {
       showHud(false); if (stageG) stageG.visible = false; if (bossRig) bossRig.root.visible = false;
-      hideSkyFx(); if (beacon) beacon.group.visible = false;
+      hideSkyFx(); setBeaconVisible(false);
       return false;
     }
     B.active = false; API.active = false;
@@ -2051,8 +2819,12 @@
       if (idx >= 0) colliders.splice(idx, 1);
     }
     clearSlots(); clearBooms(); clearFloats();
-    SPEC.on = false; SPEC.t = 0; SPEC.jumpY = 0; hideSkyFx();
-    if (beacon) beacon.group.visible = false;
+    SPEC.on = false; SPEC.t = 0; SPEC.jumpY = 0; SPEC.broke = false; hideSkyFx();
+    QUAKE.t = 0; QUAKE.dur = 0; QUAKE.amp = 0;
+    B.stagT = 0; B.subCount = 0;
+    B.closeT = 0; B.kickCd = 0; B.kickT = 0; KFLY.on = false; KFLY.t = 0; KFLY.stun = 0;
+    B.redTarget = 0; B.redK = 0; applyRed(0);            // restore the phase-1 palette (fog/bg restored by applyStageEnv below)
+    setBeaconVisible(false);
     // remove only our golden blade pickup (room weapons / rounds are managed by part_06 elsewhere)
     if (typeof removeWeaponModel === 'function') {
       try { if (holyPresent()) removeWeaponModel('holy'); } catch (e) { }
@@ -2093,6 +2865,9 @@
 
   function state() {
     const players = [];
+    let slotN = 0, dustN = 0;
+    for (let i = 0; i < SLOTS.length; i++) if (SLOTS[i].on) slotN++;
+    for (let i = 0; i < DUST.length; i++) if (DUST[i].on) dustN++;
     try {
       players.push({ id: (MP && MP.myId) || 'me', n: (MP && MP.name) || 'You', x: +player.x.toFixed(2), z: +player.z.toFixed(2), hp: Math.round(FIGHT.hp), dead: !!FIGHT.dead, local: true });
       if (typeof MP !== 'undefined' && MP && MP.remotes) {
@@ -2108,7 +2883,23 @@
       respawnT: +B.respawnT.toFixed(2), t: +B.t.toFixed(2),
       name: BOSS_NAME, specialLeft: B.specialLeft, specialCd: +B.specialCd.toFixed(2), special: SPEC.on,
       waveR: SPEC.on ? +(SPEC.r * clamp((SPEC.t - SKY_WAVE_T0) / SPEC.dur, 0, 1)).toFixed(2) : 0,
-      jumpY: +SPEC.jumpY.toFixed(2), holy: holyPresent(), holySpawned: B.holySpawned, holySpot: { x: HOLY_X, z: HOLY_Z }
+      jumpY: +SPEC.jumpY.toFixed(2), holy: holyPresent(), holySpawned: B.holySpawned, holySpot: { x: HOLY_X, z: HOLY_Z },
+      /* phase-2 enrage readouts: triple-blast subs per cast, live telegraphs/dust puffs, earthquake tail, blade stagger */
+      subs: B.subCount, slots: slotN, dust: dustN, nukeVis: NUKE_VIS, subVis: NUKE_VIS_SUB,
+      quake: +QUAKE.t.toFixed(2), quakeAmp: +QUAKE.amp.toFixed(2), stag: +B.stagT.toFixed(2),
+      specialBroke: !!SPEC.broke, holyAirMax: HOLY_AIR_MAX,
+      /* close-range kick punish (2 s proximity → telegraphed launch) */
+      kickCd: +B.kickCd.toFixed(2), closeT: +B.closeT.toFixed(2), kickT: +B.kickT.toFixed(2),
+      kickFly: !!KFLY.on, kickStun: +KFLY.stun.toFixed(2),
+      kick: {
+        range: KICK_RANGE, hitR: KICK_HIT_R, build: KICK_BUILD, tele: KICK_TELE, dmgFrac: KICK_DMG_FRAC,
+        cd: +B.kickCd.toFixed(2), closeT: +B.closeT.toFixed(2), windup: +B.kickT.toFixed(2),
+        flying: !!KFLY.on, stun: +KFLY.stun.toFixed(2)
+      },
+      /* phase-2 world theatre: red sky flag + lerp progress, next tremor countdown, distant bursts */
+      red: +B.redK.toFixed(2), redSky: B.redTarget > 0.5, redTarget: B.redTarget,
+      quakeT: +B.quakeNext.toFixed(2), distant: distantActive(), distantN: B.distN,
+      cadence: { boomCd: B.phase === 2 ? P2_BOOM_CD : 3.1, comboGap: B.phase === 2 ? P2_COMBO_GAP : 0.56, stompCd: B.phase === 2 ? P2_STOMP_CD : 2.2, boomDur2: [BOMB_DUR2_MIN, BOMB_DUR2_MAX], tremor: [TREMOR_MIN, TREMOR_MAX], distant: [DIST_MIN, DIST_MAX], kickCd: [KICK_CD_MIN, KICK_CD_MAX] }
     };
   }
 
@@ -2149,6 +2940,63 @@
       if (B.active) { bossRespawn(); return; }
       return _origResetPlayer();
     };
+  }
+
+  /* ================= PREWARM (staged loader): build the arena, boss and FX pools now and render them once =================
+     Without this the first easter-egg trigger / arena entry built all of it synchronously inside start() and the very
+     next frame had to compile ~50 new shader programs + upload several 1024² canvas textures (measured: a 1.4 s main
+     thread task the moment the cutscene cut to the arena). The task below builds everything in yielded chunks during
+     the loader; show() temporarily puts the scene into the exact state start() renders in (stage visible, environment
+     swapped, camera inside the arena) so build.py's extra warm-up frames compile the programs; hide() restores. */
+  if (W && typeof camera !== 'undefined' && typeof scene !== 'undefined') {
+    const PW = { snapped: false, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 0 };
+    (W.__prewarm = W.__prewarm || []).push({
+      run: async function () {
+        try { buildHud(); } catch (e) { }
+        try { buildStage(); } catch (e) { }
+        if (typeof W.__bootPause === 'function') await W.__bootPause();
+        try { buildBoss(); } catch (e) { }
+        if (typeof W.__bootPause === 'function') await W.__bootPause();
+        try { buildFx(); } catch (e) { }
+      },
+      show: function () {
+        if (!stageG || !bossRig || B.active || PW.snapped) return;
+        PW.snapped = true;
+        PW.pos.copy(camera.position); PW.quat.copy(camera.quaternion); PW.fov = camera.fov;
+        applyStageEnv(true);
+        applyRed(0);
+        stageG.visible = true; bossRig.root.visible = true;
+        // warm the phase-2 world-theatre sprite pool (opacity 0 → invisible, but drawn/uploaded once)
+        try {
+          for (let i = 0; i < DISTANT.length; i++) {
+            const e = DISTANT[i]; e.on = false; e.t = 0;
+            for (let j = 0; j < e.fire.length; j++) { e.fire[j].mat.opacity = 0; e.fire[j].sp.position.set(STAGE_X, 90, STAGE_Z - 60); e.fire[j].sp.scale.set(20, 20, 1); e.fire[j].sp.visible = true; }
+            for (let j = 0; j < e.smoke.length; j++) { e.smoke[j].mat.opacity = 0; e.smoke[j].sp.position.set(STAGE_X, 90, STAGE_Z - 60); e.smoke[j].sp.scale.set(20, 20, 1); e.smoke[j].sp.visible = true; }
+            e.flash.mat.opacity = 0; e.flash.sp.position.set(STAGE_X, 90, STAGE_Z - 60); e.flash.sp.scale.set(20, 20, 1); e.flash.sp.visible = true;
+          }
+          if (distLight) distLight.intensity = 0;
+        } catch (e) { }
+        B.x = STAGE_X; B.z = STAGE_Z - 12; B.yaw = Math.PI; resetBossRig();
+        // stand inside the arena looking at the boss so the boss, floor, rocks, sky, braziers and embers all render
+        camera.position.set(STAGE_X, 2.7, STAGE_Z + 6.0);
+        camera.lookAt(STAGE_X, 3.0, STAGE_Z - 12);
+        camera.updateProjectionMatrix();
+        camera.updateMatrixWorld(true);
+      },
+      hide: function () {
+        if (!PW.snapped) return;
+        PW.snapped = false;
+        if (stageG) stageG.visible = false;
+        if (bossRig) bossRig.root.visible = false;
+        try { clearSlots(); clearBooms(); clearClouds(); clearDust(); clearDistant(); hideSkyFx(); setBeaconVisible(false); } catch (e) { }
+        applyRed(0);
+        applyStageEnv(false);
+        camera.position.copy(PW.pos); camera.quaternion.copy(PW.quat); camera.fov = PW.fov;
+        camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
+        resetBossRig();
+        B.x = STAGE_X; B.z = STAGE_Z - 12; B.yaw = Math.PI;
+      }
+    });
   }
 
   /* ================= PUBLIC API ================= */

@@ -190,28 +190,121 @@ function chPhysMat(o) {
   if (q.roughness === undefined) q.roughness = 0.3;
   return new THREE.MeshPhysicalMaterial(q);
 }
+/* ---------- character surface micro-textures (procedural, built once; linear bump + skin map) ---------- */
+function chTex(size, draw, repeat) {
+  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d');
+  draw(g, size, size);
+  const t = new THREE.CanvasTexture(c);
+  t.encoding = THREE.LinearEncoding; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+  return t;
+}
+// 2/2 twill weave (shirting / cotton): diagonal ribs + staggered warp threads
+const chTwillBump = chTex(128, (g, s) => {
+  g.fillStyle = '#808080'; g.fillRect(0, 0, s, s);
+  for (let y = 0; y < s; y += 4) for (let x = 0; x < s; x += 4) {
+    const d = Math.floor((((x - y) / 4) % 4 + 4) % 4);
+    const hi = d === 0 || d === 1 ? 208 : 94;
+    const px = (x + (((y / 4) & 1) ? 2 : 0)) % s;
+    g.fillStyle = 'rgb(' + hi + ',' + hi + ',' + hi + ')'; g.fillRect(px, y, 3, 3);
+    g.fillStyle = 'rgba(30,30,30,.38)'; g.fillRect(px, y + 3, 3, 1);
+  }
+  for (let k = 0; k < 220; k++) {
+    const v = rr(0, 1) > 0.5 ? 255 : 0;
+    g.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',.06)';
+    g.fillRect(rr(0, s), rr(0, s), rr(2, 7), 1);
+  }
+}, 20);
+// denim / trouser twill: steeper diagonal ribs, coarser grain
+const chDenimBump = chTex(128, (g, s) => {
+  g.fillStyle = '#7c7c7c'; g.fillRect(0, 0, s, s);
+  for (let i = -s; i < s; i += 5) {
+    g.strokeStyle = 'rgba(215,215,215,.85)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(i, 0); g.lineTo(i + s, s); g.stroke();
+    g.strokeStyle = 'rgba(30,30,30,.65)'; g.lineWidth = 1.4;
+    g.beginPath(); g.moveTo(i + 2.5, 0); g.lineTo(i + s + 2.5, s); g.stroke();
+  }
+  for (let k = 0; k < 260; k++) {
+    const v = rr(0, 1) > 0.5 ? 255 : 0;
+    g.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',.07)';
+    g.fillRect(rr(0, s), rr(0, s), 1, rr(2, 9));
+  }
+}, 22);
+// rib-knit / jersey (cuffs, socks, headband): vertical wales + interlocking loops
+const chKnitBump = chTex(128, (g, s) => {
+  g.fillStyle = '#7a7a7a'; g.fillRect(0, 0, s, s);
+  for (let x = 0; x < s; x += 6) {
+    const gr = g.createLinearGradient(x, 0, x + 6, 0);
+    gr.addColorStop(0, '#4e4e4e'); gr.addColorStop(0.45, '#d6d6d6'); gr.addColorStop(1, '#565656');
+    g.fillStyle = gr; g.fillRect(x, 0, 6, s);
+  }
+  for (let y = 0; y < s; y += 8) for (let x = 0; x < s; x += 6) {
+    g.fillStyle = 'rgba(25,25,25,.4)'; g.beginPath(); g.ellipse(x + 3, y + 4, 2.2, 1.2, 0, 0, 6.2832); g.fill();
+  }
+}, 16);
+// hair: directional strand grooves
+const chHairBump = chTex(128, (g, s) => {
+  g.fillStyle = '#7f7f7f'; g.fillRect(0, 0, s, s);
+  for (let k = 0; k < 150; k++) {
+    const x = rr(0, s), y0 = rr(0, s), l = rr(20, 70);
+    const v = rr(0, 1) > 0.5 ? '235,235,235' : '20,20,20';
+    g.strokeStyle = 'rgba(' + v + ',' + rr(0.18, 0.55).toFixed(2) + ')';
+    g.lineWidth = rr(0.8, 2.4); g.beginPath(); g.moveTo(x, y0);
+    g.quadraticCurveTo(x + rr(-5, 5), y0 + l * 0.5, x + rr(-4, 4), y0 + l); g.stroke();
+  }
+}, 4);
+// skin: pore / fine-cell bump + soft tonal map so skin reads matte instead of plastic
+const chSkinBump = chTex(128, (g, s) => {
+  g.fillStyle = '#8a8a8a'; g.fillRect(0, 0, s, s);
+  for (let k = 0; k < 1400; k++) {
+    g.fillStyle = rr(0, 1) > 0.5 ? 'rgba(215,215,215,.30)' : 'rgba(45,45,45,.28)';
+    g.beginPath(); g.arc(rr(0, s), rr(0, s), rr(0.6, 1.8), 0, 6.2832); g.fill();
+  }
+}, 7);
+const chSkinMap = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = '#f7f3f0'; g.fillRect(0, 0, 128, 128);          // near-white: material colour drives the hue
+  for (let k = 0; k < 900; k++) {
+    const warm = rr(0, 1) > 0.5;
+    g.fillStyle = warm ? 'rgba(255,224,208,' + rr(0.10, 0.26).toFixed(2) + ')' : 'rgba(196,160,150,' + rr(0.05, 0.14).toFixed(2) + ')';
+    g.beginPath(); g.ellipse(rr(0, 128), rr(0, 128), rr(2, 9), rr(1.5, 6), rr(0, 3), 0, 6.2832); g.fill();
+  }
+  for (let k = 0; k < 40; k++) {
+    g.fillStyle = 'rgba(170,120,100,' + rr(0.05, 0.13).toFixed(2) + ')';
+    g.beginPath(); g.arc(rr(0, 128), rr(0, 128), rr(0.8, 2.2), 0, 6.2832); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3);
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
+})();
 function charMatKit(skin, shirt, pants, shoes, hair, eye) {
   const key = skin + '|' + shirt + '|' + pants + '|' + shoes + '|' + hair + '|' + eye;
   let K = CH_MAT.get(key);
   if (K) return K;
   const dark = (h, k) => new THREE.Color(h).multiplyScalar(k).getHex();
   const light = (h, s, l) => new THREE.Color(h).offsetHSL(0, s, l).getHex();
-  const fabric = sc => ({ bumpMap: fabricBump, bumpScale: sc });
+  const fabric = sc => ({ bumpMap: chTwillBump, bumpScale: sc });
+  const denim = sc => ({ bumpMap: chDenimBump, bumpScale: sc });
+  const knit = sc => ({ bumpMap: chKnitBump, bumpScale: sc });
+  const hairF = sc => ({ bumpMap: chHairBump, bumpScale: sc });
+  const sk = sc => ({ map: chSkinMap, bumpMap: chSkinBump, bumpScale: sc });
   K = {
     _key: key,
-    mSkin: mat({ color: skin, roughness: 0.64, metalness: 0 }),
-    mSkinDk: mat({ color: dark(skin, 0.80), roughness: 0.70, metalness: 0 }),
-    mSkinHi: mat({ color: light(skin, -0.02, 0.045), roughness: 0.56, metalness: 0 }),
-    mShirt: mat(Object.assign({ color: shirt, roughness: 0.90, metalness: 0 }, fabric(0.005))),
-    mShirtDk: mat(Object.assign({ color: dark(shirt, 0.64), roughness: 0.93, metalness: 0 }, fabric(0.004))),
-    mCuff: mat(Object.assign({ color: dark(shirt, 0.78), roughness: 0.94, metalness: 0 }, fabric(0.007))),
-    mPants: mat(Object.assign({ color: pants, roughness: 0.92, metalness: 0 }, fabric(0.006))),
-    mPantsDk: mat(Object.assign({ color: dark(pants, 0.68), roughness: 0.93, metalness: 0 }, fabric(0.004))),
+    mSkin: mat(Object.assign({ color: skin, roughness: 0.60, metalness: 0 }, sk(0.0026))),
+    mSkinDk: mat(Object.assign({ color: dark(skin, 0.80), roughness: 0.68, metalness: 0 }, sk(0.0024))),
+    mSkinHi: mat(Object.assign({ color: light(skin, -0.02, 0.045), roughness: 0.52, metalness: 0 }, sk(0.0016))),
+    mShirt: mat(Object.assign({ color: shirt, roughness: 0.90, metalness: 0 }, fabric(0.006))),
+    mShirtDk: mat(Object.assign({ color: dark(shirt, 0.64), roughness: 0.93, metalness: 0 }, fabric(0.005))),
+    mCuff: mat(Object.assign({ color: dark(shirt, 0.78), roughness: 0.94, metalness: 0 }, knit(0.007))),
+    mPants: mat(Object.assign({ color: pants, roughness: 0.92, metalness: 0 }, denim(0.007))),
+    mPantsDk: mat(Object.assign({ color: dark(pants, 0.68), roughness: 0.93, metalness: 0 }, denim(0.005))),
     mShoes: chPhysMat({ color: shoes, roughness: 0.16, metalness: 0.02, clearcoat: 0.55, clearcoatRoughness: 0.28, envMapIntensity: 0.7 }),
     mSole: mat({ color: 0xe6e4de, roughness: 0.78, metalness: 0 }),
-    mSock: mat({ color: 0xc9cbd0, roughness: 0.94, metalness: 0 }),
-    mHair: mat(Object.assign({ color: hair, roughness: 0.62, metalness: 0, side: THREE.DoubleSide }, fabric(0.008))),
-    mHairHi: mat(Object.assign({ color: new THREE.Color(hair).offsetHSL(0.01, 0.05, 0.075).getHex(), roughness: 0.55, metalness: 0, side: THREE.DoubleSide }, fabric(0.006))),
+    mSock: mat(Object.assign({ color: 0xc9cbd0, roughness: 0.94, metalness: 0 }, knit(0.006))),
+    mHair: mat(Object.assign({ color: hair, roughness: 0.62, metalness: 0, side: THREE.DoubleSide }, hairF(0.006))),
+    mHairHi: mat(Object.assign({ color: new THREE.Color(hair).offsetHSL(0.01, 0.05, 0.075).getHex(), roughness: 0.55, metalness: 0, side: THREE.DoubleSide }, hairF(0.005))),
     mDark: mat({ color: 0x14131a, roughness: 0.50, metalness: 0 }),
     mWhite: mat({ color: 0xf6f2ec, roughness: 0.25, metalness: 0 }),
     mIris: chPhysMat({ color: eye, roughness: 0.12, metalness: 0, clearcoat: 0.85, clearcoatRoughness: 0.08, envMapIntensity: 0.8 }),
@@ -614,6 +707,248 @@ function chAdd(group, geoMap, MK, cast) {
     group.add(ms);
   }
 }
+/* every character built so far (self, remotes, bots, customizer, cutscene) — part_22 asks this list to put the
+   FiiO FT1 GLB on heads that already existed before the model finished loading */
+const CH_REG = new Set();
+/* Worn-headphones GLB (part_22 'headphones'): added as a plain child of the headphone group (head-local coords, the
+   head group already carries the body-type scale). The character head is wider than a real one, so the FT1 is stretched
+   in X (X 1.62 / Y 1.12 / Z 1.25) to put the pads at the temples instead of inside the skull. Procedural kit stays as fallback. */
+const CH_HP22 = { sx: 1.62, sy: 1.12, sz: 1.25, y: -0.02, z: 0.006 };
+function chHeadphonesModel(g) {
+  const K = g.userData.lookKit; if (!K || !K.headphones) return;
+  const hp = K.headphones, H = g.userData.hero, M = (typeof window !== 'undefined') ? window.__models22 : null;
+  if (!hp.userData.hpProc) hp.userData.hpProc = hp.children.slice();
+  if (!M || typeof M.clone !== 'function' || !M.isReady('headphones')) return;
+  let m = hp.userData.hpModel;
+  if (!m) {
+    m = M.clone('headphones'); if (!m) return;
+    m.name = 'HeadphonesModel22';
+    m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    hp.userData.hpModel = m;
+  }
+  m.visible = true;
+  for (const c of hp.userData.hpProc) c.visible = false;
+  /* skinned hero: parent the FiiO to an anchor on the CC0 head bone so it follows the skinned head;
+     procedural characters keep it on the head group (original stretched fit). */
+  const onHero = !!(H && H.hpAnchor), target = onHero ? H.hpAnchor : hp;
+  if (m.parent !== target) {
+    if (m.parent) m.parent.remove(m);
+    if (onHero) { m.scale.set(HERO_HP.sx, HERO_HP.sy, HERO_HP.sz); m.position.set(0, HERO_HP.y, HERO_HP.z); }
+    else { m.scale.set(CH_HP22.sx, CH_HP22.sy, CH_HP22.sz); m.position.set(0, CH_HP22.y, CH_HP22.z); }
+    m.rotation.y = Math.PI;                       // GLB front is +Z, characters face -Z
+    target.add(m);
+  }
+  if (onHero) { H.hpModel = m; H.hpAnchor.visible = !!(H.look && H.look.headphones) && !!H.headVisible; }
+}
+function chHeadphonesAttachAll() { CH_REG.forEach(g => { try { chHeadphonesModel(g); } catch (e) { } }); }
+
+/* ---------- CC0 hero skinned character (vendor/hero_cc0.glb -> window.__HERO_GLB_B64) ----------
+   Parsed once during the loader prewarm and cached as a prototype. Each character gets a skinned clone
+   (cloneSkinned: cloned bone hierarchy + new Skeleton sharing boneInverses, meshes rebound) shown on top of the
+   procedural rig. The procedural rig stays as an invisible controller: poseCharacter() keeps writing its 17 pivot
+   rotations and a per-frame sync copies them onto the matching CC0 bones (arms trimmed for the baked 12 deg
+   A-pose), so all POSE_CLIPS / cutscenes / weapons keep driving the skinned model unchanged.
+   Look swaps (hair/top/bottom/shoes/cap/glasses/belt) toggle the 14 named part nodes; colours remap the 12 flat
+   material slots through a per-colour-tuple shared material kit. Missing/broken GLB => procedural body stays. */
+const HERO = { ready: false, failed: false, loading: null, proto: null, meshCount: 0 };
+const HERO_CHARS = new Set();
+const HERO_PART_NAMES = ['acc_belt', 'bottom_jeans', 'bottom_shorts', 'cap', 'glasses', 'hair_bun', 'hair_long', 'hair_mohawk', 'hair_short', 'shoes_canvas', 'shoes_sneakers', 'top_hoodie', 'top_jacket', 'top_tshirt'];
+const HERO_HEAD_PARTS = { hair_short: 1, hair_bun: 1, hair_long: 1, hair_mohawk: 1, cap: 1, glasses: 1 };
+const HERO_HAIR_NODE = { short: 'hair_short', buzz: 'hair_short', bun: 'hair_bun', long: 'hair_long', mohawk: 'hair_mohawk', afro_short: 'hair_bun', afro_medium: 'hair_bun' };
+const HERO_TOP_NODE = { tee: 'top_tshirt', tshirt: 'top_tshirt', hoodie: 'top_hoodie', jacket: 'top_jacket' };
+const HERO_BOTTOM_NODE = { jeans: 'bottom_jeans', shorts: 'bottom_shorts' };
+const HERO_SHOE_NODE = { sneakers: 'shoes_sneakers', canvas: 'shoes_canvas' };
+/* pose adapter trims: CC0 rest pose already has arms 12 deg out (procedural base armLz is +0.10) */
+const HERO_POSE = { armZ: 0.10, foreX: 0.94 };
+/* FiiO headphones model anchor on the CC0 head bone (bone world y 1.563 / z -0.042; head centre ~1.66 / -0.042) */
+const HERO_HP = { ax: 0, ay: 0.072, az: 0, x: 0, y: -0.02, z: 0.006, sx: 1.86, sy: 1.16, sz: 1.30 };
+const HERO_MAT_KIT = new Map();
+function chHeroMat(o) {
+  const m = new THREE.MeshStandardMaterial(o);
+  m.envMapIntensity = (o.metalness || 0) > 0.5 ? 1.25 : 0.6;
+  m.userData.sharedMat = true;
+  return m;
+}
+function chHeroMatKit(skin, shirt, pants, shoes, hair, eye) {
+  const key = skin + '|' + shirt + '|' + pants + '|' + shoes + '|' + hair + '|' + eye;
+  let K = HERO_MAT_KIT.get(key);
+  if (K) return K;
+  const mix = (h, t, k) => new THREE.Color(h).lerp(new THREE.Color(t), k).getHex();
+  K = {
+    _key: key,
+    skin: chHeroMat({ color: skin, roughness: 0.64, metalness: 0 }),
+    hair: chHeroMat({ color: hair, roughness: 0.70, metalness: 0 }),
+    outfit_primary: chHeroMat({ color: shirt, roughness: 0.84, metalness: 0 }),
+    outfit_secondary: chHeroMat({ color: mix(shirt, 0xd9d4c8, 0.72), roughness: 0.82, metalness: 0 }),
+    pants: chHeroMat({ color: pants, roughness: 0.86, metalness: 0 }),
+    shoes: chHeroMat({ color: shoes, roughness: 0.42, metalness: 0.02 }),
+    accent: chHeroMat({ color: 0xc9a24a, roughness: 0.32, metalness: 0.90 }),
+    eyes: chHeroMat({ color: eye, roughness: 0.16, metalness: 0 }),
+    eye_white: chHeroMat({ color: 0xf3efe8, roughness: 0.30, metalness: 0 }),
+    pupil: chHeroMat({ color: 0x0b0908, roughness: 0.14, metalness: 0 }),
+    lips: chHeroMat({ color: 0x9a6353, roughness: 0.60, metalness: 0 }),
+    soles: chHeroMat({ color: 0xe8e6e0, roughness: 0.72, metalness: 0 })
+  };
+  HERO_MAT_KIT.set(key, K);
+  return K;
+}
+/* r147 has no SkeletonUtils: clone the hierarchy, then rebind every SkinnedMesh to a Skeleton built from the
+   matching cloned bones (same boneInverses, same bindMatrix). Geometry and boneInverses are shared with the proto. */
+function chHeroCloneSkinned(src) {
+  const srcMeshes = [], srcBones = [];
+  src.traverse(o => { if (o.isSkinnedMesh) srcMeshes.push(o); if (o.isBone) srcBones.push(o); });
+  const clone = src.clone(true);
+  const dstMeshes = [], dstBones = [], dstByName = {};
+  clone.traverse(o => { if (o.isSkinnedMesh) dstMeshes.push(o); if (o.isBone) { dstBones.push(o); if (!(o.name in dstByName)) dstByName[o.name] = o; } });
+  for (let i = 0; i < srcMeshes.length; i++) {
+    const sm = srcMeshes[i], dm = dstMeshes[i], sk = sm.skeleton;
+    if (!dm || !sk) continue;
+    const bones = new Array(sk.bones.length);
+    for (let b = 0; b < sk.bones.length; b++) {
+      const sb = sk.bones[b];
+      bones[b] = dstByName[sb.name] || dstBones[srcBones.indexOf(sb)] || dstBones[b];
+    }
+    dm.bind(new THREE.Skeleton(bones, sk.boneInverses), sm.bindMatrix ? new THREE.Matrix4().copy(sm.bindMatrix) : new THREE.Matrix4());
+  }
+  return clone;
+}
+const HERO_SYNC_PAIRS = [['pelvis', 'pelvis'], ['torso', 'torso'], ['neck', 'neck'], ['head', 'head'], ['armL', 'armL'], ['armR', 'armR'], ['forearmL', 'forearmL'], ['forearmR', 'forearmR'], ['handL', 'handL'], ['handR', 'handR'], ['legL', 'legL'], ['legR', 'legR'], ['kneeL', 'kneeL'], ['kneeR', 'kneeR']];
+/* copy the procedural controller's pivot euler rotations onto the skinned bone hierarchy (same channel semantics) */
+function chHeroSync(g) {
+  const ud = g.userData, H = ud.hero, P = ud.parts; if (!H || !P) return;
+  const B = H.bones;
+  for (let i = 0; i < HERO_SYNC_PAIRS.length; i++) {
+    const gp = P[HERO_SYNC_PAIRS[i][0]], bo = B[HERO_SYNC_PAIRS[i][1]];
+    if (!gp || !bo) continue;
+    bo.rotation.x = gp.rotation.x; bo.rotation.y = gp.rotation.y; bo.rotation.z = gp.rotation.z;
+  }
+  if (B.armL) B.armL.rotation.z -= HERO_POSE.armZ;
+  if (B.armR) B.armR.rotation.z += HERO_POSE.armZ;
+  if (B.forearmL) B.forearmL.rotation.x *= HERO_POSE.foreX;
+  if (B.forearmR) B.forearmR.rotation.x *= HERO_POSE.foreX;
+}
+function chHeroApplyLook(g, look) {
+  const ud = g.userData, H = ud.hero; if (!H) return;
+  const L = look || {};
+  const MK = chHeroMatKit(L.skin ?? 0xd7a07e, L.shirt ?? 0x3b6ea8, L.pants ?? 0x23252e, L.shoes ?? 0x14151a, L.hair ?? 0x2a1c14, L.eye ?? 0x4a3221);
+  if (H.matKey !== MK._key) {
+    H.matKey = MK._key;
+    for (let i = 0; i < H.meshes.length; i++) {
+      const it = H.meshes[i], m = MK[it.slot];
+      if (m && it.mesh.material !== m) it.mesh.material = m;
+    }
+  }
+  const hsKey = HERO_HAIR_NODE[L.hairStyle] ? String(L.hairStyle) : 'short';
+  const hairNode = HERO_HAIR_NODE[hsKey];
+  const topNode = HERO_TOP_NODE[L.top] || HERO_TOP_NODE.tee;
+  const bottomNode = HERO_BOTTOM_NODE[L.bottom] || HERO_BOTTOM_NODE.jeans;
+  const shoeNode = HERO_SHOE_NODE[L.shoeStyle] || HERO_SHOE_NODE.sneakers;
+  const hv = !!H.headVisible;
+  for (const nm in H.parts) {
+    let v;
+    if (HERO_HEAD_PARTS[nm]) {
+      if (!hv) v = false;
+      else if (nm === 'cap') v = !!L.cap;
+      else if (nm === 'glasses') v = !!L.glasses;
+      else v = !L.cap && nm === hairNode;          // cap is a hard hat covering the whole skull -> hair hidden
+    } else if (nm === 'acc_belt') v = L.belt !== false;
+    else v = nm === topNode || nm === bottomNode || nm === shoeNode;
+    H.parts[nm].visible = v;
+  }
+  if (H.hpAnchor) H.hpAnchor.visible = !!L.headphones && hv;
+  /* body type: widen the skinned model in x/z; height stays on the character group scale */
+  const bt = BODY_TYPES[L.body] || BODY_TYPES.average;
+  H.model.scale.set(bt.w, 1, bt.d);
+  H.look = L;
+}
+function chHeroSetHeadVisible(g, v) {
+  const H = g.userData.hero; if (!H) return;
+  H.headVisible = !!v;
+  if (H.look) chHeroApplyLook(g, H.look);
+  else if (H.hpAnchor) H.hpAnchor.visible = false;
+}
+/* attach a skinned clone to an existing procedural character: procedural meshes become invisible controllers,
+   the hero model is added as a child of the same group (origin at feet, faces -Z like the procedural rig) */
+function chHeroAttach(g) {
+  if (!HERO.ready || !g || g.userData.hero || g.userData.procRig) return false;
+  const ud = g.userData, K = ud.lookKit;
+  const model = chHeroCloneSkinned(HERO.proto);
+  model.name = 'HeroCC0';
+  const H = { model, meshes: [], parts: {}, bones: {}, headVisible: ud._headVis !== false, matKey: '', look: ud._look || null, hpAnchor: null, hpModel: null };
+  const isPart = {}; for (let i = 0; i < HERO_PART_NAMES.length; i++) isPart[HERO_PART_NAMES[i]] = 1;
+  /* procedural meshes -> hidden; keep the procedural headphone kit visible as fallback until the FiiO GLB is on */
+  const procMeshes = [];
+  g.traverse(o => {
+    if (!o.isMesh || o.isSkinnedMesh) return;
+    let p = o, hp = false;
+    while (p && p !== g) { if (K && p === K.headphones) { hp = true; break; } p = p.parent; }
+    if (!hp) procMeshes.push(o);
+  });
+  model.traverse(o => {
+    if (o.isBone) { if (!(o.name in H.bones)) H.bones[o.name] = o; return; }
+    if (!o.isSkinnedMesh) return;
+    let p = o, pname = '';
+    while (p && p !== model) { if (isPart[p.name]) { pname = p.name; break; } p = p.parent; }
+    if (pname && !H.parts[pname]) H.parts[pname] = p;
+    H.meshes.push({ mesh: o, part: pname, slot: (o.material && o.material.name) || '' });
+    o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+  });
+  if (H.bones.head) {
+    const a = new THREE.Object3D(); a.name = 'HeroHpAnchor';
+    a.position.set(HERO_HP.ax, HERO_HP.ay, HERO_HP.az);
+    H.bones.head.add(a); H.hpAnchor = a;
+  }
+  ud.hero = H; ud.skinned = true; ud.procMeshes = procMeshes;
+  ud.syncHero = () => chHeroSync(g);
+  for (let i = 0; i < procMeshes.length; i++) procMeshes[i].visible = false;
+  g.add(model);
+  HERO_CHARS.add(g);
+  chHeroApplyLook(g, { skin: 0xd7a07e, shirt: 0x3b6ea8, pants: 0x23252e, shoes: 0x14151a, hair: 0x2a1c14, eye: 0x4a3221, top: 'tee', bottom: 'jeans', shoeStyle: 'sneakers', belt: true });
+  if (ud._look) chHeroApplyLook(g, ud._look);
+  chHeroSync(g);
+  try { chHeadphonesModel(g); } catch (e) { }
+  return true;
+}
+function chHeroDecodeB64(b64) {
+  const bin = atob(b64), n = bin.length, u8 = new Uint8Array(n);
+  for (let i = 0; i < n; i++) u8[i] = bin.charCodeAt(i);
+  return u8.buffer;
+}
+function chHeroLoad() {
+  if (HERO.ready) return Promise.resolve(true);
+  if (HERO.loading) return HERO.loading;
+  HERO.loading = new Promise((resolve) => {
+    const b64 = (typeof window !== 'undefined' && window.__HERO_GLB_B64) || '';
+    if (!b64 || typeof THREE.GLTFLoader !== 'function') { HERO.failed = true; resolve(false); return; }
+    let settled = false;
+    const done = (ok, err) => {
+      if (settled) return; settled = true;
+      if (!ok) { HERO.failed = true; console.warn('[hero] ' + (err && err.message ? err.message : 'load failed') + ' — procedural characters stay'); }
+      resolve(!!ok);
+    };
+    try {
+      new THREE.GLTFLoader().parse(chHeroDecodeB64(b64), '', gltf => {
+        try {
+          const proto = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+          if (!proto) { done(false, new Error('no scene')); return; }
+          proto.updateMatrixWorld(true);
+          let n = 0;
+          proto.traverse(o => { if (o.isSkinnedMesh) { n++; o.castShadow = true; o.receiveShadow = true; if (o.geometry) o.geometry.userData.shared = true; } });
+          if (!n) { done(false, new Error('no skinned mesh')); return; }
+          HERO.proto = proto; HERO.meshCount = n; HERO.ready = true; HERO.failed = false;
+          done(true);
+        } catch (e) { done(false, e); }
+      }, err => done(false, err || new Error('GLB parse failed')));
+    } catch (e) { done(false, e); }
+  });
+  return HERO.loading;
+}
+function chHeroApplyAll() {
+  if (!HERO.ready) return 0;
+  let n = 0;
+  CH_REG.forEach(g => { try { if (!g.userData.hero && chHeroAttach(g)) n++; } catch (e) { console.warn('[hero] attach failed', e); } });
+  return n;
+}
 function makeCharacter(opt = {}) {
   const skin = opt.skin ?? 0xd7a07e, shirt = opt.shirt ?? 0x3b6ea8, pants = opt.pants ?? 0x23252e, shoes = opt.shoes ?? 0x14151a, hairC = opt.hair ?? 0x2a1c14, eyeC = opt.eye ?? 0x4a3221;
   const kit = chGeoKit();
@@ -673,10 +1008,14 @@ function makeCharacter(opt = {}) {
   lookKit.headphones = headphoneG; lookKit.glasses = glassesG; lookKit.cap = capG; lookKit.beard = beardG; lookKit.hairStyles = hairStyles;
   lookKit.body = { torso, pelvis: pelvisBody, pelvisG: pelvis, armL: AL.arm, armR: AR.arm, legL: L.thigh, legR: R.thigh, head };
   g.userData.lookKit = lookKit;
-  g.userData.hideHead = () => { head.visible = false; neck.visible = false; };
-  g.userData.setHeadVisible = (v) => { head.visible = !!v; neck.visible = !!v; };
+  const setHeadVis = (v) => { head.visible = !!v; neck.visible = !!v; g.userData._headVis = !!v; if (g.userData.hero) chHeroSetHeadVisible(g, !!v); };
+  g.userData.hideHead = () => setHeadVis(false);
+  g.userData.setHeadVisible = setHeadVis;
   g.castShadow = true;
-  applyCharacterLook(g, { skin, shirt, pants, shoes, hair: hairC, eye: eyeC, body: opt.body, height: opt.height, hairStyle: opt.hairStyle, headphones: opt.headphones, glasses: opt.glasses, cap: opt.cap, beard: opt.beard });
+  applyCharacterLook(g, { skin, shirt, pants, shoes, hair: hairC, eye: eyeC, body: opt.body, height: opt.height, hairStyle: opt.hairStyle, top: opt.top, bottom: opt.bottom, shoeStyle: opt.shoeStyle, belt: opt.belt, headphones: opt.headphones, glasses: opt.glasses, cap: opt.cap, beard: opt.beard });
+  if (opt.procedural) g.userData.procRig = true;
+  if (!opt.procedural) CH_REG.add(g); if (CH_REG.size > 24) CH_REG.delete(CH_REG.values().next().value);   // bounded: dropped remotes are not kept alive
+  if (HERO.ready && !opt.procedural) { try { chHeroAttach(g); } catch (e) { console.warn('[hero] attach failed', e); } }
   return g;
 }
 
@@ -686,7 +1025,10 @@ const BODY_TYPES = {
   athletic: { w: 1.10, d: 1.05, arm: 1.16, leg: 1.05, sh: 1.05 },
   heavy:    { w: 1.22, d: 1.22, arm: 1.26, leg: 1.17, sh: 1.02 }
 };
-const HAIR_STYLES = ['short', 'buzz', 'long', 'bun'];
+const HAIR_STYLES = ['short', 'buzz', 'long', 'bun', 'mohawk'];
+const TOP_STYLES = ['tee', 'hoodie', 'jacket'];
+const BOTTOM_STYLES = ['jeans', 'shorts'];
+const SHOE_STYLES = ['sneakers', 'canvas'];
 function applyCharacterLook(g, look) {
   const K = g.userData.lookKit; if (!K) return;
   const L = look || {};
@@ -719,6 +1061,9 @@ function applyCharacterLook(g, look) {
   }
   const hgt = Math.max(0.9, Math.min(1.1, Number(L.height) || 1));
   g.scale.set(1, hgt, 1);
+  g.userData._look = { skin, shirt, pants, shoes, hair, eye, body: L.body, height: hgt, hairStyle: L.hairStyle, top: L.top, bottom: L.bottom, shoeStyle: L.shoeStyle, belt: L.belt, headphones: !!L.headphones, glasses: !!L.glasses, cap: !!L.cap, beard: !!L.beard };
+  if (g.userData.hero) chHeroApplyLook(g, g.userData._look);
+  chHeadphonesModel(g);          // swaps the procedural headphone kit for the FiiO FT1 GLB once loaded (part_22)
 }
 
 /* ================= UNIFIED PROCEDURAL POSE / ANIMATION EVALUATOR =================
@@ -1371,6 +1716,7 @@ function poseCharacter(g, s) {
   P.torso.rotation.x = res.torsoX; P.torso.rotation.y = res.torsoY; P.torso.rotation.z = res.torsoZ;
   P.head.rotation.x = res.headX; P.head.rotation.y = res.headY; P.head.rotation.z = res.headZ;
   if (P.pelvis) { P.pelvis.rotation.x = res.pelvisX; P.pelvis.rotation.y = res.pelvisY; P.pelvis.rotation.z = res.pelvisZ; }
+  if (g.userData.syncHero) g.userData.syncHero();   // skinned CC0 model: copy the controller rotations onto its bones
   return res.dy;
 }
 /* debug / verification handle for the pose system */
@@ -1378,14 +1724,23 @@ window.__pose = { poseCharacter, evalPoseClip, POSE_CLIPS, POSE_JOINTS, POSE_EAS
 
 /* ---------- player look: saved locally and synced with the room ---------- */
 const LOOK_COLOR_KEYS = ['skin', 'shirt', 'pants', 'shoes', 'hair', 'eye'];
-const DEFAULT_LOOK = { skin: 0xd7a07e, shirt: 0x3b6ea8, pants: 0x23252e, shoes: 0x14151a, hair: 0x2a1c14, eye: 0x4a3221, body: 'average', height: 1.0, hairStyle: 'short', headphones: false, glasses: false, cap: false, beard: false };
+const DEFAULT_LOOK = { skin: 0xd7a07e, shirt: 0x3b6ea8, pants: 0x23252e, shoes: 0x14151a, hair: 0x2a1c14, eye: 0x4a3221, body: 'average', height: 1.0, hairStyle: 'short', top: 'tee', bottom: 'jeans', shoeStyle: 'sneakers', belt: true, headphones: false, glasses: false, cap: false, beard: false };
 function sanitizeLook(l) {
   const out = { ...DEFAULT_LOOK };
   if (!l || typeof l !== 'object') return out;
   for (const k of LOOK_COLOR_KEYS) if (typeof l[k] === 'number') out[k] = (l[k] >>> 0) & 0xffffff;
   for (const k of ['headphones', 'glasses', 'cap', 'beard']) out[k] = !!l[k];
+  if (l.belt !== undefined) out.belt = !!l.belt;
   if (typeof l.body === 'string' && BODY_TYPES[l.body]) out.body = l.body;
-  if (typeof l.hairStyle === 'string' && HAIR_STYLES.includes(l.hairStyle)) out.hairStyle = l.hairStyle;
+  if (typeof l.hairStyle === 'string') {
+    if (HAIR_STYLES.includes(l.hairStyle)) out.hairStyle = l.hairStyle;
+    else if (l.hairStyle === 'afro_short' || l.hairStyle === 'afro_medium') out.hairStyle = 'bun';   // legacy values → CC0 equivalent
+    else if (HERO_HAIR_NODE[l.hairStyle]) out.hairStyle = l.hairStyle;
+  }
+  if (typeof l.top === 'string' && TOP_STYLES.includes(l.top)) out.top = l.top;
+  else if (l.top === 'tshirt') out.top = 'tee';
+  if (typeof l.bottom === 'string' && BOTTOM_STYLES.includes(l.bottom)) out.bottom = l.bottom;
+  if (typeof l.shoeStyle === 'string' && SHOE_STYLES.includes(l.shoeStyle)) out.shoeStyle = l.shoeStyle;
   if (typeof l.height === 'number' && Number.isFinite(l.height)) out.height = Math.max(0.9, Math.min(1.1, l.height));
   return out;
 }
@@ -1407,12 +1762,30 @@ const selfShadow = new THREE.Mesh(bodyShadowGeo, bodyShadowMat);
 selfShadow.rotation.x = -Math.PI / 2; selfShadow.renderOrder = 2; scene.add(selfShadow);
 
 /* ---------- remote players + networking ---------- */
+/* shared default lobby: every online player lands in room "0" (Peer id room3d-0) unless they explicitly host their own lobby or join someone else's code */
+const MP_DEFAULT_CODE = '0';
+const MP_AUTO_JOIN_TIMEOUT_MS = 1800;        // no answer from room3d-0 within this → assume nobody hosts it and open it ourselves
+const MP_AUTO_HOST_TIMEOUT_MS = 8000;        // guard for the "become host of room 0" signaling handshake
+const MP_AUTO_RETRY_MIN_MS = 11000, MP_AUTO_RETRY_JITTER_MS = 4000;  // quiet background retry when the broker is unreachable (~11–15 s)
+const MP_AUTO_RACE_MIN_MS = 280, MP_AUTO_RACE_JITTER_MS = 620;       // host-race loser / lost-host rejoin delay (jittered so clients don't retry in lockstep)
+const MP_AUTO_RACE_MAX = 3;                  // consecutive host-id collisions before backing off to the quiet retry loop
+const MP_NO_AUTO = QS.get('solo') === '1' || QS.get('offline') === '1' || QS.get('nopeer') === '1' || QS.get('nolobby') === '1' || QS.get('auto') === '0';
 const MP = { peer: null, hostConn: null, conns: new Map(), isHost: false, code: '', myId: '', name: '', color: 0x3b6ea8, status: 'solo · offline', lastSend: 0, remotes: new Map(), autoJoinCode: '', autoJoinTries: 0,
+  diverge: '',                               // '' = default shared lobby, 'host' = explicitly hosting own lobby, 'join' = joined someone else's code
+  auto: { on: false, code: MP_DEFAULT_CODE, phase: 'off', gen: 0, tries: 0, race: 0, fails: 0, lastErr: '', retryAt: 0, retryTimer: null, joinTimer: null, hostTimer: null, manualOff: false },
+  _switching: false, _inLeave: false, unloading: false,
   look: PLAYER_LOOK,
   voice: { enabled: false, stream: null, calls: new Map(), audios: new Map(), talking: false, wantTalk: false } };
 const MP_PALETTE = [0x3b6ea8, 0xc0504d, 0x9bbb59, 0x8064a2, 0x4bacc6, 0xf79646, 0x2e8b57, 0xd16a9a];
 const mpColor = id => MP_PALETTE[Math.abs([...String(id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7)) % MP_PALETTE.length];
 const mpGenCode = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 5; i++) s += A[Math.floor(Math.random() * A.length)]; return s; };
+const mpRole = () => MP.isHost ? 'host' : ((MP.hostConn && MP.hostConn.open) ? 'client' : 'off');
+const mpHostStatusLine = () => {
+  const n = MP.conns.size + 1;
+  if (MP.code === MP_DEFAULT_CODE) return 'HOST · shared lobby ' + MP_DEFAULT_CODE + ' · ' + n + (n === 1 ? ' player' : ' players');
+  return 'HOST · room ' + MP.code + ' · ' + n + ' players';
+};
+function mpAutoAllowed() { return !MP_NO_AUTO && typeof Peer !== 'undefined'; }
 
 /* --- panel UI (lives above the start overlay so it is clickable before/after pointer lock) --- */
 const mpEl = document.createElement('div'); mpEl.id = 'mp';
@@ -1473,6 +1846,7 @@ function makeNameTag(text) {
 function mpInviteLink(code) {
   if (!code) return '';
   const base = new URL('./', location.href).href;
+  if (code === MP_DEFAULT_CODE) return base + '?room=' + MP_DEFAULT_CODE;   // shared lobby link (404.html only rewrites 4–6 char path codes)
   const local = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname);
   if (local) return base + (location.protocol === 'file:' ? 'index.html' : '') + '?room=' + code;
   return base + code;   // GitHub Pages: /dist/CODE is handled by the root 404.html redirect
@@ -1549,13 +1923,14 @@ function mpSendChat(text) {
   $('#mp-chat').value = '';
 }
 function mpCodeFromUrl() {
-  const q = QS.get('room') || QS.get('code') || QS.get('r');
-  if (q && /^[A-Z0-9]{4,6}$/i.test(q.trim())) return q.trim().toUpperCase();
-  const hash = (location.hash || '').replace(/^#\/?/, '').replace(/^room=/i, '');
-  if (/^[A-Z0-9]{4,6}$/i.test(hash)) return hash.toUpperCase();
+  const okCode = s => s === MP_DEFAULT_CODE || /^[A-Z0-9]{4,6}$/.test(s);
+  const q = (QS.get('room') || QS.get('code') || QS.get('r') || '').trim().toUpperCase();
+  if (q && okCode(q)) return q;
+  const hash = (location.hash || '').replace(/^#\/?/, '').replace(/^room=/i, '').replace(/\/+$/, '').toUpperCase();
+  if (okCode(hash)) return hash;
   const parts = location.pathname.split('/').filter(Boolean);
-  const last = parts[parts.length - 1] || '';
-  if (/^[A-Z0-9]{4,6}$/i.test(last) && !/^(dist|room3d|html|index|room)$/i.test(last)) return last.toUpperCase();
+  const last = (parts[parts.length - 1] || '').toUpperCase();
+  if (okCode(last) && !/^(dist|room3d|html|index|room)$/i.test(last)) return last;
   return '';
 }
 
@@ -1724,18 +2099,27 @@ function mpOnData(d, c) {
 function mpAddConn(c) {
   if (MP.isHost) {
     MP.conns.set(c.peer || ('c' + Math.random()), c);
-    const drop = () => { const id = c.peer; if (id && MP.conns.get(id) === c) { MP.conns.delete(id); mpRemoveRemote(id); mpStatus('HOST · room ' + MP.code + ' · ' + (MP.conns.size + 1) + ' players'); } };
+    const drop = () => { const id = c.peer; if (id && MP.conns.get(id) === c) { MP.conns.delete(id); mpRemoveRemote(id); mpStatus(mpHostStatusLine()); } };
     c.on('data', d => mpOnData(d, c));
     c.on('close', drop); c.on('error', drop);
-    c.on('open', () => { mpStatus('HOST · room ' + MP.code + ' · ' + (MP.conns.size + 1) + ' players'); });
+    c.on('open', () => { mpStatus(mpHostStatusLine()); });
   } else {
     c.on('data', d => mpOnData(d, null));
-    const drop = () => { if (MP.hostConn === c) { MP.hostConn = null; mpStatus('host disconnected'); } };
+    const drop = () => {
+      if (MP.hostConn !== c) return;
+      MP.hostConn = null;
+      if (MP._inLeave) return;
+      if (MP.auto.on && MP.auto.phase === 'client') { mpAutoLostHost(); return; }   // room 0 host vanished → re-run the join-first election so the lobby survives
+      if (MP.diverge === 'join' && !MP.autoJoinCode && !MP.unloading && mpAutoAllowed()) { mpStatus('host disconnected — returning to shared lobby'); mpAutoReturnSoon(1200 + Math.random() * 800); return; }
+      mpStatus('host disconnected');
+    };
     c.on('close', drop); c.on('error', drop);
   }
 }
 function mpHost() {
-  mpLeave(true);
+  // explicit host → leave the shared default lobby for good (the auto logic must not pull them back)
+  MP.diverge = 'host'; MP.auto.on = false; MP.auto.phase = 'off'; mpAutoCancel();
+  mpLeaveInternal();
   if (typeof Peer === 'undefined') { mpStatus('PeerJS not loaded'); return; }
   MP.autoJoinCode = ''; MP.autoJoinTries = 0;
   MP.code = mpGenCode(); MP.isHost = true; MP.name = ($('#mp-name').value || 'Host').slice(0, 12);
@@ -1757,10 +2141,13 @@ function mpHost() {
 }
 function mpJoin() {
   if (typeof Peer === 'undefined') { mpStatus('PeerJS not loaded'); return; }
-  const code = ($('#mp-code').value || '').trim().toUpperCase();
+  const code = (($('#mp-code') && $('#mp-code').value) || '').trim().toUpperCase();
+  if (code === MP_DEFAULT_CODE) { mpJoinDefault(); return; }          // room 0 = shared default lobby (join-first, host fallback)
   if (!/^[A-Z0-9]{4,6}$/.test(code)) { mpStatus('enter a 4–6 character room code'); return; }
+  // joining someone else's lobby = explicit divergence from the shared default lobby
+  MP.diverge = 'join'; MP.auto.on = false; MP.auto.phase = 'off'; mpAutoCancel();
   if (MP.autoJoinCode && code !== MP.autoJoinCode) { MP.autoJoinCode = ''; MP.autoJoinTries = 0; }
-  mpLeave(true);
+  mpLeaveInternal();
   MP.code = code; MP.isHost = false; MP.name = ($('#mp-name').value || 'Guest').slice(0, 12);
   MP.peer = new Peer({ debug: 0 });
   mpStatus('connecting to room ' + code + '…');
@@ -1788,18 +2175,249 @@ function mpJoin() {
   MP.peer.on('disconnected', () => { try { MP.peer.reconnect(); } catch (e) { } });
 }
 function mpLeave(silent) {
-  if (MP.voice && (MP.voice.enabled || MP.voice.stream)) voiceDisable();
-  const bye = { t: 'bye', i: MP.myId };
-  try { if (MP.hostConn && MP.hostConn.open) MP.hostConn.send(bye); } catch (e) { }
-  if (MP.isHost) { MP.conns.forEach(c => { try { if (c.open) c.send(bye); } catch (e) { } try { c.close(); } catch (e) { } }); }
-  try { if (MP.peer) MP.peer.destroy(); } catch (e) { }
-  MP.conns.forEach((c) => { try { c.close(); } catch (e) { } });
-  MP.conns.clear(); MP.peer = null; MP.hostConn = null; MP.isHost = false; MP.code = ''; MP.myId = '';
-  const link = $('#mp-link'); if (link) link.value = '';
-  mpClearRemotes();
-  if (!silent) mpStatus('solo · offline'); else mpStatus('solo · offline');
+  MP._inLeave = true;
+  try {
+    if (MP.voice && (MP.voice.enabled || MP.voice.stream)) voiceDisable();
+    const bye = { t: 'bye', i: MP.myId };
+    try { if (MP.hostConn && MP.hostConn.open) MP.hostConn.send(bye); } catch (e) { }
+    if (MP.isHost) { MP.conns.forEach(c => { try { if (c.open) c.send(bye); } catch (e) { } try { c.close(); } catch (e) { } }); }
+    try { if (MP.peer) MP.peer.destroy(); } catch (e) { }
+    MP.conns.forEach((c) => { try { c.close(); } catch (e) { } });
+    MP.conns.clear(); MP.peer = null; MP.hostConn = null; MP.isHost = false; MP.code = ''; MP.myId = '';
+    const link = $('#mp-link'); if (link) link.value = '';
+    mpClearRemotes();
+    if (MP.auto.phase !== 'off' && MP.auto.phase !== 'waiting') MP.auto.phase = MP.auto.on ? 'waiting' : 'off';
+    if (!silent) mpStatus('solo · offline'); else mpStatus('solo · offline');
+  } finally { MP._inLeave = false; }
+  if (!MP._switching) mpAutoAfterLeave();   // leave back to solo → return to the shared default lobby shortly (unless they opted to host their own)
 }
-addEventListener('beforeunload', () => { try { mpLeave(true); } catch (e) { } });
+addEventListener('beforeunload', () => { MP.unloading = true; try { mpLeave(true); } catch (e) { } });
+
+/* ---------- shared default lobby (room code 0) ----------
+   Join-first: connect to room3d-0; if nobody answers (peer-unavailable / 1.8 s timeout) try to host room3d-0.
+   Host race: the loser gets 'unavailable-id' and retries the join with jitter until it gets in.
+   Broker unreachable → fail fast to solo, retry quietly every ~11–15 s (no toasts / console noise).
+   Host of room 0 gone → clients re-run the same join-first election (host migration).
+   Explicit Host / Join code / ?room=CODE set MP.diverge and switch off this manager; leaving someone else's room or the
+   default lobby itself brings them back after a short delay, leaving their own hosted lobby stays solo. */
+function mpLeaveInternal() { MP._switching = true; try { mpLeave(true); } finally { MP._switching = false; } }
+function mpAutoCancel() {
+  const A = MP.auto;
+  A.gen++;
+  if (A.retryTimer) { clearTimeout(A.retryTimer); A.retryTimer = null; }
+  if (A.joinTimer) { clearTimeout(A.joinTimer); A.joinTimer = null; }
+  if (A.hostTimer) { clearTimeout(A.hostTimer); A.hostTimer = null; }
+  A.retryAt = 0;
+}
+function mpAutoSchedule(ms) {
+  const A = MP.auto;
+  if (!MP.auto.on || MP.unloading) return;
+  if (A.retryTimer) clearTimeout(A.retryTimer);
+  A.retryAt = Date.now() + ms;
+  A.retryTimer = setTimeout(() => {
+    A.retryTimer = null; A.retryAt = 0;
+    if (!MP.auto.on || MP.unloading || MP.diverge) return;
+    mpAutoEnter();
+  }, ms);
+}
+function mpAutoDropPeerQuiet(peer) {
+  // drop the current peer without touching MP.auto / MP.diverge and without triggering the host-lost path
+  const wasInLeave = MP._inLeave; MP._inLeave = true;
+  try {
+    MP.conns.forEach(c => { try { c.close(); } catch (e) { } });
+    MP.conns.clear();
+    try { if (peer && peer.destroy) peer.destroy(); } catch (e) { }
+    if (MP.peer === peer) MP.peer = null;
+    MP.hostConn = null; MP.isHost = false; MP.code = ''; MP.myId = '';
+    mpClearRemotes();
+  } finally { MP._inLeave = wasInLeave; }
+}
+function mpAutoOffline(reason) {
+  const A = MP.auto;
+  if (!MP.auto.on) return;
+  mpAutoCancel();
+  const gen = A.gen;
+  A.lastErr = reason || ''; A.fails++; A.race = 0; A.tries = 0;
+  mpAutoDropPeerQuiet(MP.peer);
+  if (gen !== A.gen) return;
+  A.phase = 'waiting';
+  mpStatus('solo · offline · retrying shared lobby');
+  mpAutoSchedule(MP_AUTO_RETRY_MIN_MS + Math.random() * MP_AUTO_RETRY_JITTER_MS);
+}
+function mpAutoEnter() {
+  const A = MP.auto;
+  if (!MP.auto.on || MP.diverge) return;
+  if (A.phase === 'joining' || A.phase === 'hosting' || A.phase === 'host' || A.phase === 'client') return;
+  if (!mpAutoAllowed()) { MP.auto.on = false; A.phase = 'off'; return; }
+  mpAutoConnect();
+}
+function mpAutoConnect() {
+  const A = MP.auto;
+  if (!MP.auto.on || MP.diverge) return;
+  mpAutoCancel();
+  const gen = A.gen;
+  mpLeaveInternal();                      // clean slate (also runs the part_14/16 mpLeave hooks)
+  if (gen !== A.gen || !MP.auto.on || MP.diverge) return;
+  A.tries++;
+  mpAutoTryJoin(gen);
+}
+function mpAutoTryJoin(gen) {
+  const A = MP.auto;
+  if (gen !== A.gen || !MP.auto.on || MP.diverge) return;
+  if (typeof Peer === 'undefined') { mpAutoOffline('PeerJS unavailable'); return; }
+  A.phase = 'joining';
+  MP.isHost = false; MP.code = MP_DEFAULT_CODE; MP.hostConn = null;
+  mpStatus('joining shared lobby ' + MP_DEFAULT_CODE + '…');
+  const target = 'room3d-' + MP_DEFAULT_CODE;
+  let peer;
+  try { peer = new Peer({ debug: 0 }); } catch (e) { mpAutoOffline('webrtc unavailable'); return; }
+  MP.peer = peer;
+  let settled = false;
+  const clearJoinTimer = () => { if (A.joinTimer) { clearTimeout(A.joinTimer); A.joinTimer = null; } };
+  A.joinTimer = setTimeout(() => {
+    A.joinTimer = null;
+    if (settled || gen !== A.gen || !MP.auto.on || MP.peer !== peer) return;
+    settled = true;
+    mpAutoTryHost(gen);                   // nobody answered the join → nobody hosts room 0 → open it ourselves
+  }, MP_AUTO_JOIN_TIMEOUT_MS);
+  peer.on('open', id => {
+    if (gen !== A.gen || !MP.auto.on || MP.peer !== peer || settled) return;
+    MP.myId = id; MP.color = mpColor(id);
+    let c = null;
+    try { c = peer.connect(target, { reliable: true }); } catch (e) { c = null; }
+    if (!c) { settled = true; clearJoinTimer(); mpAutoTryHost(gen); return; }
+    MP.hostConn = c;
+    c.on('open', () => {
+      if (gen !== A.gen || !MP.auto.on || MP.peer !== peer || settled) return;
+      settled = true; clearJoinTimer();
+      A.phase = 'client'; A.tries = 0; A.race = 0; A.fails = 0; A.lastErr = '';
+      mpAddConn(c);                       // attach data/close handlers now that the channel is live
+      mpStatus('connected · shared lobby ' + MP_DEFAULT_CODE);
+    });
+    c.on('error', () => { });             // peer-unavailable is reported on the peer itself; the join timer covers silence
+  });
+  peer.on('call', c => { if (typeof pc16RouteIncomingCall === 'function' && pc16RouteIncomingCall(c)) return; mpVoiceIncoming(c); });
+  peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { } });
+  peer.on('error', e => {
+    if (gen !== A.gen || !MP.auto.on || MP.peer !== peer) return;
+    const t = e && e.type;
+    if (t === 'peer-unavailable') {
+      if (settled) return;
+      settled = true; clearJoinTimer();
+      mpAutoTryHost(gen);                 // no host in room 0 → become the host so the next player auto-joins us
+      return;
+    }
+    if (settled) return;
+    settled = true; clearJoinTimer();
+    mpAutoOffline('lobby error: ' + t);
+  });
+}
+function mpAutoTryHost(gen) {
+  const A = MP.auto;
+  if (gen !== A.gen || !MP.auto.on || MP.diverge) return;
+  if (typeof Peer === 'undefined') { mpAutoOffline('PeerJS unavailable'); return; }
+  mpLeaveInternal();
+  if (gen !== A.gen || !MP.auto.on || MP.diverge) return;
+  A.phase = 'hosting';
+  MP.isHost = false; MP.code = MP_DEFAULT_CODE; MP.hostConn = null; MP.myId = '';
+  mpStatus('opening shared lobby ' + MP_DEFAULT_CODE + '…');
+  let peer;
+  try { peer = new Peer('room3d-' + MP_DEFAULT_CODE, { debug: 0 }); } catch (e) { mpAutoOffline('webrtc unavailable'); return; }
+  MP.peer = peer;
+  let settled = false;
+  const clearHostTimer = () => { if (A.hostTimer) { clearTimeout(A.hostTimer); A.hostTimer = null; } };
+  A.hostTimer = setTimeout(() => {
+    A.hostTimer = null;
+    if (settled || gen !== A.gen || !MP.auto.on || MP.peer !== peer) return;
+    settled = true;
+    mpAutoOffline('lobby server timeout');
+  }, MP_AUTO_HOST_TIMEOUT_MS);
+  peer.on('open', id => {
+    if (gen !== A.gen || !MP.auto.on || MP.peer !== peer) return;
+    settled = true; clearHostTimer();
+    MP.isHost = true; MP.code = MP_DEFAULT_CODE; MP.myId = id; MP.color = mpColor(id);
+    const ci = $('#mp-code'); if (ci && (!ci.value || ci.value === MP_DEFAULT_CODE)) ci.value = MP_DEFAULT_CODE;
+    const li = $('#mp-link'); if (li) li.value = mpInviteLink(MP_DEFAULT_CODE);
+    A.phase = 'host'; A.tries = 0; A.race = 0; A.fails = 0; A.lastErr = '';
+    mpStatus(mpHostStatusLine());
+  });
+  peer.on('connection', c => {
+    if (gen !== A.gen || !MP.auto.on || MP.peer !== peer) { try { c.close(); } catch (e) { } return; }
+    if (!MP.isHost) { MP.isHost = true; MP.code = MP_DEFAULT_CODE; A.phase = 'host'; settled = true; clearHostTimer(); }
+    mpAddConn(c);
+  });
+  peer.on('call', c => { if (typeof pc16RouteIncomingCall === 'function' && pc16RouteIncomingCall(c)) return; mpVoiceIncoming(c); });
+  peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { } });
+  peer.on('error', e => {
+    if (gen !== A.gen || !MP.auto.on || MP.peer !== peer) return;
+    const t = e && e.type;
+    if (t === 'unavailable-id') {
+      // another player claimed room3d-0 at the same time → we lost the host race → retry joining shortly (jittered)
+      if (settled) return;
+      settled = true; clearHostTimer();
+      MP.isHost = false;
+      if (A.race >= MP_AUTO_RACE_MAX) { mpAutoOffline('shared lobby busy'); return; }
+      A.race++;
+      mpAutoDropPeerQuiet(peer);
+      A.phase = 'waiting';
+      mpStatus('joining shared lobby ' + MP_DEFAULT_CODE + '…');
+      mpAutoSchedule(MP_AUTO_RACE_MIN_MS + Math.random() * MP_AUTO_RACE_JITTER_MS);
+      return;
+    }
+    if (settled) return;
+    settled = true; clearHostTimer();
+    mpAutoOffline('lobby error: ' + t);
+  });
+}
+function mpAutoLostHost() {
+  // the host of room 0 vanished (closed tab / left): run the join-first election again so the lobby survives
+  const A = MP.auto;
+  if (!MP.auto.on) return;
+  mpAutoCancel();
+  A.phase = 'waiting';
+  mpStatus('shared lobby lost — rejoining…');
+  mpAutoSchedule(MP_AUTO_RACE_MIN_MS + Math.random() * (MP_AUTO_RACE_JITTER_MS + 400));
+}
+function mpAutoReturnSoon(ms) {
+  MP.diverge = ''; MP.auto.on = true; MP.auto.phase = 'waiting'; MP.auto.race = 0;
+  mpAutoSchedule(ms);
+}
+function mpAutoAfterLeave() {
+  if (MP.unloading) return;
+  const A = MP.auto;
+  if (A.manualOff) { MP.auto.on = false; A.phase = 'off'; return; }              // defaultLobby.stop() → stay solo
+  if (!mpAutoAllowed()) { MP.auto.on = false; A.phase = 'off'; return; }
+  if (MP.diverge === 'host') { MP.auto.on = false; A.phase = 'off'; return; }   // opted to host their own lobby → stay solo
+  MP.diverge = '';
+  MP.auto.on = true;
+  A.phase = 'waiting';
+  mpStatus('returning to shared lobby…');
+  mpAutoSchedule(1200 + Math.random() * 800);
+}
+function mpAutoStop() {
+  MP.auto.manualOff = true;
+  MP.auto.on = false; MP.diverge = '';
+  mpAutoCancel();
+  MP.auto.phase = 'off';
+}
+function mpAutoDebug() {
+  return { auto: MP.auto.on, code: MP_DEFAULT_CODE, role: mpRole(), state: MP.auto.phase, diverge: MP.diverge, manualOff: MP.auto.manualOff, tries: MP.auto.tries, race: MP.auto.race, fails: MP.auto.fails, lastErr: MP.auto.lastErr, retryAt: MP.auto.retryAt || 0 };
+}
+function mpAutoStartWhenReady(tries) {
+  // wait for the staged boot to finish (all parts loaded, frame loop live) before touching the network
+  const b = (typeof window !== 'undefined') ? window.__boot : null;
+  if (b && b.started && !b.done && (tries || 0) < 200) { setTimeout(() => mpAutoStartWhenReady((tries || 0) + 1), 200); return; }
+  mpAutoEnter();
+}
+function mpJoinDefault() {
+  // explicit "join 0" (typed code / ?room=0 deep link / debug): (re)enter the shared default lobby
+  if (typeof Peer === 'undefined') { mpStatus('PeerJS not loaded'); return; }
+  MP.autoJoinCode = ''; MP.autoJoinTries = 0;
+  MP.diverge = '';
+  MP.auto.manualOff = false;
+  MP.auto.on = true; MP.auto.phase = 'waiting'; MP.auto.race = 0;
+  mpAutoConnect();
+}
 
 function mpUpdateRemote(d) {
   let r = MP.remotes.get(d.i);
@@ -2060,12 +2678,30 @@ frameHooks.push((dt) => {
 mpVoiceStatus('mic off');
 function mpBeginAutoJoin() {
   const code = mpCodeFromUrl();
-  if (!code) return;
-  MP.autoJoinCode = code; MP.autoJoinTries = 0;
-  $('#mp-code').value = code;
   const note = $('#overlay .note');
-  if (note) note.textContent = 'auto-joining room ' + code + (IS_MOBILE ? ' · tap to enter' : '');
-  setTimeout(() => { if (!MP.isHost && !mpNetActive() && MP.autoJoinCode === code) mpJoin(); }, 900);
+  if (code && code !== MP_DEFAULT_CODE) {
+    // explicit deep link to someone else's lobby → diverge from the shared default lobby
+    MP.diverge = 'join'; MP.auto.on = false; MP.auto.phase = 'off'; mpAutoCancel();
+    MP.autoJoinCode = code; MP.autoJoinTries = 0;
+    $('#mp-code').value = code;
+    if (note) note.textContent = 'auto-joining room ' + code + (IS_MOBILE ? ' · tap to enter' : '');
+    setTimeout(() => { if (!MP.isHost && !mpNetActive() && MP.autoJoinCode === code) mpJoin(); }, 900);
+    return;
+  }
+  if (code === MP_DEFAULT_CODE) {
+    // deep link to the shared default lobby (0)
+    $('#mp-code').value = MP_DEFAULT_CODE;
+    if (note) note.textContent = 'joining the shared lobby' + (IS_MOBILE ? ' · tap to enter' : '');
+    MP.diverge = ''; MP.auto.manualOff = false; MP.auto.on = true; MP.auto.phase = 'waiting';
+    mpAutoStartWhenReady();
+    return;
+  }
+  // no explicit room: every player online lands in the shared default lobby (code 0), join-first then host
+  if (mpAutoAllowed()) {
+    MP.diverge = ''; MP.auto.manualOff = false; MP.auto.on = true; MP.auto.phase = 'waiting';
+    mpStatus('joining shared lobby ' + MP_DEFAULT_CODE + '…');
+    mpAutoStartWhenReady();
+  } else { MP.auto.on = false; MP.auto.phase = 'off'; }
 }
 mpBeginAutoJoin();
 
@@ -2073,6 +2709,58 @@ window.__mp = {
   host: mpHost, join: mpJoin, leave: mpLeave, autoJoin: mpCodeFromUrl,
   voice: { enable: voiceEnable, disable: voiceDisable, talk: voiceTalk },
   chat: mpSendChat,
-  state: () => ({ isHost: MP.isHost, code: MP.code, myId: MP.myId, name: MP.name, conns: MP.conns.size, remotes: [...MP.remotes.keys()], status: MP.status, autoJoin: MP.autoJoinCode, voice: { enabled: MP.voice.enabled, talking: MP.voice.talking, calls: MP.voice.calls.size, audios: MP.voice.audios.size } }),
+  defaultLobby: { join: mpJoinDefault, stop: mpAutoStop, state: mpAutoDebug, start: () => { MP.diverge = ''; MP.auto.manualOff = false; MP.auto.on = true; MP.auto.phase = 'waiting'; MP.auto.race = 0; mpAutoEnter(); } },
+  state: () => ({ isHost: MP.isHost, code: MP.code, myId: MP.myId, name: MP.name, conns: MP.conns.size, remotes: [...MP.remotes.keys()], status: MP.status, autoJoin: MP.autoJoinCode, auto: MP.auto.on, role: mpRole(), autoState: MP.auto.phase, lobby: mpAutoDebug(), voice: { enabled: MP.voice.enabled, talking: MP.voice.talking, calls: MP.voice.calls.size, audios: MP.voice.audios.size } }),
   remotes: MP.remotes, MP, sendNow: mpSendState, addTestRemote: mpUpdateRemote
 };
+
+/* ---------- CC0 hero prewarm: parse the inlined GLB during the loader, upgrade existing characters, compile materials ----------
+   run() awaits the parse + upgrades every character created before the model was ready (selfBody, ...).
+   show() stages a throw-away hero character in front of the camera for the warm-up render so its materials are
+   compiled during the loader; hide() removes it. The late frame hook re-syncs the CC0 bones AFTER every other
+   part's frame hook (part_06/11/15 write extra arm/hand poses onto parts.* after poseCharacter ran). */
+(function registerHeroPrewarm() {
+  if (typeof window === 'undefined') return;
+  const tmp = { g: null, hooked: false };
+  const heroSyncAll = () => {
+    HERO_CHARS.forEach(g => {
+      if (!g.parent) { HERO_CHARS.delete(g); return; }
+      if (g.userData.hero && g.userData.syncHero) g.userData.syncHero();
+    });
+  };
+  (window.__prewarm = window.__prewarm || []).push({
+    run: async function () {
+      const ok = await chHeroLoad();
+      if (ok) {
+        chHeroApplyAll();
+        if (!tmp.hooked && typeof frameHooks !== 'undefined' && frameHooks.push) { frameHooks.push(heroSyncAll); tmp.hooked = true; }
+      }
+      if (typeof window.__bootPause === 'function') await window.__bootPause();
+    },
+    show: function () {
+      if (tmp.g || !HERO.ready) return;
+      let g = null;
+      try {
+        g = makeCharacter({ skin: 0xd7a07e, shirt: 0x3b6ea8, pants: 0x23252e, shoes: 0x14151a, hair: 0x2a1c14, eye: 0x4a3221, body: 'average', height: 1.0, hairStyle: 'short', top: 'jacket', bottom: 'jeans', shoeStyle: 'canvas', belt: true, headphones: false, glasses: true, cap: false, beard: false });
+      } catch (e) { return; }
+      if (!g || !g.userData.hero) return;
+      CH_REG.delete(g);
+      g.userData.setHeadVisible(true);
+      camera.updateMatrixWorld(true);
+      const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
+      g.position.set(camera.position.x + fwd.x * 1.5, camera.position.y - 1.05, camera.position.z + fwd.z * 1.5);
+      g.rotation.y = Math.atan2(fwd.x, fwd.z);
+      g.visible = true;
+      scene.add(g); tmp.g = g;
+    },
+    hide: function () {
+      if (!tmp.g) return;
+      scene.remove(tmp.g); HERO_CHARS.delete(tmp.g); tmp.g = null;
+    }
+  });
+  window.__hero = {
+    state: () => ({ ready: HERO.ready, failed: HERO.failed, meshes: HERO.meshCount, chars: HERO_CHARS.size, kits: HERO_MAT_KIT.size }),
+    load: chHeroLoad, applyAll: chHeroApplyAll, attach: chHeroAttach, look: chHeroApplyLook,
+    syncAll: () => HERO_CHARS.forEach(g => chHeroSync(g)), HERO, CHARS: HERO_CHARS
+  };
+})();

@@ -49,6 +49,21 @@
     toneMapped: false, fog: false, side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
   });
   const petaShadowTex = (typeof shadowBlobTex !== 'undefined') ? shadowBlobTex : null;
+  // crisp muzzle-flash sprite (star + side jets), grayscale so the sprite material colour tints it
+  const petaFlashTex = canvasTex(128, 128, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    const jet = (ang, len, wd, a) => {
+      g.save(); g.translate(64, 64); g.rotate(ang);
+      const gr = g.createLinearGradient(0, 0, len, 0);
+      gr.addColorStop(0, 'rgba(255,255,255,' + a + ')'); gr.addColorStop(0.45, 'rgba(255,236,190,' + (a * 0.7) + ')'); gr.addColorStop(1, 'rgba(255,190,90,0)');
+      g.fillStyle = gr; g.beginPath(); g.moveTo(0, -wd); g.lineTo(len, 0); g.lineTo(0, wd); g.closePath(); g.fill();
+      g.restore();
+    };
+    for (let i = 0; i < 8; i++) jet(i * Math.PI / 4 + 0.12, i % 2 ? 34 : 58, i % 2 ? 7 : 11, i % 2 ? 0.7 : 0.95);
+    const core = g.createRadialGradient(64, 64, 0, 64, 64, 30);
+    core.addColorStop(0, 'rgba(255,255,255,1)'); core.addColorStop(0.35, 'rgba(255,246,214,.9)'); core.addColorStop(1, 'rgba(255,190,90,0)');
+    g.fillStyle = core; g.beginPath(); g.arc(64, 64, 30, 0, 6.2832); g.fill();
+  });
 
   /* ------------------------------ DOM banner (inline styled; created once) ------------------------------ */
   const petaBanner = document.createElement('div');
@@ -184,9 +199,9 @@
     const look = {
       skin: 0xd2a488, shirt: 0x15171c, pants: 0x0f1115, shoes: 0x07080a, hair: 0x0a0a0c, eye: 0x23262c,
       body: (idx % 2) ? 'athletic' : 'heavy', height: 1.03 + (idx % 2) * 0.02, hairStyle: 'buzz',
-      headphones: false, glasses: false, cap: false, beard: false
+      headphones: false, glasses: false, cap: false, beard: false, procedural: true
     };
-    const g = makeCharacter(look);
+    const g = makeCharacter(look, { procedural: true });
     if (typeof applyCharacterLook === 'function') applyCharacterLook(g, look);
     const parts = g.userData.parts;
     const torso = parts.torso, head = parts.head;
@@ -235,7 +250,7 @@
 
     /* per-officer flash sprite + tracer mesh */
     const flashMat = new THREE.SpriteMaterial({
-      map: (typeof dustTex !== 'undefined') ? dustTex : null, color: 0xffd27a, transparent: true, opacity: 0,
+      map: petaFlashTex, color: 0xffd27a, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false
     });
     const flashSpr = new THREE.Sprite(flashMat);

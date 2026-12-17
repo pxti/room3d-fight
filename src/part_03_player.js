@@ -2,8 +2,14 @@
 const player = { x: -0.58 * WORLD_SCALE, z: 0.46 * WORLD_SCALE, y: 0, vy: 0, onGround: true, yaw: -0.24, pitch: -0.04, vx: 0, vz: 0, bob: 0, radius: 0.22, speed: 1.55, sprint: 2.55 };
 const START = { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch };
 const EYE_STAND = EYE, EYE_CROUCH = 1.02, GRAV = 14.5, JUMP_V = 5.45, STEP = 0.24, CEIL = ROOM.h - 0.12;
-// boss-fight arena (part_18 easter egg) supplies its own camera/ceiling bounds while active
-function bossCamBounds() { return (typeof window !== 'undefined' && window.__bossStage && window.__bossStage.active && typeof window.__bossStage.cameraBounds === 'function') ? window.__bossStage.cameraBounds() : null; }
+// boss-fight arenas (part_18 easter egg, part_23 D4N1GX-48 monitorverse) supply their own camera/ceiling bounds while active
+function bossCamBounds() {
+  if (typeof window === 'undefined') return null;
+  const a = window.__d4Stage;
+  if (a && a.active && typeof a.cameraBounds === 'function') { const b = a.cameraBounds(); if (b) return b; }
+  const bs = window.__bossStage;
+  return (bs && bs.active && typeof bs.cameraBounds === 'function') ? bs.cameraBounds() : null;
+}
 let eyeH = EYE, crouchAmt = 0, yVis = 0, landSquash = 0, camShake = 0;
 const keys = Object.create(null);
 const TOUCH = { joyActive: false, joyId: null, joyX: 0, joyY: 0, lookId: null, lookX: 0, lookY: 0, run: false };
@@ -31,7 +37,10 @@ function inWorld(x, z, m) {
   const hall = x > HALL.x1 + m && x < HALL.x2 - m && z > HALL.z1 + m && z < HALL.z2 - m;
   const hton = x > LIVING.x2 - m - 0.2 && x < HALL.x1 + m + 0.2 && z > HALL.z1 + m && z < HALL.z2 - m;
   const bath = x > BATH.x1 + m && x < BATH.x2 - m && z > BATH.z1 + m && z < BATH.z2 - m;
-  return bed || liv || tun || hall || hton || bath;
+  // spare game room south of the hallway + its doorway bridge through the hall south wall gap (part_02c)
+  const spare = x > SPARE.x1 + m && x < SPARE.x2 - m && z > SPARE.z1 + m && z < SPARE.z2 - m;
+  const ston = x > SPARE_WAY.x1 + m && x < SPARE_WAY.x2 - m && z > HALL.z2 - m - 0.25 && z < SPARE.z1 + m + 0.25;
+  return bed || liv || tun || hall || hton || bath || spare || ston;
 }
 function cameraBlockedAt(x, y, z) {
   const m = 0.12;
@@ -104,7 +113,10 @@ function applyPose() {
       camera.position.z = clamp(cpz, bcb.z1, bcb.z2);
       camera.position.y = clamp(camera.position.y, bcb.y1, bcb.y2);
     } else {
-      if (cpz > ROOM.hd - 0.14 && cpx > LIVING.x1 + 0.14 && cpx < LIVING.x2 - 0.14) {
+      if (cpz > SPARE.z1 - 0.14 && cpx > SPARE.x1 + 0.14 && cpx < SPARE.x2 - 0.14) {
+        camera.position.x = clamp(cpx, SPARE.x1 + 0.14, SPARE.x2 - 0.14);
+        camera.position.z = clamp(cpz, -ROOM.hd + 0.14, SPARE.z2 - 0.14);
+      } else if (cpz > ROOM.hd - 0.14 && cpx > LIVING.x1 + 0.14 && cpx < LIVING.x2 - 0.14) {
         camera.position.x = clamp(cpx, LIVING.x1 + 0.14, LIVING.x2 - 0.14);
         camera.position.z = clamp(cpz, -ROOM.hd + 0.14, LIVING.z2 - 0.14);
       } else {
@@ -210,7 +222,8 @@ function aimDotTo(x, y, z) {
   return (dx * fx + dy * sp + dz * fz) / L;
 }
 function lookingAt(x, y, z, minDot) { return aimDotTo(x, y, z) >= (minDot == null ? 0.74 : minDot); }
-const canSit = () => !seated && player.onGround && player.y < 0.3 && Math.hypot(player.x - CHAIR.x, player.z - CHAIR.z) < 1.05 && lookingAt(CHAIR.x, CHAIR.seatY + 0.38, CHAIR.z, 0.72);
+const propCarrying = () => typeof window !== 'undefined' && typeof window.__carryK === 'number' && window.__carryK > 0.5;
+const canSit = () => !seated && !propCarrying() && player.onGround && player.y < 0.3 && Math.hypot(player.x - CHAIR.x, player.z - CHAIR.z) < 1.05 && lookingAt(CHAIR.x, CHAIR.seatY + 0.38, CHAIR.z, 0.72);
 
 /* unified context action: shared by keyboard E and the mobile USE button */
 function doUse() {
@@ -221,14 +234,17 @@ function doUse() {
     standUp(); return true;
   }
   const PR = (typeof window !== 'undefined') ? window.__props : null;
-  // carrying a prop: the same button throws it
+  // carrying a prop: USE drops it (G / click / mobile attack buttons throw it)
   if (PR && typeof window.__carryK === 'number' && window.__carryK > 0.5) {
+    if (typeof PR.drop === 'function' && PR.drop()) return true;
     if (typeof PR.throwHeld === 'function' && PR.throwHeld()) return true;
   }
   if (typeof interactBoombox === 'function' && interactBoombox()) return true;
   if (typeof interactDog === 'function' && interactDog()) return true;
   if (typeof interactBathroom === 'function' && interactBathroom()) return true;
   if (typeof interactDoor === 'function' && interactDoor()) return true;
+  if (typeof interactSpareDoor === 'function' && interactSpareDoor()) return true;
+  if (typeof interactSpareGame === 'function' && interactSpareGame()) return true;
   if (canSit()) { sitDown(); return true; }
   if (typeof hgDoUse === 'function' && hgDoUse()) return true;
   if (PR && typeof PR.tryUse === 'function' && PR.tryUse()) return true;
@@ -237,27 +253,30 @@ function doUse() {
 }
 
 /* ---------- smart camera lock (soft target assist; mobile-friendly, toggle in Settings / V) ---------- */
-let lockOverrideT = 0, lockBtn = null, lockSig = '';
+let lockOverrideT = 0, lockBtn = null, lockSig = -1;
+const LOCK_T = { id: '', x: 0, y: 0, z: 0, d: 0 };   // scratch result (no per-frame object allocation)
 function lockWanted() { try { return !!(typeof SET !== 'undefined' && SET.v && SET.v.lockOn); } catch (e) { return false; } }
 function lockTarget() {
   if (typeof MP === 'undefined' || !MP || !MP.remotes || !MP.remotes.size) return null;
   if (typeof FIGHT === 'undefined' || !FIGHT || !FIGHT.round || FIGHT.round.st !== 'live') return null;
   if (FIGHT.dead || FIGHT.downed) return null;
-  let best = null, bd = 7.5;
+  let found = false, bid = '', bd = 7.5, bx = 0, by = 0, bz = 0;
   MP.remotes.forEach((r, id) => {
     if (!r.tgt || r.tgt.dead || r.tgt.dn) return;
     if (totalT - r.seen > 6) return;
     const d = Math.hypot(r.cur.x - player.x, r.cur.z - player.z);
-    if (d < bd) { bd = d; best = { id, x: r.cur.x, y: r.cur.y || 0, z: r.cur.z, d }; }
+    if (d < bd) { bd = d; found = true; bid = id; bx = r.cur.x; by = r.cur.y || 0; bz = r.cur.z; }
   });
-  return best;
+  if (!found) return null;
+  LOCK_T.id = bid; LOCK_T.x = bx; LOCK_T.y = by; LOCK_T.z = bz; LOCK_T.d = bd;
+  return LOCK_T;
 }
 function lockAssistTick(dt) {
   if (lockOverrideT > 0) lockOverrideT = Math.max(0, lockOverrideT - dt);
   const want = lockWanted();
   if (lockBtn) {
     const on = want && !!lockTarget();
-    const sig = (want ? '1' : '0') + (on ? '1' : '0') + (seated ? '1' : '0');
+    const sig = (want ? 1 : 0) | (on ? 2 : 0) | (seated ? 4 : 0);
     if (sig !== lockSig) { lockSig = sig; lockBtn.classList.toggle('on', on); lockBtn.classList.toggle('off', !want); }
   }
   if (!want || seated || MOVE.rollT > 0) return;
@@ -316,7 +335,9 @@ function fpsGuardApply() {
   try {
     const pr = FPSG.steps[FPSG.step] || FPSG.basePR;
     if (renderer && renderer.setPixelRatio) renderer.setPixelRatio(pr);
-    if (typeof composer !== 'undefined' && composer && composer.setSize) composer.setSize(innerWidth, innerHeight);
+    // resize the post chain to the DRAWING BUFFER (not CSS px): __post.resize() → sizePost() reads getDrawingBufferSize()
+    if (typeof window !== 'undefined' && window.__post && typeof window.__post.resize === 'function') window.__post.resize();
+    else if (typeof composer !== 'undefined' && composer && composer.setSize) composer.setSize(innerWidth, innerHeight);
   } catch (e) { }
   // once we reach step 2 also halve shadow resolution so shadows are the next thing to give
   if (FPSG.step >= 2 && !FPSG.shadowLow) {
@@ -372,7 +393,7 @@ $('#overlay').addEventListener('click', requestPlay);
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === renderer.domElement;
   if (locked) setPlaying(true);
-  else if (QS.get('nolock') !== '1') { setPlaying(false); $('#overlay').querySelector('.cta').textContent = 'Click to resume'; }
+  else if (QS.get('nolock') !== '1') { if (window.__sbxCursor) return; setPlaying(false); $('#overlay').querySelector('.cta').textContent = 'Click to resume'; }
 });
 const pitchLo = () => thirdPerson ? -0.95 : (seated ? -0.95 : -1.25);
 const pitchHi = () => thirdPerson ? 0.78 : (seated ? 0.85 : 1.25);
@@ -381,7 +402,7 @@ document.addEventListener('mousemove', e => {
     const sm = typeof sensMul === 'function' ? sensMul() : 1;
     lockOverrideT = 0.55;
     player.yaw -= e.movementX * 0.0021 * sm; player.pitch = clamp(player.pitch - e.movementY * 0.0021 * sm, pitchLo(), pitchHi());
-  } else if (drag.on) {
+  } else if (drag.on && !window.__sbxCursor) {
     const sm = typeof sensMul === 'function' ? sensMul() : 1;
     lockOverrideT = 0.7;
     player.yaw -= (e.clientX - drag.x) * 0.004 * sm; player.pitch = clamp(player.pitch - (e.clientY - drag.y) * 0.004 * sm, pitchLo(), pitchHi());
@@ -391,6 +412,7 @@ document.addEventListener('mousemove', e => {
 const drag = { on: false, x: 0, y: 0 };
 renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
 renderer.domElement.addEventListener('mousedown', e => {
+  if (window.__sbxCursor) return;
   drag.on = true; drag.x = e.clientX; drag.y = e.clientY;
   // after the auto-entry from the loader the mouse may not be captured yet: a click on the canvas grabs it (user gesture)
   if (!IS_MOBILE && playing && document.pointerLockElement !== renderer.domElement && renderer.domElement.requestPointerLock) {
@@ -507,10 +529,7 @@ addEventListener('keydown', e => {
     e.preventDefault(); return;
   }
   if (e.code === 'KeyN') { if (playing && !e.repeat) voiceTalk(true); return; }
-  if (e.code === 'KeyF') toggleRed();
-  if (e.code === 'KeyL') toggleLamp();
-  if (e.code === 'KeyM') { showMap = !showMap; document.body.classList.toggle('nomap', !showMap); }
-  if (e.code === 'KeyR') resetPlayer();
+  if (e.code === 'KeyM') { showMap = !showMap; mmOn = showMap; document.body.classList.toggle('nomap', !showMap); }
   if (e.code === 'KeyT' && !e.repeat) setThirdPerson(!thirdPerson);
   if (e.code === 'KeyK' && !e.repeat) toggleLockOn();
   if (e.code === 'KeyP' && document.pointerLockElement) document.exitPointerLock();
@@ -529,50 +548,97 @@ addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyN') vo
 function toggleRed() { redOn = !redOn; setRed(redOn); if (typeof sfx === 'function') sfx('switch'); }
 function toggleLamp() { lampOn = !lampOn; setLamp(lampOn); if (typeof sfx === 'function') sfx('switch'); }
 const redSet = [ledGroup];
-function setRed(on) { redSet.forEach(o => o.visible = on); redLights.forEach(l => l.visible = on); }
-function setLamp(on) { lamp.visible = on; lampMat.color.set(on ? 0xffe6d8 : 0x2a2626); lampLight.visible = on; if (typeof lampSpot !== 'undefined') lampSpot.visible = on; }
+function setRed(on) {
+  for (let i = 0; i < redSet.length; i++) redSet[i].visible = on;
+  // NEVER toggle a light's .visible at runtime: that changes NUM_POINT_LIGHTS / NUM_SPOT_LIGHTS, and three.js then has to
+  // recompile every lit shader material in the scene (a multi-hundred-ms freeze on F / wall-switch). The lights stay in
+  // the scene graph and their intensity is driven to 0 in frame() instead.
+  for (let i = 0; i < redLights.length; i++) if (!redLights[i].visible) redLights[i].visible = true;
+}
+function setLamp(on) {
+  lamp.visible = on; lampMat.color.set(on ? 0xffe6d8 : 0x2a2626);
+  if (lampLight && !lampLight.visible) lampLight.visible = true;
+  if (typeof lampSpot !== 'undefined' && lampSpot && !lampSpot.visible) lampSpot.visible = true;
+}
 window.__red = setRed; window.__lamp = setLamp;
 
-/* ---------- minimap ---------- */
+/* ---------- minimap: the static map (rooms, doors, colliders, labels) is baked ONCE into an offscreen canvas and only
+   re-baked when the collider list changes (fan cage toppled, boss-arena colliders added/removed, props knocked off a
+   collider...). Per frame we only blit it and draw the player arrow + dynamic extras — no 340x340 redraw, no 40-path
+   roundRect rebuild, no text shaping every frame. ---------- */
 const mm = $('#minimap'), mctx = mm.getContext('2d');
-function drawMinimap() {
-  const S = 340, pad = 14;
+const MM_S = 340, MM_PAD = 14;
+const mmBack = document.createElement('canvas'); mmBack.width = MM_S; mmBack.height = MM_S;
+const mmBackCtx = mmBack.getContext('2d');
+const mmGeo = (() => {
   const wx1 = -3.2 * WORLD_SCALE, wx2 = 10.9 * WORLD_SCALE, wz1 = -ROOM.hd, wz2 = 7.25 * WORLD_SCALE;
-  const sc = (S - pad * 2) / Math.max(wx2 - wx1, wz2 - wz1);
-  const ox = pad + ((S - pad * 2) - (wx2 - wx1) * sc) / 2, oz = pad;
-  const X = x => ox + (x - wx1) * sc, Z = z => oz + (z - wz1) * sc;
-  const K = WORLD_SCALE;
-  mctx.clearRect(0, 0, S, S);
-  const drawRoom = (x1, z1, x2, z2) => { mctx.fillStyle = 'rgba(255,255,255,.045)'; mctx.beginPath(); mctx.roundRect(X(x1), Z(z1), (x2 - x1) * sc, (z2 - z1) * sc, 8); mctx.fill(); mctx.strokeStyle = 'rgba(255,255,255,.35)'; mctx.lineWidth = 3; mctx.stroke(); };
+  const sc = (MM_S - MM_PAD * 2) / Math.max(wx2 - wx1, wz2 - wz1);
+  const ox = MM_PAD + ((MM_S - MM_PAD * 2) - (wx2 - wx1) * sc) / 2, oz = MM_PAD;
+  return { sc: sc, X: x => ox + (x - wx1) * sc, Z: z => oz + (z - wz1) * sc };
+})();
+let mmHash = 0x5bd1e995, mmOn = true;
+/* allocation-free change detector for the live collider list */
+function mmColliderHash() {
+  const cs = colliders; let h = Math.imul(cs.length + 1, 2654435761);
+  for (let i = 0; i < cs.length; i++) {
+    const c = cs[i];
+    h = Math.imul(h ^ ((c.x1 * 100) | 0), 16777619);
+    h = Math.imul(h ^ ((c.z1 * 100) | 0), 16777619);
+    h = Math.imul(h ^ ((c.x2 * 100) | 0), 16777619);
+    h = Math.imul(h ^ ((c.z2 * 100) | 0), 16777619);
+    h = Math.imul(h ^ (((c.top * 100) | 0) + (c.off ? 7919 : 0)), 16777619);
+  }
+  return h;
+}
+function mmBakeStatic() {
+  const m = mmBackCtx, S = MM_S, sc = mmGeo.sc, X = mmGeo.X, Z = mmGeo.Z, K = WORLD_SCALE;
+  m.clearRect(0, 0, S, S);
+  const drawRoom = (x1, z1, x2, z2) => { m.fillStyle = 'rgba(255,255,255,.045)'; m.beginPath(); m.roundRect(X(x1), Z(z1), (x2 - x1) * sc, (z2 - z1) * sc, 8); m.fill(); m.strokeStyle = 'rgba(255,255,255,.35)'; m.lineWidth = 3; m.stroke(); };
   drawRoom(-ROOM.hw, -ROOM.hd, ROOM.hw, ROOM.hd);
   drawRoom(LIVING.x1, LIVING.z1, LIVING.x2, LIVING.z2);
   drawRoom(HALL.x1, HALL.z1, HALL.x2, HALL.z2);
   drawRoom(BATH.x1, BATH.z1, BATH.x2, BATH.z2);
+  drawRoom(SPARE.x1, SPARE.z1, SPARE.x2, SPARE.z2);
+  // spare game room door gap in the hall south wall (amber mark like the cream door)
+  m.strokeStyle = '#ffd9a0'; m.lineWidth = 6; m.beginPath(); m.moveTo(X(SPARE_WAY.x1), Z(SPARE.z1)); m.lineTo(X(SPARE_WAY.x2), Z(SPARE.z1)); m.stroke();
   // portal doors: bedroom bathroom door + bathroom return door (amber marks)
-  mctx.strokeStyle = '#d9a56a'; mctx.lineWidth = 6; mctx.beginPath(); mctx.moveTo(X(0.84 * K), Z(ROOM.hd)); mctx.lineTo(X(1.68 * K), Z(ROOM.hd)); mctx.moveTo(X(8.66 * K), Z(BATH.z2)); mctx.lineTo(X(9.44 * K), Z(BATH.z2)); mctx.stroke();
+  m.strokeStyle = '#d9a56a'; m.lineWidth = 6; m.beginPath(); m.moveTo(X(0.84 * K), Z(ROOM.hd)); m.lineTo(X(1.68 * K), Z(ROOM.hd)); m.moveTo(X(8.66 * K), Z(BATH.z2)); m.lineTo(X(9.44 * K), Z(BATH.z2)); m.stroke();
   // doorway gap on the shared wall
-  mctx.strokeStyle = 'rgba(255,255,255,.12)'; mctx.lineWidth = 3; mctx.beginPath(); mctx.moveTo(X(-ROOM.hw), Z(ROOM.hd)); mctx.lineTo(X(DOOR_WAY.x1), Z(ROOM.hd)); mctx.moveTo(X(DOOR_WAY.x2), Z(ROOM.hd)); mctx.lineTo(X(ROOM.hw), Z(ROOM.hd)); mctx.stroke();
-  mctx.strokeStyle = '#8fd0ff'; mctx.lineWidth = 7; mctx.beginPath(); mctx.moveTo(X(-1.06 * K), Z(-ROOM.hd)); mctx.lineTo(X(0.36 * K), Z(-ROOM.hd)); mctx.stroke();
-  mctx.strokeStyle = '#ffd9a0'; mctx.lineWidth = 6; mctx.beginPath(); mctx.moveTo(X(-1.23 * K), Z(ROOM.hd)); mctx.lineTo(X(-0.24 * K), Z(ROOM.hd)); mctx.stroke();
+  m.strokeStyle = 'rgba(255,255,255,.12)'; m.lineWidth = 3; m.beginPath(); m.moveTo(X(-ROOM.hw), Z(ROOM.hd)); m.lineTo(X(DOOR_WAY.x1), Z(ROOM.hd)); m.moveTo(X(DOOR_WAY.x2), Z(ROOM.hd)); m.lineTo(X(ROOM.hw), Z(ROOM.hd)); m.stroke();
+  m.strokeStyle = '#8fd0ff'; m.lineWidth = 7; m.beginPath(); m.moveTo(X(-1.06 * K), Z(-ROOM.hd)); m.lineTo(X(0.36 * K), Z(-ROOM.hd)); m.stroke();
+  m.strokeStyle = '#ffd9a0'; m.lineWidth = 6; m.beginPath(); m.moveTo(X(-1.23 * K), Z(ROOM.hd)); m.lineTo(X(-0.24 * K), Z(ROOM.hd)); m.stroke();
   const cols = ['#7e6a58', '#6a6f7e', '#585d68', '#8c7f6a', '#5e6a5a', '#6e5a48'];
-  colliders.forEach((c, i) => {
-    if (c.off) return;
-    mctx.fillStyle = cols[i % cols.length]; mctx.globalAlpha = 0.8;
-    mctx.beginPath(); mctx.roundRect(X(c.x1), Z(c.z1), (c.x2 - c.x1) * sc, (c.z2 - c.z1) * sc, 5); mctx.fill();
-  });
-  mctx.globalAlpha = 1;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (c.off) continue;
+    m.fillStyle = cols[i % cols.length]; m.globalAlpha = 0.8;
+    m.beginPath(); m.roundRect(X(c.x1), Z(c.z1), (c.x2 - c.x1) * sc, (c.z2 - c.z1) * sc, 5); m.fill();
+  }
+  m.globalAlpha = 1;
+  m.fillStyle = 'rgba(255,255,255,.5)'; m.font = '600 14px "Segoe UI",Arial'; m.textAlign = 'center';
+  m.fillText('ROOM', X(-0.35 * K), Z(-ROOM.hd) - 6);
+  m.fillText('LIVING / KITCHEN', X(0 * K), Z(7.25 * K) + 14);
+  m.fillText('HALL', X((HALL.x1 + HALL.x2) / 2), Z(HALL.z1) - 6);
+  m.fillText('BATH', X(BATH.cx), Z(BATH.z1) - 6);
+  m.fillText('GAME ROOM', X((SPARE.x1 + SPARE.x2) / 2), Z(SPARE.z2) + 14);
+}
+function drawMinimap() {
+  if (!mmOn) return;
+  const h = mmColliderHash();
+  if (h !== mmHash) { mmHash = h; mmBakeStatic(); }
+  const X = mmGeo.X, Z = mmGeo.Z, sc = mmGeo.sc;
+  mctx.clearRect(0, 0, MM_S, MM_S);
+  mctx.drawImage(mmBack, 0, 0);
   if (typeof drawMinimapExtras === 'function') drawMinimapExtras(mctx, X, Z, sc);
   const px = X(player.x), pz = Z(player.z);
   mctx.save(); mctx.translate(px, pz); mctx.rotate(-player.yaw);
   mctx.fillStyle = '#ff5a40'; mctx.beginPath(); mctx.moveTo(0, -14); mctx.lineTo(10, 11); mctx.lineTo(0, 5); mctx.lineTo(-10, 11); mctx.closePath(); mctx.fill();
   mctx.fillStyle = 'rgba(255,90,64,.25)'; mctx.beginPath(); mctx.moveTo(0, 0); mctx.arc(0, 0, 46, -Math.PI / 2 - 0.6, -Math.PI / 2 + 0.6); mctx.closePath(); mctx.fill();
   mctx.restore();
-  mctx.fillStyle = 'rgba(255,255,255,.5)'; mctx.font = '600 14px "Segoe UI",Arial'; mctx.textAlign = 'center';
-  mctx.fillText('ROOM', X(-0.35 * K), Z(-ROOM.hd) - 6);
-  mctx.fillText('LIVING / KITCHEN', X(0 * K), Z(7.25 * K) + 14);
-  mctx.fillText('HALL', X((HALL.x1 + HALL.x2) / 2), Z(HALL.z1) - 6);
-  mctx.fillText('BATH', X(BATH.cx), Z(BATH.z1) - 6);
 }
+
+/* cooperative boot yield: keeps the loader responsive while the player/loop layer is wired up */
+if (typeof window !== 'undefined' && typeof window.__bootPause === 'function') await window.__bootPause();
 
 /* ---------- loop ---------- */
 const FIXED_DT = 1 / 120, FIXED_MAX_STEPS = 8;
@@ -616,7 +682,11 @@ function stepMovement(h, tvx, tvz) {
       if (typeof sfx === 'function' && landSquash > 0.25) { /* land sound handled by part_09 ground detector */ }
     }
   }
-  if (player.y + eyeH > CEIL && !bossCamBounds()) { player.y = CEIL - eyeH; player.vy = Math.min(player.vy, 0); }
+  if (player.y + eyeH > CEIL && !bossCamBounds()) {
+    // the spare game room has a higher (world-scaled 2.4) ceiling than the bedroom: use its own clamp while inside
+    const ceilNow = (player.x > SPARE.x1 && player.x < SPARE.x2 && player.z > SPARE.z1 && player.z < SPARE.z2) ? SPARE.h - 0.12 : CEIL;
+    if (player.y + eyeH > ceilNow) { player.y = Math.max(0, ceilNow - eyeH); player.vy = Math.min(player.vy, 0); }
+  }
 }
 function frame(now) {
   requestAnimationFrame(frame);
@@ -682,10 +752,12 @@ function frame(now) {
   // --- prompts ---
   let wantPrompt = '';
   if (playing) {
-    if (typeof doorPrompt === 'function') wantPrompt = doorPrompt();
+    if (typeof boomboxPrompt === 'function') wantPrompt = boomboxPrompt();
     if (!wantPrompt && typeof dogPrompt === 'function') wantPrompt = dogPrompt();
     if (!wantPrompt && typeof bathPrompt === 'function') wantPrompt = bathPrompt();
-    if (!wantPrompt && typeof boomboxPrompt === 'function') wantPrompt = boomboxPrompt();
+    if (!wantPrompt && typeof doorPrompt === 'function') wantPrompt = doorPrompt();
+    if (!wantPrompt && typeof spareDoorPrompt === 'function') wantPrompt = spareDoorPrompt();
+    if (!wantPrompt && typeof spareGamePrompt === 'function') wantPrompt = spareGamePrompt();
     if (!wantPrompt) wantPrompt = seated ? (IS_MOBILE ? 'TAP USE — USE THE PC' : 'E — use the PC') : (canSit() ? (IS_MOBILE ? 'TAP USE — SIT IN THE CHAIR' : 'E — sit in the chair') : '');
   }
   if (wantPrompt !== promptText) {
@@ -694,11 +766,12 @@ function frame(now) {
   }
 
   if (typeof doorTick === 'function') doorTick(dt);
+  if (typeof spareDoorTick === 'function') spareDoorTick(dt);
   if (typeof bathFrame === 'function') bathFrame(dt);
   for (let hi = 0; hi < frameHooks.length; hi++) frameHooks[hi](dt);
   // mobile USE button: always present, lights up only when something is targeted (or when seated)
   if (mUseBtn) {
-    const lab = seated ? 'PC' : ((typeof window.__carryK === 'number' && window.__carryK > 0.5) ? 'THROW' : 'USE');
+    const lab = seated ? 'PC' : ((typeof window.__carryK === 'number' && window.__carryK > 0.5) ? 'DROP' : 'USE');
     const ready = seated || !!promptText || (typeof window.__carryK === 'number' && window.__carryK > 0.5);
     if (lab !== mUseLabel) { mUseLabel = lab; mUseBtn.textContent = lab; }
     if (ready !== mUseReady) { mUseReady = ready; mUseBtn.classList.toggle('ready', ready); }
@@ -706,8 +779,14 @@ function frame(now) {
 
   // --- ambient animation ---
   if (fanBlades) fanBlades.rotation.z -= dt * 9;
-  if (redOn) { const fl = 0.94 + 0.06 * Math.sin(totalT * 7.3) * Math.sin(totalT * 1.7); redLights.forEach((l, i) => l.intensity = (0.95 + 0.07 * Math.sin(totalT * 2 + i)) * fl); }
-  if (lampOn) { lampLight.intensity = 0.16 + 0.008 * Math.sin(totalT * 31); if (typeof lampSpot !== 'undefined') lampSpot.intensity = 0.95 + 0.02 * Math.sin(totalT * 31); }
+  // LED strip flicker: plain indexed loop (no closure per frame); intensity 0 when the strip is off so the light COUNT never changes
+  if (redLights.length) {
+    let fl = 0.94 + 0.06 * Math.sin(totalT * 7.3) * Math.sin(totalT * 1.7);
+    if (!redOn) fl = 0;
+    for (let i = 0; i < redLights.length; i++) redLights[i].intensity = (0.95 + 0.07 * Math.sin(totalT * 2 + i)) * fl;
+  }
+  if (lampOn) { lampLight.intensity = 0.16 + 0.008 * Math.sin(totalT * 31); if (typeof lampSpot !== 'undefined' && lampSpot) lampSpot.intensity = 0.95 + 0.02 * Math.sin(totalT * 31); }
+  else { lampLight.intensity = 0; }
   if (typeof updateAtmosphere === 'function') updateAtmosphere(dt, totalT);
   if (typeof updateLivingDust === 'function') updateLivingDust(totalT);
 
@@ -736,8 +815,9 @@ if (QS.get('pose')) {
   const p = QS.get('pose').split(',').map(Number);
   player.x = p[0]; player.z = p[1]; player.yaw = p[2] || 0; player.pitch = p[3] || 0;
 }
-if (QS.get('hideui') === '1') { $('#minimap').style.display = 'none'; $('#hint').style.display = 'none'; $('#crosshair').style.display = 'none'; if (QS.get('overlay') !== '1') document.body.classList.add('playing'); }
+if (QS.get('hideui') === '1') { mmOn = false; $('#minimap').style.display = 'none'; $('#hint').style.display = 'none'; $('#crosshair').style.display = 'none'; if (QS.get('overlay') !== '1') document.body.classList.add('playing'); }
 if (QS.get('debug') === '1') document.body.classList.add('debug');
 if (QS.get('nolock') === '1' && QS.get('overlay') !== '1') { setPlaying(true); hintTimer = QS.get('hint') === '1' ? -1e9 : 0; }
 applyPose();
+if (typeof window !== 'undefined' && typeof window.__bootPause === 'function') await window.__bootPause();
 requestAnimationFrame(frame);

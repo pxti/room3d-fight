@@ -28,13 +28,39 @@ const P2 = (() => {
   // brushed-metal roughness map (G channel, horizontal low-contrast streaks)
   const brush = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
-    g.fillStyle = 'rgb(84,84,84)'; g.fillRect(0, 0, 256, 256);
-    for (let k = 0; k < 420; k++) {
-      const y = rr(0, 256), v = Math.floor(rr(66, 102));
-      g.fillStyle = `rgba(${v},${v},${v},.55)`; g.fillRect(0, y, 256, rr(0.6, 1.8));
+    g.fillStyle = 'rgb(88,88,88)'; g.fillRect(0, 0, 256, 256);
+    for (let k = 0; k < 900; k++) {
+      const y = rr(0, 256), v = Math.floor(rr(60, 116));
+      g.fillStyle = `rgba(${v},${v},${v},${rr(0.25, 0.6).toFixed(2)})`; g.fillRect(0, y, 256, rr(0.5, 1.5));
+    }
+    for (let k = 0; k < 1600; k++) { // fine hairline scratches along the brush direction
+      const y = rr(0, 256), x = rr(0, 256), v = Math.floor(rr(104, 132));
+      g.fillStyle = `rgba(${v},${v},${v},${rr(0.06, 0.2).toFixed(2)})`; g.fillRect(x, y, rr(6, 60), 0.7);
     }
     return lin(c, 1, 3);
   })();
+  /* PIL-authored interior texture set (textures/fr_*): colour maps sRGB, detail maps linear.
+     Missing files fall back to the procedural maps so the build never depends on them. */
+  const tex2 = (name, rx = 1, ry = 1, isLin = false) => {
+    if (!window.TEX || !window.TEX[name]) return null;
+    const t = imgTex(name);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
+    t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+    if (isLin) t.encoding = THREE.LinearEncoding;
+    return t;
+  };
+  const rep = (t, rx, ry, rot = 0) => { if (!t) return null; const c = t.clone(); c.needsUpdate = true; c.repeat.set(rx, ry); if (rot) { c.rotation = rot; c.center.set(0.5, 0.5); } return c; };
+  const T = {
+    oak: tex2('fr_oak', 1.4, 1.4), oakB: tex2('fr_oak_b', 1.4, 1.4, true), oakR: tex2('fr_oak_r', 1.4, 1.4, true),
+    wardrobe: tex2('fr_wardrobe', 1, 1),
+    linen: tex2('fr_linen', 5, 5), linenB: tex2('fr_linen_b', 5, 5, true),
+    velvet: tex2('fr_velvet', 4, 4), velvetB: tex2('fr_velvet_b', 4, 4, true),
+    knit: tex2('fr_knit', 7, 7),
+    leatherB: tex2('fr_leather', 3, 3, true),
+    terry: tex2('fr_terry', 6, 6), terryB: tex2('fr_terry_b', 6, 6, true),
+    rug: tex2('fr_rug', 0.65, 0.65),
+    subway: tex2('fr_subway', 1, 1), subwayB: tex2('fr_subway_b', 1, 1, true), subwayR: tex2('fr_subway_r', 1, 1, true),
+  };
   // one cached material instance per family|key
   const cache = new Map();
   const M = (key, o) => {
@@ -43,11 +69,12 @@ const P2 = (() => {
     return x;
   };
   // soft matte fabric — effective roughness 0.88-0.97 from weaveORM, calm weave bump, soft AO
-  const fabric = (k, color, o = {}) => M('fab|' + k, Object.assign({ color, roughness: 1, metalness: 0, bumpMap: weaveB, bumpScale: 0.006, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.45 }, o));
+  // NOTE: no default linen colour map (it tinted/patterned every fabric); only weave bump + soft AO. Explicit maps per prop.
+  const fabric = (k, color, o = {}) => M('fab|' + k, Object.assign({ color, roughness: 1, metalness: 0, bumpMap: T.linenB || weaveB, bumpScale: 0.0028, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.45 }, o));
   // coated leather / vinyl — semi-matte with fine grain
-  const leather = (k, color, o = {}) => M('lea|' + k, Object.assign({ color, roughness: 0.52, metalness: 0.02, bumpMap: fabricBump, bumpScale: 0.004 }, o));
+  const leather = (k, color, o = {}) => M('lea|' + k, Object.assign({ color, roughness: 0.52, metalness: 0.02, bumpMap: T.leatherB || fabricBump, bumpScale: 0.0028 }, o));
   // varnished wood — satin, roughness 0.59-0.75 from woodORM, wood-grain map + bump
-  const wood = (k, color, o = {}) => M('wd|' + k, Object.assign({ color, roughness: 1, metalness: 0, map: woodGrainTex, bumpMap: woodBump, bumpScale: 0.004, roughnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.35 }, o));
+  const wood = (k, color, o = {}) => M('wd|' + k, Object.assign({ color, roughness: 1, metalness: 0, map: T.oak || woodGrainTex, bumpMap: T.oakB || woodBump, bumpScale: 0.0018, roughnessMap: T.oakR || woodORM, aoMap: woodORM, aoMapIntensity: 0.35 }, o));
   // painted wood / trim — matte-satin 0.62-0.70 with subtle grain bump only (no colour shift)
   const paint = (k, color, o = {}) => M('pt|' + k, Object.assign({ color, roughness: 0.66, metalness: 0, bumpMap: woodBump, bumpScale: 0.0025 }, o));
   // laminate / lacquer — 0.42-0.55 with very subtle surface bump
@@ -75,7 +102,7 @@ const P2 = (() => {
     parent.add(m); return m;
   };
   const wallShadow = (w, h, x, y, z, o = {}) => mesh(new THREE.PlaneGeometry(w, h), wallShadowMat, x, y, z, Object.assign({ cast: false, recv: false }, o));
-  return { weaveB, brush, M, fabric, leather, wood, paint, lam, plastic, metal, chrome, rubber, glassPanel, soft, wallShadow, wallShadowMat };
+  return { weaveB, brush, T, rep, tex2, M, fabric, leather, wood, paint, lam, plastic, metal, chrome, rubber, glassPanel, soft, wallShadow, wallShadowMat };
 })();
 const P2_ZERO_LAB = canvasTex(128, 64, (c, w, h) => { c.fillStyle = '#f4f1ea'; c.fillRect(0, 0, w, h); c.fillStyle = '#d5281e'; c.fillRect(0, 0, w, 14); c.fillStyle = '#20242c'; c.font = 'bold 30px Arial'; c.textAlign = 'center'; c.fillText('ZERO', w / 2, 50); });
 
@@ -95,10 +122,12 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
 (() => {
   const frameM = P2.lam('bedframe', 0x161518, { roughness: 0.6 });
   const mattressM = P2.fabric('mattress', 0xd8d3c9);
-  const sheetM = P2.fabric('sheet', 0x485c6b);
-  const duvetM = P2.fabric('duvet', 0x838d7e, { side: THREE.DoubleSide });
+  // jersey-knit sheet + duvet (fr_knit ribs), woven cotton throw, velvet accent pillow
+  const knitTile = (rx, ry) => P2.rep(P2.T.knit, rx, ry);
+  const sheetM = P2.fabric('sheet', 0x485c6b, knitTile(11, 15) ? { map: knitTile(11, 15), bumpScale: 0.0045 } : {});
+  const duvetM = P2.fabric('duvet', 0x838d7e, { side: THREE.DoubleSide, map: knitTile(8, 12), bumpScale: 0.007 });
   const pipeM = P2.fabric('sheetpipe', 0x36495a, { bumpScale: 0.003 });
-  const throwM = P2.fabric('bedthrow', 0xd6cdbc);
+  const throwM = P2.fabric('bedthrow', 0xd6cdbc, { map: P2.rep(P2.T.linen, 9, 9), bumpScale: 0.005 });
   // recessed toe-kick plinth so the base reads as standing on the floor, not pasted onto it
   box(1.34, 0.055, 1.94, P2.rubber('plinth'), 1.08, 0.0275, -0.74, { cast: false });
   // bed base + visible mattress trim
@@ -148,7 +177,7 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
   rbox(0.86, 0.03, 0.26, 0.014, throwM, 1.00, 0.560, 0.10, { ry: 0.04, cast: false });
   // pillows: contrast welt/gusset layers peek out around the cushion bodies as seamed piping
   const pilA = P2.fabric('pillowA', 0x352e2a);
-  const pilB = P2.fabric('pillowB', 0x8e8b7c);
+  const pilB = P2.fabric('pillowB', 0x8e8b7c, { map: P2.rep(P2.T.velvet, 3, 3), bumpMap: P2.rep(P2.T.velvetB, 3, 3), bumpScale: 0.006 });
   const welt = P2.fabric('pillowwelt', 0x26211e, { bumpScale: 0.003 });
   rbox(0.575, 0.152, 0.355, 0.074, welt, 0.90, 0.572, -1.56, { ry: 0.08, rx: 0.05 });
   rbox(0.56, 0.144, 0.34, 0.070, pilA, 0.90, 0.578, -1.56, { ry: 0.08, rx: 0.05 });
@@ -388,20 +417,10 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
 
 /* ---------- WOOD WARDROBE (West wall, SW corner, facing East into the room — matches photos 1, 2, 4) ---------- */
 (() => {
-  const wardrobeTex = canvasTex(512, 512, (g, w, h) => {
-    g.fillStyle = '#7e5a3b'; g.fillRect(0, 0, w, h);
-    for (let k = 0; k < 140; k++) {
-      const y = rr(0, h); g.strokeStyle = `rgba(${rr(42, 92)},${rr(26, 60)},${rr(15, 36)},${rr(0.10, 0.30)})`;
-      g.lineWidth = rr(0.9, 3.2); g.beginPath(); g.moveTo(0, y);
-      for (let x = 0; x <= w; x += 48) g.lineTo(x, y + Math.sin(x * 0.02 + k) * rr(2, 8)); g.stroke();
-    }
-    // subtle dark foliage/leaf print speckles visible on the doors in photos 1, 2, 4
-    for (let i = 0; i < 65; i++) {
-      g.fillStyle = `rgba(38,52,32,${rr(0.10, 0.26)})`;
-      g.beginPath(); g.ellipse(rr(20, w - 20), rr(20, h - 20), rr(7, 18), rr(4, 11), rr(0, 3), 0, 7); g.fill();
-    }
-  });
-  const wm = P2.M('wardrobeDoor', { map: wardrobeTex, color: 0xb68d65, roughness: 1, metalness: 0, bumpMap: woodBump, bumpScale: 0.004, roughnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.4 });
+  // door fronts: PIL vertical-grain worn brown oak + faint foliage print (textures/fr_wardrobe.jpg),
+  // paired with the oak grain bump rotated 90 deg so its lines run vertically like the door grain
+  const wardrobeBump = P2.rep(P2.T.oakB, 1.3, 1.3, Math.PI / 2) || woodBump;
+  const wm = P2.M('wardrobeDoor', { map: P2.T.wardrobe, color: 0xb68d65, roughness: 1, metalness: 0, bumpMap: wardrobeBump, bumpScale: 0.0045, roughnessMap: P2.T.oakR || woodORM, aoMap: woodORM, aoMapIntensity: 0.4 });
   const wmCarcass = P2.wood('wardrobeCarcass', 0x9b7450, { bumpScale: 0.003 });
   const wmPanel = P2.wood('wardrobePanel', 0xa47a55, { bumpScale: 0.003, aoMapIntensity: 0.45 });
   const darkTrim = P2.paint('wardrobeTrim', 0x2c2017, { roughness: 0.72 });
@@ -464,43 +483,83 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
   box(0.07, 0.055, 1.06, frameM, -1.725, 0.035, P.z, { parent: g });
   box(0.07, 0.055, 1.06, frameM, -0.87, 0.035, P.z, { parent: g });
   for (const ez of [-1, 1]) { rbox(0.075, 0.06, 0.022, 0.008, rubberM, -0.832, 0.035, P.z + ez * 0.51, { parent: g, cast: false }); rbox(0.022, 0.06, 0.075, 0.008, rubberM, -1.725, 0.035, P.z + ez * 0.525, { parent: g, cast: false }); }
-  // uprights + top beam
-  box(0.07, 2.0, 0.07, frameM, -1.56, 1.05, P.z - 0.51, { parent: g });
-  box(0.07, 2.0, 0.07, frameM, -1.56, 1.05, P.z + 0.51, { parent: g });
-  box(0.07, 0.07, 1.09, frameM, -1.56, 2.02, P.z, { parent: g });
-  // weight stack tower (south side)
+  // uprights + rounded arch top (quarter-curve corners into the top crossbar, like the tectake frame)
+  box(0.07, 1.78, 0.07, frameM, -1.56, 0.94, P.z - 0.51, { parent: g });
+  box(0.07, 1.78, 0.07, frameM, -1.56, 0.94, P.z + 0.51, { parent: g });
+  const AR = 0.20, AY = 1.82;
+  for (const s of [-1, 1]) {
+    const arcPts = [];
+    for (let i = 0; i <= 10; i++) { const a = (i / 10) * Math.PI / 2; arcPts.push([-1.56, AY + Math.sin(a) * AR, P.z + s * (0.51 - AR + Math.cos(a) * AR)]); }
+    tube(arcPts, 0.035, frameM, { parent: g, seg: 24, rs: 8 });
+  }
+  box(0.07, 0.07, 2 * (0.51 - AR), frameM, -1.56, AY + AR, P.z, { parent: g });
+  // weight stack tower (north side): guide rods, plates, top/bottom plates + tie into the frame
   cyl(0.014, 0.014, 1.85, chrome, -1.60, 1.02, P.z + 0.33, { parent: g });
   cyl(0.014, 0.014, 1.85, chrome, -1.42, 1.02, P.z + 0.33, { parent: g });
   for (let i = 0; i < 11; i++) box(0.30, 0.045, 0.17, plateM, -1.51, 0.24 + i * 0.048, P.z + 0.33, { parent: g });
   // rubber stack bumpers between the plates
   for (let i = 0; i < 4; i++) cyl(0.018, 0.018, 0.012, rubberM, -1.60, 0.212 + i * 0.144, P.z + 0.33, { parent: g, cast: false, seg: 8 });
-  box(0.32, 0.035, 0.19, P2.metal('gymtop', 0x3c3e44), -1.51, 0.78, P.z + 0.33, { parent: g });
+  box(0.32, 0.035, 0.19, P2.metal('gymtop', 0x3c3e44), -1.51, 0.76, P.z + 0.33, { parent: g });
   box(0.05, 0.03, 0.03, chrome, -1.36, 0.50, P.z + 0.33, { parent: g });
   box(0.34, 1.25, 0.022, frameM, -1.51, 0.62, P.z + 0.235, { parent: g });
   box(0.34, 1.25, 0.022, frameM, -1.51, 0.62, P.z + 0.425, { parent: g });
-  // seat + backrest (tilted)
+  box(0.32, 0.03, 0.19, frameM, -1.51, 0.08, P.z + 0.33, { parent: g });         // guide-rod base plate
+  box(0.28, 0.05, 0.20, frameM, -1.51, 1.93, P.z + 0.33, { parent: g });         // guide-rod top plate
+  box(0.06, 0.05, 0.14, frameM, -1.55, 1.93, P.z + 0.42, { parent: g });         // tie bar to the north upright
+  // seat on a centre post from a base cross-member; tilted backrest on a spine tube from the base
+  box(0.07, 0.055, 1.06, frameM, -1.28, 0.035, P.z, { parent: g });              // base cross-member under the seat
   rbox(0.44, 0.08, 0.38, 0.035, padM, -1.20, 0.53, P.z, { parent: g });
-  box(0.08, 0.44, 0.08, frameM, -1.28, 0.30, P.z, { parent: g });
+  box(0.08, 0.52, 0.08, frameM, -1.28, 0.32, P.z, { parent: g });                // seat post (base rail -> seat)
+  tube([[-1.29, 0.065, P.z], [-1.295, 0.30, P.z], [-1.303, 0.60, P.z], [-1.264, 0.90, P.z], [-1.224, 1.20, P.z], [-1.192, 1.45, P.z]], 0.028, frameM, { parent: g, seg: 28, rs: 8 });
+  for (const [by, bx] of [[0.95, -1.257], [1.38, -1.201]]) box(0.075, 0.055, 0.10, armM, bx, by, P.z, { parent: g, rz: -0.13 });   // backrest clamps on the spine
   const back = new THREE.Group(); back.position.set(-1.155, 1.07, P.z); back.rotation.z = -0.13; g.add(back);
   rbox(0.115, 0.86, 0.33, 0.045, padM, 0, 0, 0, { parent: back });
   const tk = canvasTex(256, 96, (c, w, h) => { c.clearRect(0, 0, w, h); c.fillStyle = '#e8e6e2'; c.font = 'bold 56px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('tectake', w / 2, h / 2); });
-  plane(0.17, 0.06, new THREE.MeshBasicMaterial({ map: tk, transparent: true }), 0.052, 0.12, 0, { ry: Math.PI / 2, parent: back, cast: false, recv: false });
-  // curved arms with foam rollers
-  for (const az of [P.z - 0.29, P.z + 0.29]) {
-    tube([[-1.56, 1.96, az], [-1.36, 2.0, az], [-1.16, 1.66, az], [-1.09, 1.36, az]], 0.026, armM, { parent: g, seg: 20 });
-    cyl(0.052, 0.052, 0.20, padM, -1.06, 1.28, az, { rx: Math.PI / 2, parent: g });
-    cyl(0.020, 0.020, 0.11, chrome, -1.06, 1.28, az + (az < P.z ? -0.16 : 0.16), { rx: Math.PI / 2, parent: g });
-  }
-  // overhead boom, pulley, cable, wide curved lat bar (silhouetted near ceiling like photos 1 & 2)
-  tube([[-1.56, 2.05, P.z], [-1.26, 2.16, P.z], [-0.94, 2.08, P.z]], 0.036, armM, { parent: g, seg: 18 });
-  box(0.03, 0.09, 0.05, armM, -0.92, 2.05, P.z, { parent: g });
-  cyl(0.045, 0.045, 0.035, blackMat, -0.92, 2.02, P.z, { rx: Math.PI / 2, parent: g });
-  cyl(0.005, 0.005, 0.24, steel, -0.92, 1.90, P.z, { parent: g });
-  const bar = new THREE.Group(); bar.position.set(-0.92, 1.78, P.z); g.add(bar);
-  cyl(0.013, 0.013, 0.64, chrome, 0, 0, 0, { rx: Math.PI / 2, parent: bar });
+  plane(0.17, 0.06, new THREE.MeshBasicMaterial({ map: tk, transparent: true }), 0.059, 0.12, 0, { ry: Math.PI / 2, parent: back, cast: false, recv: false });
+  // press arms pivoting on the uprights at shoulder height (bracket + pin), chrome tube -> vertical foam roller + grip
   for (const s of [-1, 1]) {
-    cyl(0.013, 0.013, 0.20, chrome, 0, -0.045, s * 0.38, { rx: Math.PI / 2 - s * 0.50, parent: bar });
-    cyl(0.019, 0.019, 0.11, padM, 0, -0.085, s * 0.42, { rx: Math.PI / 2 - s * 0.50, parent: bar });
+    const zu = P.z + s * 0.51, zp = P.z + s * 0.335;
+    box(0.03, 0.20, 0.11, armM, -1.515, 1.70, zu, { parent: g });                               // pivot bracket on the upright face
+    cyl(0.024, 0.024, 0.13, chrome, -1.495, 1.70, zu, { rx: Math.PI / 2, parent: g, seg: 14 }); // pivot pin
+    for (const e of [-1, 1]) cyl(0.034, 0.034, 0.012, chrome, -1.495, 1.70, zu + e * 0.071, { rx: Math.PI / 2, parent: g, seg: 14 }); // pin heads
+    tube([[-1.50, 1.70, zu], [-1.34, 1.75, zu - s * 0.09], [-1.15, 1.63, P.z + s * 0.37], [-1.00, 1.555, zp]], 0.026, armM, { parent: g, seg: 24 });
+    cyl(0.052, 0.052, 0.26, padM, -1.00, 1.425, zp, { parent: g });                              // vertical foam roller pad
+    cyl(0.056, 0.056, 0.012, chrome, -1.00, 1.553, zp, { parent: g, seg: 18, cast: false });     // pad top flange
+    cyl(0.056, 0.056, 0.012, chrome, -1.00, 1.297, zp, { parent: g, seg: 18, cast: false });     // pad bottom flange
+    cyl(0.015, 0.015, 0.30, chrome, -1.00, 1.145, zp, { parent: g, seg: 12 });                   // chrome grip below the pad
+    cyl(0.019, 0.019, 0.024, rubberM, -1.00, 1.01, zp, { parent: g, seg: 12, cast: false });     // grip end cap
+  }
+  // leg-extension station on the front base rail: riser + pivot pin + lever with twin foam rollers
+  box(0.06, 0.16, 0.10, frameM, -0.90, 0.10, P.z, { parent: g });
+  cyl(0.020, 0.020, 0.13, chrome, -0.905, 0.17, P.z, { rx: Math.PI / 2, parent: g, seg: 12 });
+  tube([[-0.905, 0.17, P.z], [-0.900, 0.30, P.z], [-0.885, 0.43, P.z]], 0.022, armM, { parent: g, seg: 14 });
+  cyl(0.014, 0.014, 0.46, chrome, -0.885, 0.44, P.z, { rx: Math.PI / 2, parent: g, seg: 12 });
+  for (const s of [-1, 1]) {
+    cyl(0.050, 0.050, 0.16, padM, -0.885, 0.44, P.z + s * 0.14, { rx: Math.PI / 2, parent: g, seg: 16 });
+    cyl(0.018, 0.018, 0.02, rubberM, -0.885, 0.44, P.z + s * 0.235, { rx: Math.PI / 2, parent: g, seg: 10, cast: false });
+  }
+  // pulley head bolted onto the top crossbar + boom rising from it
+  box(0.20, 0.03, 0.22, armM, -1.56, 2.07, P.z, { parent: g });
+  for (const bx of [-0.07, 0.07]) for (const bz of [-0.08, 0.08]) cyl(0.012, 0.012, 0.016, chrome, -1.56 + bx, 2.085, P.z + bz, { parent: g, seg: 8, cast: false });
+  box(0.14, 0.12, 0.18, frameM, -1.56, 2.14, P.z, { parent: g });
+  tube([[-1.55, 2.19, P.z], [-1.28, 2.29, P.z], [-0.99, 2.17, P.z]], 0.034, armM, { parent: g, seg: 24, rs: 8 });
+  // pulley bracket cheeks + sheave at the boom end
+  for (const s of [-1, 1]) box(0.07, 0.14, 0.012, armM, -0.965, 2.12, P.z + s * 0.026, { parent: g });
+  cyl(0.050, 0.050, 0.030, blackMat, -0.965, 2.09, P.z, { rx: Math.PI / 2, parent: g, seg: 20 });
+  cyl(0.012, 0.012, 0.090, chrome, -0.965, 2.09, P.z, { rx: Math.PI / 2, parent: g, seg: 10 });
+  // cable from the sheave down to the lat bar's hook ring
+  cyl(0.0045, 0.0045, 0.285, steel, -0.965, 1.906, P.z, { parent: g, seg: 6, cast: false });
+  // wide curved lat bar hanging from the cable (hook ring + clamp at its centre, slight downward bends, rubber grips, end caps)
+  const bar = new THREE.Group(); bar.position.set(-0.965, 1.70, P.z); g.add(bar);
+  box(0.042, 0.042, 0.055, armM, 0, 0, 0, { parent: bar });
+  mesh(new THREE.TorusGeometry(0.022, 0.005, 8, 16), chrome, 0, 0.045, 0, { parent: bar });
+  cyl(0.013, 0.013, 0.45, chrome, 0, 0, 0, { rx: Math.PI / 2, parent: bar, seg: 12 });
+  for (const s of [-1, 1]) {
+    const th = 0.42, cs = Math.cos(th), sn = Math.sin(th), bl = 0.15, gl = 0.13;
+    const z0 = s * 0.225, dz = s * cs, dy = -sn;
+    cyl(0.013, 0.013, bl, chrome, 0, dy * bl / 2, z0 + dz * bl / 2, { rx: s * (Math.PI / 2 + th), parent: bar, seg: 12 });
+    cyl(0.020, 0.020, gl, padM, 0, dy * (bl + gl / 2), z0 + dz * (bl + gl / 2), { rx: s * (Math.PI / 2 + th), parent: bar, seg: 12 });
+    cyl(0.016, 0.016, 0.024, chrome, 0, dy * (bl + gl + 0.012), z0 + dz * (bl + gl + 0.012), { rx: s * (Math.PI / 2 + th), parent: bar, seg: 10 });
   }
   // cream/beige towel + black garment draped over the seat
   const towelM = P2.fabric('gymtowel', 0xdccbb8);
@@ -688,13 +747,18 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
   rbox(0.40, 0.012, 0.055, 0.006, P2.rubber('wristrest', 0x1c1d22, { roughness: 0.88 }), 0.05, TY + 0.009, 1.305, { ry: 0.04, cast: false });
   // mouse pad + white ergonomic wireless mouse on right (-x) wing (matching photos 1 & 2!)
   rbox(0.17, 0.004, 0.22, 0.012, P2.fabric('mousepad', 0x15161b, { bumpScale: 0.003 }), -0.22, TY + 0.002, 1.41, { ry: 0.10, cast: false });
-  sph(1, P2.plastic('mousewhite', 0xeceae4, { roughness: 0.32 }), -0.22, TY + 0.026, 1.40, { sc: [0.035, 0.023, 0.058], ry: 0.12 });
-  box(0.010, 0.008, 0.024, P2.plastic('mousewheel', 0x18191d, { roughness: 0.5 }), -0.22, TY + 0.047, 1.386, { ry: 0.12 });
-  // dark headphones resting on desk
+  // procedural mouse -> hidden fallback: part_22 swaps in the Razer Viper V2 Pro GLB (window.__deskMouseProc, skipped by part_08 merge)
+  const deskMouseProc = new THREE.Group(); deskMouseProc.name = '__deskMouseProc'; scene.add(deskMouseProc);
+  window.__deskMouseProc = deskMouseProc;
+  sph(1, P2.plastic('mousewhite', 0xeceae4, { roughness: 0.32 }), -0.22, TY + 0.026, 1.40, { sc: [0.035, 0.023, 0.058], ry: 0.12, parent: deskMouseProc });
+  box(0.010, 0.008, 0.024, P2.plastic('mousewheel', 0x18191d, { roughness: 0.5 }), -0.22, TY + 0.047, 1.386, { ry: 0.12, parent: deskMouseProc });
+  // dark headphones resting on desk -> hidden fallback: part_22 swaps in the FiiO FT1 GLB (window.__deskHpProc, skipped by part_08 merge)
   const hpM = P2.plastic('headphones', 0x1e1d22, { roughness: 0.42, metalness: 0.3 });
-  cyl(0.046, 0.046, 0.048, hpM, 0.28, TY + 0.048, 1.42, { rz: Math.PI / 2, ry: 0.4 });
-  cyl(0.046, 0.046, 0.048, hpM, 0.35, TY + 0.048, 1.38, { rz: Math.PI / 2, ry: 0.4 });
-  mesh(new THREE.TorusGeometry(0.078, 0.013, 8, 20, Math.PI), hpM, 0.315, TY + 0.052, 1.40, { ry: 0.4, rz: 0.15 });
+  const deskHpProc = new THREE.Group(); deskHpProc.name = '__deskHpProc'; scene.add(deskHpProc);
+  window.__deskHpProc = deskHpProc;
+  cyl(0.046, 0.046, 0.048, hpM, 0.28, TY + 0.048, 1.42, { rz: Math.PI / 2, ry: 0.4, parent: deskHpProc });
+  cyl(0.046, 0.046, 0.048, hpM, 0.35, TY + 0.048, 1.38, { rz: Math.PI / 2, ry: 0.4, parent: deskHpProc });
+  mesh(new THREE.TorusGeometry(0.078, 0.013, 8, 20, Math.PI), hpM, 0.315, TY + 0.052, 1.40, { ry: 0.4, rz: 0.15, parent: deskHpProc });
   // white tissue on left (+x) end of desk (visible in photo 4)
   sph(1, P2.fabric('tissue', 0xdcdad4, { bumpScale: 0.003 }), 0.54, TY + 0.022, 1.32, { sc: [0.06, 0.024, 0.05], ry: 0.4 });
 
@@ -894,6 +958,7 @@ const dustPts = new THREE.Points(dustGeo, new THREE.PointsMaterial({
 }));
 scene.add(dustPts);
 function updateAtmosphere(dt, t) {
+  if (!dustPts.visible) return;                            // hidden in low quality: skip the per-frame buffer rewrite
   for (let i = 0; i < dustN; i++) {
     const j = i * 3, sp = 0.18 + (i % 7) * 0.035;
     dustPos[j] = dustHome[j] + Math.sin(t * sp + i * 1.73) * 0.10 + Math.sin(t * sp * 0.37 + i) * 0.05;

@@ -57,6 +57,13 @@ const FREE_SPOTS = [...ROOM_WSPOTS.bedroom, ...ROOM_WSPOTS.living, ...ROOM_WSPOT
 const MATCH = { started: false, freeDeadT: 0 };
 function randomRoom() { return ROOM_NAMES[Math.floor(Math.random() * ROOM_NAMES.length)]; }
 function hostLike() { return MP.isHost || !mpNetActive(); }   // offline host / solo also owns free-roam weapons
+/* open peer connections without allocating an array every frame (was [...MP.conns.values()].filter(...)) */
+function mpOpenConns() {
+  if (typeof MP === 'undefined' || !MP || !MP.conns || !MP.conns.size) return 0;
+  let n = 0; const it = MP.conns.values();
+  for (let r = it.next(); !r.done; r = it.next()) { if (r.value && r.value.open) n++; }
+  return n;
+}
 
 var FIGHT = {
   hp: 300, dead: false, deadAt: -99, deathK: 0, wpn: '', ammo: 0, en: 100, noEnT: 0, cd: 0, hitFlash: 0, hitMark: 0, hitCount: 0,
@@ -65,16 +72,33 @@ var FIGHT = {
   weapons: new Map(), round: { st: 'idle', t: 0, seq: 0, order: [], winner: null, wpnSpawned: false, room: 'bedroom' }
 };
 /* ---- combos, critical hits & downed-state finishers ---- */
-const COMBOS = { window: 1.35, maxStep: 3, dmg: [1, 1.10, 1.22, 1.35], knock: [1, 1.05, 1.15, 1.30], critBase: 0.08, critCombo: 0.14, critCounter: 0.15, critMul: 1.6, critKnock: 1.5 };
+/* Crit chances (see rollCrit): light attacks/kicks can only crit from the 3rd combo hit onward; heavies can crit
+   at any step (extra bonus from step 3); counter hits add critCounter to either class.
+   light s1/s2: 0%  ·  light s3+: critLight 34% (counter 49%)
+   heavy s1: critBase 24% (counter 39%)  ·  heavy s3+: critBase+critCombo 34% (counter 49%)
+   gun: fires roll at step 3 -> 34%. */
+const COMBOS = { window: 1.35, maxStep: 3, dmg: [1, 1.10, 1.22, 1.35], knock: [1, 1.05, 1.15, 1.30], critBase: 0.24, critCombo: 0.10, critLight: 0.34, critCounter: 0.15, critMul: 1.8, critKnock: 1.6 };
+/* critical-hit audio: louder low boom + bright metallic ping layered over the normal hit sound */
+function playCritSfx() {
+  if (typeof sfx !== 'function') return;
+  sfx('impact', 1.25);
+  sfx('block', 0.85);
+}
 const FINISHERS = [
   { id: 0, key: 'brutal', name: 'BRUTAL', color: 0xff4030 },
   { id: 1, key: 'humiliating', name: 'HUMILIATING', color: 0xffc14d },
   { id: 2, key: 'theatrical', name: 'THEATRICAL', color: 0x66ccff }
 ];
 function comboStepNow() { return FIGHT.comboT > 0 ? Math.min(COMBOS.maxStep, FIGHT.comboN + 1) : 1; }
-function rollCrit(step, counter) {
-  const c = COMBOS.critBase + (step >= COMBOS.maxStep ? COMBOS.critCombo : 0) + (counter ? COMBOS.critCounter : 0);
-  return Math.random() < c;
+/* rollCrit(step, counter, heavy): `step` is the current combo step (1..maxStep), `heavy` marks heavy-class attacks.
+   Rule: light attacks (incl. kicks, gun light trigger handled by its step-3 call) can NEVER crit on combo steps
+   1–2 — they only get a decent chance (critLight) from the 3rd combo hit onward. Heavy attacks roll critBase at
+   any step (+ critCombo on step 3+). A counter hit adds critCounter on top of either class. */
+function rollCrit(step, counter, heavy) {
+  if (!heavy && !(step >= COMBOS.maxStep)) return false;
+  const c = (heavy ? COMBOS.critBase + (step >= COMBOS.maxStep ? COMBOS.critCombo : 0) : COMBOS.critLight)
+    + (counter ? COMBOS.critCounter : 0);
+  return Math.random() < Math.min(0.85, c);
 }
 function registerComboLand() {
   FIGHT.comboN = FIGHT.comboT > 0 ? Math.min(COMBOS.maxStep, FIGHT.comboN + 1) : 1;
@@ -644,7 +668,7 @@ const HOLY_PICK = {
 };
 
 /* ---------- weapon models (handle at origin, business end along +y) ---------- */
-function makeWeapon(key) {
+function buildWeaponModel(key) {
   const g = new THREE.Group();
   const wood = mat({ map: woodTex, color: 0xd2a377, roughness: 0.56 });
   const woodL = mat({ map: woodTex, color: 0xb88a5b, roughness: 0.5 });
@@ -818,6 +842,22 @@ function makeWeapon(key) {
   }
   return g;
 }
+/* Every weapon model is built ONCE per key and cached as a template; makeWeapon() hands out clones that share the
+   geometry + material instances, so picking a weapon up / dropping one on the floor / a remote avatar drawing one never
+   allocates new GPU resources or triggers a shader compile mid-fight. The templates (and their pickup props) are
+   prewarmed during the loader (see the __prewarm task at the bottom of this part). */
+const WPN_TPL = {};
+function makeWeapon(key) {
+  // golden revolver: once the high-detail GLB is loaded (part_22) it replaces the procedural gun everywhere
+  // (first-person view model, third-person body / remote hand, world pickup); procedural template stays as fallback.
+  if (key === 'gun' && typeof window.__weaponGunModel22 === 'function') {
+    const gm = window.__weaponGunModel22();
+    if (gm) return gm;
+  }
+  let tpl = WPN_TPL[key];
+  if (!tpl) { tpl = buildWeaponModel(key); WPN_TPL[key] = tpl; }
+  return tpl.clone(true);
+}
 
 /* ---------- first-person view model: fist + weapon hand + kick boot ---------- */
 const viewG = new THREE.Group(); camera.add(viewG);
@@ -840,6 +880,8 @@ function applyPlayerLookToView() {
   kickPantsM.color.setHex(pants);
   kickShoeM.color.setHex(shoes);
   kickBandM.color.setHex(new THREE.Color(pants).multiplyScalar(0.72).getHex());
+  /* CC0 hero FP arms: shared per-colour material kit (skin / sleeves) + top-style geometry swap */
+  if (typeof fpHeroArmApplyLook === 'function') { try { fpHeroArmApplyLook(); } catch (e) { if (e instanceof ReferenceError) queueMicrotask(() => { try { fpHeroArmApplyLook(); } catch (_) { } }); else throw e; } }
 }
 function buildViewFist() {
   const f = new THREE.Group();
@@ -898,6 +940,215 @@ applyPlayerLookToView();
 // the camera-space view model never needs to enter the shadow pass
 viewG.traverse(o => { if (o.isMesh) o.castShadow = false; });
 kickLeg.traverse(o => { if (o.isMesh) o.castShadow = false; });
+
+/* ======================================================================================
+   CC0 HERO FIRST-PERSON ARMS
+   Replaces the old blocky procedural view-model hand/forearm with the CC0 hero's own arms.
+   How it works:
+   - The hero GLB (part_05 HERO.proto) stores one skinned mesh per outfit top; every triangle
+     is dominated by exactly one bone (glTF JOINTS_0/WEIGHTS_0). fpCropArmGeometry() keeps
+     only the triangles dominated by {armR, forearmR, handR} (or the L set), so the cropped
+     geometry is just that arm: skin hand/forearm from the 'skin' primitive + sleeves from
+     'outfit_primary' / 'outfit_secondary' (top style decides sleeve length/trim).
+   - Each FP arm is a mini skinned rig: a chain of cloned hero bones
+     pelvis -> torso -> armX -> forearmX -> handX (rest local transforms copied from the proto),
+     the original proto boneInverses bind the SkinnedMeshes, and the whole wrap group sits under
+     the EXISTING view-model pivot groups (fistL / fistR / wpnHand), so the 30-channel
+     view-model clips, weapon mount, visibility and grip contract stay untouched.
+   - The wrap group maps the hanging A-pose arm into the old view-model hand frame
+     (arm along +Z back toward the camera, fingers -Z forward, palm toward the screen centre).
+   - Materials come from part_05's chHeroMatKit(skin, shirt, ...) cache, so the FP sleeves /
+     hands always match the customizer look (applyPlayerLookToView -> fpHeroArmApplyLook).
+   - Procedural meshes stay as the fallback when the hero GLB failed / is not ready; they are
+     hidden only once the CC0 arms are actually built.
+   ====================================================================================== */
+const FP_OLD_VIEW_MESHES = [];
+for (const g of [fistL, fistR, wpnHand, wpnArmG]) g.traverse(o => { if (o.isMesh) FP_OLD_VIEW_MESHES.push(o); });
+const FP_HERO = { built: false, top: '', list: [], meshes: [] };
+/* tune table: target = hand-centre position in the parent pivot's local space (same spot the old
+   fist/palm occupied), rot = extra euler applied in parent space (rotates about the hand centre),
+   scale = uniform scale of the arm rig. */
+const FP_ARM_TUNE = {
+  fistR: { target: [0, -0.004, -0.13], scale: 1.0, rot: [0, 0, 0] },
+  fistL: { target: [0, -0.004, -0.13], scale: 1.0, rot: [0, 0, 0] },
+  wpn: { target: [0, -0.008, -0.10], scale: 1.0, rot: [0, 0, 0] }
+};
+/* A-pose model space -> FP hand frame: (x, y, z) -> (-x, z, y); i.e. arm (-Y) -> +Z (toward camera),
+   character back (+Z) -> +Y (up), palm side (+X for the right hand) -> -X (toward screen centre). */
+const FP_ARM_Q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI)
+  .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
+const FP_ARM_SIDE = {
+  R: { set: { armR: 1, forearmR: 1, handR: 1 }, arm: 'armR', forearm: 'forearmR', hand: 'handR' },
+  L: { set: { armL: 1, forearmL: 1, handL: 1 }, arm: 'armL', forearm: 'forearmL', hand: 'handL' }
+};
+/* keep only the triangles whose three vertices are all dominated by one of the arm bones; also reports
+   the hand bbox centre (bind-pose model space) used as the hand pivot anchor. */
+function fpHeroCropArmGeometry(geo, jointNames, boneSet, handName, anchorOut) {
+  const idx = geo.index, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, pos = geo.attributes.position;
+  if (!idx || !si || !sw || !pos) return null;
+  const n = si.count, dom = new Uint8Array(n);
+  let hx0 = 1e9, hy0 = 1e9, hz0 = 1e9, hx1 = -1e9, hy1 = -1e9, hz1 = -1e9, hc = 0;
+  for (let v = 0; v < n; v++) {
+    const w0 = sw.getX(v), w1 = sw.getY(v), w2 = sw.getZ(v), w3 = sw.getW(v);
+    let bi = 0, bm = w0;
+    if (w1 > bm) { bm = w1; bi = 1; } if (w2 > bm) { bm = w2; bi = 2; } if (w3 > bm) { bm = w3; bi = 3; }
+    const jn = jointNames[bi === 0 ? si.getX(v) : bi === 1 ? si.getY(v) : bi === 2 ? si.getZ(v) : si.getW(v)];
+    if (boneSet[jn]) dom[v] = 1;
+    if (jn === handName) {
+      const x = pos.getX(v), y = pos.getY(v), z = pos.getZ(v);
+      if (x < hx0) hx0 = x; if (x > hx1) hx1 = x; if (y < hy0) hy0 = y; if (y > hy1) hy1 = y; if (z < hz0) hz0 = z; if (z > hz1) hz1 = z;
+      hc++;
+    }
+  }
+  const out = [];
+  for (let t = 0; t < idx.count; t += 3) {
+    const a = idx.getX(t), b = idx.getX(t + 1), c = idx.getX(t + 2);
+    if (dom[a] && dom[b] && dom[c]) out.push(a, b, c);
+  }
+  if (out.length < 3) return null;
+  const g = new THREE.BufferGeometry();
+  for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
+  g.setIndex(out);
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 100);   // frustumCulled is off; skip compute (attributes hold the full body)
+  if (anchorOut && hc && !anchorOut.set) { anchorOut.set = true; anchorOut.x = (hx0 + hx1) / 2; anchorOut.y = (hy0 + hy1) / 2; anchorOut.z = (hz0 + hz1) / 2; }
+  return g;
+}
+/* cropped arm geometries + hand anchors from the hero prototype for one outfit top (cached per call) */
+function fpHeroBuildTemplates(topName) {
+  const proto = (typeof HERO !== 'undefined' && HERO.ready) ? HERO.proto : null; if (!proto) return null;
+  proto.updateMatrixWorld(true);
+  const bones = {}, boneList = []; let topNode = null;
+  proto.traverse(o => {
+    if (o.isBone) { if (!bones[o.name]) bones[o.name] = o; boneList.push({ name: o.name, src: o, parent: (o.parent && o.parent.isBone) ? o.parent.name : '' }); }
+    if (o.name === topName) topNode = o;
+  });
+  if (!topNode || !bones.handR || !bones.handL) return null;
+  const src = []; topNode.traverse(o => { if (o.isSkinnedMesh) src.push(o); });
+  const tpl = { R: [], L: [], top: topName, bones: {}, handLocal: {}, boneList };
+  for (const side of ['R', 'L']) {
+    const cfg = FP_ARM_SIDE[side], anchor = { set: false };
+    for (const sm of src) {
+      const geo = sm.geometry, sk = sm.skeleton; if (!geo || !sk) continue;
+      const slot = (sm.material && sm.material.name) || '';
+      if (slot !== 'skin' && slot !== 'outfit_primary' && slot !== 'outfit_secondary') continue;
+      const jointNames = sk.bones.map(b => b.name);
+      /* hand anchor only from the skin mesh: the sleeve cuff also has a few hand-weighted triangles */
+      const cg = fpHeroCropArmGeometry(geo, jointNames, cfg.set, cfg.hand, slot === 'skin' ? anchor : null);
+      if (!cg) continue;
+      tpl[side].push({ geo: cg, slot, jointNames, inverses: sk.boneInverses, bindMatrix: sm.bindMatrix.clone() });
+    }
+    if (!anchor.set || !tpl[side].length) return null;
+    const hb = bones[cfg.hand];
+    const a = new THREE.Vector3(anchor.x, anchor.y, anchor.z);
+    tpl.handLocal[side] = hb.worldToLocal(a.clone());          // anchor in hand-bone local space
+    tpl.bones[side] = {};
+    for (const nm of ['pelvis', 'torso', cfg.arm, cfg.forearm, cfg.hand]) tpl.bones[side][nm] = bones[nm];
+  }
+  return tpl;
+}
+function fpHeroApplyInstancePose(inst) {
+  const t = inst.tune, s = (t.scale == null ? 1 : t.scale);
+  const qe = new THREE.Quaternion().setFromEuler(new THREE.Euler(t.rot[0], t.rot[1], t.rot[2]));
+  const q = qe.multiply(FP_ARM_Q);
+  inst.wrap.quaternion.copy(q);
+  inst.wrap.scale.setScalar(s);
+  const off = inst.pivot.clone().applyQuaternion(q).multiplyScalar(s);
+  inst.wrap.position.set(t.target[0] - off.x, t.target[1] - off.y, t.target[2] - off.z);
+}
+function fpHeroMakeArmInstance(side, key, tpl) {
+  const cfg = FP_ARM_SIDE[side], pb = tpl.bones[side], tl = tpl[side];
+  if (!pb || !tl || !tl.length) return null;
+  const wrap = new THREE.Group(); wrap.name = key === 'wpn' ? 'fpHeroArmWpn' : 'fpHeroArm' + side;
+  /* clone the whole 17-bone hero rest tree (identity rotations, copied translations): arm vertices can carry
+     secondary weights on torso/neck, so every joint they reference must sit at its rest pose. */
+  const map = {};
+  for (let i = 0; i < tpl.boneList.length; i++) {
+    const pb = tpl.boneList[i], src = pb.src;
+    const b = new THREE.Bone(); b.name = pb.name;
+    b.position.copy(src.position); b.quaternion.copy(src.quaternion); b.scale.copy(src.scale);
+    ((pb.parent && map[pb.parent]) ? map[pb.parent] : wrap).add(b);
+    map[pb.name] = b;
+  }
+  const chain = {};
+  for (const nm of ['pelvis', 'torso', cfg.arm, cfg.forearm, cfg.hand]) { if (!map[nm]) return null; chain[nm] = map[nm]; }
+  // neutralise the baked 12 deg A-pose out-swing so the FP arm reads as a straight forward arm
+  chain[cfg.arm].rotation.z += side === 'R' ? 0.21 : -0.21;
+  const meshes = [];
+  for (const t of tl) {
+    const skel = new THREE.Skeleton(t.jointNames.map(nm => map[nm] || map.torso), t.inverses);
+    const m = new THREE.SkinnedMesh(t.geo, viewSkinM);          // placeholder material; fpHeroArmApplyLook swaps in the look kit
+    m.bind(skel, t.bindMatrix);
+    m.frustumCulled = false; m.castShadow = false; m.receiveShadow = false;
+    m.userData.fpSlot = t.slot;
+    wrap.add(m); meshes.push(m);
+  }
+  wrap.updateMatrixWorld(true);
+  const pivot = tpl.handLocal[side].clone().applyMatrix4(chain[cfg.hand].matrixWorld);
+  const inst = { key, side, wrap, meshes, chain, pivot, tune: FP_ARM_TUNE[key] };
+  fpHeroApplyInstancePose(inst);
+  return inst;
+}
+function fpHeroArmApplyLook() {
+  if (!FP_HERO.built || !FP_HERO.meshes.length) return;
+  const L = (typeof PLAYER_LOOK !== 'undefined') ? PLAYER_LOOK : {};
+  const kit = chHeroMatKit(L.skin ?? 0xd7a07e, L.shirt ?? 0x3b6ea8, L.pants ?? 0x23252e, L.shoes ?? 0x14151a, L.hair ?? 0x2a1c14, L.eye ?? 0x4a3221);
+  for (let i = 0; i < FP_HERO.meshes.length; i++) {
+    const m = FP_HERO.meshes[i], mat = kit[m.userData.fpSlot];
+    if (mat && m.material !== mat) m.material = mat;
+  }
+  // outfit top change (tee / hoodie / jacket) swaps sleeve geometry
+  const topName = (typeof HERO_TOP_NODE !== 'undefined' && HERO_TOP_NODE[L.top]) || 'top_tshirt';
+  if (topName !== FP_HERO.top) fpHeroBuildArms(true);
+}
+function fpHeroBuildArms(force) {
+  if (typeof HERO === 'undefined' || !HERO.ready || !HERO.proto) return false;
+  const L = (typeof PLAYER_LOOK !== 'undefined') ? PLAYER_LOOK : {};
+  const topName = (typeof HERO_TOP_NODE !== 'undefined' && HERO_TOP_NODE[L.top]) || 'top_tshirt';
+  if (FP_HERO.built && !force && FP_HERO.top === topName) { fpHeroArmApplyLook(); return true; }
+  for (const inst of FP_HERO.list) if (inst.wrap.parent) inst.wrap.parent.remove(inst.wrap);
+  FP_HERO.list.length = 0; FP_HERO.meshes.length = 0; FP_HERO.built = false;
+  const tpl = fpHeroBuildTemplates(topName);
+  if (!tpl) return false;
+  FP_HERO.top = topName;
+  const slots = [['fistR', fistR, 'R'], ['fistL', fistL, 'L'], ['wpn', wpnHand, 'R']];
+  for (const [key, parent, side] of slots) {
+    const inst = fpHeroMakeArmInstance(side, key, tpl);
+    if (!inst) continue;
+    parent.add(inst.wrap);
+    FP_HERO.list.push(inst);
+    for (const m of inst.meshes) FP_HERO.meshes.push(m);
+  }
+  FP_HERO.built = FP_HERO.meshes.length > 0;
+  if (FP_HERO.built) {
+    for (const o of FP_OLD_VIEW_MESHES) o.visible = false;   // old procedural hand/forearm meshes off (fallback stays when hero fails)
+    fpHeroArmApplyLook();
+  }
+  return FP_HERO.built;
+}
+window.__fpv = {
+  state: () => ({ built: FP_HERO.built, top: FP_HERO.top, meshes: FP_HERO.meshes.length, tris: FP_HERO.meshes.reduce((n, m) => n + (m.geometry.index ? m.geometry.index.count / 3 : 0), 0), tune: FP_ARM_TUNE, list: FP_HERO.list.map(i => ({ key: i.key, side: i.side, pos: i.wrap.position.toArray().map(v => +v.toFixed(3)), pivot: i.pivot.toArray().map(v => +v.toFixed(3)) })) }),
+  tune(key, patch) { if (!FP_ARM_TUNE[key]) return null; Object.assign(FP_ARM_TUNE[key], patch); for (const inst of FP_HERO.list) if (inst.key === key) fpHeroApplyInstancePose(inst); return FP_ARM_TUNE[key]; },
+  bone: (key, name, euler) => { for (const inst of FP_HERO.list) if (inst.key === key && inst.chain[name]) inst.chain[name].rotation.set(euler[0], euler[1], euler[2]); return true; },
+  bbox: () => FP_HERO.list.map(i => { const b = new THREE.Box3(); let n = 0; for (const m of i.meshes) { const pos = m.geometry.attributes.position, idx = m.geometry.index; for (let t = 0; t < idx.count; t++) { const v = idx.getX(t); b.expandByPoint(new THREE.Vector3(pos.getX(v), pos.getY(v), pos.getZ(v)).applyMatrix4(m.matrixWorld)); n++; } } const s = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()); return { key: i.key, verts: n, size: s.toArray().map(v => +v.toFixed(3)), center: c.toArray().map(v => +v.toFixed(3)) }; }),
+  rebuild: (f) => fpHeroBuildArms(f !== false),
+  bones: () => FP_HERO.list.map(i => ({ key: i.key, side: i.side, b: Object.keys(i.chain).reduce((o, k) => { o[k] = i.chain[k].rotation.toArray().slice(0, 3).map(v => +v.toFixed(3)); return o; }, {}) }))
+};
+/* prewarm: build the FP arms right after the hero GLB parse (part_05 prewarm task) and stage them in the
+   warm-up viewmodel render so the skinned materials compile during the loader instead of the first frame. */
+(function registerFpHeroArmPrewarm() {
+  if (typeof window === 'undefined') return;
+  (window.__prewarm = window.__prewarm || []).push({
+    run: async function () {
+      try { await chHeroLoad(); } catch (e) { }
+      try { if (HERO.ready) fpHeroBuildArms(true); } catch (e) { console.warn('[hero] fp arms', e); }
+    },
+    show: function () {
+      if (!FP_HERO.built) return;
+      fistR.visible = true; fistL.visible = true; wpnHand.visible = true;
+    },
+    hide: function () { fistR.visible = false; fistL.visible = false; wpnHand.visible = false; }
+  });
+})();
 
 /* ======================================================================
    FIRST-PERSON VIEW-MODEL ANIMATION SYSTEM
@@ -1221,15 +1472,35 @@ function refreshViewWeapon() {
 }
 
 /* ---------- world weapon pickups ---------- */
+/* label sprite materials + pickup ring/glow geometry are cached per weapon key: no canvas bake / texture upload /
+   geometry creation when a weapon drops mid-round */
+const TAG_CACHE = {};
 function weaponTag(text, color) {
-  const c = document.createElement('canvas'); c.width = 320; c.height = 74; const g = c.getContext('2d');
-  g.fillStyle = 'rgba(10,9,16,0.74)'; g.beginPath(); g.roundRect(6, 8, 308, 56, 28); g.fill();
-  g.strokeStyle = '#' + new THREE.Color(color).getHexString(); g.lineWidth = 3; g.stroke();
-  g.fillStyle = '#ffffff'; g.font = '700 30px "Segoe UI",Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(text, 160, 37);
-  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false }));
+  let c = TAG_CACHE[text];
+  if (!c) {
+    const cv = document.createElement('canvas'); cv.width = 320; cv.height = 74; const g = cv.getContext('2d');
+    g.fillStyle = 'rgba(10,9,16,0.74)'; g.beginPath(); g.roundRect(6, 8, 308, 56, 28); g.fill();
+    g.strokeStyle = '#' + new THREE.Color(color).getHexString(); g.lineWidth = 3; g.stroke();
+    g.fillStyle = '#ffffff'; g.font = '700 30px "Segoe UI",Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, 160, 37);
+    const t = new THREE.CanvasTexture(cv); t.encoding = THREE.sRGBEncoding;
+    c = TAG_CACHE[text] = new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false });
+  }
+  const sp = new THREE.Sprite(c);
   sp.scale.set(0.72, 0.165, 1); return sp;
+}
+const PICK_CACHE = {};
+function pickupParts(k) {
+  let c = PICK_CACHE[k];
+  if (c) return c;
+  const def = WEAPONS[k], holy = k === 'holy';
+  c = PICK_CACHE[k] = {
+    ringGeo: new THREE.TorusGeometry(holy ? 0.34 : 0.27, holy ? 0.016 : 0.013, 8, 34),
+    ringMat: new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: def.rare || holy ? 1 : 0.85, toneMapped: false, fog: false }),
+    glowGeo: new THREE.CircleGeometry(holy ? 0.62 : 0.42, 28),
+    glowMat: new THREE.MeshBasicMaterial({ map: holy ? dustTex : shadowBlobTex, color: def.color, transparent: true, opacity: holy ? 0.58 : (def.rare ? 0.52 : 0.32), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: holy })
+  };
+  return c;
 }
 function addWeaponModel(k, x, z) {
   const def = WEAPONS[k]; if (!def) return;
@@ -1237,6 +1508,7 @@ function addWeaponModel(k, x, z) {
   const holder = new THREE.Group(); holder.position.y = 0.075; g.add(holder);
   const m = makeWeapon(k);
   const holy = k === 'holy';
+  const pp = pickupParts(k);
   let tagY = 0.66, halo = null;
   if (holy) {
     // HOLY BLADE pickup: planted blade-down in the ring, hilt up — the holder's slow spin turns the greatsword like a trophy.
@@ -1250,8 +1522,8 @@ function addWeaponModel(k, x, z) {
   } else {
     m.rotation.set(0, 0, Math.PI / 2); m.scale.setScalar(def.rare ? 1.16 : 1.05); holder.add(m);
   }
-  const ring = mesh(new THREE.TorusGeometry(holy ? 0.34 : 0.27, holy ? 0.016 : 0.013, 8, 34), new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: def.rare || holy ? 1 : 0.85, toneMapped: false, fog: false }), 0, 0.014, 0, { rx: Math.PI / 2, parent: g, cast: false, recv: false });
-  const glow = mesh(new THREE.CircleGeometry(holy ? 0.62 : 0.42, 28), new THREE.MeshBasicMaterial({ map: holy ? dustTex : shadowBlobTex, color: def.color, transparent: true, opacity: holy ? 0.58 : (def.rare ? 0.52 : 0.32), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: holy }), 0, 0.006, 0, { rx: -Math.PI / 2, parent: g, cast: false, recv: false });
+  const ring = mesh(pp.ringGeo, pp.ringMat, 0, 0.014, 0, { rx: Math.PI / 2, parent: g, cast: false, recv: false });
+  const glow = mesh(pp.glowGeo, pp.glowMat, 0, 0.006, 0, { rx: -Math.PI / 2, parent: g, cast: false, recv: false });
   const tag = weaponTag(def.rare ? def.name + '  ★' : def.name, def.color); tag.position.set(0, tagY, 0); g.add(tag);
   scene.add(g);
   FIGHT.weapons.set(k, { g, holder, ring, tag, def, x, z, ph: Math.random() * 6, tagY, halo });
@@ -1364,7 +1636,7 @@ function hostStartCountdown(room) {
 }
 function startMatch() {
   if (!(MP.isHost || (typeof botHostActive === 'function' && botHostActive()))) { showToast('ONLY THE HOST CAN START THE MATCH', false); return; }
-  const n = 1 + [...MP.conns.values()].filter(c => c.open).length + (typeof botCount === 'function' ? botCount() : 0);
+  const n = 1 + mpOpenConns() + (typeof botCount === 'function' ? botCount() : 0);
   if (n < 2) { showToast('NEED AN OPPONENT — ADD A BOT OR INVITE A FRIEND', false); return; }
   MATCH.started = true;
   if (FIGHT.round.st === 'live' || FIGHT.round.st === 'countdown') return;
@@ -1374,10 +1646,9 @@ function startMatch() {
 function endMatch() {
   if (!(MP.isHost || (typeof botHostActive === 'function' && botHostActive()))) { showToast('ONLY THE HOST CAN CHANGE THE MATCH', false); return; }
   MATCH.started = false;
-  const n = 1 + [...MP.conns.values()].filter(c => c.open).length + (typeof botCount === 'function' ? botCount() : 0);
+  const n = 1 + mpOpenConns() + (typeof botCount === 'function' ? botCount() : 0);
   if (n >= 2) { hostSetRound('free', { room: FIGHT.round.room || 'bedroom' }); hostFreeInitial(); }
   else hostSetRound('idle');
-  showToast('FREE ROAM · PRESS START MATCH WHEN READY', false);
 }
 function pickDropKey(noGun, exclude) {
   // The golden revolver is the rare drop: 7% per weapon slot, at most one per round.
@@ -1423,20 +1694,32 @@ function onFightMsg(d) {
   else if (typeof handleExtraMsg === 'function') handleExtraMsg(d);
 }
 let toastTimer = 0;
-function showToast(text, rare) {
+/* crit toast style: big gold pop that overshoots then settles (injected once, overrides #toast.rare) */
+(function injectCritToastStyle() {
+  if (typeof document === 'undefined' || document.getElementById('crit-toast-style')) return;
+  const st = document.createElement('style'); st.id = 'crit-toast-style';
+  st.textContent =
+    '#toast.crit{top:132px;font-size:22px;font-weight:900;letter-spacing:.2em;padding:12px 30px;border-radius:14px;border:2px solid #ffd24a;color:#fff6cf;background:linear-gradient(180deg,rgba(120,70,8,.92),rgba(34,18,4,.9));box-shadow:0 0 38px rgba(255,190,50,.65),0 0 110px rgba(255,90,20,.45),0 8px 24px rgba(0,0,0,.6);text-shadow:0 0 20px rgba(255,205,80,.95),0 3px 0 #6b3200,0 2px 6px #000}' +
+    '#toast.crit.show{animation:critPop .32s cubic-bezier(.2,1.7,.4,1)}' +
+    '@keyframes critPop{0%{transform:translate(-50%,0) scale(.4) rotate(-5deg);opacity:.15}55%{transform:translate(-50%,0) scale(1.22) rotate(1.5deg);opacity:1}78%{transform:translate(-50%,0) scale(.96) rotate(-.5deg)}100%{transform:translate(-50%,0) scale(1) rotate(0deg);opacity:1}}';
+  (document.head || document.documentElement).appendChild(st);
+})();
+function showToast(text, rare, crit) {
   const el = $('#toast'); if (!el) return;
   el.textContent = text;
-  const isRare = rare === true || rare === 'rare';
   const isHeal = rare === 'heal';
+  const isCrit = crit === true;
+  const isRare = rare === true || rare === 'rare' || isCrit;
   el.classList.toggle('rare', isRare);
   el.classList.toggle('heal', isHeal);
+  el.classList.remove('crit');
+  if (isCrit) { void el.offsetWidth; el.classList.add('crit'); }   // re-add forces the pop animation to replay
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => { el.classList.remove('show'); el.classList.remove('crit'); }, 2600);
 }
 function roundAllowsFight() {
-  if (!mpNetActive() && !(typeof botHostActive === 'function' && botHostActive())) return true;   // solo sandbox: always allowed
-  return FIGHT.round.st === 'live' || FIGHT.round.st === 'free';
+  return true;   // the game is always live sandbox free-roam; the 1v1 rounds are opt-in
 }
 
 /* ---------- attack / damage ---------- */
@@ -1554,11 +1837,18 @@ function fireGun(def) {
   gunPoint.copy(origin).addScaledVector(gunDir, Math.min(solid, maxDist));
   if (target) {
     gunPoint.copy(target.point);
-    const crit = rollCrit(3, false);
+    const crit = rollCrit(3, false, !!def.heavy);
     const rdmg = Math.max(1, Math.round(def.dmg * (crit ? COMBOS.critMul : 1)));
     sendFight({ t: 'hit', i: MP.myId, to: target.id, d: rdmg, w: def.key, a: def.action, kb: def.knock * (crit ? COMBOS.critKnock : 1), g: 1, crit: crit ? 1 : 0 });
-    FIGHT.hitMark = 0.24;
-    if (crit) { showToast('CRITICAL SHOT!', true); registerComboLand(); if (typeof impactFrame === 'function') impactFrame(0.8); }
+    FIGHT.hitMark = crit ? 0.34 : 0.24;
+    camShake = Math.max(camShake, def.heavy ? 0.46 : 0.30);
+    if (crit) {
+      playCritSfx();
+      showToast('CRITICAL SHOT!', true, true);
+      registerComboLand();
+      camShake = Math.max(camShake, 0.72);
+      if (typeof impactFrame === 'function') impactFrame(0.95);
+    }
     FIGHT.hitLog[target.id] = totalT;
     if (typeof spawnHitFx === 'function') spawnHitFx({ x: target.point.x, y: target.point.y, z: target.point.z }, { x: gunDir.x, z: gunDir.z }, { heavy: def.heavy, blocked: false, weapon: 'gun' });
     if (typeof onDealtDamage === 'function') onDealtDamage(def);
@@ -1567,14 +1857,21 @@ function fireGun(def) {
     selfBody.userData.parts.handR.getWorldPosition(gunMuzzle);
     gunMuzzle.addScaledVector(gunDir, 0.24);
   } else {
-    gunMuzzle.copy(camera.position);
-    const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
-    gunMuzzle.x += rx * 0.14 + gunDir.x * 0.28;
-    gunMuzzle.z += rz * 0.14 + gunDir.z * 0.28;
-    gunMuzzle.y += -0.10 + gunDir.y * 0.28;
+    // high-detail revolver GLB (part_22) carries a 'MuzzleTip' marker at the barrel crown -> spawn FX at the real muzzle
+    const mzObj = (viewWeaponMesh && viewWeaponMesh.getObjectByName) ? viewWeaponMesh.getObjectByName('MuzzleTip') : null;
+    if (mzObj) {
+      mzObj.getWorldPosition(gunMuzzle);
+    } else {
+      gunMuzzle.copy(camera.position);
+      const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+      gunMuzzle.x += rx * 0.14 + gunDir.x * 0.28;
+      gunMuzzle.z += rz * 0.14 + gunDir.z * 0.28;
+      gunMuzzle.y += -0.10 + gunDir.y * 0.28;
+    }
   }
   spawnTracer(gunMuzzle, gunPoint, def.color, def.heavy ? 0.007 : 0.0055);
   spawnMuzzleFlash(gunMuzzle, 0xffc46a);
+  if (typeof window.__gunFire22 === 'function') window.__gunFire22(viewWeaponMesh);   // hammer/trigger/cylinder Fire_Cycle clip
   camShake = Math.max(camShake, def.heavy ? 0.46 : 0.30);
   FIGHT.atk.stopT = Math.max(FIGHT.atk.stopT || 0, VM_HITSTOP_GUN);
   if (typeof sfx === 'function') sfx('shot');
@@ -1608,7 +1905,7 @@ function doHit(def) {
     if (Math.abs((r.cur.y + 0.9) - (player.y + 1.2)) > 1.5) return;
     any = true;
     const isCounter = !!(r.atk || (r.tgt.atk === 1));
-    const crit = rollCrit(step, isCounter);
+    const crit = rollCrit(step, isCounter, !!def.heavy);
     if (crit) anyCrit = true; if (isCounter) counter = true;
     const dmg = Math.max(1, Math.round(def.dmg * (crit ? COMBOS.critMul : 1)));
     const kb = def.knock * (crit ? COMBOS.critKnock : 1);
@@ -1621,13 +1918,20 @@ function doHit(def) {
     FIGHT.hitLog[id] = totalT;
   });
   if (any) {
-    FIGHT.hitMark = 0.24; camShake = Math.max(camShake, anyCrit ? 0.42 : 0.16 + (def.heavy ? 0.10 : 0));
+    // plain light hits: lighter camera kick (0.16 -> 0.10) — the big shock is reserved for crits/heavies
+    FIGHT.hitMark = anyCrit ? 0.34 : 0.24; camShake = Math.max(camShake, anyCrit ? 0.62 : (def.heavy ? 0.26 : 0.10));
     // micro-hitstop (local attack timeline only) + view-model recoil kick on the landing frame
-    FIGHT.atk.stopT = Math.max(FIGHT.atk.stopT || 0, def.heavy ? VM_HITSTOP_HEAVY : VM_HITSTOP_MELEE);
+    FIGHT.atk.stopT = Math.max(FIGHT.atk.stopT || 0, anyCrit ? 0.05 : (def.heavy ? VM_HITSTOP_HEAVY : VM_HITSTOP_MELEE));
     vmPlay('impact', VM_IMPACT_DUR, def.heavy ? 1 : 0.62);
     if (typeof sfx === 'function') sfx(anyCrit ? 'impact' : 'hit');
     registerComboLand();
-    if (anyCrit) { showToast('CRITICAL HIT!' + (counter ? ' · COUNTER' : ''), true); if (typeof impactFrame === 'function') impactFrame(0.85); }
+    if (anyCrit) {
+      playCritSfx();
+      showToast('CRITICAL HIT!' + (counter ? ' · COUNTER' : ''), true, true);
+    }
+    // impact frame: crits and heavy hits only. The old free "every 3rd combo hit" trigger fired on every combo
+    // finisher even without a crit (too frequent); a plain light step-3 hit now only flashes when it crits.
+    if ((anyCrit || def.heavy) && typeof impactFrame === 'function') impactFrame(anyCrit ? 1 : 0.9);
     if (typeof onDealtDamage === 'function') onDealtDamage(def);
     if (typeof onMeleeLand === 'function') onMeleeLand(def);
   }
@@ -1642,7 +1946,7 @@ function applyHit(d) {
   // a thrown prop can arrive twice (victim-local simulation + the thrower's hit report): apply once
   if (d.w === 'prop') { if (FIGHT.propHitT > 0) return; FIGHT.propHitT = 0.45; }
   if (MOVE.invuln > 0) return;                        // roll i-frames (victim-authoritative)
-  let dmg = Math.max(1, Math.min(140, +d.d || 10));
+  let dmg = Math.max(1, Math.min(220, +d.d || 10));
   const action = d.a || 'light';
   const atk = MP.remotes.get(d.i);
   let blocked = false;
@@ -1671,14 +1975,15 @@ function applyHit(d) {
   {
     const hdir = atk ? { x: player.x - atk.cur.x, z: player.z - atk.cur.z } : null;
     if (typeof spawnHitFx === 'function') spawnHitFx({ x: player.x - Math.sin(player.yaw) * 0.22, y: player.y + 1.32, z: player.z - Math.cos(player.yaw) * 0.22 }, hdir, { heavy: action === 'heavy', blocked, weapon: d.w || '' });
-    if (!blocked && action === 'heavy' && d.w && d.w !== 'gun' && typeof impactFrame === 'function') impactFrame(1);
+    // heavy impact frame only when the crit block below won't already fire one (avoids a double reset on crit heavies)
+    if (!blocked && action === 'heavy' && !d.crit && d.w && d.w !== 'gun' && typeof impactFrame === 'function') impactFrame(1);
   }
   if (atk && !blocked) {
     const dx = player.x - atk.cur.x, dz = player.z - atk.cur.z, L = Math.hypot(dx, dz) || 1;
     const kb = Math.max(1.2, Math.min(6.5, +d.kb || 2.2));
     player.vx += dx / L * kb; player.vz += dz / L * kb;
   }
-  if (d.crit) { showToast('CRITICAL HIT!', true); camShake = Math.max(camShake, 0.55); if (typeof impactFrame === 'function') impactFrame(0.7); }
+  if (d.crit) { showToast('CRITICAL HIT!', true, true); playCritSfx(); camShake = Math.max(camShake, 0.75); if (typeof impactFrame === 'function') impactFrame(0.95); }
   if (FIGHT.hp <= 0) {
     const hostile = d.i && d.i !== MP.myId;
     if ((mpNetActive() || (typeof botHostActive === 'function' && botHostActive())) && FIGHT.round.st === 'live' && !blocked && hostile) enterDowned(d.i);
@@ -1707,41 +2012,52 @@ addEventListener('keydown', e => {
   else if (e.code === 'Digit3' || e.code === 'Numpad3') { chooseFinisher(2); e.stopImmediatePropagation(); e.preventDefault(); }
 }, true);
 let hpHtmlT = 0, hpSig = '', bannerCache = '';
+/* cached HUD element handles: no getElementById / querySelector walk per frame */
+const HUD = {
+  dmg: dmgEl, hm: hmEl, finishbar: finishBarEl,
+  selfbar: document.getElementById('selfbar'), selfen: document.getElementById('selfen'), selfcard: document.getElementById('selfcard'),
+  selfwpn: document.getElementById('selfwpn'), selfammo: document.getElementById('selfammo'), selfact: document.getElementById('selfact'),
+  selfroll: document.getElementById('selfroll'), banner: document.getElementById('banner'), bannerMain: document.getElementById('banner-main'),
+  bannerSub: document.getElementById('banner-sub'), hpbars: document.getElementById('hpbars')
+};
+const HUDST = { dmg: '', hm: '', sbW: '', sbC: '', seW: '', seC: '', ammoD: '', hpList: [] };
 function updateFightUI(dt) {
   const R = FIGHT.round, net = mpNetActive() || (typeof botHostActive === 'function' && botHostActive());
-  // hit flash + marker
-  dmgEl.style.opacity = String(Math.min(0.85, FIGHT.hitFlash * 0.8).toFixed(3));
-  hmEl.style.opacity = FIGHT.hitMark > 0 ? Math.min(1, FIGHT.hitMark / 0.12).toFixed(2) : '0';
+  // hit flash + marker (only touch the DOM when the value really changed)
+  const dmgOp = Math.min(0.85, FIGHT.hitFlash * 0.8).toFixed(3);
+  if (dmgOp !== HUDST.dmg) { HUDST.dmg = dmgOp; HUD.dmg.style.opacity = dmgOp; }
+  const hmOp = FIGHT.hitMark > 0 ? Math.min(1, FIGHT.hitMark / 0.12).toFixed(2) : '0';
+  if (hmOp !== HUDST.hm) { HUDST.hm = hmOp; HUD.hm.style.opacity = hmOp; }
   // own card
   const hpPc = Math.max(0, Math.min(100, FIGHT.hp / maxHpVal() * 100));
-  const sb = $('#selfbar'); sb.style.width = hpPc + '%';
-  sb.style.background = hpPc > 55 ? '#4dd47a' : hpPc > 25 ? '#f0b040' : '#f04a3a';
-  const se = $('#selfen'); se.style.width = FIGHT.en + '%';
-  se.style.background = FIGHT.en > 35 ? '#65d8ff' : FIGHT.en > 15 ? '#f0b040' : '#f04a3a';
-  $('#selfcard').classList.toggle('tired', FIGHT.noEnT > 0 || FIGHT.en < 18);
+  const sbW = hpPc + '%', sbC = hpPc > 55 ? '#4dd47a' : hpPc > 25 ? '#f0b040' : '#f04a3a';
+  if (sbW !== HUDST.sbW) { HUDST.sbW = sbW; HUD.selfbar.style.width = sbW; }
+  if (sbC !== HUDST.sbC) { HUDST.sbC = sbC; HUD.selfbar.style.background = sbC; }
+  const seW = FIGHT.en + '%', seC = FIGHT.en > 35 ? '#65d8ff' : FIGHT.en > 15 ? '#f0b040' : '#f04a3a';
+  if (seW !== HUDST.seW) { HUDST.seW = seW; HUD.selfen.style.width = seW; }
+  if (seC !== HUDST.seC) { HUDST.seC = seC; HUD.selfen.style.background = seC; }
+  HUD.selfcard.classList.toggle('tired', FIGHT.noEnT > 0 || FIGHT.en < 18);
   const wDef = FIGHT.wpn ? WEAPONS[FIGHT.wpn] : null;
   const wpnName = wDef ? wDef.name : 'FISTS';
-  if ($('#selfwpn').textContent !== wpnName) $('#selfwpn').textContent = wpnName;
-  $('#selfwpn').classList.toggle('rare', !!(wDef && wDef.rare));
+  if (HUD.selfwpn.textContent !== wpnName) HUD.selfwpn.textContent = wpnName;
+  HUD.selfwpn.classList.toggle('rare', !!(wDef && wDef.rare));
   const ammoTxt = wDef && wDef.ammo ? String(FIGHT.ammo) : '';
-  if ($('#selfammo').textContent !== ammoTxt) $('#selfammo').textContent = ammoTxt;
-  $('#selfammo').style.display = ammoTxt ? 'inline-flex' : 'none';
+  if (HUD.selfammo.textContent !== ammoTxt) HUD.selfammo.textContent = ammoTxt;
+  const ammoD = ammoTxt ? 'inline-flex' : 'none';
+  if (ammoD !== HUDST.ammoD) { HUDST.ammoD = ammoD; HUD.selfammo.style.display = ammoD; }
   let act = 'READY';
   if (MOVE.rollT > 0) act = 'DODGE';
   else if (MOVE.guardBreak > 0) act = 'GUARD BROKEN';
   else if (MOVE.blocking) act = 'BLOCK';
   else if (FIGHT.atk.on) act = FIGHT.atk.action === 'heavy' ? 'HEAVY' : (FIGHT.atk.action === 'kick' ? 'KICK' : 'LIGHT');
   else if (FIGHT.noEnT > 0) act = 'NO ENERGY';
-  if ($('#selfact').textContent !== act) $('#selfact').textContent = act;
+  if (HUD.selfact.textContent !== act) HUD.selfact.textContent = act;
   const rollTxt = MOVE.rollCd > 0.02 ? 'ROLL ' + MOVE.rollCd.toFixed(1) : (IS_MOBILE ? 'DODGE' : 'X DODGE');
-  if ($('#selfroll').textContent !== rollTxt) $('#selfroll').textContent = rollTxt;
-  $('#selfcard').classList.toggle('guard', MOVE.blocking);
-  $('#selfcard').classList.toggle('broken', MOVE.guardBreak > 0);
+  if (HUD.selfroll.textContent !== rollTxt) HUD.selfroll.textContent = rollTxt;
+  HUD.selfcard.classList.toggle('guard', MOVE.blocking);
+  HUD.selfcard.classList.toggle('broken', MOVE.guardBreak > 0);
   // finisher chooser buttons visibility
-  {
-    const fb = document.getElementById('finishbar');
-    if (fb) { const on = !!(FIGHT.finisher && FIGHT.finisher.offer); if (fb.classList.contains('show') !== on) fb.classList.toggle('show', on); }
-  }
+  { const on = !!(FIGHT.finisher && FIGHT.finisher.offer); if (HUD.finishbar.classList.contains('show') !== on) HUD.finishbar.classList.toggle('show', on); }
   // banner
   let main = '', sub = '';
   if (net) {
@@ -1760,16 +2076,16 @@ function updateFightUI(dt) {
     } else if (R.st === 'free') {
       const hostNow = MP.isHost || (typeof botHostActive === 'function' && botHostActive());
       if (FIGHT.dead) { main = 'KNOCKED OUT'; sub = 'RESPAWNING…'; }
-      else { main = ''; sub = MATCH.started ? 'NEXT ROUND SOON…' : (hostNow ? 'FREE ROAM · PRESS START MATCH' : 'FREE ROAM · WAITING FOR HOST TO START'); }
-    } else { sub = 'WAITING FOR A SECOND PLAYER…'; }
+      else { main = ''; sub = MATCH.started ? 'NEXT ROUND SOON…' : ''; }
+    } else { sub = ''; }
   } else {
     if (FIGHT.dead) { main = 'KNOCKED OUT'; sub = 'PRESS R TO RESET'; }
   }
   const cache = main + '|' + sub;
   if (cache !== bannerCache) {
     bannerCache = cache;
-    $('#banner-main').textContent = main; $('#banner-sub').textContent = sub;
-    $('#banner').className = main ? (R.st === 'countdown' ? 'big num' : 'big') : (sub ? 'small' : '');
+    HUD.bannerMain.textContent = main; HUD.bannerSub.textContent = sub;
+    HUD.banner.className = main ? (R.st === 'countdown' ? 'big num' : 'big') : (sub ? 'small' : '');
   }
   // HP bars for everyone (throttled)
   hpHtmlT -= dt; if (hpHtmlT > 0) return; hpHtmlT = 0.12;
@@ -1780,14 +2096,15 @@ function updateFightUI(dt) {
   if (sig !== hpSig) {
     hpSig = sig;
     const cards = list.map(p => {
-      const col = '#' + new THREE.Color(p.c || 0x3b6ea8).getHexString();
+      const col = hex6(p.c || 0x3b6ea8);
       const pc = Math.max(0, Math.min(100, p.hp / maxHpVal() * 100));
       const bc = pc > 55 ? '#4dd47a' : pc > 25 ? '#f0b040' : '#f04a3a';
       return '<div class="hpc' + (p.dead ? ' dead' : '') + (p.me ? ' me' : '') + '" style="--pc:' + col + '"><div class="hpn"><i style="background:' + col + '"></i><span class="hpname">' + String(p.n).slice(0, 12) + (p.dead ? ' ☠' : '') + '</span><span class="hpnum">' + Math.max(0, Math.round(p.hp)) + '</span></div><div class="hpbar"><i style="width:' + pc + '%;background:' + bc + '"></i></div></div>';
     });
-    $('#hpbars').innerHTML = cards.length === 2 ? cards[0] + '<div class="vs">VS</div>' + cards[1] : cards.join('');
+    HUD.hpbars.innerHTML = cards.length === 2 ? cards[0] + '<div class="vs">VS</div>' + cards[1] : cards.join('');
   }
 }
+function hex6(n) { return '#' + ((n | 0) & 0xffffff).toString(16).padStart(6, '0'); }
 
 /* ---------- downed / finisher flow ---------- */
 function updateFinisher(dt) {
@@ -1906,7 +2223,7 @@ frameHooks.push((dt) => {
   } else MATCH.freeDeadT = 0;
   // round manager (host authoritative)
   if (MP.isHost || (typeof botHostActive === 'function' && botHostActive())) {
-    const n = 1 + [...MP.conns.values()].filter(c => c.open).length + (typeof botCount === 'function' ? botCount() : 0);
+    const n = 1 + mpOpenConns() + (typeof botCount === 'function' ? botCount() : 0);
     const changed = R.nPlayers !== n; R.nPlayers = n;
     if (n < 2) { if (R.st !== 'idle') hostSetRound('idle'); }
     else if (!MATCH.started) {
@@ -1951,5 +2268,70 @@ window.__fight = {
   fin: { cuts: FIN_CUT, lead: FIN_LEAD, tail: FIN_TAIL, advance: finAdvance, apply: finApply, beginAtt: finBeginCutAtt, beginVic: finBeginCutVic, abort: finCutAbort, selfRole: finSelfRole, remoteRole: finRemoteRole, evalAtt: finEvalAtt, evalVic: finEvalVic, k: finCutK, grip: (typeof WPN_GRIP !== 'undefined') ? WPN_GRIP : null, viewGrip: VIEW_GRIP,
     state: () => { const F = FIGHT.finisher; return F && F.cut ? { cut: true, role: finSelfRole(), style: F.style | 0, ct: +F.ct.toFixed(3), dur: F.dur, kill: F.kill, killed: !!F.killed, ev: F.ev, att: F.att, victim: F.victim, active: !!F.active, incoming: !!F.incoming } : null; } },
   WEAPONS, PUNCH, ACTIONS, FIGHT, MATCH, SPAWN_ROOMS, ROOM_WSPOTS, FREE_SPOTS, COMBOS, FINISHERS, attack: triggerAttack, roll: startRoll, applyHit, killSelf, resetSelf, hostSpawnWeapons, setWeapons, attackSpec, pickDropKey, showToast, startMatch, endMatch, hostStartCountdown, hostFreeInitial, chooseFinisher, enterDowned, onFinishMsg,
+  viewMesh: () => viewWeaponMesh,   // debug: current first-person view-model group (part_22 revolver clone when loaded)
   state: () => ({ hp: FIGHT.hp, dead: FIGHT.dead, wpn: FIGHT.wpn, ammo: FIGHT.ammo, en: +FIGHT.en.toFixed(1), noEnT: +FIGHT.noEnT.toFixed(2), round: { ...FIGHT.round }, weapons: [...FIGHT.weapons.keys()], atk: { on: FIGHT.atk.on, t: +FIGHT.atk.t.toFixed(2), kind: FIGHT.atk.kind, action: FIGHT.atk.action }, block: MOVE.blocking, rollT: +MOVE.rollT.toFixed(2), rollCd: +MOVE.rollCd.toFixed(2), invuln: +MOVE.invuln.toFixed(2), hitMark: FIGHT.hitMark, gunFx: gunFx.length, doHit })
 };
+/* ================= PREWARM TASK (built during the loader, see build.py) =================
+   Builds every weapon template + pickup prop (rings, ground glow, label canvases) once, then the warm-up renders
+   compile the materials in BOTH light rigs they are used in: the main scene (floor pickups + third-person hand) and the
+   view-model scene. Without this the first pickup / first weapon drop / first remote avatar holding a weapon compiles
+   ~15 shader programs mid-fight — the multi-hundred-ms freeze on the first weapon of every session. */
+(function registerWeaponPrewarm() {
+  if (typeof window === 'undefined') return;
+  const keys = Object.keys(WEAPONS);
+  const tmp = { vm: null, world: null };
+  const _v = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3();
+  function vmGroup() {
+    const g = new THREE.Group(); g.name = '__prewarmWpnVM';
+    for (let i = 0; i < keys.length; i++) {
+      const m = makeWeapon(keys[i]);
+      m.scale.setScalar(0.7);
+      m.position.set((i - (keys.length - 1) / 2) * 0.11, -0.02, -0.55);
+      m.rotation.set(0.4, 0.5, 0.3);
+      g.add(m);
+    }
+    return g;
+  }
+  function worldGroup() {
+    const g = new THREE.Group(); g.name = '__prewarmWpn';
+    camera.updateMatrixWorld(true);
+    camera.getWorldDirection(_v);
+    _r.crossVectors(_v, _u.set(0, 1, 0)).normalize();
+    const ox = camera.position.x + _v.x * 1.5, oy = camera.position.y - 0.12, oz = camera.position.z + _v.z * 1.5;
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i], def = WEAPONS[k], pp = pickupParts(k);
+      const item = new THREE.Group();
+      const m = makeWeapon(k);
+      m.rotation.set(0, 0, Math.PI / 2); m.scale.setScalar(0.4); item.add(m);
+      const ring = new THREE.Mesh(pp.ringGeo, pp.ringMat); ring.rotation.x = Math.PI / 2; ring.scale.setScalar(0.6); item.add(ring);
+      const glow = new THREE.Mesh(pp.glowGeo, pp.glowMat); glow.rotation.x = -Math.PI / 2; item.add(glow);
+      const tag = weaponTag(def.rare ? def.name + '  ★' : def.name, def.color); tag.scale.set(0.55, 0.126, 1); item.add(tag);
+      const off = (i - (keys.length - 1) / 2) * 0.2;
+      item.position.set(ox + _r.x * off, oy + (i % 2) * 0.2, oz + _r.z * off);
+      g.add(item);
+    }
+    return g;
+  }
+  (window.__prewarm = window.__prewarm || []).push({
+    run: async function () {
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i], def = WEAPONS[k];
+        if (!WPN_TPL[k]) WPN_TPL[k] = buildWeaponModel(k);
+        pickupParts(k);
+        weaponTag(def.rare ? def.name + '  ★' : def.name, def.color);
+        if ((i & 1) === 1 && typeof window.__bootPause === 'function') await window.__bootPause();
+      }
+    },
+    show: function () {
+      if (tmp.vm || tmp.world) return;
+      tmp.vm = vmGroup(); wpnHand.add(tmp.vm);
+      if (typeof selfBody !== 'undefined' && selfBody && scene) {
+        tmp.world = worldGroup(); scene.add(tmp.world);
+      }
+    },
+    hide: function () {
+      if (tmp.vm) { wpnHand.remove(tmp.vm); tmp.vm = null; }
+      if (tmp.world) { scene.remove(tmp.world); tmp.world = null; }
+    }
+  });
+})();

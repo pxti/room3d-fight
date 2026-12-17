@@ -1,5 +1,7 @@
 /* ================= POST-PROCESSING (HDR SSAO + viewmodel pass + selective bloom + light rays + FXAA + grade) + IBL ================= */
 let composer = null, bloomPass = null, finalPass = null, ssaoPass = null, beautyPass = null, godPass = null, fxaaPass = null, vmPass = null, ultraPass = null;
+let ssaoBeautyRT = null, ssaoBlurMat = null;
+const postSizeV = new THREE.Vector2();
 const POST = { available: QS.get('nopost') !== '1' && typeof THREE.EffectComposer === 'function', on: false };
 const QUALITY = { high: true };
 (() => {
@@ -72,7 +74,7 @@ const FXAAShader = {
 const FinalGradeShader = {
   uniforms: {
     tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) },
-    uGrain: { value: 0.0035 }, uVig: { value: 0.27 }, uCA: { value: 0.0006 }, uSat: { value: 1.10 }, uCon: { value: 1.12 }, uExp: { value: 1.0 }, uSharp: { value: 0.38 }
+    uGrain: { value: 0.0035 }, uVig: { value: 0.31 }, uCA: { value: 0.0006 }, uSat: { value: 1.12 }, uCon: { value: 1.16 }, uExp: { value: 1.0 }, uSharp: { value: 0.44 }
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
@@ -95,12 +97,12 @@ const FinalGradeShader = {
       col = acesFilmic(max(col, 0.0) * uExp);
       col = lin2srgb(col);
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      // cool-slate shadows / warm-amber highlights
-      col = mix(col, col * vec3(0.91, 0.98, 1.09), (1.0 - smoothstep(0.0, 0.44, l)) * 0.16);
-      col = mix(col, col * vec3(1.06, 1.01, 0.92), smoothstep(0.54, 1.0, l) * 0.11);
+      // cool-slate shadows / warm-amber highlights (gentle room-bounce split tone)
+      col = mix(col, col * vec3(0.90, 0.97, 1.10), (1.0 - smoothstep(0.0, 0.44, l)) * 0.20);
+      col = mix(col, col * vec3(1.07, 1.01, 0.91), smoothstep(0.54, 1.0, l) * 0.14);
       col = mix(vec3(l), col, uSat);
       col = (col - 0.5) * uCon + 0.5;
-      col = mix(col, col * col * (3.0 - 2.0 * col), 0.20);
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.26);
       col = max(col, 0.0);
       // gentle black lift (cool) so the deeper contrast keeps shadow detail
       col = col * 0.985 + vec3(0.005, 0.007, 0.012);
@@ -134,13 +136,186 @@ class ViewmodelPass extends THREE.Pass {
   }
 }
 
+/* ================= MSAA + SSAO PLANS =================
+   WebGL2 multisampled render targets (three r147 `samples` option) scale with the quality level:
+   desktop 7+ = 4x, desktop 5-6 = 2x, mobile = 2x max, post-off levels = 0 (the canvas itself is antialias:true).
+   The scene renders into a multisampled target (SSAO beauty RT when AO is on, the composer buffers when it is off);
+   three resolves it at the end of render(). FXAA stays as the cheap final pass for residual specular/shader aliasing. */
+const MSAA = { samples: 0, max: 0, cap: 4 };
+(function msaaInit() {
+  try {
+    if (!renderer.capabilities.isWebGL2) { MSAA.max = 0; return; }
+    const gl = renderer.getContext();
+    const hw = Number(gl.getParameter(gl.MAX_SAMPLES) || renderer.capabilities.maxSamples || 0);
+    MSAA.max = Math.min(MSAA.cap, hw | 0);
+  } catch (e) { MSAA.max = 0; }
+})();
+function qlevelSamples(level) {
+  if (!POST.available || MSAA.max <= 0) return 0;
+  const on = level >= (IS_MOBILE ? 7 : 5);
+  if (!on) return 0;
+  return Math.min(IS_MOBILE ? 2 : (level >= 7 ? 4 : 2), MSAA.max);
+}
+/* bloom tiers: subtle default for every post-on quality level (5..9); ULTRA+ showcase pushes it a bit harder.
+   Tone-down pass: strength -32% base / -31% ultra, threshold raised so only true HDR highlights (LED strip, lamp,
+   muzzle flash, tracers, specular glints) bloom instead of whole lit surfaces. */
+const BLOOM_PLAN = {
+  base: { strength: 0.17, radius: 0.55, threshold: 1.12 },
+  ultra: { strength: 0.54, radius: 0.78, threshold: 0.84 }
+};
+/* SSAO tiers: cheap half-res AO at desktop 6-7 (default auto), full-res stronger AO at 8+, ULTRA tier at 10 */
+/* SSAO_PLAN units: radius / minD (bias) / maxD (range cutoff) are in METRES (view space), strength is linear occlusion gain */
+const SSAO_PLAN = {
+  cheap: { res: 0.5, radius: 0.30, minD: 0.018, maxD: 0.42, strength: 1.35, blur: 1.0 },
+  high: { res: 1.0, radius: 0.36, minD: 0.018, maxD: 0.52, strength: 1.45, blur: 1.1 },
+  ultra: { res: 1.0, radius: 0.42, minD: 0.020, maxD: 0.62, strength: 1.6, blur: 1.2 }
+};
+function ssaoPlan(level) {
+  if (IS_MOBILE || !ssaoPass) return null;
+  if (level >= 10) return SSAO_PLAN.ultra;
+  if (level >= 8) return SSAO_PLAN.high;
+  if (level >= 6) return SSAO_PLAN.cheap;
+  return null;
+}
+function applySSAOPlan(p) {
+  if (!ssaoPass || !p) return;
+  ssaoPass.kernelRadius = p.radius;
+  ssaoPass.minDistance = p.minD;
+  ssaoPass.maxDistance = p.maxD;
+  if (ssaoBlurMat) {
+    ssaoBlurMat.uniforms.uAOStrength.value = p.strength;
+    ssaoBlurMat.uniforms.uAORadius.value = p.blur;
+  }
+  const changed = ssaoPass._aoScale !== p.res;
+  ssaoPass._aoScale = p.res;
+  if (changed) {
+    const s = renderer.getDrawingBufferSize(postSizeV);
+    ssaoPass.setSize(Math.max(1, Math.floor(s.x)), Math.max(1, Math.floor(s.y)));
+  }
+}
+/* samples live on the target that actually receives the 3D scene: SSAO beauty RT when AO is on, composer buffers when off */
+function applyMSAA(level, on, ssaoOn) {
+  const want = on ? qlevelSamples(level) : 0;
+  MSAA.samples = want;
+  const cs = (on && !ssaoOn) ? want : 0;
+  if (composer) {
+    const r1 = composer.renderTarget1, r2 = composer.renderTarget2;
+    if (r1 && r1.samples !== cs) { r1.samples = cs; r1.dispose(); }
+    if (r2 && r2.samples !== cs) { r2.samples = cs; r2.dispose(); }
+  }
+  if (ssaoBeautyRT) {
+    const bs = ssaoOn ? want : 0;
+    if (ssaoBeautyRT.samples !== bs) { ssaoBeautyRT.samples = bs; ssaoBeautyRT.dispose(); }
+  }
+}
+function applyPostPlan(level, on, forceNoSSAO) {
+  const ao = (on && !forceNoSSAO && ssaoPass) ? ssaoPlan(level) : null;
+  const ssaoOn = !!ao;
+  if (ssaoPass) ssaoPass.enabled = ssaoOn;
+  if (beautyPass) beautyPass.enabled = on && !ssaoOn;
+  if (bloomPass) bloomPass.enabled = on;
+  if (godPass) godPass.enabled = on && level >= 7 && !IS_MOBILE;
+  // FXAA only when the scene target has NO MSAA samples (FXAA on top of 4x MSAA just blurs the image)
+  const msaaWant = on ? qlevelSamples(level) : 0;
+  if (fxaaPass) fxaaPass.enabled = on && msaaWant === 0;
+  if (vmPass) vmPass.enabled = on;
+  if (ssaoOn) applySSAOPlan(ao);
+  applyMSAA(level, on, ssaoOn);
+}
+
+/* ================= 10-STEP QUALITY LEVELS (1..10): hardware-estimated default, user-overridable via the Settings slider ================= */
+const QLEVEL = { level: 7, auto: 7, cap: 1.75 };
+const QLEVEL_CAP_D = [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.65, 1.85, 2.0];
+const QLEVEL_CAP_M = [0.55, 0.62, 0.7, 0.8, 0.9, 1.0, 1.1, 1.18, 1.25, 1.25];
+function qlevelCaps() { return IS_MOBILE ? QLEVEL_CAP_M : QLEVEL_CAP_D; }
+function qlevelEstimate() {
+  // conservative auto default: strong desktop ~8 (SSAO full-res + MSAA 4x), normal desktop ~7 (half-res SSAO + MSAA 4x), mobile <= 6
+  let score = 6, gpu = '';
+  try {
+    const gl = renderer.getContext(), dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    if (dbg) gpu = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+  } catch (e) { }
+  const g = gpu.toLowerCase();
+  if (/swiftshader|llvmpipe|software|basic render/.test(g)) score = 1;
+  else if (/rtx\s?[345]\d{3}|rx\s?(9\d{3}|[78]\d{3})|apple m[2-9]|arc a[5-7]|radeon\s?pro/.test(g)) score = 9;
+  else if (/rtx\s?20|rx\s?5[67]|gtx\s?16[56]|apple m1|arc a3|adreno\s?7[3456]|apple a1[5-9]|mali-g7/.test(g)) score = 7;
+  else if (/gtx\s?1[07]|gtx\s?9\d\d|rx\s?5[0-4]|iris xe|iris|vega|uhd\s?7[356]|apple a1[2-4]|adreno\s?6\d\d|mali-g[67]/.test(g)) score = 6;
+  else if (/uhd\s?6|hd graphics|adreno\s?5|mali-g[345]|powervr/.test(g)) score = 3;
+  else if (/adreno|mali|powervr|apple a\d|apple gpu/.test(g)) score = 4;
+  const cores = navigator.hardwareConcurrency || 4;
+  if (cores <= 2) score -= 2; else if (cores <= 4) score -= 1;
+  if (navigator.deviceMemory && navigator.deviceMemory <= 2) score -= 1;
+  if (IS_MOBILE) return Math.max(1, Math.min(6, score));
+  return Math.max(1, Math.min(8, score));
+}
+function applyQualityLevel(level, quiet) {
+  level = Math.max(1, Math.min(10, Math.round(+level || 7)));
+  QLEVEL.level = level;
+  const high = level >= (IS_MOBILE ? 7 : 5);
+  QUALITY.high = high;
+  if (POST.available) POST.on = high;
+  const cap = qlevelCaps()[level - 1]; QLEVEL.cap = cap;
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, cap));
+  renderer.setSize(innerWidth, innerHeight);
+  const on = POST.on && !!composer;
+  applyPostPlan(level, on);        // pass enables + SSAO tier + MSAA sample counts (disposes/recreates targets on change)
+  sizePost();                      // resize all composer/SSAO targets to the new drawing buffer
+  renderer.toneMapping = on ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = TONE_EXPOSURE;
+  // 2 shadow maps max: sun key (size by level) + desk lamp spot on mid/high desktop levels
+  const sunSize = IS_MOBILE ? (level >= 4 ? 1024 : 512) : (level >= 9 ? 2048 : level >= 4 ? 1024 : 512);
+  setShadowCaster(sun, true, sunSize);
+  setShadowCaster(typeof lampSpot !== 'undefined' ? lampSpot : null, level >= 6 && !IS_MOBILE, 1024);
+  const fx = level >= (IS_MOBILE ? 8 : 6);
+  if (typeof dustPts !== 'undefined') dustPts.visible = fx && on;
+  if (typeof winBeam !== 'undefined') winBeam.visible = fx && on;
+  if (typeof livingBeams !== 'undefined') livingBeams.visible = fx && on;
+  if (typeof livingDust !== 'undefined') livingDust.visible = fx && on;
+  document.body.classList.toggle('lowquality', !high);
+  const btn = document.getElementById('mp-quality');
+  if (btn) btn.textContent = 'QUALITY · ' + level + '/10';
+  // dynamic-resolution guard (part_03) starts stepping down from the level's cap
+  if (typeof FPSG !== 'undefined' && FPSG && FPSG.steps) {
+    FPSG.basePR = Math.max(0.45, cap);
+    FPSG.steps = [FPSG.basePR, FPSG.basePR * 0.86, FPSG.basePR * 0.72, FPSG.basePR * 0.58];
+    FPSG.step = 0;
+  }
+  if (typeof window !== 'undefined' && typeof window.__settingsRefresh === 'function') { try { window.__settingsRefresh(); } catch (e) { } }
+  if (!quiet && typeof showToast === 'function') showToast('QUALITY ' + level + '/10', false);
+  return level;
+}
+(function qlevelInit() {
+  QLEVEL.auto = qlevelEstimate();
+  let lvl = 0;
+  try {
+    const raw = JSON.parse(localStorage.getItem('room3d-settings') || 'null');
+    if (raw && raw.qualityOverride && typeof raw.qualityLevel === 'number' && isFinite(raw.qualityLevel)) lvl = Math.max(1, Math.min(10, Math.round(raw.qualityLevel)));
+  } catch (e) { }
+  applyQualityLevel(lvl || QLEVEL.auto, true);
+})();
+/* legacy callers of applyQuality(high) now route through the 10-step level (high ~ auto up to 8, low ~ level 3) */
+applyQuality = function (high, persist, quiet) {
+  applyQualityLevel(high ? Math.min(8, Math.max(QLEVEL.auto, 6)) : 3, quiet);
+  if (persist) { try { localStorage.setItem('room3d-quality', high ? 'high' : 'low'); } catch (e) { } }
+};
+globalThis.__qlevel = {
+  get level() { return QLEVEL.level; }, get auto() { return QLEVEL.auto; }, get cap() { return QLEVEL.cap; },
+  estimate: qlevelEstimate, set: (l) => applyQualityLevel(l), caps: qlevelCaps
+};
+
+
 /* --- image-based lighting: capture the finished room into a cube map once, PMREM it for PBR reflections + soft bounce --- */
 let envRT = null;
 function buildIBL() {
   try {
     const prevTM = renderer.toneMapping, prevTarget = renderer.getRenderTarget();
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;          // capture the tone-mapped room (same look the player sees)
-    const cubeRT = new THREE.WebGLCubeRenderTarget(256, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    // capture with the SAME tone mapping the final frame uses: when the post grade pass tone-maps (renderer = NoToneMapping)
+    // switching to ACES just for the capture would compile a whole second set of room shader programs at boot.
+    const acesCapture = prevTM === THREE.ACESFilmicToneMapping;
+    if (acesCapture) renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    ENV_INTENSITY_SCALE = acesCapture ? 1 : 0.67;               // compensate the tone-map compression that the linear capture skips
+    const cs = IS_MOBILE ? 64 : 128;                             // small cube: PMREM blurs it anyway, and it keeps the 6-face capture + compile cost down
+    const cubeRT = new THREE.WebGLCubeRenderTarget(cs, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     const cubeCam = new THREE.CubeCamera(0.05, 24, cubeRT);
     cubeCam.position.set(0.10, 1.42, 0.22);                      // eye level near the middle of the bedroom
     scene.add(cubeCam);
@@ -158,21 +333,24 @@ function buildIBL() {
     scene.environment = next.texture;
     if (vmReady) vmScene.environment = next.texture;
     // reflection defaults: stronger on metals, gentle on dielectrics (mat() uses the same numbers for late-created materials)
+    const envK = ENV_INTENSITY_SCALE;
     scene.traverse(o => {
       if (!o.isMesh) return;
       const ms = Array.isArray(o.material) ? o.material : [o.material];
-      for (let i = 0; i < ms.length; i++) { const m = ms[i]; if (m && m.isMeshStandardMaterial) m.envMapIntensity = m.metalness > 0.5 ? 1.25 : 0.55; }
+      for (let i = 0; i < ms.length; i++) { const m = ms[i]; if (m && m.isMeshStandardMaterial) m.envMapIntensity = (m.metalness > 0.5 ? ENV_METAL : ENV_DIELECTRIC) * envK; }
     });
   } catch (err) { console.warn('IBL setup failed', err); }
 }
+if (typeof window !== 'undefined' && window.__boot && typeof window.__boot.step === 'function') { try { await window.__boot.step('CAPTURING IMAGE-BASED LIGHTING', 42); } catch (e) { } }
 buildIBL();
 
+if (typeof window !== 'undefined' && window.__boot && typeof window.__boot.step === 'function') { try { await window.__boot.step('BUILDING POST-PROCESSING CHAIN', 45); } catch (e) { } }
 if (POST.available) {
   const dbs = renderer.getDrawingBufferSize(new THREE.Vector2());
   const dw = Math.max(1, Math.floor(dbs.x)), dh = Math.max(1, Math.floor(dbs.y));
   const rt = new THREE.WebGLRenderTarget(dw, dh, {
     type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
-    samples: renderer.capabilities.isWebGL2 ? (IS_MOBILE ? 2 : 4) : 0
+    samples: 0   // sample count is set per quality level by applyMSAA() once the chain exists
   });
   composer = new THREE.EffectComposer(renderer, rt);
   composer.setPixelRatio(1); composer.setSize(dw, dh);
@@ -182,14 +360,187 @@ if (POST.available) {
   if (typeof THREE.SSAOPass === 'function') {
     try {
       ssaoPass = new THREE.SSAOPass(scene, camera, dw, dh);
-      // tight radius + depth falloff: soft contact shadows at furniture/floor/wall junctions, no halos
-      ssaoPass.kernelRadius = 0.22; ssaoPass.kernelSize = 32; ssaoPass.minDistance = 0.001; ssaoPass.maxDistance = 0.0105;
+      // per-level values are applied by applySSAOPlan(); these are the cheap desktop-tier defaults
+      ssaoPass.kernelRadius = SSAO_PLAN.cheap.radius; ssaoPass.kernelSize = 32;
+      ssaoPass.minDistance = SSAO_PLAN.cheap.minD; ssaoPass.maxDistance = SSAO_PLAN.cheap.maxD;
+      ssaoPass._aoScale = 1;
       ssaoPass.output = THREE.SSAOPass.OUTPUT.Default;
-      // HDR beauty target so bright sunlight survives into bloom + tone mapping
-      const hdrBeauty = new THREE.WebGLRenderTarget(dw, dh, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+      ssaoPass.kernelRadius = SSAO_PLAN.cheap.radius;
+      // HDR beauty target so bright sunlight survives into bloom + tone mapping; gets MSAA samples per level
+      const hdrBeauty = new THREE.WebGLRenderTarget(dw, dh, {
+        type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, samples: 0
+      });
       ssaoPass.beautyRenderTarget.dispose();
       ssaoPass.beautyRenderTarget = hdrBeauty;
-      ssaoPass.ssaoMaterial.uniforms['tDiffuse'].value = hdrBeauty.texture;
+      ssaoBeautyRT = hdrBeauty;
+
+      // ---- AO pass (replaces the stock r147 SSAOShader) ----
+      // Root causes fixed vs stock: the r147 noise read used only .r (degenerate tangent rotation), depth test was a
+      // hard binary min/max cutoff with no distance weighting, and no background-depth guard.
+      // Here: proper orthonormal TBN rotated by a random angle, view-space hemisphere kernel (z>0 toward camera),
+      // per-sample range falloff smoothstep(0..maxD), bias in metres, background pixels output 1.0, AO in [0,1] (1=open).
+      const aoMat = new THREE.ShaderMaterial({
+        uniforms: {
+          tDiffuse: { value: hdrBeauty.texture },
+          tNormal: { value: ssaoPass.normalRenderTarget.texture },
+          tDepth: { value: ssaoPass.normalRenderTarget.depthTexture },
+          tNoise: { value: ssaoPass.noiseTexture },
+          kernel: { value: ssaoPass.kernel },
+          resolution: { value: new THREE.Vector2(dw, dh) },
+          cameraNear: { value: camera.near }, cameraFar: { value: camera.far },
+          cameraProjectionMatrix: { value: new THREE.Matrix4().copy(camera.projectionMatrix) },
+          cameraInverseProjectionMatrix: { value: new THREE.Matrix4().copy(camera.projectionMatrixInverse) },
+          kernelRadius: { value: SSAO_PLAN.cheap.radius },
+          minDistance: { value: SSAO_PLAN.cheap.minD },
+          maxDistance: { value: SSAO_PLAN.cheap.maxD }
+        },
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `
+          uniform sampler2D tNormal;
+          uniform sampler2D tDepth;
+          uniform sampler2D tNoise;
+          uniform vec3 kernel[ 32 ];
+          uniform vec2 resolution;
+          uniform float cameraNear, cameraFar;
+          uniform mat4 cameraProjectionMatrix;
+          uniform mat4 cameraInverseProjectionMatrix;
+          uniform float kernelRadius, minDistance, maxDistance;
+          varying vec2 vUv;
+          #include <packing>
+          vec3 viewPosFromDepth(vec2 uv, float depth){
+            vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+            vec4 v = cameraInverseProjectionMatrix * clip;
+            return v.xyz / v.w;
+          }
+          void main(){
+            float depth = texture2D(tDepth, vUv).x;
+            if (depth >= 0.99999) { gl_FragColor = vec4(1.0); return; }   // sky / background: never occluded
+            vec3 viewPos = viewPosFromDepth(vUv, depth);
+            vec3 normal = normalize(unpackRGBToNormal(texture2D(tNormal, vUv).xyz));
+            // random rotation around the normal from the 4x4 tiling noise (stable orthonormal basis, no NaN)
+            float rnd = texture2D(tNoise, vUv * (resolution / 4.0)).r;
+            float ang = rnd * 6.28318530718;
+            vec3 up = abs(normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+            vec3 t0 = normalize(cross(up, normal));
+            vec3 b0 = cross(normal, t0);
+            vec3 tangent = t0 * cos(ang) + b0 * sin(ang);
+            vec3 bitangent = cross(normal, tangent);
+            mat3 TBN = mat3(tangent, bitangent, normal);
+
+            float bias = minDistance;
+            float occ = 0.0;
+            // 16 of the 32 kernel samples, evenly spread over the full radius (the tiling noise rotation hides the pattern)
+            for (int i = 0; i < 32; i += 2) {
+              vec3 sp = viewPos + (TBN * kernel[i]) * kernelRadius;
+              vec4 clip = cameraProjectionMatrix * vec4(sp, 1.0);
+              if (clip.w <= 0.0) continue;
+              vec2 suv = clip.xy / clip.w * 0.5 + 0.5;
+              if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
+              float sd = texture2D(tDepth, suv).x;
+              if (sd >= 0.99999) continue;
+              float occZ = perspectiveDepthToViewZ(sd, cameraNear, cameraFar);
+              float dz = occZ - sp.z;                       // > 0: occluder is in front of the sample point
+              if (dz <= bias) continue;
+              float range = abs(viewPos.z - occZ);          // bilinear range check relative to the receiver
+              occ += 1.0 - smoothstep(maxDistance * 0.35, maxDistance, range);
+            }
+            float occlusion = clamp(occ / 16.0, 0.0, 1.0);
+            gl_FragColor = vec4(vec3(1.0 - occlusion), 1.0);
+          }`,
+        blending: THREE.NoBlending, depthTest: false, depthWrite: false
+      });
+      const oldAoMat = ssaoPass.ssaoMaterial;
+      ssaoPass.ssaoMaterial = aoMat;
+      if (oldAoMat && oldAoMat.dispose) { try { oldAoMat.dispose(); } catch (e) { } }
+
+      // ---- DEPTH-AWARE BILATERAL BLUR + composite gain ----
+      // Samples full-res scene depth + view normals at each tap and rejects taps whose view-Z or normal differs from the
+      // centre (slope-compensated sigma so grazing floors still blur, but object silhouettes / floor-wall seams never
+      // bleed AO across each other -> no dark halos beside objects). Output = final occlusion multiplier, clamped [0.35,1].
+      try {
+        ssaoBlurMat = new THREE.ShaderMaterial({
+          uniforms: {
+            tDiffuse: { value: ssaoPass.ssaoRenderTarget.texture },
+            tDepth: { value: ssaoPass.normalRenderTarget.depthTexture },
+            tNormal: { value: ssaoPass.normalRenderTarget.texture },
+            resolution: { value: new THREE.Vector2(dw, dh) },
+            uDepthRes: { value: new THREE.Vector2(dw, dh) },
+            cameraNear: { value: camera.near }, cameraFar: { value: camera.far },
+            uProjScale: { value: camera.projectionMatrix.elements[5] },
+            uAOStrength: { value: SSAO_PLAN.cheap.strength },
+            uAORadius: { value: SSAO_PLAN.cheap.blur }
+          },
+          vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+          fragmentShader: `
+            uniform sampler2D tDiffuse;
+            uniform sampler2D tDepth;
+            uniform sampler2D tNormal;
+            uniform vec2 resolution;
+            uniform vec2 uDepthRes;
+            uniform float cameraNear, cameraFar, uProjScale, uAOStrength, uAORadius;
+            varying vec2 vUv;
+            #include <packing>
+            float viewZAt(vec2 uv){ return perspectiveDepthToViewZ(texture2D(tDepth, uv).x, cameraNear, cameraFar); }
+            void main(){
+              float centerZ = viewZAt(vUv);
+              vec3 N = normalize(unpackRGBToNormal(texture2D(tNormal, vUv).xyz));
+              vec2 texel = (1.0 / resolution) * uAORadius;
+              // local screen-space depth gradient on the SAME surface (min of one-sided diffs -> ignores silhouette jumps)
+              float gx = min(abs(centerZ - viewZAt(vUv - vec2(texel.x, 0.0))), abs(viewZAt(vUv + vec2(texel.x, 0.0)) - centerZ));
+              float gy = min(abs(centerZ - viewZAt(vUv - vec2(0.0, texel.y))), abs(viewZAt(vUv + vec2(0.0, texel.y)) - centerZ));
+              float pxWorld = 2.0 * abs(centerZ) / (uProjScale * uDepthRes.y);
+              float sigma = max(pxWorld * 1.6, max(gx, gy) * 1.15);
+              float sum = 0.0, wsum = 0.0;
+              for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+                vec2 uv = vUv + vec2(float(i), float(j)) * texel;
+                float dz = viewZAt(uv) - centerZ;
+                float w = exp(-0.5 * dz * dz / (sigma * sigma));
+                vec3 n2 = normalize(unpackRGBToNormal(texture2D(tNormal, uv).xyz));
+                w *= smoothstep(0.55, 0.88, dot(N, n2));
+                if (abs(dz) > sigma * 3.0) w = 0.0;
+                float aoTap = texture2D(tDiffuse, uv).r;
+                sum += aoTap * w; wsum += w;
+              }
+              float ao = wsum > 1e-5 ? sum / wsum : texture2D(tDiffuse, vUv).r;
+              ao = clamp(ao, 0.0, 1.0);
+              // linear occlusion gain (no pow curve that amplifies edge rings); hard floor keeps light in deep creases
+              ao = 1.0 - (1.0 - ao) * uAOStrength;
+              ao = clamp(ao, 0.35, 1.0);
+              gl_FragColor = vec4(vec3(ao), 1.0);
+            }`,
+          depthTest: false, depthWrite: false
+        });
+        const oldBlur = ssaoPass.blurMaterial;
+        ssaoPass.blurMaterial = ssaoBlurMat;
+        if (oldBlur && oldBlur.dispose) { try { oldBlur.dispose(); } catch (e) { } }
+      } catch (err) { console.warn('custom SSAO blur unavailable', err); ssaoBlurMat = null; }
+      // override setSize: beauty + normals stay full-res, AO + blur render at _aoScale (0.5 on the cheap tiers)
+      ssaoPass.setSize = function (w, h) {
+        this.width = w; this.height = h;
+        const sc = this._aoScale || 1;
+        const aw = Math.max(1, Math.floor(w * sc)), ah = Math.max(1, Math.floor(h * sc));
+        this.beautyRenderTarget.setSize(w, h);
+        this.normalRenderTarget.setSize(w, h);
+        this.ssaoRenderTarget.setSize(aw, ah);
+        this.blurRenderTarget.setSize(aw, ah);
+        this.ssaoMaterial.uniforms['resolution'].value.set(aw, ah);
+        this.ssaoMaterial.uniforms['cameraProjectionMatrix'].value.copy(this.camera.projectionMatrix);
+        this.ssaoMaterial.uniforms['cameraInverseProjectionMatrix'].value.copy(this.camera.projectionMatrixInverse);
+        this.blurMaterial.uniforms['resolution'].value.set(aw, ah);
+        this.blurMaterial.uniforms['uDepthRes'].value.set(w, h);
+        this.blurMaterial.uniforms['uProjScale'].value = this.camera.projectionMatrix.elements[5];
+      };
+      // keep camera-dependent uniforms (FOV / near / far can change at runtime in settings) in sync every frame
+      const origSsaoRender = ssaoPass.render.bind(ssaoPass);
+      ssaoPass.render = function (renderer, writeBuffer, readBuffer, deltaTime, maskActive) {
+        const u = this.ssaoMaterial.uniforms, b = this.blurMaterial && this.blurMaterial.uniforms;
+        const near = this.camera.near, far = this.camera.far;
+        u['cameraNear'].value = near; u['cameraFar'].value = far;
+        u['cameraProjectionMatrix'].value.copy(this.camera.projectionMatrix);
+        u['cameraInverseProjectionMatrix'].value.copy(this.camera.projectionMatrixInverse);
+        if (b) { b['cameraNear'].value = near; b['cameraFar'].value = far; b['uProjScale'].value = this.camera.projectionMatrix.elements[5]; }
+        origSsaoRender(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+      };
       // keep transparent / additive helpers out of the normal+depth pass
       const origOverride = ssaoPass.overrideVisibility.bind(ssaoPass);
       ssaoPass.overrideVisibility = function () {
@@ -206,13 +557,13 @@ if (POST.available) {
       composer.addPass(ssaoPass);
       composer.addPass(beautyPass);
       beautyPass.enabled = false;
-    } catch (err) { console.warn('SSAO unavailable', err); ssaoPass = null; }
+    } catch (err) { console.warn('SSAO unavailable', err); ssaoPass = null; ssaoBeautyRT = null; ssaoBlurMat = null; }
   }
   if (!ssaoPass) composer.addPass(beautyPass);
   vmPass = new ViewmodelPass();
   composer.addPass(vmPass);
   // selective bloom: threshold just above 1.0 so only real HDR highlights (LED strip, lamp, muzzle flash, specular glints) glow
-  bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(dw, dh), 0.25, 0.6, 1.05);
+  bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(dw, dh), BLOOM_PLAN.base.strength, BLOOM_PLAN.base.radius, BLOOM_PLAN.base.threshold);
   composer.addPass(bloomPass);
   godPass = new THREE.ShaderPass(GodRaysShader);
   godPass.uniforms.uIntensity.value = 0;
@@ -225,6 +576,8 @@ if (POST.available) {
   finalPass.uniforms.uExp.value = TONE_EXPOSURE;   // same exposure as the renderer's ACES path (single tone map)
   finalPass.renderToScreen = true;
   composer.addPass(finalPass);
+  // passes now exist: re-apply the initial quality level so pass enables (SSAO/bloom/god/fxaa) match the level chosen before the IBL capture
+  try { applyQualityLevel(QLEVEL.level, true); } catch (e) { }
 }
 
 /* --- light ray sources: project the windows to screen space each frame --- */
@@ -264,7 +617,7 @@ function setShadowCaster(light, on, size) {
 /* --- resize every composer target to the current drawing buffer (integer sizes; targets are resized in place, not re-created) --- */
 function sizePost() {
   if (!composer) return;
-  const s = renderer.getDrawingBufferSize(new THREE.Vector2());
+  const s = renderer.getDrawingBufferSize(postSizeV);
   const w = Math.max(1, Math.floor(s.x)), h = Math.max(1, Math.floor(s.y));
   composer.setPixelRatio(1); composer.setSize(w, h);
   if (finalPass) finalPass.uniforms.uRes.value.set(w, h);
@@ -272,16 +625,10 @@ function sizePost() {
   if (ultraPass) ultraPass.uniforms.uRes.value.set(w, h);
 }
 
-/* --- keep pass enables + tone mapping consistent with POST.on / QUALITY.high / IS_MOBILE --- */
+/* --- keep pass enables + SSAO tier + MSAA samples + tone mapping consistent with POST.on / current level / IS_MOBILE --- */
 function syncPostFlags() {
   const on = POST.on && !!composer;
-  const ssaoOn = on && QUALITY.high && !IS_MOBILE && !!ssaoPass;   // SSAO is the heaviest pass: desktop high only
-  if (ssaoPass) ssaoPass.enabled = ssaoOn;
-  if (beautyPass) beautyPass.enabled = on && !ssaoOn;
-  if (bloomPass) bloomPass.enabled = on && QUALITY.high;
-  if (godPass) godPass.enabled = on && QUALITY.high && !IS_MOBILE;
-  if (fxaaPass) fxaaPass.enabled = on && QUALITY.high;
-  if (vmPass) vmPass.enabled = on;
+  applyPostPlan(QLEVEL.level, on);
   // single tone mapping: the final pass does ACES (uExp = TONE_EXPOSURE) when post is on, the renderer does the same when post is off
   renderer.toneMapping = on ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = TONE_EXPOSURE;
@@ -309,7 +656,7 @@ function applyQuality(high, persist = true, quiet = false) {
   if (persist) { try { localStorage.setItem('room3d-quality', high ? 'high' : 'low'); } catch (e) { } }
   if (!quiet && typeof showToast === 'function') showToast(high ? 'QUALITY · HIGH' : 'QUALITY · LOW', false);
 }
-if (POST.available) applyQuality(QUALITY.high, false, true);
+/* quality applied above (10-step init) before the IBL capture */
 // shadows are rendered once per frame (reused by the SSAO beauty + normal passes)
 renderer.shadowMap.autoUpdate = false;
 function adoptViewmodel() {
@@ -342,8 +689,19 @@ globalThis.__post = {
   get composer() { return composer; }, get bloom() { return bloomPass; }, get final() { return finalPass; }, get ssao() { return ssaoPass; },
   get beauty() { return beautyPass; }, get god() { return godPass; }, get fxaa() { return fxaaPass; }, get vmReady() { return vmReady; },
   get env() { return envRT && envRT.texture; }, get exposure() { return TONE_EXPOSURE; },
-  rebuildIBL: () => buildIBL(), setQuality: (h) => applyQuality(h)
+  get msaa() { return MSAA.samples; }, get msaaMax() { return MSAA.max; }, get ssaoScale() { return (ssaoPass && ssaoPass._aoScale) || 1; },
+  rebuildIBL: () => buildIBL(), setQuality: (h) => applyQuality(h), resize: () => sizePost()
 };
+/* expose the FPS guard toggle hooks that part_17/settings expect (auto-quality button was a no-op without this) */
+try {
+  if (typeof window !== 'undefined') {
+    window.__fpsguard = {
+      get auto() { return typeof FPSG !== 'undefined' ? FPSG.auto : true; },
+      setAuto: (v) => { if (typeof fpsGuardSetAuto === 'function') fpsGuardSetAuto(v); },
+      state: () => ({ step: FPSG.step, pr: +(FPSG.steps[FPSG.step] || 0).toFixed(3), basePR: +FPSG.basePR.toFixed(2), ema: +FPSG.ema.toFixed(4), auto: FPSG.auto, shadowLow: FPSG.shadowLow })
+    };
+  }
+} catch (e) { }
 addEventListener('resize', () => {
   const cap = (typeof QLEVEL !== 'undefined' && QLEVEL.cap) ? QLEVEL.cap : (QUALITY.high ? (IS_MOBILE ? 1.25 : 1.75) : 1);
   const pr = Math.min(devicePixelRatio || 1, cap);
@@ -358,90 +716,6 @@ window.__room.setPost = v => {
 };
 window.__room.post = POST;
 
-/* ================= 10-STEP QUALITY LEVELS (1..10): hardware-estimated default, user-overridable via the Settings slider ================= */
-const QLEVEL = { level: 7, auto: 7, cap: 1.75 };
-const QLEVEL_CAP_D = [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.45, 1.65, 1.85];
-const QLEVEL_CAP_M = [0.55, 0.62, 0.7, 0.8, 0.9, 1.0, 1.1, 1.18, 1.25, 1.25];
-function qlevelCaps() { return IS_MOBILE ? QLEVEL_CAP_M : QLEVEL_CAP_D; }
-function qlevelEstimate() {
-  let score = 6, gpu = '';
-  try {
-    const gl = renderer.getContext(), dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
-    if (dbg) gpu = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
-  } catch (e) { }
-  const g = gpu.toLowerCase();
-  if (/swiftshader|llvmpipe|software|basic render/.test(g)) score = 1;
-  else if (/rtx\s?[34-5]\d{3}|rx\s?(9\d{3}|7[689]\d\d|6[89]\d\d)|apple m[2-9]|arc a[5-7]|radeon\s?pro/.test(g)) score = 10;
-  else if (/rtx\s?20|rx\s?5[67]|gtx\s?16[56]|apple m1|iris xe|arc a3|adreno\s?7[3456]|apple a1[5-9]|mali-g7/.test(g)) score = 8;
-  else if (/gtx\s?1[07]|gtx\s?9\d\d|rx\s?5[0-4]|iris|vega|uhd\s?7[356]|apple a1[2-4]|adreno\s?6\d\d|mali-g[67]/.test(g)) score = 6;
-  else if (/uhd\s?6|hd graphics|adreno\s?5|mali-g[345]|powervr/.test(g)) score = 3;
-  else if (/adreno|mali|powervr|apple a\d|apple gpu/.test(g)) score = 4;
-  const cores = navigator.hardwareConcurrency || 4;
-  if (cores <= 2) score -= 2; else if (cores <= 4) score -= 1;
-  if (navigator.deviceMemory && navigator.deviceMemory <= 2) score -= 1;
-  if (IS_MOBILE) score = Math.min(score, 8);
-  return Math.max(1, Math.min(10, score));
-}
-function applyQualityLevel(level, quiet) {
-  level = Math.max(1, Math.min(10, Math.round(+level || 7)));
-  QLEVEL.level = level;
-  const high = level >= (IS_MOBILE ? 7 : 5);
-  QUALITY.high = high;
-  if (POST.available) POST.on = high;
-  const cap = qlevelCaps()[level - 1]; QLEVEL.cap = cap;
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, cap));
-  renderer.setSize(innerWidth, innerHeight);
-  sizePost();
-  const on = POST.on && !!composer;
-  const ssaoOn = on && level >= 8 && !IS_MOBILE && !!ssaoPass;
-  if (ssaoPass) ssaoPass.enabled = ssaoOn;
-  if (beautyPass) beautyPass.enabled = on && !ssaoOn;
-  if (bloomPass) bloomPass.enabled = on && level >= (IS_MOBILE ? 7 : 5);
-  if (godPass) godPass.enabled = on && level >= 7 && !IS_MOBILE;
-  if (fxaaPass) fxaaPass.enabled = on && level >= 4;
-  if (vmPass) vmPass.enabled = on;
-  renderer.toneMapping = on ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = TONE_EXPOSURE;
-  // 2 shadow maps max: sun key (size by level) + desk lamp spot on mid/high desktop levels
-  const sunSize = IS_MOBILE ? (level >= 8 ? 1024 : level >= 4 ? 1024 : 512) : (level >= 9 ? 2048 : level >= 4 ? 1024 : 512);
-  setShadowCaster(sun, true, sunSize);
-  setShadowCaster(typeof lampSpot !== 'undefined' ? lampSpot : null, level >= 6 && !IS_MOBILE, 1024);
-  const fx = level >= (IS_MOBILE ? 8 : 6);
-  if (typeof dustPts !== 'undefined') dustPts.visible = fx && on;
-  if (typeof winBeam !== 'undefined') winBeam.visible = fx && on;
-  if (typeof livingBeams !== 'undefined') livingBeams.visible = fx && on;
-  if (typeof livingDust !== 'undefined') livingDust.visible = fx && on;
-  document.body.classList.toggle('lowquality', !high);
-  const btn = document.getElementById('mp-quality');
-  if (btn) btn.textContent = 'QUALITY · ' + level + '/10';
-  // dynamic-resolution guard (part_03) starts stepping down from the level's cap
-  if (typeof FPSG !== 'undefined' && FPSG && FPSG.steps) {
-    FPSG.basePR = Math.max(0.45, cap);
-    FPSG.steps = [FPSG.basePR, FPSG.basePR * 0.86, FPSG.basePR * 0.72, FPSG.basePR * 0.58];
-    FPSG.step = 0;
-  }
-  if (typeof window !== 'undefined' && typeof window.__settingsRefresh === 'function') { try { window.__settingsRefresh(); } catch (e) { } }
-  if (!quiet && typeof showToast === 'function') showToast('QUALITY ' + level + '/10', false);
-  return level;
-}
-(function qlevelInit() {
-  QLEVEL.auto = qlevelEstimate();
-  let lvl = 0;
-  try {
-    const raw = JSON.parse(localStorage.getItem('room3d-settings') || 'null');
-    if (raw && raw.qualityOverride && typeof raw.qualityLevel === 'number' && isFinite(raw.qualityLevel)) lvl = Math.max(1, Math.min(10, Math.round(raw.qualityLevel)));
-  } catch (e) { }
-  applyQualityLevel(lvl || QLEVEL.auto, true);
-})();
-/* legacy callers of applyQuality(high) now route through the 10-step level (high ~ level 8+, low ~ level 3) */
-applyQuality = function (high, persist, quiet) {
-  applyQualityLevel(high ? Math.max(QLEVEL.auto, 8) : 3, quiet);
-  if (persist) { try { localStorage.setItem('room3d-quality', high ? 'high' : 'low'); } catch (e) { } }
-};
-globalThis.__qlevel = {
-  get level() { return QLEVEL.level; }, get auto() { return QLEVEL.auto; }, get cap() { return QLEVEL.cap; },
-  estimate: qlevelEstimate, set: (l) => applyQualityLevel(l), caps: qlevelCaps
-};
 
 
 /* ================= ULTRA+ SHOWCASE MODE (opt-in, OFF by default): path-traced-style lighting + over-the-top post ================= */
@@ -511,7 +785,7 @@ function ultraEnvIntensity(mult) {
   scene.traverse(o => {
     if (!o.isMesh) return;
     const ms = Array.isArray(o.material) ? o.material : [o.material];
-    for (let i = 0; i < ms.length; i++) { const m = ms[i]; if (m && m.isMeshStandardMaterial) m.envMapIntensity = (m.metalness > 0.5 ? 1.25 : 0.55) * base; }
+    for (let i = 0; i < ms.length; i++) { const m = ms[i]; if (m && m.isMeshStandardMaterial) m.envMapIntensity = (m.metalness > 0.5 ? ENV_METAL : ENV_DIELECTRIC) * ENV_INTENSITY_SCALE * base; }
   });
 }
 function ultraBakeGI(iter) {
@@ -535,8 +809,7 @@ function ultraTick() {
     // the device can't hold it: fall back to maxed-out raster/post instead of stuttering
     ULTRA.fallback = true; ULTRA.reason = 'slow device';
     applyQualityLevel(IS_MOBILE ? 7 : 8, true);
-    if (ssaoPass) ssaoPass.enabled = false;
-    if (beautyPass) beautyPass.enabled = !!(POST.on && composer);
+    applyPostPlan(QLEVEL.level, POST.on && !!composer, true);   // SSAO off + MSAA moved back onto the composer buffers
     if (godPass) godPass.enabled = false;
     if (typeof showToast === 'function') showToast('ULTRA+ AUTO-FALLBACK · SHOWCASE LITE', false);
   }
@@ -554,10 +827,10 @@ function setUltra(on, quiet) {
     applyQualityLevel(10, true);
     if (!ultraPass) ultraBuildPass();
     if (ultraPass) { ultraPass.enabled = true; ultraPass.uniforms.uOn.value = 1; }
-    if (bloomPass) { bloomPass.enabled = true; try { bloomPass.strength = 0.78; bloomPass.threshold = 0.72; bloomPass.radius = 0.85; } catch (e) { } }
+    if (bloomPass) { bloomPass.enabled = true; try { bloomPass.strength = BLOOM_PLAN.ultra.strength; bloomPass.threshold = BLOOM_PLAN.ultra.threshold; bloomPass.radius = BLOOM_PLAN.ultra.radius; } catch (e) { } }
     if (godPass) godPass.enabled = !IS_MOBILE || false;
     if (fxaaPass) fxaaPass.enabled = true;
-    if (ssaoPass && !IS_MOBILE && !ULTRA.fallback) { ssaoPass.enabled = true; try { ssaoPass.kernelRadius = 0.30; ssaoPass.kernelSize = 48; } catch (e) { } if (beautyPass) beautyPass.enabled = false; }
+    if (ssaoPass && !IS_MOBILE && !ULTRA.fallback) { try { applySSAOPlan(SSAO_PLAN.ultra); } catch (e) { } }
     if (typeof dustPts !== 'undefined') dustPts.visible = true;
     if (typeof winBeam !== 'undefined') winBeam.visible = !IS_MOBILE;
     if (typeof livingBeams !== 'undefined') livingBeams.visible = true;
@@ -570,8 +843,7 @@ function setUltra(on, quiet) {
   } else {
     if (ultraPass) { ultraPass.enabled = false; ultraPass.uniforms.uOn.value = 0; ultraPass.uniforms.uPulse.value = 0; }
     ultraPulse = 0;
-    if (bloomPass) { try { bloomPass.strength = 0.25; bloomPass.threshold = 1.05; bloomPass.radius = 0.6; } catch (e) { } }
-    if (ssaoPass) { try { ssaoPass.kernelRadius = 0.22; ssaoPass.kernelSize = 32; } catch (e) { } }
+    if (bloomPass) { try { bloomPass.strength = BLOOM_PLAN.base.strength; bloomPass.threshold = BLOOM_PLAN.base.threshold; bloomPass.radius = BLOOM_PLAN.base.radius; } catch (e) { } }
     if (typeof dustPts !== 'undefined') dustPts.visible = false;
     if (typeof winBeam !== 'undefined') winBeam.visible = false;
     if (typeof livingBeams !== 'undefined') livingBeams.visible = false;

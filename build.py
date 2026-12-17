@@ -31,11 +31,15 @@ if os.path.exists(peer_p):
 three = three.replace("</script", "<\\/script")
 
 tex_items = []
-for name in ("morelife", "nwts", "tulsi"):
-    p = os.path.join(TEX, name + ".jpg")
-    if os.path.exists(p):
-        b = base64.b64encode(open(p, "rb").read()).decode("ascii")
-        tex_items.append(f'"{name}":"data:image/jpeg;base64,{b}"')
+_TEX_MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+for fn in sorted(os.listdir(TEX)) if os.path.isdir(TEX) else []:
+    ext = os.path.splitext(fn)[1].lower()
+    if ext not in _TEX_MIME:
+        continue
+    p = os.path.join(TEX, fn)
+    nm = os.path.splitext(fn)[0]
+    b = base64.b64encode(open(p, "rb").read()).decode("ascii")
+    tex_items.append(f'"{nm}":"data:{_TEX_MIME[ext]};base64,{b}"')
 texjs = "window.TEX={" + ",".join(tex_items) + "};"
 
 # approved Blender dog model (analysis/dog-model/jazzy_dog.glb, gitignored) -> one base64 script slot.
@@ -48,41 +52,114 @@ if os.path.exists(glb_p):
     glb_b64 = base64.b64encode(open(glb_p, "rb").read()).decode("ascii")
 glbjs = 'window.__JAZZY_GLB_B64="' + glb_b64 + '";'
 
+# high-detail roommodels GLBs (vendor/models/*.glb, converted from G:/Apps/ccProjects/roommodels) -> second base64 block.
+# Missing file => key omitted => part_22 keeps the procedural visual for that item (the build never breaks).
+_MODELS = [("revolver", "revolver.glb"), ("headphones", "headphones.glb"), ("mouse", "mouse.glb"),
+           ("crane", "crane_bottle.glb"), ("crane_empty", "crane_bottle_empty.glb")]
+_model_items = []
+for _mk, _mfn in _MODELS:
+    _mp = os.path.join(ROOT, "vendor", "models", _mfn)
+    if os.path.exists(_mp):
+        _model_items.append('"%s":"%s"' % (_mk, base64.b64encode(open(_mp, "rb").read()).decode("ascii")))
+    else:
+        print("models: vendor/models/%s missing -> key '%s' skipped (procedural fallback stays)" % (_mfn, _mk))
+glbjs += '\nwindow.__MODEL_GLB_B64={' + ",".join(_model_items) + '};'
+
+# CC0 hero character GLB (vendor/hero_cc0.glb, analysis/char-model/cc0) -> base64 script slot next to DOGGLB/MODELGLB.
+# Missing file => empty string => part_05 keeps its procedural humanoid (the build never breaks).
+_hero_p = os.path.join(ROOT, "vendor", "hero_cc0.glb")
+_hero_b64 = ""
+if os.path.exists(_hero_p):
+    _hero_b64 = base64.b64encode(open(_hero_p, "rb").read()).decode("ascii")
+else:
+    print("hero: vendor/hero_cc0.glb missing -> procedural characters stay")
+glbjs += '\nwindow.__HERO_GLB_B64="' + _hero_b64 + '";'
+
 parts = sorted(glob.glob(os.path.join(SRC, "part_*.js")))
 # staged boot: the whole game lives in one async closure (shared lexical scope, same load order) that only runs on PLAY.
 # Between parts the loader gets a real progress step (stage text + cumulative %), yielding frames so the UI stays fluid.
 STAGES = {
-    "part_01_core.js":      ("RENDERER · TONE MAPPING · BEDROOM SHELL", 8),
+    "part_01_core.js":      ("RENDERER · TONE MAPPING · BEDROOM SHELL", 7),
     "part_02_props.js":     ("BEDROOM FURNITURE + MATERIAL KIT", 7),
     "part_02b_living.js":   ("LIVING ROOM · KITCHEN · BATHROOM", 8),
-    "part_03_player.js":    ("PLAYER · PHYSICS · CONTROLS", 7),
-    "part_04_post.js":      ("LIGHTING · POST-PROCESSING", 9),
-    "part_05_char_net.js":  ("CHARACTER RIGS · MULTIPLAYER", 10),
-    "part_06_fight.js":     ("WEAPONS · COMBAT · ROUNDS", 8),
-    "part_07_extras.js":    ("CUSTOMIZER · BOOMBOX · HEAL BOTTLE", 4),
-    "part_08_optimize.js":  ("MESH MERGE / DRAW-CALL PASS", 3),
-    "part_09_audio.js":     ("AUDIO ENGINE + SOUNDS", 4),
+    "part_02c_spareroom.js": ("SPARE ROOM · HALLWAY DOOR · DESK", 3),
+    "part_03_player.js":    ("PLAYER · PHYSICS · CONTROLS", 4),
+    "part_04_post.js":      ("LIGHTING · POST-PROCESSING + IBL", 15),
+    "part_05_char_net.js":  ("CHARACTER RIGS · MULTIPLAYER", 8),
+    "part_06_fight.js":     ("WEAPONS · COMBAT · ROUNDS", 6),
+    "part_07_extras.js":    ("CUSTOMIZER · BOOMBOX · HEAL BOTTLE", 3),
+    "part_08_optimize.js":  ("MESH MERGE / DRAW-CALL PASS", 2),
+    "part_09_audio.js":     ("AUDIO ENGINE + SOUNDS", 3),
     "part_10_features.js":  ("HIT FX · JAZZY · BOTS · LEVELS", 6),
     "part_11_peta.js":      ("PETA CUTSCENE", 2),
     "part_12_debug.js":     ("DEBUG TOOLS", 1),
-    "part_13_hangout.js":   ("TV · LOUNGE · LIGHT SWITCHES", 3),
-    "part_14_props.js":     ("PROP PHYSICS", 5),
-    "part_15_voice.js":     ("VOICE · EMOTE WHEEL", 4),
-    "part_16_screen.js":    ("DESK PC SCREEN SHARE", 2),
-    "part_17_settings.js":  ("SETTINGS · FINAL TOUCHES", 3),
-    "part_18_boss.js":      ("BOSS ARENA · THE PROPHET", 4),
-    "part_19_easter.js":    ("EASTER EGG · HOUSE EXPLOSION", 2),
+    "part_13_hangout.js":   ("TV · LOUNGE · LIGHT SWITCHES", 2),
+    "part_14_props.js":     ("PROP PHYSICS", 4),
+    "part_15_voice.js":     ("VOICE · EMOTE WHEEL", 3),
+    "part_16_screen.js":    ("DESK PC SCREEN SHARE", 1),
+    "part_17_settings.js":  ("SETTINGS · FINAL TOUCHES", 2),
+    "part_18_boss.js":      ("BOSS ARENA · THE PROPHET", 2),
+    "part_19_easter.js":    ("EASTER EGG · HOUSE EXPLOSION", 1),
+    "part_20_juice.js":     ("AUDIO JUICE · SQUASH & STRETCH", 1),
+    "part_21_fx.js":        ("DECALS · THROW RETICLE · ARROW", 1),
+    "part_22_models.js":    ("HIGH-DETAIL PROPS · REVOLVER · HEADPHONES · BOTTLE", 2),
+    "part_23_d4n1gx.js":    ("MONITOR-VERSE · D4N1GX-48", 5),
+    "part_24_sandbox.js":   ("SANDBOX FREEMODE READY", 1),
 }
+def step_js(label, pct):
+    return ";try { if (window.__boot) await window.__boot.step('%s', %d); } catch (e) { }" % (label.replace("'", ""), pct)
+
+# prewarm (warm-up): after every part has run, parts that own lazily built assets (boss arena, easter-egg FX, weapon
+# models, ...) register a task on window.__prewarm = [{ run, show, hide }].
+#   run()  : build the hidden assets (may await __bootPause() to stay cooperative)
+#   show() : temporarily put them in the exact render state gameplay will use
+#   hide() : restore the hidden state
+# The warm-up render frame runs once in the base state, then once per task with task.show() applied, so every material /
+# program variant (incl. light-count variants) is compiled and every texture/buffer uploaded during the loader instead
+# of on first use mid-game.
+COMPILE_JS = ""
 step_code = []
 cum = 0
 for p in parts:
     name = os.path.basename(p)
     label, weight = STAGES.get(name, ("LOADING", 2))
-    cum = min(100, cum + weight)
+    cum = min(88, cum + weight)
+    # show the stage label + % BEFORE the part's synchronous build runs, so the loader bar/label repaint for the true current stage
+    step_code.append(step_js(label, cum))
     step_code.append(open(p, encoding="utf-8").read())
-    step_code.append(";try { if (window.__boot) await window.__boot.step('%s', %d); } catch (e) { }" % (label.replace("'", ""), cum))
+# warm-up after everything is built: build the lazily-created extras, then compile the materials (characters/weapons/post
+# passes + alternate render states) and upload textures via warm frames
+PREWARM = "".join([
+    "\n;try {",
+    step_js("PREPARING ARENA · EFFECTS · WEAPON MODELS", 92),
+    """;try {
+      var __pl = window.__prewarm || (window.__prewarm = []);
+      for (var __pi = 0; __pi < __pl.length; __pi++) {
+        var __pt = __pl[__pi];
+        if (__pt && typeof __pt.run === 'function') { try { await __pt.run(); } catch (e) { console.warn('[boot] prewarm', e); } }
+      }
+    } catch (e) { console.warn('[boot] prewarm list', e); }""",
+    step_js("WARMING UP RENDER PIPELINE", 97),
+    """;try {
+      if (typeof adoptViewmodel === 'function') adoptViewmodel();
+      if (typeof renderFn === 'function' && renderFn) renderFn(); else if (typeof renderer !== 'undefined') renderer.render(scene, camera);
+    } catch (e) { console.warn('[boot] warm render', e); }""",
+    """;try {
+      var __pl2 = window.__prewarm || [];
+      for (var __pj = 0; __pj < __pl2.length; __pj++) {
+        var __ps = __pl2[__pj];
+        if (!__ps || typeof __ps.show !== 'function') continue;
+        try { __ps.show(); } catch (e) { console.warn('[boot] prewarm show', e); continue; }
+        try { if (typeof renderFn === 'function' && renderFn) renderFn(); else renderer.render(scene, camera); } catch (e2) { console.warn('[boot] prewarm render', e2); }
+        try { if (typeof __ps.hide === 'function') __ps.hide(); } catch (e3) { console.warn('[boot] prewarm hide', e3); }
+      }
+    } catch (e) { console.warn('[boot] prewarm variants', e); }""",
+    step_js("READY", 100),
+    "} catch (e) { }\n",
+])
 game = ("window.__startRoomGame = function () { return (async function () {\n"
         + "\n;\n".join(step_code)
+        + PREWARM
         + "\n;\n})().then(function () { try { if (window.__boot) window.__boot.finish(); } catch (e) { } })"
         + ".catch(function (e) { console.error(e); try { if (window.__boot) window.__boot.fail(e); } catch (_) { } }); };\n")
 game = game.replace("</script", "<\\/script")

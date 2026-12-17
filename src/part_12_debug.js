@@ -94,6 +94,7 @@
     if (x > LIVING.x1 && x < LIVING.x2 && z > LIVING.z1 && z < LIVING.z2) return 'living';
     if (x > HALL.x1 && x < HALL.x2 && z > HALL.z1 && z < HALL.z2) return 'hall';
     if (x > BATH.x1 && x < BATH.x2 && z > BATH.z1 && z < BATH.z2) return 'bath';
+    if (x > SPARE.x1 && x < SPARE.x2 && z > SPARE.z1 && z < SPARE.z2) return 'spare';
     if (z >= ROOM.hd && z <= LIVING.z1 && x > DOOR_WAY.x1 - 0.2 && x < DOOR_WAY.x2 + 0.2) return z < (ROOM.hd + LIVING.z1) / 2 ? 'bedroom' : 'living';
     if (x >= LIVING.x2 - 0.2 && x <= HALL.x1 + 0.2 && z > HALL.z1 && z < HALL.z2) return 'hall';
     return 'outside';

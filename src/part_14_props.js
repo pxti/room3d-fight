@@ -10,7 +10,10 @@
 (function initDynamicProps() {
   const K = WORLD_SCALE;
   const HALF_PI = Math.PI / 2;
-  const GRAB_REACH = 1.35;
+  const GRAB_REACH = 0.8;        // max horizontal distance from the player to the prop's surface (m, scaled world)
+  const GRAB_DOT = 0.82;         // min camera-forward dot to the prop centre (tight aim cone, must actually look at it)
+  const GRAB_UP = 0.6;           // prop centre may be at most this far above chest height (blocks high-shelf grabs)
+  const GRAB_DOWN = 1.05;        // prop centre may be at most this far below chest height (floor props while standing)
   const GRAV_P = 14.5;
   const PROPS = [];
   const CARRY = { id: -1, dropCd: 0 };
@@ -32,6 +35,7 @@
   function addProp(id, kind, lx, ly, lz, opts = {}) {
     const g = new THREE.Group();
     g.scale.setScalar(K);
+    g.rotation.order = 'YXZ';   // yaw first, then topple tilt about the prop's own horizontal axis (keeps a toppled dumbbell flat for any yaw)
     const cfg = KIND[kind] || KIND.bottle;
     const r = (opts.rad || 0.085) * (opts.big ? 1.25 : 1);
     if (kind === 'bottle') {
@@ -45,12 +49,14 @@
     } else if (kind === 'cup') {
       cyl(0.048, 0.034, 0.11, mat({ color: opts.color || 0xf2efe8, roughness: 0.5 }), 0, 0.055, 0, { parent: g });
     } else if (kind === 'plate') {
-      cyl(0.115, 0.1, 0.014, mat({ color: 0xf2efe8, roughness: 0.7 }), 0, 0.01, 0, { parent: g });
+      // y = half the cylinder height so the mesh base sits exactly at the group origin (touches the surface)
+      cyl(0.115, 0.1, 0.014, mat({ color: 0xf2efe8, roughness: 0.7 }), 0, 0.007, 0, { parent: g });
     } else if (kind === 'box') {
       rbox(0.2, 0.14, 0.16, 0.02, mat({ color: opts.color || 0xb89a6a, roughness: 0.9 }), 0, 0.07, 0, { parent: g });
     } else if (kind === 'dumbbell') {
-      cyl(0.016, 0.016, 0.3, mat({ color: 0xcfd4de, roughness: 0.2, metalness: 0.94 }), 0, 0.085, 0, { rz: Math.PI / 2, parent: g });
-      for (const sx of [-0.14, 0.14]) cyl(0.06, 0.06, 0.05, mat({ color: 0x17181c, roughness: 0.6 }), sx, 0.085, 0, { rz: Math.PI / 2, parent: g });
+      // plate radius 0.06 -> centre at y 0.06 so the lowest point of the weights sits at the group origin (base)
+      cyl(0.016, 0.016, 0.3, mat({ color: 0xcfd4de, roughness: 0.2, metalness: 0.94 }), 0, 0.06, 0, { rz: Math.PI / 2, parent: g });
+      for (const sx of [-0.14, 0.14]) cyl(0.06, 0.06, 0.05, mat({ color: 0x17181c, roughness: 0.6 }), sx, 0.06, 0, { rz: Math.PI / 2, parent: g });
     }
     g.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
     scene.add(g);
@@ -61,14 +67,23 @@
       toppled: false, tdx: 0, tdz: 1, tx: 0, tz: 0,
       held: false, heldBy: '', owner: '', thrower: '', rest: true, needFinal: false, hitCd: 0, age: 0,
       onGround: true, ix: lx * K, iy: ly * K, iz: lz * K,
+      // authored placement anchor (scaled world) + intent: ly > 0.05 means "belongs on a table/counter top",
+      // everything else is a floor prop. hx/hz are the validated home spot (may be relocated from the anchor).
+      ax: lx * K, az: lz * K, prefY: ly * K, elev: ly > 0.05, hx: lx * K, hz: lz * K,
       h: cfg.h * K, hy: cfg.h * K * 0.5, lift: cfg.lift * K, mass: cfg.mass * (opts.big ? 1.35 : 1), floor: !!opts.floor
     };
     g.position.set(p.x, p.y, p.z);
+    // PROPS is indexed by id everywhere (grab/carry/net/state), so keep addProp calls in ascending id order
+    if (id !== PROPS.length) console.warn('[props] addProp id out of order', id, PROPS.length);
     PROPS.push(p);
     return p;
   }
 
-  /* ---------- prop layout (unscaled local room coords; y is height above the support surface) ---------- */
+  /* ---------- prop layout (unscaled local room coords; y = authored surface height above the floor) ----------
+     Positions are anchors only: every prop is grounded at boot by supportAt() (see "support-surface placement"
+     below), so if furniture moves the props follow the real collider tops or relocate to a valid surface.
+     Living/kitchen props sit on the current dining table (TX 0.75 / TZ 4.55, collider x 0.02..1.48 z 3.70..5.40),
+     the kitchen far-wall counter and the sink-run counter (both top 0.93) — clear of the static table clutter/appliances. */
   // bedroom
   addProp(0, 'bottle', -0.42, 0.0, -1.03, { rad: 0.075 });
   addProp(1, 'bottle', 0.15, 0.0, 0.10, { rad: 0.075 });
@@ -78,30 +93,284 @@
   addProp(5, 'box', -0.62, 0.0, 1.32, { rad: 0.11, big: true });
   addProp(6, 'dumbbell', 0.02, 0.0, -0.82, { rad: 0.12, big: true });
   addProp(7, 'can', -0.55, 0.0, -0.52, { color: 0x2a6fb0, rad: 0.07 });
-  // living / dining / kitchen
-  addProp(8, 'cup', 0.42, 0.78, 4.42, { rad: 0.07, color: 0x35406b });
-  addProp(9, 'can', 0.92, 0.78, 4.62, { rad: 0.07, color: 0xd9a441 });
-  addProp(10, 'plate', 1.16, 0.78, 4.36, { rad: 0.1, big: true });
+  // living / dining (on the dining table top, clear of the static plates/bowls/laptop clutter)
+  addProp(8, 'cup', 0.46, 0.78, 3.92, { rad: 0.07, color: 0x35406b });
+  addProp(9, 'can', 0.80, 0.78, 3.93, { rad: 0.07, color: 0xd9a441 });
+  // kitchen: sink-run counter south of the basin
+  addProp(10, 'plate', -2.70, 0.93, 5.72, { rad: 0.1, big: true });
+  // living room floor: box under the east window
   addProp(11, 'box', 2.46, 0.0, 6.05, { rad: 0.11, big: true, color: 0x9a6a3f });
-  addProp(12, 'bottle', 0.62, 0.0, 5.72, { rad: 0.075 });
-  addProp(13, 'can', -0.86, 0.0, 4.42, { rad: 0.07, color: 0x2f8f4a });
-  addProp(14, 'cup', -2.02, 0.0, 4.52, { rad: 0.07, color: 0xe0c040 });
+  // kitchen: far-wall counter (between toaster/oven/kettle)
+  addProp(12, 'bottle', -1.57, 0.93, 6.84, { rad: 0.075 });
+  addProp(13, 'can', -0.86, 0.93, 6.78, { rad: 0.07, color: 0x2f8f4a });
+  // living / dining: second cup on the dining table top (south end)
+  addProp(14, 'cup', 0.50, 0.78, 5.18, { rad: 0.07, color: 0xe0c040 });
   // hall doormat area
   addProp(15, 'can', 5.0, 0.0, 3.1, { rad: 0.07, color: 0xc0504d });
 
-  /* ---------- pedestal fan: toppleable ---------- */
-  const FAN = { g: null, x: -0.84 * K, z: -1.24 * K, rad: 0.5 * K, ang: 0, av: 0, dx: 0, dz: 1, toppled: false, col: null, cd: 0, rvx: 0, rvz: 0 };
+  /* ---------- support-surface placement: snap every prop onto the real surface under it ----------
+     Colliders from part_02/02b/02c already exist here. Each prop keeps an authored anchor (ax, az) and an
+     intent (elev = belongs on furniture). Validation: the anchor must sit on the expected surface (supportAt
+     within 0.25 m of the authored height for elevated props, floor for floor props), not inside any taller
+     collider, inside the room, and clear of other props. If the furniture moved away or something now covers
+     the spot, the prop is relocated: elevated props to the best clear point on a matching-height collider top
+     (near its centre), floor props to the nearest free floor spot around the anchor. y is then snapped to
+     supportAt(x, z) + REST_EPS so the mesh base touches the surface. Runs once at boot and again on resetAll(). */
+  const REST_EPS = 0.002;      // lift above the support top: mesh bases are modelled at the group origin, so 2 mm avoids z-fighting
+  const HEIGHT_DRIFT = 0.25;   // a surface whose top is further than this from the authored height does not count as the old support
+  const placementLog = [];     // debug: props that were relocated from their authored anchor
+
+  function supportColliderAt(x, z, sup) {
+    let best = null;
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i];
+      if (c.off || c.top > 1.2) continue;
+      if (x > c.x1 - 0.03 && x < c.x2 + 0.03 && z > c.z1 - 0.03 && z < c.z2 + 0.03 && Math.abs(c.top - sup) < 0.02) {
+        if (!best || c.top > best.top) best = c;
+      }
+    }
+    return best;
+  }
+  function solidAt(x, z, y, skipCol) {
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i];
+      if (c.off || c === skipCol || c.top <= y + 0.12) continue;
+      if (x > c.x1 && x < c.x2 && z > c.z1 && z < c.z2) return true;
+    }
+    return false;
+  }
+  function propOverlapAt(p, x, z, sup) {
+    for (let i = 0; i < PROPS.length; i++) {
+      const q = PROPS[i];
+      if (q === p || q.held || q.heldBy) continue;
+      const qs = supportAt(q.hx, q.hz);
+      if (Math.abs(qs - sup) > 0.35) continue;          // different shelf/floor -> no clash
+      const dx = q.hx - x, dz = q.hz - z;
+      const minD = p.rad2 + q.rad2 + 0.02;
+      if (dx * dx + dz * dz < minD * minD) return true;
+    }
+    return false;
+  }
+  function propSpotValid(p, x, z, elev) {
+    const m = Math.max(0.05, p.rad2 * 0.55 + 0.03);
+    if (typeof inWorld === 'function' && !inWorld(x, z, m)) return -1;
+    const sup = supportAt(x, z);
+    if (elev) {
+      if (sup < 0.3 || Math.abs(sup - p.prefY) > HEIGHT_DRIFT) return -1;
+    } else if (sup > 0.06) return -1;                  // floor prop pushed up onto furniture -> wrong spot
+    const col = supportColliderAt(x, z, sup);
+    if (solidAt(x, z, sup, col)) return -1;            // covered by taller furniture / a wall
+    if (propOverlapAt(p, x, z, sup)) return -1;
+    if (col) {                                         // keep the footprint on the support top, not hanging over the edge
+      const margin = Math.min(p.rad2 * 0.8 + 0.02, (col.x2 - col.x1) * 0.5, (col.z2 - col.z1) * 0.5);
+      if (x < col.x1 + margin || x > col.x2 - margin || z < col.z1 + margin || z > col.z2 - margin) return -1;
+    }
+    return sup;
+  }
+  function relocateProp(p, cx, cz) {
+    // 1) elevated props: scan clear points on every walkable collider top of a compatible height
+    if (p.elev) {
+      let best = null, bestScore = 1e9;
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (c.off || c.top < 0.3 || c.top > 1.2) continue;
+        if (Math.abs(c.top - p.prefY) > HEIGHT_DRIFT) continue;
+        const w = c.x2 - c.x1, d = c.z2 - c.z1;
+        const inset = Math.min(Math.max(0.045, p.rad2 * 0.8 + 0.02), w * 0.45, d * 0.45);
+        const x1 = c.x1 + inset, x2 = c.x2 - inset, z1 = c.z1 + inset, z2 = c.z2 - inset;
+        if (x2 < x1 || z2 < z1) continue;
+        const nx = Math.max(1, Math.min(10, Math.round((x2 - x1) / 0.08) + 1));
+        const nz = Math.max(1, Math.min(10, Math.round((z2 - z1) / 0.08) + 1));
+        const mx = (c.x1 + c.x2) * 0.5, mz = (c.z1 + c.z2) * 0.5;
+        for (let ix = 0; ix < nx; ix++) for (let iz = 0; iz < nz; iz++) {
+          const x = nx === 1 ? mx : x1 + (x2 - x1) * ix / (nx - 1);
+          const z = nz === 1 ? mz : z1 + (z2 - z1) * iz / (nz - 1);
+          const sup = propSpotValid(p, x, z, true);
+          if (sup < 0) continue;
+          // prefer the authored height, then points near the anchor, then the collider centre (real furniture top)
+          const score = Math.abs(sup - p.prefY) * 8 + Math.hypot(x - cx, z - cz) * 0.35 + Math.hypot(x - mx, z - mz) * 0.65;
+          if (score < bestScore) { bestScore = score; best = { x: x, z: z, sup: sup }; }
+        }
+      }
+      if (best) return best;
+    }
+    // 2) floor (or fallback for elevated props with no matching surface): nearest free floor spot around the anchor
+    for (let ring = 0; ring <= 14; ring++) {
+      const rad = ring * 0.14;
+      const cnt = ring === 0 ? 1 : Math.max(10, Math.round(rad * 22));
+      let best = null, bestD = 1e9;
+      for (let k = 0; k < cnt; k++) {
+        const a = k / cnt * Math.PI * 2;
+        const x = cx + Math.cos(a) * rad, z = cz + Math.sin(a) * rad;
+        const m = Math.max(0.05, p.rad2 * 0.55 + 0.03);
+        if (typeof inWorld === 'function' && !inWorld(x, z, m)) continue;
+        if (supportAt(x, z) > 0.06) continue;
+        if (solidAt(x, z, 0, null)) continue;
+        if (propOverlapAt(p, x, z, 0)) continue;
+        const dd = Math.hypot(x - cx, z - cz);
+        if (dd < bestD) { bestD = dd; best = { x: x, z: z, sup: 0 }; }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+  function groundProp(p) {
+    let sup = propSpotValid(p, p.hx, p.hz, p.elev);
+    if (sup < 0) {
+      const spot = relocateProp(p, p.ax, p.az);
+      if (spot) {
+        const from = [p.hx, p.hz];
+        p.hx = spot.x; p.hz = spot.z; sup = spot.sup;
+        placementLog.push({ id: p.id, kind: p.kind, from: from, to: [spot.x, spot.z], surface: +spot.sup.toFixed(3) });
+      }
+    }
+    if (sup < 0) sup = supportAt(p.hx, p.hz);
+    p.x = p.hx; p.z = p.hz;
+    p.y = sup + (p.toppled ? p.lift : 0) + REST_EPS;
+    p.ix = p.x; p.iy = p.y; p.iz = p.z;
+    p.g.position.set(p.x, p.y, p.z);
+    return p.y - sup;
+  }
+  function placeAllProps() {
+    placementLog.length = 0;
+    for (let i = 0; i < PROPS.length; i++) { const p = PROPS[i]; p.hx = p.ax; p.hz = p.az; p.toppled = false; p.tx = 0; p.tz = 0; }
+    for (let i = 0; i < PROPS.length; i++) groundProp(PROPS[i]);
+  }
+  placeAllProps();
+
+  /* ---------- pedestal fan: toppleable — ONLY the blade cage/head detaches; X-stand + pole stay upright ---------- */
+  const FAN = {
+    g: null, head: null, cage: null,
+    x: -0.84 * K, z: -1.24 * K, rad: 0.5 * K, ang: 0, av: 0, dx: 0, dz: 1,
+    toppled: false, col: null, cd: 0, rvx: 0, rvz: 0,
+    restY: 0.238 * K, sim: null,
+    homePos: new THREE.Vector3(), homeQuat: new THREE.Quaternion()
+  };
   try {
-    if (typeof fanBlades !== 'undefined' && fanBlades && fanBlades.parent && fanBlades.parent.parent) FAN.g = fanBlades.parent.parent;
+    if (typeof fanBlades !== 'undefined' && fanBlades && fanBlades.parent && fanBlades.parent.parent) {
+      FAN.head = fanBlades.parent;        // original head group (motor housing + cage)
+      FAN.g = fanBlades.parent.parent;    // stationary fan root: base, pole and control box never move
+    }
   } catch (e) { }
-  FAN.col = (colliders || []).find(c => !c.off && Math.abs(c.top - 1.30 * K) < 0.05 && c.x1 > -1.2 * K && c.x2 < -0.5 * K && c.z1 > -1.6 * K && c.z2 < -0.9 * K) || null;
+  FAN.col = (colliders || []).find(c => !c.off && Math.abs(c.top - 1.30 * K) < 0.05 && c.x1 > -1.2 * K && c.x2 < -0.5 * K && c.z1 > -1.6 * K && c.z2 > -0.9 * K) || null;
   if (FAN.g) { FAN.g.userData.baseRx = FAN.g.rotation.x; FAN.g.userData.baseRz = FAN.g.rotation.z; }
+
+  // part_08's static mesh merge baked the original head/cage meshes into worldRoot's merged meshes
+  // (only the transparent blade rotor is skipped). Rebuild the cage as its own dynamic group, move the
+  // live blade rotor into it, and carve the baked head triangles back out of the merged geometry so the
+  // stand stays behind with no ghost cage.
+  function fanClipRegion(center, radius) {
+    if (typeof worldRoot === 'undefined' || !worldRoot) return;
+    const r2 = radius * radius;
+    const probe = new THREE.Sphere(center.clone(), radius);
+    worldRoot.traverse((o) => {
+      if (!o.isMesh || o.name !== 'merged' || !o.geometry) return;
+      const geo = o.geometry, pos = geo.attributes.position;
+      if (!geo.boundingSphere) geo.computeBoundingSphere();
+      if (geo.boundingSphere && !geo.boundingSphere.intersectsSphere(probe)) return;
+      const idx = geo.index, triCount = idx ? idx.count / 3 : pos.count / 3;
+      const insideV = (i) => {
+        const dx = pos.getX(i) - center.x, dy = pos.getY(i) - center.y, dz = pos.getZ(i) - center.z;
+        return dx * dx + dy * dy + dz * dz <= r2;
+      };
+      const keep = [];
+      for (let t = 0; t < triCount; t++) {
+        const ia = idx ? idx.getX(t * 3) : t * 3, ib = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, ic = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+        if (insideV(ia) && insideV(ib) && insideV(ic)) continue;
+        keep.push(ia, ib, ic);
+      }
+      if (keep.length === triCount * 3) return;
+      if (!keep.length) { if (o.parent) o.parent.remove(o); return; }
+      const ng = new THREE.BufferGeometry();
+      const n = keep.length;
+      for (const name in geo.attributes) {
+        const a = geo.attributes[name], is = a.itemSize;
+        const arr = new Float32Array(n * is);
+        for (let k = 0; k < n; k++) {
+          const ii = keep[k];
+          for (let c = 0; c < is; c++) arr[k * is + c] = c === 0 ? a.getX(ii) : c === 1 ? a.getY(ii) : c === 2 ? a.getZ(ii) : a.getW(ii);
+        }
+        ng.setAttribute(name, new THREE.BufferAttribute(arr, is));
+      }
+      ng.computeBoundingSphere(); ng.computeBoundingBox();
+      o.geometry = ng;
+    });
+  }
+  function fanBuildCage() {
+    const cg = new THREE.Group();
+    const fm = P2.plastic('fanwhite', 0xefede7, { roughness: 0.42 });
+    const fc = P2.plastic('fancream', 0xd0cec8, { roughness: 0.55 });
+    // motor housing + oscillation knob (head-local units, same layout as the part_02 build)
+    cyl(0.048, 0.054, 0.10, fm, 0, 0, -0.085, { rx: HALF_PI, parent: cg });
+    sph(0.048, fm, 0, 0, -0.135, { parent: cg, sc: [1, 1, 0.7] });
+    cyl(0.010, 0.010, 0.03, fc, 0, 0.055, -0.10, { parent: cg, cast: false });
+    // cage rings + radial spokes
+    for (const [r, zz, tb] of [[0.22, 0.082, 0.0065], [0.22, 0.02, 0.0065], [0.08, 0.094, 0.0055], [0.155, 0.090, 0.0045]]) {
+      mesh(new THREE.TorusGeometry(r, tb, 6, 36), fm, 0, 0, zz, { parent: cg });
+    }
+    for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; box(0.005, 0.21, 0.004, fm, Math.sin(a) * 0.148, Math.cos(a) * 0.148, 0.090, { parent: cg, rz: -a, cast: false }); }
+    cyl(0.048, 0.054, 0.022, fm, 0, 0, 0.096, { rx: HALF_PI, parent: cg });
+    // front badge disc + centre grille cap + hub
+    cyl(0.026, 0.026, 0.008, fc, 0, 0, 0.108, { rx: HALF_PI, parent: cg, seg: 16, cast: false });
+    cyl(0.012, 0.012, 0.011, chrome, 0, 0, 0.111, { rx: HALF_PI, parent: cg, seg: 12, cast: false });
+    cyl(0.028, 0.030, 0.048, fm, 0, 0, 0.068, { rx: HALF_PI, parent: cg });
+    // live 5-blade rotor (part_03 keeps spinning fanBlades.rotation.z)
+    if (typeof fanBlades !== 'undefined' && fanBlades) {
+      fanBlades.visible = true;
+      fanBlades.position.set(0, 0, 0.032);
+      fanBlades.rotation.x = 0; fanBlades.rotation.y = 0;
+      cg.add(fanBlades);
+    }
+    cg.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    return cg;
+  }
+  if (FAN.head) {
+    FAN.head.updateWorldMatrix(true, false);
+    FAN.head.getWorldPosition(FAN.homePos);
+    FAN.head.getWorldQuaternion(FAN.homeQuat);
+    if (typeof worldRoot !== 'undefined' && worldRoot) {
+      worldRoot.updateMatrixWorld(true);
+      fanClipRegion(worldRoot.worldToLocal(FAN.homePos.clone()), 0.285);
+    }
+    const cage = fanBuildCage();
+    cage.scale.setScalar(K);
+    cage.position.copy(FAN.homePos);
+    cage.quaternion.copy(FAN.homeQuat);
+    cage.matrixAutoUpdate = true;
+    scene.add(cage);
+    FAN.cage = cage;
+    FAN.head.visible = false;   // anything left in the old head was baked into the merged mesh (already clipped)
+  }
+  const _fanQ = new THREE.Quaternion(), _fanV = new THREE.Vector3();
+  function fanCageBlocked(x, z) {
+    const r = 0.19 * K;
+    if (typeof inWorld === 'function' && !inWorld(x, z, r + 0.04)) return true;
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i];
+      if (c.off || c === FAN.col || c.top <= 0.35) continue;
+      const cx = x < c.x1 ? c.x1 : (x > c.x2 ? c.x2 : x);
+      const cz = z < c.z1 ? c.z1 : (z > c.z2 ? c.z2 : z);
+      const dx = x - cx, dz = z - cz;
+      if (dx * dx + dz * dz < r * r) return true;
+    }
+    return false;
+  }
 
   function fanTopple(dx, dz, silent) {
     if (FAN.toppled) return;
     const L = Math.hypot(dx, dz) || 1;
-    FAN.dx = dx / L; FAN.dz = dz / L; FAN.toppled = true; FAN.av = 2.6;
-    if (FAN.col) FAN.col.off = true;
+    const nx = dx / L, nz = dz / L;
+    FAN.dx = nx; FAN.dz = nz; FAN.toppled = true;
+    if (FAN.cage) {
+      const c = FAN.cage;
+      FAN.sim = {
+        x: c.position.x, y: c.position.y, z: c.position.z,
+        vx: nx * 2.1, vy: 1.45, vz: nz * 2.1,
+        wx: nz * 6.5, wy: nx * 1.7 - nz * 1.1 + 1.6, wz: -nx * 6.5,
+        onFloor: false, settled: false, hits: 0,
+        tq: new THREE.Quaternion()
+      };
+    }
     if (!silent) {
       if (typeof sfx === 'function') sfx('impact', 0.55);
       if (typeof showToast === 'function') showToast('FAN TOPPLED!', false);
@@ -109,8 +378,13 @@
     }
   }
   function fanReset() {
-    FAN.toppled = false; FAN.ang = 0; FAN.av = 0; FAN.dx = 0; FAN.dz = 1;
+    FAN.toppled = false; FAN.ang = 0; FAN.av = 0; FAN.dx = 0; FAN.dz = 1; FAN.sim = null;
     if (FAN.col) FAN.col.off = false;
+    if (FAN.cage) {
+      FAN.cage.position.copy(FAN.homePos);
+      FAN.cage.quaternion.copy(FAN.homeQuat);
+      FAN.cage.visible = true;
+    }
     if (FAN.g) { FAN.g.rotation.x = FAN.g.userData.baseRx || 0; FAN.g.rotation.z = FAN.g.userData.baseRz || 0; }
   }
 
@@ -151,10 +425,8 @@
       p.toppled = !!d.tp;
       p.tdx = d.tdx === undefined ? 0 : +d.tdx; p.tdz = d.tdz === undefined ? 1 : +d.tdz;
       if (p.toppled) {
-        if (d.tx !== undefined) p.tx = +d.tx || 0;
-        else p.tx = p.cfg.canTopple ? HALF_PI * p.tdz : 0;
-        if (d.tz !== undefined) p.tz = +d.tz || 0;
-        else p.tz = p.cfg.canTopple ? -HALF_PI * p.tdx : 0;
+        if (d.tx !== undefined && d.tz !== undefined) { p.tx = +d.tx || 0; p.tz = +d.tz || 0; }
+        else setToppleTilt(p, p.tdx, p.tdz);
       } else { p.tx = 0; p.tz = 0; }
       p.hitCd = 0.15; p.age = 0.12; p.needFinal = true; p.onGround = false;
       p.g.position.set(p.x, p.y, p.z); p.g.rotation.set(p.rx, p.yaw, p.rz);
@@ -191,15 +463,24 @@
 
   /* ---------- helpers ---------- */
   function wake(p) { p.rest = false; p.needFinal = true; }
+  // target tilt for a toppled prop. Bottles/cans/cups are round so any horizontal axis works; the dumbbell's long
+  // axis is local X, so it must roll about X (tx) — tilting it about Z would stand it on one weight and bury
+  // the other end in the floor. Its lift (0.06) is the weight radius, matching that roll.
+  function setToppleTilt(p, nx, nz) {
+    if (!p.cfg.canTopple) { p.toppled = false; p.tx = 0; p.tz = 0; return; }
+    p.toppled = true;
+    if (p.kind === 'dumbbell') { p.tx = nz >= 0 ? HALF_PI : -HALF_PI; p.tz = 0; return; }
+    p.tx = HALF_PI * nz; p.tz = -HALF_PI * nx;
+  }
   function topple(p, dx, dz, spin) {
     const L = Math.hypot(dx, dz) || 1;
     const nx = dx / L, nz = dz / L;
     const was = p.toppled;
     p.tdx = nx; p.tdz = nz;
-    if (p.cfg.canTopple) { p.toppled = true; p.tx = HALF_PI * nz; p.tz = -HALF_PI * nx; }
-    else { p.toppled = false; p.tx = 0; p.tz = 0; }
+    setToppleTilt(p, nx, nz);
     const s = (spin == null ? 8.5 : spin) * (was ? 0.3 : 1);
-    p.rvx += nz * s; p.rvz += -nx * s;
+    if (p.kind === 'dumbbell') { p.rvx += (nz >= 0 ? 1 : -1) * s * 0.8; p.rvz = 0; }
+    else { p.rvx += nz * s; p.rvz += -nx * s; }
     if (!was) p.ay += (Math.random() - 0.5) * 7;
     p.rest = false; p.needFinal = true;
   }
@@ -207,17 +488,45 @@
     if (FAN.toppled) return false;
     return Math.hypot(FAN.x - player.x, FAN.z - player.z) < FAN.rad + 0.32 * K;
   }
+  function propSurfaceDist(p) {
+    // horizontal distance from the player to the prop's surface (prop radius subtracted)
+    const dx = p.x - player.x, dz = p.z - player.z;
+    return Math.hypot(dx, dz) - p.rad2;
+  }
+  function propInReach(p) {
+    if (propSurfaceDist(p) > GRAB_REACH) return false;
+    const chestY = player.y + 1.05;                 // chest height; camera/eye sits above it
+    const cy = p.y + p.hy;                          // prop centre
+    if (cy > chestY + GRAB_UP) return false;        // no grabbing props on a high shelf from the floor
+    if (cy < chestY - GRAB_DOWN) return false;      // no grabbing floor props while standing on furniture
+    return true;
+  }
+  function propAimDot(p) {
+    if (typeof aimDotTo === 'function') return aimDotTo(p.x, p.y + p.hy, p.z);
+    if (typeof lookingAt === 'function') return lookingAt(p.x, p.y + p.hy, p.z, GRAB_DOT) ? 1 : 0;
+    return 1;
+  }
+  function propAimed(p) { return propAimDot(p) >= GRAB_DOT; }
   function nearestProp(maxDist, face) {
-    let best = null, bd = maxDist * maxDist;
+    const reach = (maxDist == null ? GRAB_REACH : maxDist);
+    let best = null, bestDot = -1, bestD = 1e9;
     for (let i = 0; i < PROPS.length; i++) {
       const p = PROPS[i];
       if (p.held || p.heldBy) continue;
-      const dx = p.x - player.x, dz = p.z - player.z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 > bd) continue;
-      if (Math.abs(p.y - player.y) > 1.9) continue;
-      if (face && typeof lookingAt === 'function' && !lookingAt(p.x, p.y + p.hy, p.z, 0.4)) continue;
-      bd = d2; best = p;
+      const hd = propSurfaceDist(p);
+      if (hd > reach) continue;
+      const chestY = player.y + 1.05, cy = p.y + p.hy;
+      if (cy > chestY + GRAB_UP || cy < chestY - GRAB_DOWN) continue;
+      if (face) {
+        const dot = propAimDot(p);
+        if (dot < GRAB_DOT) continue;
+        // prefer the prop closest to the centre of the view; break near-ties by distance
+        if (dot > bestDot + 0.01 || (Math.abs(dot - bestDot) <= 0.01 && hd < bestD)) {
+          best = p; bestDot = dot; bestD = hd;
+        }
+      } else if (hd < bestD) {
+        best = p; bestD = hd;
+      }
     }
     return best;
   }
@@ -249,6 +558,7 @@
   /* ---------- grab / carry / throw ---------- */
   function grab(p) {
     if (CARRY.id >= 0 || !p || p.held || p.heldBy) return false;
+    if (!propInReach(p) || !propAimed(p)) return false;   // must be right next to it AND aimed at it
     CARRY.id = p.id; window.__carryK = 1;
     p.held = true; p.heldBy = myTag(); p.owner = myTag(); p.thrower = '';
     p.rest = false; p.needFinal = true;
@@ -290,9 +600,9 @@
     p.yaw = player.yaw + Math.PI; p.ay = (Math.random() - 0.5) * 16 + (p.cfg.round ? -9 : 0);
     p.toppled = !!p.cfg.canTopple;
     p.tdx = nx; p.tdz = nz;
-    if (p.toppled) { p.tx = HALF_PI * nz; p.tz = -HALF_PI * nx; } else { p.tx = 0; p.tz = 0; }
-    p.rvx = nz * 7 + (Math.random() - 0.5) * 9;
-    p.rvz = -nx * 7 + (Math.random() - 0.5) * 9;
+    if (p.toppled) setToppleTilt(p, nx, nz); else { p.tx = 0; p.tz = 0; }
+    if (p.kind === 'dumbbell') { p.rvx = (nz >= 0 ? 1 : -1) * 7 + (Math.random() - 0.5) * 5; p.rvz = 0; }
+    else { p.rvx = nz * 7 + (Math.random() - 0.5) * 9; p.rvz = -nx * 7 + (Math.random() - 0.5) * 9; }
     p.onGround = false;
     p.g.position.set(p.x, p.y, p.z); p.g.rotation.set(p.rx, p.yaw, p.rz);
     if (typeof poseAct === 'function') poseAct('throw', 0.45);
@@ -315,15 +625,12 @@
   }
 
   /* ---------- input: E grab/drop, G throw, click throw while carrying ---------- */
+  // E is NOT handled here: part_03's doUse() routes furniture/sit/door/dog/etc. first and only falls back
+  // to props (tryUse/grab) when nothing else applies. Grabbing/dropping in this capture listener used to
+  // steal E from sitting and every other interaction whenever a prop happened to be nearby.
   addEventListener('keydown', e => {
     if (e.repeat) return;
-    if (e.code === 'KeyE') {
-      if (!canInteractProps() || settingsOpen()) return;
-      if (CARRY.id >= 0) { if (releaseCarry(true)) { e.stopImmediatePropagation(); e.preventDefault(); } return; }
-      if (CARRY.dropCd > 0) { return; }
-      const p = nearestProp(GRAB_REACH, true);
-      if (p && grab(p)) { e.stopImmediatePropagation(); e.preventDefault(); }
-    } else if (e.code === 'KeyG' && CARRY.id >= 0 && canInteractProps()) {
+    if (e.code === 'KeyG' && CARRY.id >= 0 && canInteractProps()) {
       if (throwHeld()) { e.stopImmediatePropagation(); e.preventDefault(); }
     }
   }, true);
@@ -393,7 +700,7 @@
     // vertical integration + surface contact
     p.y += p.vy * dt;
     const sup = supportAt(p.x, p.z);
-    const floorY = sup + (p.toppled ? p.lift : 0) + 0.002;
+    const floorY = sup + (p.toppled ? p.lift : 0) + REST_EPS;
     let onGround = false;
     if (p.y <= floorY) {
       const iv = -p.vy;
@@ -455,7 +762,7 @@
         p.rest = true; p.needFinal = true;
         p.vx = p.vy = p.vz = 0; p.rvx = p.rvz = 0; p.ay = 0;
         p.rx = tRx; p.rz = tRz;
-        p.y = sup + (p.toppled ? p.lift : 0) + 0.002;
+        p.y = sup + (p.toppled ? p.lift : 0) + REST_EPS;
         p.g.position.set(p.x, p.y, p.z); p.g.rotation.set(p.rx, p.yaw, p.rz);
         return;
       }
@@ -786,14 +1093,16 @@
   }
 
   function resetAll() {
-    CARRY.id = -1; window.__carryK = 0; REMOTE_TGT.clear(); propAcc = 0;
+    CARRY.id = -1; window.__carryK = 0; REMOTE_TGT.clear(); propAcc = 0; placementLog.length = 0;
+    // start every prop from its authored anchor again so a layout that was fixed since the last reset wins back
+    for (let i = 0; i < PROPS.length; i++) { const p = PROPS[i]; p.hx = p.ax; p.hz = p.az; }
     for (let i = 0; i < PROPS.length; i++) {
       const p = PROPS[i];
-      p.x = p.ix; p.y = p.iy; p.z = p.iz;
       p.vx = p.vy = p.vz = 0; p.yaw = 0; p.ay = 0; p.rx = 0; p.rz = 0; p.rvx = 0; p.rvz = 0;
       p.toppled = false; p.tx = 0; p.tz = 0; p.tdx = 0; p.tdz = 1;
       p.held = false; p.heldBy = ''; p.owner = ''; p.thrower = '';
       p.rest = true; p.needFinal = false; p.hitCd = 0; p.age = 0; p.onGround = true;
+      groundProp(p);   // re-validate the anchor against the current colliders and snap y onto the real surface
       p.g.position.set(p.x, p.y, p.z); p.g.rotation.set(0, 0, 0);
     }
     fanReset();
@@ -838,14 +1147,53 @@
       }
     }
 
-    // --- fan topple animation ---
-    if (FAN.toppled) {
-      if (FAN.g && FAN.ang < HALF_PI) {
-        FAN.av = FAN.av * Math.exp(-dt * 1.8) + 3 * dt;
-        FAN.ang = Math.min(HALF_PI, FAN.ang + FAN.av * dt);
-        if (FAN.ang >= HALF_PI) { FAN.av = 0; if (typeof sfx === 'function') sfx('land', 0.45); }
-        FAN.g.rotation.x = (FAN.g.userData.baseRx || 0) + FAN.ang * FAN.dz;
-        FAN.g.rotation.z = (FAN.g.userData.baseRz || 0) - FAN.ang * FAN.dx;
+    // --- fan topple animation: detached blade cage falls, bounces and settles on its rim; the stand never moves ---
+    if (FAN.toppled && FAN.cage && FAN.sim) {
+      const S = FAN.sim, c = FAN.cage;
+      if (!S.settled) {
+        S.vy -= GRAV_P * dt;
+        let tx = S.x + S.vx * dt, tz = S.z + S.vz * dt;
+        if (fanCageBlocked(tx, S.z)) { S.vx *= -0.35; tx = S.x; }
+        if (fanCageBlocked(tx, tz)) { S.vz *= -0.35; tz = S.z; }
+        S.x = tx; S.z = tz;
+        S.y += S.vy * dt;
+        if (S.y <= FAN.restY) {
+          S.y = FAN.restY;
+          if (S.vy < -0.8) {
+            S.vy = -S.vy * 0.30;
+            S.vx *= 0.74; S.vz *= 0.74;
+            S.wx *= 0.55; S.wy *= 0.55; S.wz *= 0.55;
+            if (S.hits < 3 && typeof sfx === 'function') sfx('impact', 0.28);
+            S.hits++;
+          } else {
+            S.vy = 0; S.onFloor = true;
+            const fr = Math.exp(-dt * 2.6), wr = Math.exp(-dt * 1.9);
+            S.vx *= fr; S.vz *= fr; S.wx *= wr; S.wy *= Math.exp(-dt * 2.4); S.wz *= wr;
+          }
+        } else S.onFloor = false;
+        const wl = Math.hypot(S.wx, S.wy, S.wz);
+        if (wl > 1e-4) {
+          _fanQ.setFromAxisAngle(_fanV.set(S.wx / wl, S.wy / wl, S.wz / wl), wl * dt);
+          c.quaternion.premultiply(_fanQ);
+        }
+        c.position.set(S.x, S.y, S.z);
+        if (S.onFloor && Math.hypot(S.vx, S.vz) < 0.20 && wl < 1.1) {
+          // settle: lay the cage on its outer rim, facing the way it came to rest
+          S.settled = true;
+          _fanV.set(0, 0, 1).applyQuaternion(c.quaternion);
+          let hx = _fanV.x, hz = _fanV.z;
+          if (Math.hypot(hx, hz) < 0.2) { hx = S.vx || FAN.dx; hz = S.vz || FAN.dz; }
+          const yaw = Math.atan2(hx, hz);
+          _fanQ.setFromAxisAngle(_fanV.set(0, 1, 0), yaw);
+          S.tq.setFromAxisAngle(_fanV.set(0, 0, 1), FAN.dx * 0.35 + FAN.dz * 0.25);
+          S.tq.premultiply(_fanQ);
+          S.vx = S.vz = S.vy = 0; S.wx = S.wy = S.wz = 0;
+          if (typeof sfx === 'function') sfx('land', 0.4);
+        }
+      } else {
+        const k = 1 - Math.exp(-dt * 7);
+        c.quaternion.slerp(S.tq, k);
+        c.position.set(S.x, c.position.y + (FAN.restY - c.position.y) * k, S.z);
       }
     }
 
@@ -860,7 +1208,7 @@
     // --- pick-up / drop / throw prompt (only overrides when a prop is usable or carried) ---
     if (canInteractProps()) {
       let want = '';
-      if (CARRY.id >= 0) want = IS_MOBILE ? 'TAP USE — THROW' : 'E — drop · G / CLICK — throw';
+      if (CARRY.id >= 0) want = IS_MOBILE ? 'TAP USE — DROP' : 'E — drop · G / CLICK — throw';
       else if (!promptText) {
         const p = nearestProp(GRAB_REACH, true);
         if (p) want = IS_MOBILE ? 'TAP USE — PICK UP' : 'E — pick up ' + p.kind;
@@ -913,10 +1261,30 @@
     },
     reset: () => resetAll(),
     toppleFan: () => fanTopple(0, 1, false),
+    // diagnostic: every prop's y vs the real supportAt surface, plus the visual mesh bottom gap
+    check: () => PROPS.map(p => {
+      const sup = supportAt(p.x, p.z);
+      let boxGap = null;
+      try {
+        p.g.updateMatrixWorld(true);
+        const b = new THREE.Box3().setFromObject(p.g);
+        boxGap = +(b.min.y - sup).toFixed(4);
+      } catch (e) { }
+      return {
+        id: p.id, kind: p.kind, x: +p.x.toFixed(3), y: +p.y.toFixed(3), z: +p.z.toFixed(3),
+        support: +sup.toFixed(3), diff: +(p.y - sup).toFixed(4), boxGap: boxGap,
+        elev: !!p.elev, moved: Math.hypot(p.hx - p.ax, p.hz - p.az) > 0.005,
+        hx: +p.hx.toFixed(3), hz: +p.hz.toFixed(3)
+      };
+    }),
+    relocated: () => placementLog.slice(),
     state: () => ({
       count: PROPS.length, carry: CARRY.id, moving: PROPS.filter(p => !p.rest || p.held).length,
       acc: +propAcc.toFixed(4), steps: lastPropSteps,
-      fan: { toppled: FAN.toppled, ang: +FAN.ang.toFixed(2), colOff: FAN.col ? !!FAN.col.off : null },
+      fan: {
+        toppled: FAN.toppled, ang: +FAN.ang.toFixed(2), colOff: FAN.col ? !!FAN.col.off : null,
+        cage: FAN.sim ? { x: +FAN.sim.x.toFixed(2), y: +FAN.sim.y.toFixed(2), z: +FAN.sim.z.toFixed(2), settled: !!FAN.sim.settled } : null
+      },
       props: PROPS.map(p => [p.id, p.kind, +p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +p.vx.toFixed(2), +p.vy.toFixed(2), +p.vz.toFixed(2), +p.rx.toFixed(2), +p.rz.toFixed(2), p.rest ? 1 : 0, p.held ? 1 : 0, p.toppled ? 1 : 0])
     })
   };

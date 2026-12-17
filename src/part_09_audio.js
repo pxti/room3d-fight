@@ -1,7 +1,28 @@
 /* ================= PROCEDURAL AUDIO: WebAudio synth for all SFX + boombox radio =================
    No audio files are needed: every sound is built from oscillators and filtered noise.
    The AudioContext is created / resumed on the first pointer or key press (browser autoplay rules). */
-const AUDIO = { ctx: null, master: null, sfxBus: null, musicBus: null, ready: false, noise: null };
+const AUDIO = { ctx: null, master: null, sfxBus: null, musicBus: null, farBus: null, farLP: null, revSend: null, revConv: null, revLP: null, irL: null, irR: null, irLen: 0, irRate: 0, ready: false, noise: null };
+/* tiny procedural room impulse response (0.8 s stereo exponential-decay noise + a few early reflection taps).
+   Pure Float32Arrays so it can be pre-generated during the loader (prewarm) before any AudioContext exists. */
+function buildRoomIR(srArg) {
+  const sr = (srArg > 8000) ? srArg : 44100;
+  if (AUDIO.irL && AUDIO.irRate === sr) return;
+  const dur = 0.8, n = Math.floor(sr * dur);
+  const L = new Float32Array(n), R = new Float32Array(n);
+  let seed = 0x1a2b3c4d;
+  const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) | 0; return ((seed >>> 8) & 0xffffff) / 0x800000 - 1; };
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const env = Math.exp(-t * 6.2) * (1 - t / dur);
+    L[i] = rnd() * env; R[i] = rnd() * env;
+  }
+  const taps = [0.007, 0.013, 0.021, 0.032, 0.044];
+  for (let k = 0; k < taps.length; k++) {
+    const i = Math.floor(taps[k] * sr), a = 0.5 * Math.pow(0.76, k);
+    if (i < n - 20) { L[i] += a; R[i + 17] += a * 0.85; }
+  }
+  AUDIO.irL = L; AUDIO.irR = R; AUDIO.irLen = n; AUDIO.irRate = sr;
+}
 function audioCtx() {
   if (AUDIO.ctx) {
     if (AUDIO.ctx.state === 'suspended') { try { AUDIO.ctx.resume(); } catch (e) { } }
@@ -17,6 +38,24 @@ function audioCtx() {
     AUDIO.master.connect(comp); comp.connect(AUDIO.ctx.destination);
     AUDIO.sfxBus = AUDIO.ctx.createGain(); AUDIO.sfxBus.gain.value = 0.95; AUDIO.sfxBus.connect(AUDIO.master);
     AUDIO.musicBus = AUDIO.ctx.createGain(); AUDIO.musicBus.gain.value = 0.85; AUDIO.musicBus.connect(AUDIO.master);
+    // lightweight room reverb on a send bus: sfxBus -> send (15%) -> convolver -> lowpass 3.9k -> master
+    try {
+      if (!AUDIO.irL || AUDIO.irRate !== AUDIO.ctx.sampleRate) buildRoomIR(AUDIO.ctx.sampleRate);
+      const ir = AUDIO.ctx.createBuffer(2, AUDIO.irLen, AUDIO.ctx.sampleRate);
+      ir.getChannelData(0).set(AUDIO.irL); ir.getChannelData(1).set(AUDIO.irR);
+      const conv = AUDIO.ctx.createConvolver(); conv.normalize = true; conv.buffer = ir;
+      const rlp = AUDIO.ctx.createBiquadFilter(); rlp.type = 'lowpass'; rlp.frequency.value = 3900; rlp.Q.value = 0.5;
+      const send = AUDIO.ctx.createGain(); send.gain.value = 0.15;
+      AUDIO.sfxBus.connect(send); send.connect(conv); conv.connect(rlp); rlp.connect(AUDIO.master);
+      AUDIO.revSend = send; AUDIO.revConv = conv; AUDIO.revLP = rlp;
+    } catch (e) { }
+    // distance-muffled bus for far events: gain -> lowpass 1.5k -> master (no reverb send)
+    try {
+      const flp = AUDIO.ctx.createBiquadFilter(); flp.type = 'lowpass'; flp.frequency.value = 1500; flp.Q.value = 0.4;
+      const fg = AUDIO.ctx.createGain(); fg.gain.value = 1;
+      fg.connect(flp); flp.connect(AUDIO.master);
+      AUDIO.farBus = fg; AUDIO.farLP = flp;
+    } catch (e) { }
     AUDIO.ready = true;
   } catch (e) { AUDIO.ctx = null; AUDIO.ready = false; }
   return AUDIO.ctx;
@@ -62,22 +101,108 @@ function burst(dest, t, dur, peak, ftype, f0, f1, q) {
   src.connect(f); f.connect(g); g.connect(dest);
   src.start(t, Math.random() * 0.8); src.stop(t + dur + rel + 0.05);
 }
-/* one-shot game sound by name */
-function sfx(name, vol = 1) {
+/* one-shot game sound by name.
+   Optional: pitch multiplies all frequencies (surface steps, crouch/sprint), far 0..1 routes the call through the
+   low-passed distance bus for remote / far events (volume drops as far -> 1). No per-call nodes are allocated. */
+function sfx(name, vol = 1, pitch = 1, far = 0) {
   const c = audioCtx(); if (!c || !AUDIO.ready) return;
-  const t = c.currentTime + 0.006, d = AUDIO.sfxBus, v = Math.max(0, vol);
+  const t = c.currentTime + 0.006;
+  const pm = (pitch > 0) ? pitch : 1;
+  const useFar = far > 0 && AUDIO.farBus;
+  const d = useFar ? AUDIO.farBus : AUDIO.sfxBus;
+  const v = Math.max(0, vol) * (useFar ? Math.max(0.18, 1 - 0.62 * (far > 1 ? 1 : far)) : 1);
+  const vr = 0.92 + Math.random() * 0.16;    // ±8% volume jitter (combat / impact families)
+  const dr = 0.94 + Math.random() * 0.12;    // ±6% pitch jitter
   switch (name) {
     case 'step':
-      burst(d, t, 0.08, 0.11 * v, 'lowpass', 420 + Math.random() * 80, 160, 0.8);
-      blip(d, t, 'sine', 100, 55, 0.07, 0.10 * v);
+      burst(d, t, 0.08, 0.11 * v * vr, 'lowpass', (420 + Math.random() * 80) * pm * dr, 160 * pm, 0.8);
+      blip(d, t, 'sine', 100 * pm * dr, 55 * pm, 0.07, 0.10 * v * vr);
       break;
+    /* ---- surface-aware footsteps (part_20 stepSfx picks the surface from world XZ) ---- */
+    case 'step_wood': {
+      // crisp short wooden plank tap: tight resonant mid knock + small low body
+      const sp = pm * dr;
+      burst(d, t, 0.045, 0.13 * v * vr, 'bandpass', 1250 * sp, 760 * sp, 4.2);
+      blip(d, t, 'triangle', 235 * sp, 150 * sp, 0.04, 0.075 * v * vr, 0.002);
+      burst(d, t, 0.016, 0.05 * v * vr, 'highpass', 2900 * sp, 0, 0.8);
+      break;
+    }
+    case 'step_carpet': {
+      // soft muffled thud: low-passed wool thump, no highs
+      const sp = pm * dr;
+      burst(d, t, 0.08, 0.10 * v * vr, 'lowpass', 340 * sp, 130 * sp, 0.9);
+      blip(d, t, 'sine', 96 * sp, 50 * sp, 0.08, 0.10 * v * vr, 0.004);
+      break;
+    }
+    case 'step_tile': {
+      // sharper clicky hard tap: bright click + glassy short ring + hard mid tick
+      const sp = pm * dr;
+      burst(d, t, 0.03, 0.13 * v * vr, 'bandpass', 2700 * sp, 1700 * sp, 2.4);
+      blip(d, t, 'triangle', 620 * sp, 330 * sp, 0.022, 0.055 * v * vr, 0.001);
+      blip(d, t, 'sine', 185 * sp, 120 * sp, 0.035, 0.06 * v * vr, 0.002);
+      burst(d, t + 0.006, 0.05, 0.04 * v * vr, 'bandpass', 1750 * sp, 1500 * sp, 6);
+      break;
+    }
+    case 'step_out': {
+      // fallback: dull neutral outdoor / unknown surface
+      const sp = pm * dr;
+      burst(d, t, 0.07, 0.09 * v * vr, 'bandpass', 620 * sp, 300 * sp, 1.1);
+      blip(d, t, 'sine', 110 * sp, 62 * sp, 0.07, 0.065 * v * vr, 0.003);
+      break;
+    }
+    /* ---- prop clatter by material (±10% vol, ±6% pitch randomised per event) ---- */
+    case 'clat_wood': {
+      const sp = pm * dr, vv = v * (0.9 + Math.random() * 0.2);
+      burst(d, t, 0.09, 0.30 * vv, 'bandpass', 390 * sp, 300 * sp, 6.5);       // wooden resonant body
+      blip(d, t, 'sine', 195 * sp, 120 * sp, 0.09, 0.22 * vv, 0.002);
+      burst(d, t, 0.018, 0.10 * vv, 'bandpass', 1500 * sp, 900 * sp, 2);
+      break;
+    }
+    case 'clat_ceramic': {
+      const sp = pm * dr, vv = v * (0.9 + Math.random() * 0.2);
+      blip(d, t, 'triangle', 2140 * sp, 2090 * sp, 0.20, 0.11 * vv, 0.001);
+      blip(d, t, 'sine', 3380 * sp, 3320 * sp, 0.14, 0.075 * vv, 0.001);
+      blip(d, t + 0.004, 'sine', 4720 * sp, 4650 * sp, 0.08, 0.045 * vv, 0.001);
+      burst(d, t, 0.02, 0.11 * vv, 'highpass', 4200 * sp, 0, 0.8);
+      break;
+    }
+    case 'clat_glass': {
+      const sp = pm * dr, vv = v * (0.9 + Math.random() * 0.2);
+      blip(d, t, 'sine', 2860 * sp, 2820 * sp, 0.22, 0.10 * vv, 0.001);
+      blip(d, t, 'sine', 4180 * sp, 4100 * sp, 0.16, 0.065 * vv, 0.001);
+      blip(d, t + 0.003, 'sine', 5620 * sp, 5500 * sp, 0.10, 0.04 * vv, 0.001);
+      burst(d, t, 0.015, 0.09 * vv, 'bandpass', 5200 * sp, 4200 * sp, 3);
+      break;
+    }
+    case 'clat_plastic': {
+      const sp = pm * dr, vv = v * (0.9 + Math.random() * 0.2);
+      burst(d, t, 0.07, 0.19 * vv, 'bandpass', 480 * sp, 370 * sp, 3.2);       // hollow tock
+      blip(d, t, 'sine', 260 * sp, 165 * sp, 0.07, 0.15 * vv, 0.002);
+      burst(d, t, 0.018, 0.06 * vv, 'bandpass', 1050 * sp, 800 * sp, 2.5);
+      break;
+    }
+    case 'clat_metal': {
+      const sp = pm * dr, vv = v * (0.9 + Math.random() * 0.2);
+      blip(d, t, 'triangle', 660 * sp, 650 * sp, 0.34, 0.12 * vv, 0.001);      // ringing ping
+      blip(d, t, 'sine', 1330 * sp, 1310 * sp, 0.28, 0.075 * vv, 0.001);
+      blip(d, t + 0.003, 'sine', 2010 * sp, 1980 * sp, 0.18, 0.04 * vv, 0.001);
+      burst(d, t, 0.05, 0.14 * vv, 'bandpass', 2300 * sp, 1400 * sp, 1.6);
+      blip(d, t, 'sine', 112 * sp, 64 * sp, 0.12, 0.20 * vv, 0.002);           // heavy iron weight thud
+      break;
+    }
+    case 'clat_cardboard': {
+      const sp = pm * dr, vv = v * (0.9 + Math.random() * 0.2);
+      burst(d, t, 0.08, 0.15 * vv, 'lowpass', 980 * sp, 250 * sp, 0.8);
+      blip(d, t, 'sine', 132 * sp, 68 * sp, 0.08, 0.13 * vv, 0.003);
+      break;
+    }
     case 'jump':
       burst(d, t, 0.15, 0.07 * v, 'bandpass', 280, 900, 1.3);
       blip(d, t, 'sine', 190, 320, 0.13, 0.05 * v);
       break;
     case 'land':
-      blip(d, t, 'sine', 135, 45, 0.16, 0.24 * v);
-      burst(d, t, 0.11, 0.13 * v, 'lowpass', 520, 150, 0.8);
+      blip(d, t, 'sine', 135 * pm * dr, 45 * pm, 0.16, 0.24 * v * vr);
+      burst(d, t, 0.11, 0.13 * v * vr, 'lowpass', 520 * pm, 150 * pm, 0.8);
       break;
     case 'swing_light':
       burst(d, t, 0.15, 0.10 * v, 'bandpass', 700, 1900, 1.5);
@@ -90,22 +215,22 @@ function sfx(name, vol = 1) {
       burst(d, t, 0.19, 0.12 * v, 'bandpass', 360, 1100, 1.2);
       break;
     case 'hit':
-      blip(d, t, 'sine', 190, 46, 0.2, 0.50 * v, 0.002);
-      burst(d, t, 0.1, 0.30 * v, 'lowpass', 1900, 280, 0.7);
+      blip(d, t, 'sine', 190 * pm * dr, 46 * pm * dr, 0.2, 0.50 * v * vr, 0.002);
+      burst(d, t, 0.1, 0.30 * v * vr, 'lowpass', 1900 * pm * dr, 280 * pm, 0.7);
       break;
     case 'hurt':
-      blip(d, t, 'sine', 170, 40, 0.24, 0.55 * v, 0.002);
-      burst(d, t, 0.14, 0.30 * v, 'lowpass', 1400, 220, 0.8);
-      blip(d, t, 'square', 95, 58, 0.12, 0.07 * v, 0.002, 500);
+      blip(d, t, 'sine', 170 * pm * dr, 40 * pm * dr, 0.24, 0.55 * v * vr, 0.002);
+      burst(d, t, 0.14, 0.30 * v * vr, 'lowpass', 1400 * pm * dr, 220 * pm, 0.8);
+      blip(d, t, 'square', 95 * pm, 58 * pm, 0.12, 0.07 * v * vr, 0.002, 500);
       break;
     case 'block':
-      blip(d, t, 'square', 540, 300, 0.06, 0.10 * v, 0.002, 1800);
-      blip(d, t, 'triangle', 1250, 880, 0.14, 0.15 * v, 0.002);
-      burst(d, t, 0.06, 0.16 * v, 'highpass', 2500, 0, 0.7);
+      blip(d, t, 'square', 540 * pm, 300 * pm, 0.06, 0.10 * v * vr, 0.002, 1800);
+      blip(d, t, 'triangle', 1250 * pm, 880 * pm, 0.14, 0.15 * v * vr, 0.002);
+      burst(d, t, 0.06, 0.16 * v * vr, 'highpass', 2500, 0, 0.7);
       break;
     case 'guardbreak':
-      blip(d, t, 'square', 420, 90, 0.32, 0.16 * v, 0.002, 1200);
-      burst(d, t, 0.25, 0.22 * v, 'bandpass', 2400, 500, 0.9);
+      blip(d, t, 'square', 420 * pm, 90 * pm, 0.32, 0.16 * v * vr, 0.002, 1200);
+      burst(d, t, 0.25, 0.22 * v * vr, 'bandpass', 2400 * pm, 500 * pm, 0.9);
       break;
     case 'dodge':
       burst(d, t, 0.28, 0.11 * v, 'bandpass', 1250, 280, 1.5);
@@ -163,9 +288,23 @@ function sfx(name, vol = 1) {
       [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => blip(d, t + i * 0.085, 'triangle', f, f, 0.24, 0.16 * v, 0.004));
       break;
     case 'impact':
-      blip(d, t, 'sine', 150, 38, 0.3, 0.55 * v, 0.001);
-      burst(d, t, 0.16, 0.4 * v, 'lowpass', 2600, 200, 0.6);
-      blip(d, t, 'square', 90, 50, 0.1, 0.12 * v, 0.002, 700);
+      blip(d, t, 'sine', 150 * pm * dr, 38 * pm * dr, 0.3, 0.55 * v * vr, 0.001);
+      burst(d, t, 0.16, 0.4 * v * vr, 'lowpass', 2600 * pm * dr, 200 * pm, 0.6);
+      blip(d, t, 'square', 90 * pm, 50 * pm, 0.1, 0.12 * v * vr, 0.002, 700);
+      break;
+    /* ---- heavier crit: sub thump + low boom + bright crunch (layered by part_20's playCritSfx wrapper) ---- */
+    case 'crit':
+      blip(d, t, 'sine', 88 * pm, 30 * pm, 0.44, 0.72 * v, 0.001);
+      burst(d, t, 0.24, 0.36 * v, 'lowpass', 900 * pm, 140 * pm, 0.9);
+      burst(d, t + 0.012, 0.09, 0.26 * v, 'bandpass', 2300 * pm, 720 * pm, 1.4);
+      blip(d, t, 'square', 150 * pm, 48 * pm, 0.14, 0.14 * v, 0.001, 520);
+      blip(d, t + 0.02, 'triangle', 2100 * pm, 1480 * pm, 0.16, 0.09 * v, 0.002);
+      break;
+    /* ---- body slammed into a wall: low thud + dull slap ---- */
+    case 'splat':
+      blip(d, t, 'sine', 102 * pm * dr, 33 * pm, 0.26, 0.5 * v * vr, 0.001);
+      burst(d, t, 0.16, 0.3 * v * vr, 'lowpass', 620 * pm, 110 * pm, 0.8);
+      burst(d, t, 0.045, 0.10 * v * vr, 'bandpass', 1750 * pm, 620 * pm, 1.2);
       break;
   }
 }
@@ -250,7 +389,12 @@ frameHooks.push((dt) => {
   // footsteps follow the head-bob cycle
   if (player.onGround && !seated && bobAmp > 0.3) {
     const ph = Math.floor(player.bob / Math.PI);
-    if (ph !== audioBobStep) { audioBobStep = ph; sfx('step', 0.75 + 0.25 * bobAmp); }
+    if (ph !== audioBobStep) {
+      audioBobStep = ph;
+      // surface-aware step (part_20): wooden tap / carpet thud / tile click, volume+pitch follow speed & crouch
+      if (typeof stepSfx === 'function') stepSfx(player.x, player.z, Math.hypot(player.vx, player.vz), typeof crouchAmt === 'number' ? crouchAmt : 0);
+      else sfx('step', 0.75 + 0.25 * bobAmp);
+    }
   } else { audioBobStep = Math.floor(player.bob / Math.PI); }
   // jump + landing (first frame after leaving / touching the ground)
   if (audioPrevGround && !player.onGround && player.vy > 0.6) sfx('jump', 0.85);

@@ -74,20 +74,26 @@
       var t0 = performance.now(), from = pct;
       if (!(ms > 0)) { pct = target; render(); res(); return; }
       function anim(t) {
-        var k = Math.min(1, (t - t0) / ms), v = from + (target - from) * (1 - Math.pow(1 - k, 2));
-        pct = Math.min(100, v); render();
-        if (k < 1) requestAnimationFrame(anim); else { pct = target; render(); res(); }
+        var k = Math.max(0, Math.min(1, (t - t0) / ms)), v = from + (target - from) * (1 - Math.pow(1 - k, 2));
+        pct = Math.max(from, Math.min(Math.min(100, Math.max(from, target)), v));
+        render();
+        if (k < 1) requestAnimationFrame(anim); else { pct = Math.max(from, target); render(); res(); }
       }
       requestAnimationFrame(anim);
     });
   }
   function nextFrame() { return new Promise(function (r) { requestAnimationFrame(function () { setTimeout(r, 0); }); }); }
+  /* cooperative yield for heavy single-part boot phases: parts call `await __bootPause()` at safe top-level points
+     so the loader keeps painting and no single task blocks the main thread for hundreds of ms */
+  window.__bootPause = nextFrame;
   window.__boot = {
     get pct() { return pct; }, get started() { return started; }, get done() { return done; },
     /* called between game setup stages (build.py injected): shows the stage text, eases the real bar to target %, then yields so the UI stays fluid */
     step: function (label, target) {
       if (stageEl && label) stageEl.textContent = label;
-      return easeTo(Math.min(100, Math.max(pct, +target || pct)), 200).then(nextFrame);
+      var t = Math.min(100, Math.max(pct, +target || pct));
+      if (t <= pct) { render(); return nextFrame(); }
+      return easeTo(t, 140).then(nextFrame);
     },
     start: function (roomCode) {
       if (started) return; started = true;
