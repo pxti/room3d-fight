@@ -5181,31 +5181,32 @@ worldRoot.add(bathG);
   P2.soft(2.26, 0.30, CX, -1.14, 0.55, 0.0042, bathG);
   P2.soft(0.30, 2.42, 8.35, 0, 0.55, 0.0042, bathG);
   P2.soft(0.30, 2.42, 10.45, 0, 0.55, 0.0042, bathG);
-  P2.soft(0.60, 0.66, 8.47, 0.28, 0.6, 0.0048, bathG);      // sink + vanity
-  P2.soft(0.60, 0.72, 8.95, -0.98, 0.6, 0.0048, bathG);     // toilet
+  P2.soft(0.66, 0.60, 8.65, -1.02, 0.6, 0.0048, bathG);     // sink + vanity (north wall)
+  P2.soft(0.60, 0.72, 9.45, -0.98, 0.6, 0.0048, bathG);     // toilet (shifted right)
   P2.soft(0.44, 0.62, 8.39, -0.45, 0.55, 0.0048, bathG);    // shelf unit
   P2.soft(0.48, 0.48, 10.12, -0.82, 0.55, 0.0048, bathG);   // shower stool
   P2.soft(0.88, 0.22, 9.05, 1.14, 0.58, 0.0046, bathG);     // bathroom door threshold
   plane(2.4, 2.4, wallMat(0, 0, 2.4, 2.4), CX, 1.2, Z2, { ...P, ry: Math.PI });       // south (door wall)
-  plane(2.6, 2.4, wallMat(0, 0, 2.6, 2.4), X1, 1.2, 0, { ...P, ry: Math.PI / 2 });    // west (sink wall)
   plane(2.6, 2.4, wallMat(0, 0, 2.6, 2.4), X2, 1.2, 0, { ...P, ry: -Math.PI / 2 });   // east (shower wall)
-  // north wall: small high window centred above the toilet (opening x 8.65..9.25, y 1.52..2.10)
-  const NWX1 = 8.65, NWX2 = 9.25, NWY1 = 1.52, NWY2 = 2.10, NWCX = (NWX1 + NWX2) / 2, NWCY = (NWY1 + NWY2) / 2;
-  plane(NWX1 - X1, 2.4, wallMat(0.0, 0.0, NWX1 - X1, 2.4), (X1 + NWX1) / 2, 1.2, Z1, P);
-  plane(X2 - NWX2, 2.4, wallMat(NWX2 - X1, 0.0, X2 - NWX2, 2.4), (NWX2 + X2) / 2, 1.2, Z1, P);
-  plane(NWX2 - NWX1, NWY1, wallMat(NWX1 - X1, 0.0, NWX2 - NWX1, NWY1), NWCX, NWY1 / 2, Z1, P);
-  plane(NWX2 - NWX1, 2.4 - NWY2, wallMat(NWX1 - X1, NWY2, NWX2 - NWX1, 2.4 - NWY2), NWCX, (NWY2 + 2.4) / 2, Z1, P);
-  // daylight + bare tree branches outside the window
-  plane(0.96, 0.86, new THREE.MeshBasicMaterial({ map: bathOutTex, fog: false, toneMapped: false }), NWCX, NWCY, -1.46, { parent: bathG, cast: false, recv: false });
+  // north wall: solid now (the window moved onto the west wall where the sink used to be)
+  plane(2.4, 2.4, wallMat(0, 0, 2.4, 2.4), CX, 1.2, Z1, P);                           // north (sink + toilet wall)
+  // west wall: small high window (opening z -0.35..0.25, y 1.52..2.10)
+  const WWZ1 = -0.35, WWZ2 = 0.25, WWY1 = 1.52, WWY2 = 2.10, WWZC = (WWZ1 + WWZ2) / 2, WWYC = (WWY1 + WWY2) / 2, WWW = WWZ2 - WWZ1;
+  plane(WWZ1 - Z1, 2.4, wallMat(0.0, 0.0, WWZ1 - Z1, 2.4), X1, 1.2, (Z1 + WWZ1) / 2, { ...P, ry: Math.PI / 2 });
+  plane(Z2 - WWZ2, 2.4, wallMat(WWZ2 - Z1, 0.0, Z2 - WWZ2, 2.4), X1, 1.2, (WWZ2 + Z2) / 2, { ...P, ry: Math.PI / 2 });
+  plane(WWW, WWY1, wallMat(WWZ1 - Z1, 0.0, WWW, WWY1), X1, WWY1 / 2, WWZC, { ...P, ry: Math.PI / 2 });
+  plane(WWW, 2.4 - WWY2, wallMat(WWZ1 - Z1, WWY2, WWW, 2.4 - WWY2), X1, (WWY2 + 2.4) / 2, WWZC, { ...P, ry: Math.PI / 2 });
+  // daylight + bare tree branches outside the west window (faces +x into the room)
+  plane(0.96, 0.86, new THREE.MeshBasicMaterial({ map: bathOutTex, fog: false, toneMapped: false }), X1 - 0.16, WWYC, WWZC, { parent: bathG, ry: Math.PI / 2, cast: false, recv: false });
   // window frame: slim white casement inside the reveal + centre mullion + interior sill
-  rbox(0.055, NWY2 - NWY1 + 0.04, 0.06, 0.008, frameM, NWX1 + 0.0275, NWCY, -1.285, P);
-  rbox(0.055, NWY2 - NWY1 + 0.04, 0.06, 0.008, frameM, NWX2 - 0.0275, NWCY, -1.285, P);
-  rbox(NWX2 - NWX1, 0.055, 0.06, 0.008, frameM, NWCX, NWY2 - 0.0275, -1.285, P);
-  rbox(NWX2 - NWX1, 0.055, 0.06, 0.008, frameM, NWCX, NWY1 + 0.0275, -1.285, P);
-  rbox(0.03, NWY2 - NWY1 - 0.09, 0.045, 0.006, frameM, NWCX, NWCY, -1.285, P);
-  rbox(NWX2 - NWX1 + 0.10, 0.028, 0.10, 0.006, frameM, NWCX, NWY1 - 0.022, -1.27, P);
+  rbox(0.06, WWY2 - WWY1 + 0.04, 0.055, 0.008, frameM, X1 + 0.015, WWYC, WWZ1 + 0.0275, P);
+  rbox(0.06, WWY2 - WWY1 + 0.04, 0.055, 0.008, frameM, X1 + 0.015, WWYC, WWZ2 - 0.0275, P);
+  rbox(0.06, 0.055, WWW, 0.008, frameM, X1 + 0.015, WWY2 - 0.0275, WWZC, P);
+  rbox(0.06, 0.055, WWW, 0.008, frameM, X1 + 0.015, WWY1 + 0.0275, WWZC, P);
+  rbox(0.045, WWY2 - WWY1 - 0.09, 0.03, 0.006, frameM, X1 + 0.015, WWYC, WWZC, P);
+  rbox(0.10, 0.028, WWW + 0.10, 0.006, frameM, X1 + 0.03, WWY1 - 0.022, WWZC, P);
   // glass pane
-  plane(NWX2 - NWX1 - 0.08, NWY2 - NWY1 - 0.08, new THREE.MeshBasicMaterial({ color: 0xbfd6e6, transparent: true, opacity: 0.10, depthWrite: false, fog: false }), NWCX, NWCY, -1.30, P);
+  plane(WWW - 0.08, WWY2 - WWY1 - 0.08, new THREE.MeshBasicMaterial({ color: 0xbfd6e6, transparent: true, opacity: 0.10, depthWrite: false, fog: false }), X1 + 0.002, WWYC, WWZC, { ...P, ry: Math.PI / 2 });
   /* ---------- door inside the bathroom (portal back to the bedroom) ---------- */
   rbox(0.80, 1.98, 0.045, 0.008, doorSlabM, 9.05, 1.0, 1.270, P);
   rbox(0.07, 2.09, 0.035, 0.008, trimM, 8.60, 1.045, 1.283, P);
@@ -5213,45 +5214,47 @@ worldRoot.add(bathG);
   rbox(0.97, 0.07, 0.035, 0.008, trimM, 9.05, 2.075, 1.283, P);
   for (const yy of [1.03, 0.925]) cyl(0.024, 0.024, 0.02, darkHardware, 8.72, yy, 1.235, { parent: bathG, rx: Math.PI / 2, cast: false });
   rbox(0.115, 0.02, 0.02, 0.006, darkHardware, 8.77, 1.03, 1.215, P);
-  // wall light switch by the door + shaver socket by the window
+  // wall light switch by the door + shaver socket on the west wall south of the window
   rbox(0.088, 0.088, 0.014, 0.004, whitePlastic, 9.62, 1.28, 1.288, P);
   box(0.026, 0.042, 0.012, P2.plastic('bathswitchkey', 0xf2f0ea, { roughness: 0.48 }), 9.62, 1.28, 1.279, P);
-  rbox(0.13, 0.085, 0.018, 0.005, whitePlastic, 9.62, 1.30, -1.288, P);
-  for (const ox of [-0.032, 0.032]) box(0.02, 0.028, 0.01, P2.plastic('bathsocket', 0x2a2c2f, { roughness: 0.6 }), 9.62 + ox, 1.30, -1.278, P);
-  /* ---------- sink + vanity + chrome mirror cabinet + wall lamp (west wall) ---------- */
-  rbox(0.42, 0.13, 0.44, 0.06, ceramic, 8.44, 0.84, 0.28, P);                 // basin
-  rbox(0.30, 0.016, 0.30, 0.05, ceramicGloss, 8.45, 0.905, 0.28, P); // basin recess look
-  rbox(0.36, 0.50, 0.38, 0.012, cabM, 8.40, 0.50, 0.28, P);                    // vanity cabinet
-  rbox(0.006, 0.44, 0.012, 0.002, P2.lam('bathcabseam', 0x8d9094, { roughness: 0.5 }), 8.578, 0.49, 0.28, P);
-  rbox(0.022, 0.014, 0.16, 0.006, chrome, 8.596, 0.64, 0.28, P);
-  cyl(0.018, 0.02, 0.06, chrome, 8.28, 0.925, 0.28, { parent: bathG });       // tap base
-  rbox(0.13, 0.024, 0.028, 0.008, chrome, 8.35, 0.965, 0.28, P);              // tap spout
-  cyl(0.011, 0.011, 0.03, chrome, 8.41, 0.948, 0.28, { parent: bathG });
-  cyl(0.026, 0.026, 0.13, plasticW, 8.31, 0.972, 0.10, { parent: bathG });    // soap dispenser
-  cyl(0.02, 0.02, 0.05, chrome, 8.31, 1.06, 0.10, { parent: bathG });
-  // chrome-framed mirror with rounded top + wall lamp above
-  rbox(0.03, 0.72, 0.42, 0.008, P2.metal('bathmirrorframe', 0x50545a, { metalness: 0.55 }), 8.222, 1.55, 0.28, P);
-  plane(0.40, 0.58, mirrorM, 8.243, 1.53, 0.28, { ...P, ry: Math.PI / 2 });
-  mesh(new THREE.CircleGeometry(0.20, 24, 0, Math.PI), mirrorM, 8.246, 1.82, 0.28, { parent: bathG, ry: Math.PI / 2, cast: false });
-  mesh(new THREE.TorusGeometry(0.21, 0.012, 8, 24, Math.PI), chrome, 8.236, 1.82, 0.28, { parent: bathG, ry: Math.PI / 2, cast: false });
-  rbox(0.024, 0.024, 0.424, 0.004, chrome, 8.236, 1.235, 0.28, P);
-  rbox(0.024, 0.58, 0.024, 0.004, chrome, 8.236, 1.53, 0.082, P);
-  rbox(0.024, 0.58, 0.024, 0.004, chrome, 8.236, 1.53, 0.478, P);
-  rbox(0.02, 0.10, 0.06, 0.006, chrome, 8.215, 2.04, 0.28, P);
-  rbox(0.12, 0.018, 0.018, 0.006, chrome, 8.27, 2.06, 0.28, P);
-  cyl(0.038, 0.038, 0.24, lampGlass, 8.33, 2.03, 0.28, { parent: bathG, rx: Math.PI / 2, cast: false });
-  const ml = new THREE.PointLight(0xffe8cf, 0.3, 2.8, 2); ml.position.set(8.46, 2.0, 0.28); bathG.add(ml);
-  /* ---------- toilet (north wall) ---------- */
-  rbox(0.36, 0.34, 0.14, 0.035, ceramic, 8.95, 0.73, -1.21, P);              // cistern
-  rbox(0.37, 0.03, 0.15, 0.012, ceramic, 8.95, 0.915, -1.21, P);
-  rbox(0.055, 0.012, 0.03, 0.004, chrome, 8.95, 0.936, -1.21, P);
-  rbox(0.26, 0.40, 0.34, 0.06, ceramic, 8.95, 0.20, -1.03, P);               // pedestal
-  rbox(0.36, 0.14, 0.46, 0.14, ceramic, 8.95, 0.42, -0.94, P);               // bowl
-  rbox(0.35, 0.03, 0.45, 0.12, ceramic, 8.95, 0.505, -0.94, P);              // seat
-  rbox(0.34, 0.025, 0.44, 0.11, ceramic, 8.95, 0.533, -0.94, P);             // lid (closed)
-  for (const ox of [-0.10, 0.10]) cyl(0.014, 0.014, 0.025, chrome, 8.95 + ox, 0.525, -1.145, { parent: bathG });
-  cyl(0.055, 0.055, 0.10, towelW, 8.62, 0.70, -1.235, { parent: bathG, rz: Math.PI / 2, cast: false }); // toilet roll
-  rbox(0.02, 0.02, 0.07, 0.004, chrome, 8.60, 0.70, -1.27, P);
+  rbox(0.018, 0.085, 0.13, 0.005, whitePlastic, 8.214, 1.30, 0.60, P);
+  for (const oz of [-0.032, 0.032]) box(0.01, 0.028, 0.02, P2.plastic('bathsocket', 0x2a2c2f, { roughness: 0.6 }), 8.226, 1.30, 0.60 + oz, P);
+  /* ---------- sink + vanity + chrome mirror cabinet + wall lamp (NORTH wall, west half) ---------- */
+  const SKX = 8.65;
+  rbox(0.44, 0.13, 0.42, 0.06, ceramic, SKX, 0.84, -1.09, P);                 // basin
+  rbox(0.30, 0.016, 0.30, 0.05, ceramicGloss, SKX, 0.905, -1.08, P); // basin recess look
+  rbox(0.38, 0.50, 0.36, 0.012, cabM, SKX, 0.50, -1.12, P);                    // vanity cabinet
+  rbox(0.012, 0.44, 0.006, 0.002, P2.lam('bathcabseam', 0x8d9094, { roughness: 0.5 }), SKX, 0.49, -0.938, P);
+  rbox(0.16, 0.014, 0.022, 0.006, chrome, SKX, 0.64, -0.926, P);
+  cyl(0.018, 0.02, 0.06, chrome, SKX, 0.925, -1.24, { parent: bathG });       // tap base
+  rbox(0.028, 0.024, 0.13, 0.008, chrome, SKX, 0.965, -1.17, P);              // tap spout
+  cyl(0.011, 0.011, 0.03, chrome, SKX, 0.948, -1.11, { parent: bathG });
+  cyl(0.026, 0.026, 0.13, plasticW, 8.88, 0.972, -1.22, { parent: bathG });    // soap dispenser
+  cyl(0.02, 0.02, 0.05, chrome, 8.88, 1.06, -1.22, { parent: bathG });
+  // chrome-framed mirror with rounded top + wall lamp above (on the north wall)
+  rbox(0.42, 0.72, 0.03, 0.008, P2.metal('bathmirrorframe', 0x50545a, { metalness: 0.55 }), SKX, 1.55, -1.278, P);
+  plane(0.40, 0.58, mirrorM, SKX, 1.53, -1.262, P);
+  mesh(new THREE.CircleGeometry(0.20, 24, 0, Math.PI), mirrorM, SKX, 1.82, -1.260, { parent: bathG, cast: false });
+  mesh(new THREE.TorusGeometry(0.21, 0.012, 8, 24, Math.PI), chrome, SKX, 1.82, -1.262, { parent: bathG, cast: false });
+  rbox(0.424, 0.024, 0.024, 0.004, chrome, SKX, 1.235, -1.262, P);
+  rbox(0.024, 0.58, 0.024, 0.004, chrome, SKX - 0.198, 1.53, -1.262, P);
+  rbox(0.024, 0.58, 0.024, 0.004, chrome, SKX + 0.198, 1.53, -1.262, P);
+  rbox(0.06, 0.10, 0.02, 0.006, chrome, SKX, 2.04, -1.285, P);
+  rbox(0.018, 0.018, 0.12, 0.006, chrome, SKX, 2.06, -1.24, P);
+  cyl(0.038, 0.038, 0.24, lampGlass, SKX, 2.03, -1.24, { parent: bathG, rz: Math.PI / 2, cast: false });
+  const ml = new THREE.PointLight(0xffe8cf, 0.3, 2.8, 2); ml.position.set(SKX, 2.0, -1.05); bathG.add(ml);
+  /* ---------- toilet (north wall, shifted right of the sink) ---------- */
+  const TLX = 9.45;
+  rbox(0.36, 0.34, 0.14, 0.035, ceramic, TLX, 0.73, -1.21, P);               // cistern
+  rbox(0.37, 0.03, 0.15, 0.012, ceramic, TLX, 0.915, -1.21, P);
+  rbox(0.055, 0.012, 0.03, 0.004, chrome, TLX, 0.936, -1.21, P);
+  rbox(0.26, 0.40, 0.34, 0.06, ceramic, TLX, 0.20, -1.03, P);                // pedestal
+  rbox(0.36, 0.14, 0.46, 0.14, ceramic, TLX, 0.42, -0.94, P);                // bowl
+  rbox(0.35, 0.03, 0.45, 0.12, ceramic, TLX, 0.505, -0.94, P);               // seat
+  rbox(0.34, 0.025, 0.44, 0.11, ceramic, TLX, 0.533, -0.94, P);              // lid (closed)
+  for (const ox of [-0.10, 0.10]) cyl(0.014, 0.014, 0.025, chrome, TLX + ox, 0.525, -1.145, { parent: bathG });
+  cyl(0.055, 0.055, 0.10, towelW, 9.17, 0.70, -1.235, { parent: bathG, rz: Math.PI / 2, cast: false }); // toilet roll
+  rbox(0.02, 0.02, 0.07, 0.004, chrome, 9.15, 0.70, -1.27, P);
   /* ---------- black shelf unit with white towels (between sink and toilet) ---------- */
   for (const px of [8.275, 8.515]) for (const pz of [-0.63, -0.27]) rbox(0.022, 0.94, 0.022, 0.004, blackM, px, 0.47, pz, P);
   for (const sy of [0.26, 0.60, 0.93]) rbox(0.28, 0.024, 0.40, 0.006, blackM, 8.39, sy, -0.45, P);
@@ -5292,12 +5295,12 @@ worldRoot.add(bathG);
   /* ---------- ceiling light + lights ---------- */
   rbox(0.34, 0.03, 0.34, 0.06, ceilLamp, CX, 2.385, 0.15, P);
   const cl = new THREE.PointLight(0xfff0dd, 0.74, 5.4, 2); cl.position.set(CX, 2.12, 0.05); bathG.add(cl);
-  const wl2 = new THREE.PointLight(0xe8f1ff, 0.45, 3.8, 2); wl2.position.set(8.95, 1.78, -0.86); bathG.add(wl2);
+  const wl2 = new THREE.PointLight(0xe8f1ff, 0.45, 3.8, 2); wl2.position.set(8.52, 1.78, -0.05); bathG.add(wl2);   // daylight spill from the west wall window
 })();
 /* ---------- bathroom colliders (local units, scaled by addColS) ---------- */
-addColS(8.20, -0.10, 8.72, 0.56, 0.92);   // sink + vanity
-addColS(8.20, -0.68, 8.58, -0.22, 1.05);  // black shelf unit
-addColS(8.74, -1.30, 9.16, -0.64, 0.92);  // toilet
+addColS(8.42, -1.30, 8.88, -0.88, 0.90);  // sink + vanity (north wall, west half)
+addColS(8.20, -0.68, 8.58, -0.22, 1.05);  // black shelf unit (west wall, under the window)
+addColS(9.24, -1.30, 9.66, -0.64, 0.92);  // toilet (north wall, shifted right)
 addColS(9.96, -0.98, 10.28, -0.66, 0.46); // shower stool
 /* ---------- portal transition: fade + clean teleport (yaw, pitch, ground, combat state) ---------- */
 let bathFadeEl = null, bathBusy = false, bathLock = 0;
