@@ -407,21 +407,22 @@ function hgComputeChoice() {
   const lx = px / hgK, lz = pz / hgK;
   let best = 1e9, code = 0, idx = -1;
   // TV (mood: reachable living-room seating zone in front of the wall-mounted screen)
+  const look = typeof lookingAt === 'function' ? lookingAt : (() => true);
   if (hgNearTVAt(lx, lz)) {
     const d = Math.hypot(px - 0.70 * hgK, pz - 2.06 * hgK);
-    if (d < best) { best = d; code = 2; idx = 0; }
+    if (d < best && look(0.70 * hgK, 1.28, 2.10 * hgK, 0.6)) { best = d; code = 2; idx = 0; }
   }
   // wall light switch
   if (hgNearSwitchAt(lx, lz)) {
     const d = Math.hypot(px - 0.06 * hgK, pz - 2.012 * hgK);
-    if (d < 1.10 && d < best) { best = d; code = 3; idx = 0; }
+    if (d < 1.45 && d < best && look(0.06 * hgK, 1.2, 2.04 * hgK, 0.72)) { best = d; code = 3; idx = 0; }
   }
   // sofa / armchairs
   if (player.onGround && player.y < 0.3) {
     for (let i = 0; i < hgSeats.length; i++) {
       const s = hgSeats[i];
       const d = Math.hypot(px - s.wx, pz - s.wz);
-      if (d < 1.0 && d < best) { best = d; code = 4; idx = i; }
+      if (d < 1.45 && d < best && look(s.wx, 0.62, s.wz, 0.68)) { best = d; code = 4; idx = i; }
     }
   }
   hgChoice.code = code; hgChoice.idx = idx; hgChoice.d = best;

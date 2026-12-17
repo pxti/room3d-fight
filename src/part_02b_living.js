@@ -48,7 +48,7 @@ const DOOR = { open: false, k: 0, pivot: null, collider: null, cx: -0.74 * WORLD
   DOOR.collider = { x1: -1.155 * WORLD_SCALE, x2: -0.325 * WORLD_SCALE, z1: 1.78 * WORLD_SCALE, z2: 2.02 * WORLD_SCALE, top: 3.0, off: false };
   colliders.push(DOOR.collider);
 })();
-function nearDoor() { return !seated && Math.hypot(player.x - DOOR.cx, player.z - DOOR.cz) < 0.95; }
+function nearDoor() { return !seated && Math.hypot(player.x - DOOR.cx, player.z - DOOR.cz) < 1.35 && lookingAt(DOOR.cx, 1.15, DOOR.cz, 0.66); }
 function doorPrompt() {
   if (!nearDoor()) return '';
   const open = DOOR.open;
@@ -926,12 +926,12 @@ function inBath() { return player.x > BATH.x1 && player.x < BATH.x2 && player.z 
 function nearBedBathDoor() {
   if (seated) return false;
   const K = WORLD_SCALE;
-  return Math.hypot(player.x - BATH_DOOR.bed.cx, player.z - BATH_DOOR.bed.cz) < 0.85 * K && player.z < 1.83 * K;
+  return Math.hypot(player.x - BATH_DOOR.bed.cx, player.z - BATH_DOOR.bed.cz) < 1.05 * K && player.z < 1.88 * K && lookingAt(BATH_DOOR.bed.cx, 1.2, BATH_DOOR.bed.cz, 0.66);
 }
 function nearBathExit() {
   if (seated) return false;
   const K = WORLD_SCALE;
-  return player.x > BATH.x1 && player.x < BATH.x2 && Math.abs(player.x - BATH_DOOR.bath.cx) < 0.46 * K && player.z < BATH.z2 && player.z > (1.3 - 0.50) * K;
+  return player.x > BATH.x1 && player.x < BATH.x2 && Math.abs(player.x - BATH_DOOR.bath.cx) < 0.62 * K && player.z < BATH.z2 && player.z > (1.3 - 0.62) * K && lookingAt(BATH_DOOR.bath.cx, 1.2, BATH_DOOR.bath.cz, 0.6);
 }
 function bathPrompt() {
   if (bathBusy) return '';

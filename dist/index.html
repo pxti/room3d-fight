@@ -158,6 +158,8 @@ body.mobile.lobby #m-lobby-btn{border-color:rgba(255,120,90,.7);background:rgba(
 #m-actions button{height:58px;padding:0;border-radius:16px;border:1px solid rgba(255,255,255,.24);background:rgba(11,10,16,.64);color:#fff;font:700 10.5px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.08em;box-shadow:0 4px 16px rgba(0,0,0,.28);backdrop-filter:blur(4px);touch-action:none}
 #m-extra button{height:34px;border-radius:999px;background:rgba(11,10,16,.42);font-size:9px;letter-spacing:.1em;color:#d6d1e2;flex:1}
 #m-extra button[data-act="talk"]{border-color:rgba(255,120,160,.55);color:#ffd8e4}
+#m-extra button[data-act="use"]{font-weight:800;letter-spacing:.16em;opacity:.5;border-color:rgba(255,255,255,.2);color:#cfc9dc}
+#m-extra button[data-act="use"].ready{opacity:1;border-color:rgba(255,205,120,.95);background:rgba(255,150,60,.32);color:#fff;box-shadow:0 0 16px rgba(255,160,70,.45)}
 #m-grid button[data-act="heavy"]{border-color:rgba(255,145,80,.7);color:#ffd8c6}
 #m-grid button[data-act="block"]{border-color:rgba(110,175,255,.72);color:#d0e7ff}
 #m-grid button[data-act="kick"]{border-color:rgba(255,212,120,.65);color:#ffe9bd}
@@ -325,11 +327,7 @@ body.modal-open #crosshair{opacity:0 !important}
 .buff.frenzy i{background:#ff5b3d}
 #healshine{position:absolute;inset:0;pointer-events:none;opacity:0;z-index:4;background:radial-gradient(ellipse at 50% 60%,rgba(80,255,130,0) 45%,rgba(70,230,120,.28) 100%)}
 #impact{position:fixed;inset:0;pointer-events:none;z-index:66;display:none;overflow:hidden}
-#impact.on{display:block}
-#impact.f0{background:#fff}
-#impact.f1{background:repeating-conic-gradient(from 0deg at 50% 50%,#fff 0deg 2.1deg,#08070a 2.1deg 7.6deg)}
-#impact.f2{background:repeating-conic-gradient(from 26deg at 50% 50%,#08070a 0deg 2.4deg,#fff 2.4deg 7.4deg)}
-#impact.f3{background:radial-gradient(circle at 50% 50%,rgba(255,70,45,.55) 0%,rgba(150,20,10,.28) 38%,rgba(10,0,0,.1) 62%,transparent 80%)}
+#impact.on{display:block;background:radial-gradient(ellipse at 50% 50%,rgba(255,60,30,0) 40%,rgba(255,60,30,.55) 100%);mix-blend-mode:screen}
 #selfcard.regening{border-color:rgba(105,235,160,.6);box-shadow:0 0 20px rgba(70,220,130,.18),inset 0 1px 0 rgba(255,255,255,.05)}
 #selfcard.regening #selfen{box-shadow:0 0 8px rgba(110,255,170,.8)}
 .lvl-card{width:min(620px,94vw)}
@@ -2541,7 +2539,7 @@ ui.innerHTML = `
   <div id="m-actions" class="m-ctl">
     <div id="m-extra">
       <button data-act="view">VIEW</button>
-      <button data-act="sit">SIT</button>
+      <button data-act="use">USE</button>
       <button data-act="run">RUN</button>
       <button data-act="talk">TALK</button>
     </div>
@@ -3819,7 +3817,7 @@ const DOOR = { open: false, k: 0, pivot: null, collider: null, cx: -0.74 * WORLD
   DOOR.collider = { x1: -1.155 * WORLD_SCALE, x2: -0.325 * WORLD_SCALE, z1: 1.78 * WORLD_SCALE, z2: 2.02 * WORLD_SCALE, top: 3.0, off: false };
   colliders.push(DOOR.collider);
 })();
-function nearDoor() { return !seated && Math.hypot(player.x - DOOR.cx, player.z - DOOR.cz) < 0.95; }
+function nearDoor() { return !seated && Math.hypot(player.x - DOOR.cx, player.z - DOOR.cz) < 1.35 && lookingAt(DOOR.cx, 1.15, DOOR.cz, 0.66); }
 function doorPrompt() {
   if (!nearDoor()) return '';
   const open = DOOR.open;
@@ -4697,12 +4695,12 @@ function inBath() { return player.x > BATH.x1 && player.x < BATH.x2 && player.z 
 function nearBedBathDoor() {
   if (seated) return false;
   const K = WORLD_SCALE;
-  return Math.hypot(player.x - BATH_DOOR.bed.cx, player.z - BATH_DOOR.bed.cz) < 0.85 * K && player.z < 1.83 * K;
+  return Math.hypot(player.x - BATH_DOOR.bed.cx, player.z - BATH_DOOR.bed.cz) < 1.05 * K && player.z < 1.88 * K && lookingAt(BATH_DOOR.bed.cx, 1.2, BATH_DOOR.bed.cz, 0.66);
 }
 function nearBathExit() {
   if (seated) return false;
   const K = WORLD_SCALE;
-  return player.x > BATH.x1 && player.x < BATH.x2 && Math.abs(player.x - BATH_DOOR.bath.cx) < 0.46 * K && player.z < BATH.z2 && player.z > (1.3 - 0.50) * K;
+  return player.x > BATH.x1 && player.x < BATH.x2 && Math.abs(player.x - BATH_DOOR.bath.cx) < 0.62 * K && player.z < BATH.z2 && player.z > (1.3 - 0.62) * K && lookingAt(BATH_DOOR.bath.cx, 1.2, BATH_DOOR.bath.cz, 0.6);
 }
 function bathPrompt() {
   if (bathBusy) return '';
@@ -4762,6 +4760,8 @@ const CHAIR = { x: 0.10 * WORLD_SCALE, z: 0.80 * WORLD_SCALE, ry: 0.14, seatY: 0
 const SIT = { x: CHAIR.x - Math.sin(CHAIR.ry) * 0.05 * WORLD_SCALE, z: CHAIR.z - Math.cos(CHAIR.ry) * 0.05 * WORLD_SCALE, eye: CHAIR.seatY + 0.78, yaw: Math.PI + CHAIR.ry };
 const STAND_SPOT = { x: CHAIR.x - 0.60 * WORLD_SCALE, z: CHAIR.z + 0.02 * WORLD_SCALE };
 let seated = false, sitBlend = 0, promptText = '';
+const mUseBtn = (typeof IS_MOBILE !== 'undefined' && IS_MOBILE) ? document.querySelector('#m-actions button[data-act="use"]') : null;
+let mUseLabel = '', mUseReady = null;
 
 // world bounds: the bedroom plus the living room / kitchen south of it (joined by the doorway),
 // plus the hallway east of the living room (joined by the opening in the east wall)
@@ -4935,7 +4935,29 @@ function standUp() {
   if (!hits(STAND_SPOT.x, STAND_SPOT.z, 0)) { player.x = STAND_SPOT.x; player.z = STAND_SPOT.z; }
   player.y = 0; player.vy = 0; player.onGround = true;
 }
-const canSit = () => !seated && player.onGround && player.y < 0.3 && Math.hypot(player.x - CHAIR.x, player.z - CHAIR.z) < 0.62;
+/* ---------- interaction aiming: a use target only counts while you are looking at it ---------- */
+function aimDotTo(x, y, z) {
+  const cx = player.x, cy = yVis + eyeH, cz = player.z;
+  const dx = x - cx, dy = y - cy, dz = z - cz, L = Math.hypot(dx, dy, dz) || 1;
+  const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
+  const fx = -Math.sin(player.yaw) * cp, fz = -Math.cos(player.yaw) * cp;
+  return (dx * fx + dy * sp + dz * fz) / L;
+}
+function lookingAt(x, y, z, minDot) { return aimDotTo(x, y, z) >= (minDot == null ? 0.74 : minDot); }
+const canSit = () => !seated && player.onGround && player.y < 0.3 && Math.hypot(player.x - CHAIR.x, player.z - CHAIR.z) < 1.05 && lookingAt(CHAIR.x, CHAIR.seatY + 0.15, CHAIR.z, 0.72);
+
+/* unified context action: shared by keyboard E and the mobile USE button */
+function doUse() {
+  if (typeof lounge !== 'undefined' && lounge && lounge.on) { if (typeof hgLoungeExit === 'function') { hgLoungeExit(false); return true; } }
+  if (typeof interactBoombox === 'function' && interactBoombox()) return true;
+  if (typeof interactDog === 'function' && interactDog()) return true;
+  if (typeof interactBathroom === 'function' && interactBathroom()) return true;
+  if (typeof interactDoor === 'function' && interactDoor()) return true;
+  if (seated) { standUp(); return true; }
+  if (canSit()) { sitDown(); return true; }
+  if (typeof hgDoUse === 'function' && hgDoUse()) return true;
+  return false;
+}
 
 function setPlaying(v) {
   playing = v; document.body.classList.toggle('playing', v);
@@ -5063,13 +5085,7 @@ if (IS_MOBILE) {
       else if (act === 'roll') startRoll();
       else if (act === 'jump') doJump();
       else if (act === 'view') setThirdPerson(!thirdPerson);
-      else if (act === 'sit') {
-        if (typeof interactBoombox === 'function' && interactBoombox()) { }
-        else if (typeof interactDog === 'function' && interactDog()) { }
-        else if (typeof interactBathroom === 'function' && interactBathroom()) { }
-        else if (typeof interactDoor === 'function' && interactDoor()) { }
-        else if (seated) standUp(); else if (canSit()) sitDown();
-      }
+      else if (act === 'use') { doUse(); }
       else if (act === 'block') keys.KeyQ = true;
       else if (act === 'run') TOUCH.run = true;
       else if (act === 'talk') voiceTalk(true);
@@ -5098,11 +5114,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyT' && !e.repeat) setThirdPerson(!thirdPerson);
   if (e.code === 'KeyP' && document.pointerLockElement) document.exitPointerLock();
   if (e.code === 'KeyE' && playing) {
-    if (typeof interactBoombox === 'function' && interactBoombox()) { e.preventDefault(); return; }
-    if (typeof interactDog === 'function' && interactDog()) { e.preventDefault(); return; }
-    if (typeof interactBathroom === 'function' && interactBathroom()) { e.preventDefault(); return; }
-    if (typeof interactDoor === 'function' && interactDoor()) { e.preventDefault(); return; }
-    if (seated) standUp(); else if (canSit()) sitDown();
+    if (doUse()) { e.preventDefault(); return; }
   }
   if (e.code === 'Space' && playing) { doJump(); e.preventDefault(); }
   if (e.code === 'KeyV' && playing && !e.repeat && typeof triggerAttack === 'function') triggerAttack('kick');
@@ -5268,7 +5280,7 @@ function frame(now) {
     if (!wantPrompt && typeof dogPrompt === 'function') wantPrompt = dogPrompt();
     if (!wantPrompt && typeof bathPrompt === 'function') wantPrompt = bathPrompt();
     if (!wantPrompt && typeof boomboxPrompt === 'function') wantPrompt = boomboxPrompt();
-    if (!wantPrompt) wantPrompt = seated ? (IS_MOBILE ? 'TAP STAND — STAND UP' : 'E — stand up') : (canSit() ? (IS_MOBILE ? 'TAP SIT — SIT' : 'E — sit in the chair') : '');
+    if (!wantPrompt) wantPrompt = seated ? (IS_MOBILE ? 'TAP USE — STAND UP' : 'E — stand up') : (canSit() ? (IS_MOBILE ? 'TAP USE — SIT IN THE CHAIR' : 'E — sit in the chair') : '');
   }
   if (wantPrompt !== promptText) {
     promptText = wantPrompt; const el = $('#prompt');
@@ -5278,6 +5290,13 @@ function frame(now) {
   if (typeof doorTick === 'function') doorTick(dt);
   if (typeof bathFrame === 'function') bathFrame(dt);
   for (let hi = 0; hi < frameHooks.length; hi++) frameHooks[hi](dt);
+  // mobile USE button: always present, lights up only when something is targeted (or when seated)
+  if (mUseBtn) {
+    const lab = seated ? 'STAND' : 'USE';
+    const ready = seated || !!promptText;
+    if (lab !== mUseLabel) { mUseLabel = lab; mUseBtn.textContent = lab; }
+    if (ready !== mUseReady) { mUseReady = ready; mUseBtn.classList.toggle('ready', ready); }
+  }
 
   // --- ambient animation ---
   if (fanBlades) fanBlades.rotation.z -= dt * 9;
@@ -5301,7 +5320,7 @@ window.__room = {
   setPose(x, z, yaw, pitch) { player.x = x; player.z = z; player.yaw = yaw; player.pitch = pitch; player.vx = player.vz = 0; player.y = 0; player.vy = 0; player.onGround = true; yVis = 0; seated = false; sitBlend = 0; applyPose(); },
   getPose() { return { x: +player.x.toFixed(3), z: +player.z.toFixed(3), y: +player.y.toFixed(3), eye: +eyeH.toFixed(3), ground: player.onGround, seated, yaw: +player.yaw.toFixed(3), pitch: +player.pitch.toFixed(3), thirdPerson }; },
   setRed, setLamp, scene, camera, renderer, colliders, player, resetPlayer, sit: sitDown, stand: standUp,
-  jump: doJump, roll: startRoll, supportAt, hits, frame, frameHooks, keys, TOUCH, MOVE, isMobile: IS_MOBILE, thirdPerson: () => thirdPerson, toggleThird: () => setThirdPerson(!thirdPerson),
+  jump: doJump, roll: startRoll, use: doUse, lookingAt, aimDotTo, supportAt, hits, frame, frameHooks, keys, TOUCH, MOVE, isMobile: IS_MOBILE, thirdPerson: () => thirdPerson, toggleThird: () => setThirdPerson(!thirdPerson),
   pump(seconds, dt = 1 / 60) { const prev = skipRender; skipRender = true; let t = last; const n = Math.round(seconds / dt); for (let i = 0; i < n; i++) { t += dt * 1000; frame(t); } skipRender = prev; },
   fixedDt: FIXED_DT, phys: () => ({ steps: physLastSteps, acc: +fixedAcc.toFixed(4) }), nudgeFree,
   setSkip(v) { skipRender = !!v; }
@@ -8347,7 +8366,7 @@ function boomboxWorldPos() {
 function nearBoombox() {
   const p = boomboxWorldPos(); if (!p) return false;
   const dx = player.x - p.x, dy = (player.y + eyeH) - p.y, dz = player.z - p.z;
-  return Math.hypot(dx, dy, dz) < 1.15;
+  return Math.hypot(dx, dy, dz) < 1.75 && lookingAt(p.x, p.y + 0.18, p.z, 0.72);
 }
 function boomboxPrompt() {
   if (!nearBoombox()) return '';
@@ -8480,7 +8499,6 @@ addEventListener('keydown', e => {
 });
 
 /* ---------- per-frame extra tick ---------- */
-const mSitBtn = IS_MOBILE ? document.querySelector('#m-actions button[data-act="sit"]') : null;
 frameHooks.push((dt) => {
   // boombox LED pulse
   if (BOOMBOX.ledMat) {
@@ -8492,11 +8510,6 @@ frameHooks.push((dt) => {
   if ((MUSIC.playing || MUSIC.loading) && !boomWrap.classList.contains('hidden')) {
     musicUiT -= dt;
     if (musicUiT <= 0) { musicUiT = 0.25; updateBoomUI(); }
-  }
-  // mobile chair button label (and context-sensitive boombox use)
-  if (mSitBtn) {
-    const label = nearBoombox() ? 'MUSIC' : ((typeof nearDoor === 'function' && nearDoor()) ? 'DOOR' : (seated ? 'STAND' : 'SIT'));
-    if (label !== lastSitLabel) { lastSitLabel = label; mSitBtn.textContent = label; }
   }
   // health bottle pulse and teardown outside live rounds
   if (HEAL.active) {
@@ -9139,37 +9152,59 @@ function updateFx(dt) {
 }
 
 /* ============================== 4. IMPACT FRAMES + HIT-STOP (HEAVY WEAPON HITS) ============================== */
-const IMPACT = { t: 0, dur: 0.26, str: 1, realLast: performance.now() };
-let impactEl = null;
+const IMPACT = { t: 0, dur: 0.15, str: 1, realLast: performance.now() };
+let impactEl = null, impactCv = null, impactKey = '';
 const BASE_FOV = camera.fov;
+const IMP_FREEZE = 0.035, IMP_STYL = 0.075;   // freeze beat, then styled beat, then fade back (total 0.15 s)
 function impactFrame(strength) {
   impactEl = impactEl || document.getElementById('impact');
-  IMPACT.dur = 0.26; IMPACT.t = IMPACT.dur; IMPACT.str = Math.max(0.4, Math.min(1, strength || 1));
+  IMPACT.dur = 0.15; IMPACT.t = IMPACT.dur; IMPACT.str = Math.max(0.4, Math.min(1, strength || 1));
   camShake = Math.max(camShake, 0.45 * IMPACT.str);
   if (typeof sfx === 'function') sfx('impact', 0.85);
 }
 function globalTimeScale() {
   if (IMPACT.t <= 0) return 1;
   const e = IMPACT.dur - IMPACT.t;
-  if (e < 0.045) return 0.04;     // hit-stop freeze
-  if (e < 0.155) return 0.32;     // slow-motion beat
+  if (e < IMP_FREEZE) return 0.05;   // hit-stop freeze
+  if (e < IMP_STYL) return 0.5;      // short slow-motion beat
   return 1;
+}
+function clearImpactStyle() {
+  impactKey = '';
+  if (impactCv) { impactCv.style.filter = ''; impactCv.style.transform = ''; }
+  if (impactEl) { impactEl.className = ''; impactEl.style.opacity = '0'; }
+  if (camera.fov !== BASE_FOV) { camera.fov = BASE_FOV; camera.updateProjectionMatrix(); }
 }
 function updateImpact(now) {
   const rdt = Math.min(0.06, Math.max(0, (now - IMPACT.realLast) / 1000)); IMPACT.realLast = now;
   if (!impactEl) impactEl = document.getElementById('impact');
   if (IMPACT.t > 0) {
     IMPACT.t = Math.max(0, IMPACT.t - rdt);
-    const e = IMPACT.dur - IMPACT.t;
-    if (impactEl) {
-      impactEl.className = 'on ' + (e < 0.045 ? 'f0' : e < 0.085 ? 'f1' : e < 0.13 ? 'f2' : 'f3');
-      impactEl.style.opacity = e < 0.13 ? String(IMPACT.str) : String(Math.max(0, (IMPACT.dur - e) / (IMPACT.dur - 0.13)) * 0.75);
+    const e = IMPACT.dur - IMPACT.t, s = IMPACT.str;
+    // The impact frame IS the live rendered frame, restyled in place: a negative flash, then a hard
+    // high-contrast desaturated frame (game still readable), then a quick fade back to normal.
+    let f, zoom, ov;
+    if (e < IMP_FREEZE) { f = 'invert(1) contrast(1.25) saturate(1.3)'; zoom = 1.045; ov = s * 0.9; }
+    else if (e < IMP_STYL) { f = 'grayscale(1) contrast(2.05) brightness(1.12)'; zoom = 1.06; ov = s * 0.85; }
+    else {
+      const k = Math.max(0, 1 - (e - IMP_STYL) / Math.max(0.01, IMPACT.dur - IMP_STYL));
+      f = 'grayscale(' + (k * 0.8).toFixed(2) + ') contrast(' + (1 + k * 0.7).toFixed(2) + ')';
+      zoom = 1 + 0.06 * k; ov = k * 0.85 * s;
     }
-    const punch = e >= 0.045 && e < 0.17 ? 5.5 * IMPACT.str : 0;
+    const cv = impactCv || (impactCv = renderer.domElement);
+    const key = f + '|' + zoom.toFixed(3) + '|' + ov.toFixed(2);
+    if (key !== impactKey) {
+      impactKey = key;
+      if (cv) { cv.style.filter = f; cv.style.transform = 'scale(' + zoom.toFixed(3) + ')'; }
+      if (impactEl) {
+        if (impactEl.className !== 'on') impactEl.className = 'on';
+        impactEl.style.opacity = String(ov);
+      }
+    }
+    const punch = e < IMP_STYL ? 3.5 * s : 0;
     if (Math.abs(camera.fov - (BASE_FOV - punch)) > 0.01) { camera.fov = BASE_FOV - punch; camera.updateProjectionMatrix(); }
-  } else if (impactEl && impactEl.className) {
-    impactEl.className = ''; impactEl.style.opacity = '0';
-    if (camera.fov !== BASE_FOV) { camera.fov = BASE_FOV; camera.updateProjectionMatrix(); }
+  } else if (impactKey) {
+    clearImpactStyle();
   }
 }
 
@@ -9295,7 +9330,7 @@ function dogInLivingArea(x, z) {
 }
 function dogCanStand(x, z) { return dogInLivingArea(x, z) && !hits(x, z, 0); }
 function dogNearPlayer() {
-  return !seated && playing && dogInLivingArea(player.x, player.z) && Math.hypot(player.x - DOG.x, player.z - DOG.z) < 1.45;
+  return !seated && playing && dogInLivingArea(player.x, player.z) && Math.hypot(player.x - DOG.x, player.z - DOG.z) < 2.1 && lookingAt(DOG.x, 0.62, DOG.z, 0.72);
 }
 function canPetDog() {
   if (seated || !playing || FIGHT.dead || !dogNearPlayer()) return false;
@@ -9464,7 +9499,7 @@ function botIds() { return BOT.list.map(b => b.id); }
 function botPushState(b, relay) {
   const d = {
     t: 's', i: b.id, n: b.name, c: b.color, lk: b.look,
-    x: +b.x.toFixed(2), y: 0, z: +b.z.toFixed(2), yaw: +b.yaw.toFixed(2), se: 0, cr: 0, v: +b.v.toFixed(2), g: 1,
+    x: +b.x.toFixed(2), y: +b.y.toFixed(2), z: +b.z.toFixed(2), yaw: +b.yaw.toFixed(2), se: 0, cr: 0, v: +b.v.toFixed(2), g: b.onGround ? 1 : 0,
     hp: Math.round(b.hp), d: b.dead ? 1 : 0, dn: b.down ? 1 : 0, w: b.wpn, am: 0, pt: 0, ac: b.ac, ak: b.ak, hc: b.hc, bl: b.bl ? 1 : 0, rl: 0
   };
   mpUpdateRemote(d);
@@ -9475,8 +9510,10 @@ function botMake(def, idx) {
   const sp = SPAWNS[(idx + 1) % SPAWNS.length];
   return {
     id: def.id, name: def.name, color: def.color, look: def.look,
-    x: sp[0], z: sp[1], yaw: sp[2], v: 0, hp: maxHpVal(), dead: false, down: false, downT: 0, wpn: '', ac: 0, ak: 'light', hc: 0, bl: 0,
-    atk: null, cd: 1.0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, stuckT: 0, jitT: 0, jitX: 0, jitZ: 0, thinkT: 0, seen: 0
+    x: sp[0], z: sp[1], y: 0, vy: 0, onGround: true, vx: 0, vz: 0,
+    yaw: sp[2], v: 0, hp: maxHpVal(), dead: false, down: false, downT: 0, wpn: '', ac: 0, ak: 'light', hc: 0, bl: 0,
+    atk: null, cd: 1.0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, stuckT: 0, jitT: 0, jitX: 0, jitZ: 0, thinkT: 0, seen: 0,
+    path: null, pathI: 0, pathT: 0, goalX: 0, goalZ: 0, goalH: 0, jumpCd: 0
   };
 }
 function addBot(n) {
@@ -9498,7 +9535,7 @@ function clearBots() {
   while (BOT.list.length) { const b = BOT.list.pop(); mpRemoveRemote(b.id); }
   updateBotButton();
 }
-function botFinish(id) { const b = BOT.list.find(x => x.id === id); if (b && b.down) { b.down = false; b.dead = true; b.atk = null; } }
+function botFinish(id) { const b = BOT.list.find(x => x.id === id); if (b && b.down) { b.down = false; b.dead = true; b.atk = null; b.path = null; } }
 function botRecvFight(msg) {
   if (!msg || msg.t !== 'hit') return;
   const b = BOT.list.find(x => x.id === msg.to); if (!b || b.dead || b.down) return;
@@ -9506,71 +9543,257 @@ function botRecvFight(msg) {
   const dmg = Math.max(1, Math.min(140, +msg.d || 10));
   b.hp = Math.max(0, b.hp - Math.round(dmg)); b.hc++;
   if (msg.i !== MP.myId) {
-    if (typeof spawnHitFx === 'function') spawnHitFx({ x: b.x, y: 1.32, z: b.z }, null, { heavy: msg.a === 'heavy', blocked: false, weapon: msg.w || '' });
+    if (typeof spawnHitFx === 'function') spawnHitFx({ x: b.x, y: b.y + 1.32, z: b.z }, null, { heavy: msg.a === 'heavy', blocked: false, weapon: msg.w || '' });
     if (msg.a === 'heavy' && msg.w && msg.w !== 'gun' && typeof impactFrame === 'function') impactFrame(1);
   }
-  if (b.hp <= 0) { b.down = true; b.downT = 0; b.atk = null; b.v = 0; }   // downed: a human can pick a finisher
+  if (b.hp <= 0) { b.down = true; b.downT = 0; b.atk = null; b.v = 0; b.path = null; }   // downed: a human can pick a finisher
 }
 function botSendHit(b, targetId, def) {
   const msg = { t: 'hit', i: b.id, to: targetId, d: def.dmg, w: def.key, a: def.action, kb: def.knock };
   if (mpNetActive() && MP.isHost) mpRelay(msg, null);
   if (targetId === MP.myId) applyHit(msg);
 }
-function botMoveTo(b, tx, tz, speed, dt, stop) {
-  let dx = tx - b.x, dz = tz - b.z; const L = Math.hypot(dx, dz);
-  if (L < (stop || 0.05) || L < 1e-3) return 0;
-  dx /= L; dz /= L;
-  if (b.jitT > 0) { b.jitT -= dt; const jx = b.jitX, jz = b.jitZ; dx = dx * 0.55 + jx * 0.45; dz = dz * 0.55 + jz * 0.45; const nL = Math.hypot(dx, dz) || 1; dx /= nL; dz /= nL; }
-  const mv = speed * dt;
-  let nx = b.x + dx * mv, nz = b.z + dz * mv, moved = mv;
-  if (!hits(nx, nz, 0)) { b.x = nx; b.z = nz; b.stuckT = 0; }
-  else if (!hits(nx, b.z, 0)) { b.x = nx; moved = mv * 0.7; b.stuckT += dt; }
-  else if (!hits(b.x, nz, 0)) { b.z = nz; moved = mv * 0.7; b.stuckT += dt; }
-  else {
-    b.stuckT += dt; moved = 0;
-    if (b.stuckT > 0.28) {
-      b.stuckT = 0; b.jitT = 0.5; const a = Math.random() * Math.PI * 2;
-      b.jitX = Math.cos(a); b.jitZ = Math.sin(a); b.strafe = -b.strafe;
+
+/* ---------- bot navigation: height-aware grid + A* over the live colliders (hops onto low furniture) ---------- */
+const NAV = { cell: 0.2, x0: -4.2, z0: -2.2, x1: 13.8, z1: 9.6, cols: 0, rows: 0, h: null, ok: null, builtAt: -9 };
+const NAV_MAX_UP = 0.94;   // highest ledge a bot can hop (jump apex ~1.0 m)
+let navGS = null, navFrom = null, navClosed = null, navHeapK = [], navHeapF = [];
+function navBuild() {
+  const c = NAV.cell;
+  NAV.cols = Math.ceil((NAV.x1 - NAV.x0) / c);
+  NAV.rows = Math.ceil((NAV.z1 - NAV.z0) / c);
+  const n = NAV.cols * NAV.rows;
+  if (!NAV.h || NAV.h.length !== n) { NAV.h = new Float32Array(n); NAV.ok = new Uint8Array(n); }
+  for (let j = 0; j < NAV.rows; j++) {
+    const z = NAV.z0 + (j + 0.5) * c;
+    for (let i = 0; i < NAV.cols; i++) {
+      const x = NAV.x0 + (i + 0.5) * c, k = j * NAV.cols + i;
+      const h = typeof supportAt === 'function' ? supportAt(x, z) : 0;
+      if (h > NAV_MAX_UP || hits(x, z, h)) { NAV.ok[k] = 0; NAV.h[k] = 0; continue; }
+      NAV.ok[k] = 1; NAV.h[k] = h;
     }
   }
-  const dy = Math.atan2(-dx, -dz);
-  let dd = dy - b.yaw; while (dd > Math.PI) dd -= Math.PI * 2; while (dd < -Math.PI) dd += Math.PI * 2;
-  b.yaw += dd * (1 - Math.exp(-dt * 10));
-  return moved;
+  NAV.builtAt = typeof totalT === 'number' ? totalT : 0;
 }
-function botNavPoint(b, tz) {
-  // route through the bedroom <-> living room doorway when the target is on the other side of the wall
-  const K = WORLD_SCALE, doorZ = 1.8 * K, doorX = -0.74 * K;
-  const bBed = b.z < doorZ, tBed = tz < doorZ;
-  if (bBed === tBed) return null;
-  const aligned = Math.abs(b.x - doorX) < 0.26;
-  if (bBed) return aligned ? [doorX, 3.05] : [doorX, 1.82];
-  return aligned ? [doorX, 1.72] : [doorX, 3.02];
+function navIdx(x, z) {
+  const i = Math.floor((x - NAV.x0) / NAV.cell), j = Math.floor((z - NAV.z0) / NAV.cell);
+  if (i < 0 || j < 0 || i >= NAV.cols || j >= NAV.rows) return -1;
+  return j * NAV.cols + i;
+}
+function navCellXZ(k) { return [NAV.x0 + ((k % NAV.cols) + 0.5) * NAV.cell, NAV.z0 + (((k / NAV.cols) | 0) + 0.5) * NAV.cell]; }
+function navNearest(x, z, wantH) {
+  const ci = Math.floor((x - NAV.x0) / NAV.cell), cj = Math.floor((z - NAV.z0) / NAV.cell);
+  let best = -1, bestD = 1e9;
+  for (let r = 0; r <= 5; r++) {
+    for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+      if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+      const i = ci + di, j = cj + dj;
+      if (i < 0 || j < 0 || i >= NAV.cols || j >= NAV.rows) continue;
+      const k = j * NAV.cols + i; if (!NAV.ok[k]) continue;
+      const cx = NAV.x0 + (i + 0.5) * NAV.cell, cz = NAV.z0 + (j + 0.5) * NAV.cell;
+      const d = Math.hypot(cx - x, cz - z) + Math.abs(NAV.h[k] - (wantH || 0)) * 2.5;
+      if (d < bestD) { bestD = d; best = k; }
+    }
+    if (best >= 0) break;
+  }
+  return best;
+}
+function navPush(k, f) {
+  const K = navHeapK, F = navHeapF;
+  let i = K.length; K.push(k); F.push(f);
+  while (i > 0) {
+    const par = (i - 1) >> 1;
+    if (F[par] <= F[i]) break;
+    const tk = K[par], tf = F[par]; K[par] = K[i]; F[par] = F[i]; K[i] = tk; F[i] = tf; i = par;
+  }
+}
+function navPop() {
+  const K = navHeapK, F = navHeapF;
+  const top = K[0], lastK = K.pop(), lastF = F.pop();
+  if (K.length) {
+    K[0] = lastK; F[0] = lastF;
+    let i = 0; const n = K.length;
+    for (;;) {
+      const l = i * 2 + 1, r = l + 1; let m = i;
+      if (l < n && F[l] < F[m]) m = l;
+      if (r < n && F[r] < F[m]) m = r;
+      if (m === i) break;
+      const tk = K[m], tf = F[m]; K[m] = K[i]; F[m] = F[i]; K[i] = tk; F[i] = tf; i = m;
+    }
+  }
+  return top;
+}
+function navLineClear(ax, az, ah, bx, bz, bh) {
+  if (Math.abs(bh - ah) > 0.28) return false;
+  const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / 0.11));
+  for (let s = 1; s <= n; s++) {
+    const t = s / n, k = navIdx(ax + (bx - ax) * t, az + (bz - az) * t);
+    if (k < 0 || !NAV.ok[k] || Math.abs(NAV.h[k] - ah) > 0.28) return false;
+  }
+  return true;
+}
+function navSmooth(sx, sz, sh, path) {
+  const out = [];
+  let ax = sx, az = sz, ah = sh, i = 0;
+  while (i < path.length) {
+    let far = i;
+    for (let j = Math.min(path.length - 1, i + 30); j > i; j--) {
+      if (navLineClear(ax, az, ah, path[j].x, path[j].z, path[j].h)) { far = j; break; }
+    }
+    out.push(path[far]);
+    ax = path[far].x; az = path[far].z; ah = path[far].h;
+    i = far + 1;
+  }
+  return out;
+}
+function navFindPath(sx, sz, sh, gx, gz, gh) {
+  if (!NAV.ok || (typeof totalT === 'number' && totalT - NAV.builtAt > 1.2)) navBuild();
+  const cols = NAV.cols, rows = NAV.rows, n = cols * rows;
+  const start = navNearest(sx, sz, sh), goal = navNearest(gx, gz, gh);
+  if (start < 0 || goal < 0) return null;
+  if (!navGS || navGS.length !== n) { navGS = new Float32Array(n); navFrom = new Int32Array(n); navClosed = new Uint8Array(n); }
+  navGS.fill(Infinity); navFrom.fill(-1); navClosed.fill(0);
+  navHeapK.length = 0; navHeapF.length = 0;
+  const gi = goal % cols, gj = (goal / cols) | 0;
+  navGS[start] = 0; navPush(start, 0);
+  let found = false;
+  while (navHeapK.length) {
+    const cur = navPop();
+    if (navClosed[cur]) continue;
+    navClosed[cur] = 1;
+    if (cur === goal) { found = true; break; }
+    const ci = cur % cols, cj = (cur / cols) | 0, ch = NAV.h[cur], cg = navGS[cur];
+    for (let d = 0; d < 4; d++) {
+      const ni = ci + (d === 0 ? 1 : d === 1 ? -1 : 0), nj = cj + (d === 2 ? 1 : d === 3 ? -1 : 0);
+      if (ni < 0 || nj < 0 || ni >= cols || nj >= rows) continue;
+      const nk = nj * cols + ni; if (!NAV.ok[nk] || navClosed[nk]) continue;
+      const dy = NAV.h[nk] - ch;
+      if (dy > NAV_MAX_UP) continue;
+      const cost = 1 + (dy > STEP ? 3 + dy * 4 : 0) + (dy < -0.35 ? 0.2 : 0);
+      const ng = cg + cost;
+      if (ng < navGS[nk]) { navGS[nk] = ng; navFrom[nk] = cur; navPush(nk, ng + Math.abs(ni - gi) + Math.abs(nj - gj)); }
+    }
+  }
+  if (!found) return null;
+  const rev = [];
+  for (let k = goal; k >= 0; k = navFrom[k]) { const p = navCellXZ(k); rev.push({ x: p[0], z: p[1], h: NAV.h[k] }); if (k === start) break; }
+  rev.reverse();
+  // if the goal itself is a passable cell, end the path on the real goal position
+  const gk = navIdx(gx, gz);
+  if (gk >= 0 && gk === goal && NAV.ok[gk] && Math.abs(NAV.h[gk] - (gh || 0)) < 0.3) rev[rev.length - 1] = { x: gx, z: gz, h: gh || 0 };
+  return navSmooth(sx, sz, sh, rev);
+}
+
+/* ---------- bot physics: same collider rules as the player (circle vs AABB, walkable tops, gravity/jump) ---------- */
+function botStepPhys(b, tvx, tvz, dt) {
+  const k = 1 - Math.exp(-dt * 11);
+  b.vx += (tvx - b.vx) * k; b.vz += (tvz - b.vz) * k;
+  const sp = Math.hypot(b.vx, b.vz);
+  const steps = Math.max(1, Math.ceil(sp * dt / 0.05));
+  let blocked = false;
+  for (let s = 0; s < steps; s++) {
+    const nx = b.x + b.vx * dt / steps, nz = b.z + b.vz * dt / steps;
+    if (!hits(nx, b.z, b.y)) b.x = nx; else { b.vx *= 0.4; blocked = true; }
+    if (!hits(b.x, nz, b.y)) b.z = nz; else { b.vz *= 0.4; blocked = true; }
+  }
+  return blocked;
+}
+function botGravity(b, dt) {
+  const sup = supportAt(b.x, b.z);
+  if (b.onGround) {
+    if (sup > b.y + 0.02) { if (sup - b.y <= STEP + 0.02) b.y = sup; }
+    else if (sup < b.y - 0.035) { b.onGround = false; b.vy = 0; }
+    else b.y = sup;
+  } else {
+    b.vy -= GRAV * dt; b.y += b.vy * dt;
+    if (b.vy <= 0 && b.y <= sup + 0.001) { b.y = sup; b.vy = 0; b.onGround = true; }
+  }
+  if (b.y + 1.75 > CEIL) { b.y = Math.max(0, CEIL - 1.75); b.vy = Math.min(0, b.vy); }
+}
+function botAimYawToward(b, x, z, dt, rate) {
+  const dy = Math.atan2(-(x - b.x), -(z - b.z));
+  let dd = dy - b.yaw; while (dd > Math.PI) dd -= Math.PI * 2; while (dd < -Math.PI) dd += Math.PI * 2;
+  b.yaw += dd * (1 - Math.exp(-dt * (rate || 10)));
+}
+function botPlan(b, gx, gz, gh) {
+  b.path = navFindPath(b.x, b.z, b.y, gx, gz, gh || 0);
+  b.pathI = 0; b.goalX = gx; b.goalZ = gz; b.goalH = gh || 0; b.pathT = 0.55 + Math.random() * 0.25;
+  return b.path;
+}
+function botFollow(b, dt, speed) {
+  if (!b.path || b.pathI >= b.path.length) return false;
+  let wp = b.path[b.pathI];
+  let dx = wp.x - b.x, dz = wp.z - b.z, L = Math.hypot(dx, dz);
+  if (L < 0.17 && Math.abs(b.y - wp.h) < 0.5) {
+    b.pathI++;
+    if (b.pathI >= b.path.length) return false;
+    wp = b.path[b.pathI]; dx = wp.x - b.x; dz = wp.z - b.z; L = Math.hypot(dx, dz);
+  }
+  if (L < 0.05) { b.pathI++; return b.pathI < b.path.length; }
+  dx /= L; dz /= L;
+  // hop onto the next surface when it is higher than a step
+  const needJump = wp.h > b.y + STEP + 0.02;
+  if (needJump && b.onGround && b.jumpCd <= 0) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.6; }
+  if (b.jitT > 0) {
+    b.jitT -= dt;
+    const jx = dx * 0.55 + b.jitX * 0.45, jz = dz * 0.55 + b.jitZ * 0.45, jn = Math.hypot(jx, jz) || 1;
+    dx = jx / jn; dz = jz / jn;
+  }
+  const sp = speed * (!b.onGround ? 0.96 : 1);
+  botStepPhys(b, dx * sp, dz * sp, dt);
+  botAimYawToward(b, wp.x, wp.z, dt, b.onGround ? 9 : 12);
+  return true;
+}
+function botNavigate(b, gx, gz, gh, speed, dt) {
+  b.pathT -= dt;
+  const goalMove = Math.hypot(gx - b.goalX, gz - b.goalZ) + Math.abs((gh || 0) - (b.goalH || 0));
+  const spent = !b.path || b.pathI >= b.path.length;
+  if (spent ? (b.pathT <= 0) : (b.pathT <= 0 || goalMove > 0.5)) { botPlan(b, gx, gz, gh || 0); }
+  if (b.path && b.pathI < b.path.length) { botFollow(b, dt, speed); return true; }
+  // path finished or unavailable: steer straight at the goal (same room / short hop), replan soon if blocked
+  const dx = gx - b.x, dz = gz - b.z, L = Math.hypot(dx, dz);
+  if (L > 0.26) {
+    botStepPhys(b, dx / L * speed, dz / L * speed, dt);
+    botAimYawToward(b, gx, gz, dt, 9);
+    return true;
+  }
+  botStepPhys(b, 0, 0, dt);
+  return false;
 }
 function botTick(dt, now) {
   if (!botHostActive()) { if (BOT.list.length) botPushStates(dt); return; }
   const R = FIGHT.round, live = R.st === 'live';
   if (R.st === 'countdown' && BOT.roundSeq !== R.seq) {
     BOT.roundSeq = R.seq;
+    // bots spawn in the SAME room the round spawned the players in (same slot order as humans)
+    const set = SPAWN_ROOMS[R.room] || SPAWN_ROOMS.bedroom;
     BOT.list.forEach((b, i) => {
-      const sp = SPAWNS[(i + 1) % SPAWNS.length];
-      b.x = sp[0]; b.z = sp[1]; b.yaw = sp[2]; b.hp = maxHpVal(); b.dead = false; b.down = false; b.downT = 0; b.wpn = ''; b.atk = null; b.v = 0; b.hc = 0; b.cd = 0.9 + i * 0.35; b.stuckT = 0; b.jitT = 0; b.bl = 0;
+      const oi = R.order ? R.order.indexOf(b.id) : -1;
+      const sp = set[(oi >= 0 ? oi : (i + 1)) % set.length];
+      b.x = sp[0]; b.z = sp[1]; b.yaw = sp[2] || 0; b.y = 0; b.vy = 0; b.onGround = true; b.vx = 0; b.vz = 0;
+      b.hp = maxHpVal(); b.dead = false; b.down = false; b.downT = 0; b.wpn = ''; b.atk = null; b.v = 0; b.hc = 0;
+      b.cd = 0.9 + i * 0.35; b.stuckT = 0; b.jitT = 0; b.bl = 0; b.path = null; b.pathI = 0; b.pathT = 0; b.jumpCd = 0;
     });
   }
   for (const b of BOT.list) {
-    b.cd = Math.max(0, b.cd - dt);
-    if (b.down && !b.dead) { b.downT += dt; if (b.downT > 7) { b.down = false; b.dead = true; } b.v = 0; b.atk = null; b.bl = 0; continue; }
-    if (!live || b.dead) { b.v = 0; b.atk = null; b.bl = 0; continue; }
-    // pick the nearest living human target
+    b.cd = Math.max(0, b.cd - dt); b.jumpCd = Math.max(0, b.jumpCd - dt);
+    if ((b.down && !b.dead) || !live || b.dead) {
+      if (b.down && !b.dead) { b.downT += dt; if (b.downT > 7) { b.down = false; b.dead = true; } }
+      b.v = 0; b.atk = null; b.bl = 0; b.path = null; b.vx = 0; b.vz = 0;
+      botGravity(b, dt);
+      b.v = Math.hypot(b.vx, b.vz);
+      continue;
+    }
+    // pick the nearest living human target (3D distance so a player on furniture still gets chased)
     let tgt = null, best = 1e9;
-    const addCand = (id, x, z, dead) => { if (dead) return; const d = Math.hypot(x - b.x, z - b.z); if (d < best) { best = d; tgt = { id, x, z }; } };
-    if (!inBath()) addCand(MP.myId, player.x, player.z, FIGHT.dead);
+    const addCand = (id, x, y, z, dead) => { if (dead) return; const d = Math.hypot(x - b.x, z - b.z) + Math.abs((y || 0) - b.y) * 1.2; if (d < best) { best = d; tgt = { id, x, y: y || 0, z }; } };
+    if (!inBath()) addCand(MP.myId, player.x, player.y, player.z, FIGHT.dead);
     MP.remotes.forEach((r, id) => {
       if (r.isBot || !r.tgt || r.tgt.dead || r.tgt.dn) return;
       if (totalT - r.seen > 5) return;
-      addCand(id, r.cur.x, r.cur.z, false);
+      addCand(id, r.cur.x, r.cur.y, r.cur.z, false);
     });
-    let wantMove = 0;
+    const px0 = b.x, pz0 = b.z;
     // weapon run: grab a melee weapon after the 8 s mark
     let weaponRun = null;
     if (!b.wpn && R.t >= 8 && FIGHT.weapons.size) {
@@ -9578,43 +9801,39 @@ function botTick(dt, now) {
       FIGHT.weapons.forEach((w, k) => { if (k === 'gun') return; const d = Math.hypot(w.x - b.x, w.z - b.z); if (d < wd) { wd = d; wb = { k, x: w.x, z: w.z }; } });
       if (wb) weaponRun = wb;
     }
+    let moving = false, moveSpeed = 0;
     if (weaponRun) {
-      const nav = botNavPoint(b, weaponRun.z);
-      const gotoX = nav ? nav[0] : weaponRun.x, gotoZ = nav ? nav[1] : weaponRun.z;
-      if (!nav && Math.hypot(weaponRun.x - b.x, weaponRun.z - b.z) < 0.55) {
-        b.wpn = weaponRun.k;
-        removeWeaponModel(weaponRun.k);
+      if (Math.hypot(weaponRun.x - b.x, weaponRun.z - b.z) < 0.55 && b.y < 0.4) {
+        b.wpn = weaponRun.k; removeWeaponModel(weaponRun.k);
         mpRelay({ t: 'take', k: weaponRun.k, by: b.id }, null);
+        b.path = null;
       } else {
-        wantMove = botMoveTo(b, gotoX, gotoZ, 1.75, dt, 0.05);
+        moveSpeed = 1.85; moving = true;
+        botNavigate(b, weaponRun.x, weaponRun.z, 0, moveSpeed, dt);
       }
     } else if (tgt) {
       const range = (b.wpn ? attackSpec(b.wpn, 'light').range : PUNCH.range) + 0.06;
-      const nav = botNavPoint(b, tgt.z);
-      if (nav) {
-        wantMove = botMoveTo(b, nav[0], nav[1], 1.5, dt, 0.05);
+      const dx = tgt.x - b.x, dz = tgt.z - b.z, dist = Math.hypot(dx, dz), dy = Math.abs(tgt.y - b.y);
+      b.strafeT -= dt;
+      if (b.strafeT <= 0) { b.strafeT = 1.1 + Math.random() * 1.4; if (Math.random() < 0.45) b.strafe = -b.strafe; }
+      if (dist > range + 0.05 || dy > 0.8) {
+        moveSpeed = dist > 2.2 ? 1.9 : 1.6; moving = true;
+        botNavigate(b, tgt.x, tgt.z, tgt.y, moveSpeed, dt);   // approaches / hops up when the target is on furniture
       } else {
-        const dist = Math.hypot(tgt.x - b.x, tgt.z - b.z);
-        b.strafeT -= dt;
-        if (b.strafeT <= 0) { b.strafeT = 1.1 + Math.random() * 1.4; if (Math.random() < 0.45) b.strafe = -b.strafe; }
-        if (dist > range * 0.82) {
-          wantMove = botMoveTo(b, tgt.x, tgt.z, dist > 2.2 ? 1.55 : 1.4, dt, range * 0.78);
-        } else if (dist < range * 0.42) {
-          // step back a little
-          const ax = b.x - tgt.x, az = b.z - tgt.z; const L = Math.hypot(ax, az) || 1;
-          wantMove = botMoveTo(b, b.x + ax / L * 1.2, b.z + az / L * 1.2, 1.1, dt, 0.05);
+        b.path = null;
+        botAimYawToward(b, tgt.x, tgt.z, dt, 12);
+        if (dy > 0.3 && b.onGround && b.jumpCd <= 0) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.5; }
+        if (dist > range * 0.8) {
+          botStepPhys(b, dx / (dist || 1) * 1.4, dz / (dist || 1) * 1.4, dt);
+        } else if (dist < range * 0.45) {
+          botStepPhys(b, -dx / (dist || 1) * 1.1, -dz / (dist || 1) * 1.1, dt);   // step back a little
         } else {
-          // circle strafe around the target
-          const ax = tgt.x - b.x, az = tgt.z - b.z; const L = Math.hypot(ax, az) || 1;
-          const px = -az / L * b.strafe, pz = ax / L * b.strafe;
-          wantMove = botMoveTo(b, b.x + px * 1.2, b.z + pz * 1.2, 1.0, dt, 0.05);
-          // keep facing the target while strafing
-          const dy = Math.atan2(-ax, -az);
-          let dd = dy - b.yaw; while (dd > Math.PI) dd -= Math.PI * 2; while (dd < -Math.PI) dd += Math.PI * 2;
-          b.yaw += dd * (1 - Math.exp(-dt * 8));
+          const L = dist || 1, sx = -dz / L * b.strafe, sz = dx / L * b.strafe;
+          if (hits(b.x + sx * 0.4, b.z + sz * 0.4, b.y)) { b.strafe = -b.strafe; if (b.onGround && b.jumpCd <= 0) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.6; } }
+          else botStepPhys(b, sx, sz, dt);
         }
         // start an attack when close enough and ready
-        if (!b.atk && b.cd <= 0 && dist <= range + 0.12) {
+        if (!b.atk && b.cd <= 0 && dist <= range + 0.12 && dy < 0.85) {
           const roll = Math.random();
           const action = roll < 0.26 ? 'heavy' : roll < 0.42 ? 'kick' : 'light';
           const spec = attackSpec(b.wpn, action);
@@ -9622,23 +9841,37 @@ function botTick(dt, now) {
           b.ak = action; b.ac++; b.cd = spec.cd * 1.15 + 0.12;
         }
       }
-    } else b.bl = 0;
+    } else {
+      b.path = null; b.bl = 0;
+      botStepPhys(b, 0, 0, dt);
+    }
+    // stuck recovery while travelling: hop + sidestep + force a fresh path
+    if (moving) {
+      const moved = Math.hypot(b.x - px0, b.z - pz0);
+      if (moved < moveSpeed * dt * 0.3) b.stuckT += dt; else b.stuckT = Math.max(0, b.stuckT - dt * 2);
+      if (b.stuckT > 0.35) {
+        b.stuckT = 0; b.path = null; b.pathT = 0;
+        const a = Math.random() * Math.PI * 2; b.jitT = 0.35; b.jitX = Math.cos(a); b.jitZ = Math.sin(a); b.strafe = -b.strafe;
+        if (b.onGround && b.jumpCd <= 0) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.7; }
+      }
+    } else b.stuckT = 0;
+    botGravity(b, dt);
     // attack timeline
     if (b.atk) {
       b.atk.t += dt;
       if (!b.atk.done && b.atk.t >= b.atk.hitT) {
         b.atk.done = true;
         let ok = false;
-        if (b.atk.targetId === MP.myId) ok = !FIGHT.dead && Math.hypot(player.x - b.x, player.z - b.z) <= b.atk.def.range + 0.45;
+        if (b.atk.targetId === MP.myId) ok = !FIGHT.dead && Math.hypot(player.x - b.x, player.z - b.z) <= b.atk.def.range + 0.45 && Math.abs(player.y - b.y) <= 0.9;
         else {
           const r = MP.remotes.get(b.atk.targetId);
-          ok = !!(r && r.tgt && !r.tgt.dead && Math.hypot(r.cur.x - b.x, r.cur.z - b.z) <= b.atk.def.range + 0.45);
+          ok = !!(r && r.tgt && !r.tgt.dead && Math.hypot(r.cur.x - b.x, r.cur.z - b.z) <= b.atk.def.range + 0.45 && Math.abs((r.cur.y || 0) - b.y) <= 0.9);
         }
         if (ok) botSendHit(b, b.atk.targetId, b.atk.def);
       }
       if (b.atk.t >= b.atk.dur) b.atk = null;
     }
-    b.v += ((wantMove / Math.max(0.0001, dt)) - b.v) * (1 - Math.exp(-dt * 8));
+    b.v = Math.hypot(b.vx, b.vz);
     if (!tgt && !weaponRun) b.v = 0;
   }
   botPushStates(dt);
@@ -9823,8 +10056,8 @@ window.__lvl = {
   state: () => ({ name: PROG.name, xp: PROG.xp, level: PROG.level, title: levelTitle(PROG.level), info: xpInfo(PROG.xp), buff: { pet: { kind: BUF.pet.kind, t: +BUF.pet.t.toFixed(2), dur: BUF.pet.dur, str: BUF.pet.str }, frenzy: +BUF.frenzy.t.toFixed(2) }, dmgDealt: DMG_DEALT, regenT: +regenT.toFixed(2) })
 };
 window.__bots = {
-  BOT, add: addBot, clear: clearBots, hostActive: botHostActive, ids: botIds, count: botCount,
-  state: () => ({ count: BOT.list.length, hostActive: botHostActive(), round: { ...FIGHT.round }, bots: BOT.list.map(b => ({ id: b.id, name: b.name, x: +b.x.toFixed(2), z: +b.z.toFixed(2), hp: +b.hp.toFixed(1), dead: b.dead, wpn: b.wpn, v: +b.v.toFixed(2), atk: !!b.atk })) })
+  BOT, add: addBot, clear: clearBots, hostActive: botHostActive, ids: botIds, count: botCount, NAV, navBuild, navFindPath, navIdx, navNearest,
+  state: () => ({ count: BOT.list.length, hostActive: botHostActive(), round: { ...FIGHT.round }, bots: BOT.list.map(b => ({ id: b.id, name: b.name, x: +b.x.toFixed(2), y: +b.y.toFixed(2), z: +b.z.toFixed(2), ground: b.onGround, hp: +b.hp.toFixed(1), dead: b.dead, wpn: b.wpn, v: +b.v.toFixed(2), atk: !!b.atk, path: b.path ? b.path.length : 0, pi: b.pathI })) })
 };
 window.__fx = { spawnHitFx, impactFrame, updateImpact, FX, IMPACT, globalTimeScale, state: () => ({ parts: FX.parts.length, splats: FX.splats.length, impactT: +IMPACT.t.toFixed(3), timeScale: globalTimeScale() }) };
 
@@ -11487,21 +11720,22 @@ function hgComputeChoice() {
   const lx = px / hgK, lz = pz / hgK;
   let best = 1e9, code = 0, idx = -1;
   // TV (mood: reachable living-room seating zone in front of the wall-mounted screen)
+  const look = typeof lookingAt === 'function' ? lookingAt : (() => true);
   if (hgNearTVAt(lx, lz)) {
     const d = Math.hypot(px - 0.70 * hgK, pz - 2.06 * hgK);
-    if (d < best) { best = d; code = 2; idx = 0; }
+    if (d < best && look(0.70 * hgK, 1.28, 2.10 * hgK, 0.6)) { best = d; code = 2; idx = 0; }
   }
   // wall light switch
   if (hgNearSwitchAt(lx, lz)) {
     const d = Math.hypot(px - 0.06 * hgK, pz - 2.012 * hgK);
-    if (d < 1.10 && d < best) { best = d; code = 3; idx = 0; }
+    if (d < 1.45 && d < best && look(0.06 * hgK, 1.2, 2.04 * hgK, 0.72)) { best = d; code = 3; idx = 0; }
   }
   // sofa / armchairs
   if (player.onGround && player.y < 0.3) {
     for (let i = 0; i < hgSeats.length; i++) {
       const s = hgSeats[i];
       const d = Math.hypot(px - s.wx, pz - s.wz);
-      if (d < 1.0 && d < best) { best = d; code = 4; idx = i; }
+      if (d < 1.45 && d < best && look(s.wx, 0.62, s.wz, 0.68)) { best = d; code = 4; idx = i; }
     }
   }
   hgChoice.code = code; hgChoice.idx = idx; hgChoice.d = best;
@@ -13163,8 +13397,8 @@ frameHooks.push((dt) => {
 (function () {
   const linkRow = document.querySelector('#mp-link');
   const row = linkRow ? linkRow.closest('.mp-row') : null;
-  if (row) row.insertAdjacentHTML('afterend', '<div class="mp-row"><button id="mp-share" class="mp-half">SHARE SCREEN</button><button id="mp-pc" class="mp-half">USE PC</button></div>');
-  const sb = document.getElementById('mp-share'), ub = document.getElementById('mp-pc');
+  if (row) row.insertAdjacentHTML('afterend', '<div class="mp-row"><button id="mp-share" class="mp-half">SHARE SCREEN</button></div>');
+  const sb = document.getElementById('mp-share'), ub = null;
   if (sb) {
     if (IS_MOBILE) sb.style.display = 'none';
     sb.addEventListener('click', e => {
@@ -13173,11 +13407,6 @@ frameHooks.push((dt) => {
       if (PC16.local) pc16StopShare(true); else if (!PC16.focus) { if (seated) pc16EnterFocus(); else showToast('SIT AT THE DESK PC FIRST (E)', false); pc16StartShare(); } else pc16StartShare();
     });
   }
-  if (ub) ub.addEventListener('click', e => {
-    e.stopPropagation();
-    if (IS_MOBILE) { showToast('USE THE PC FROM A DESKTOP BROWSER', false); return; }
-    if (PC16.focus) pc16ExitFocus(); else if (seated) pc16EnterFocus(); else showToast('SIT AT THE DESK CHAIR FIRST (E)', false);
-  });
 })();
 
 /* ---------- debug handle ---------- */

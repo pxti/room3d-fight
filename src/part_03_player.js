@@ -17,6 +17,8 @@ const CHAIR = { x: 0.10 * WORLD_SCALE, z: 0.80 * WORLD_SCALE, ry: 0.14, seatY: 0
 const SIT = { x: CHAIR.x - Math.sin(CHAIR.ry) * 0.05 * WORLD_SCALE, z: CHAIR.z - Math.cos(CHAIR.ry) * 0.05 * WORLD_SCALE, eye: CHAIR.seatY + 0.78, yaw: Math.PI + CHAIR.ry };
 const STAND_SPOT = { x: CHAIR.x - 0.60 * WORLD_SCALE, z: CHAIR.z + 0.02 * WORLD_SCALE };
 let seated = false, sitBlend = 0, promptText = '';
+const mUseBtn = (typeof IS_MOBILE !== 'undefined' && IS_MOBILE) ? document.querySelector('#m-actions button[data-act="use"]') : null;
+let mUseLabel = '', mUseReady = null;
 
 // world bounds: the bedroom plus the living room / kitchen south of it (joined by the doorway),
 // plus the hallway east of the living room (joined by the opening in the east wall)
@@ -190,7 +192,29 @@ function standUp() {
   if (!hits(STAND_SPOT.x, STAND_SPOT.z, 0)) { player.x = STAND_SPOT.x; player.z = STAND_SPOT.z; }
   player.y = 0; player.vy = 0; player.onGround = true;
 }
-const canSit = () => !seated && player.onGround && player.y < 0.3 && Math.hypot(player.x - CHAIR.x, player.z - CHAIR.z) < 0.62;
+/* ---------- interaction aiming: a use target only counts while you are looking at it ---------- */
+function aimDotTo(x, y, z) {
+  const cx = player.x, cy = yVis + eyeH, cz = player.z;
+  const dx = x - cx, dy = y - cy, dz = z - cz, L = Math.hypot(dx, dy, dz) || 1;
+  const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
+  const fx = -Math.sin(player.yaw) * cp, fz = -Math.cos(player.yaw) * cp;
+  return (dx * fx + dy * sp + dz * fz) / L;
+}
+function lookingAt(x, y, z, minDot) { return aimDotTo(x, y, z) >= (minDot == null ? 0.74 : minDot); }
+const canSit = () => !seated && player.onGround && player.y < 0.3 && Math.hypot(player.x - CHAIR.x, player.z - CHAIR.z) < 1.05 && lookingAt(CHAIR.x, CHAIR.seatY + 0.15, CHAIR.z, 0.72);
+
+/* unified context action: shared by keyboard E and the mobile USE button */
+function doUse() {
+  if (typeof lounge !== 'undefined' && lounge && lounge.on) { if (typeof hgLoungeExit === 'function') { hgLoungeExit(false); return true; } }
+  if (typeof interactBoombox === 'function' && interactBoombox()) return true;
+  if (typeof interactDog === 'function' && interactDog()) return true;
+  if (typeof interactBathroom === 'function' && interactBathroom()) return true;
+  if (typeof interactDoor === 'function' && interactDoor()) return true;
+  if (seated) { standUp(); return true; }
+  if (canSit()) { sitDown(); return true; }
+  if (typeof hgDoUse === 'function' && hgDoUse()) return true;
+  return false;
+}
 
 function setPlaying(v) {
   playing = v; document.body.classList.toggle('playing', v);
@@ -318,13 +342,7 @@ if (IS_MOBILE) {
       else if (act === 'roll') startRoll();
       else if (act === 'jump') doJump();
       else if (act === 'view') setThirdPerson(!thirdPerson);
-      else if (act === 'sit') {
-        if (typeof interactBoombox === 'function' && interactBoombox()) { }
-        else if (typeof interactDog === 'function' && interactDog()) { }
-        else if (typeof interactBathroom === 'function' && interactBathroom()) { }
-        else if (typeof interactDoor === 'function' && interactDoor()) { }
-        else if (seated) standUp(); else if (canSit()) sitDown();
-      }
+      else if (act === 'use') { doUse(); }
       else if (act === 'block') keys.KeyQ = true;
       else if (act === 'run') TOUCH.run = true;
       else if (act === 'talk') voiceTalk(true);
@@ -353,11 +371,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyT' && !e.repeat) setThirdPerson(!thirdPerson);
   if (e.code === 'KeyP' && document.pointerLockElement) document.exitPointerLock();
   if (e.code === 'KeyE' && playing) {
-    if (typeof interactBoombox === 'function' && interactBoombox()) { e.preventDefault(); return; }
-    if (typeof interactDog === 'function' && interactDog()) { e.preventDefault(); return; }
-    if (typeof interactBathroom === 'function' && interactBathroom()) { e.preventDefault(); return; }
-    if (typeof interactDoor === 'function' && interactDoor()) { e.preventDefault(); return; }
-    if (seated) standUp(); else if (canSit()) sitDown();
+    if (doUse()) { e.preventDefault(); return; }
   }
   if (e.code === 'Space' && playing) { doJump(); e.preventDefault(); }
   if (e.code === 'KeyV' && playing && !e.repeat && typeof triggerAttack === 'function') triggerAttack('kick');
@@ -523,7 +537,7 @@ function frame(now) {
     if (!wantPrompt && typeof dogPrompt === 'function') wantPrompt = dogPrompt();
     if (!wantPrompt && typeof bathPrompt === 'function') wantPrompt = bathPrompt();
     if (!wantPrompt && typeof boomboxPrompt === 'function') wantPrompt = boomboxPrompt();
-    if (!wantPrompt) wantPrompt = seated ? (IS_MOBILE ? 'TAP STAND — STAND UP' : 'E — stand up') : (canSit() ? (IS_MOBILE ? 'TAP SIT — SIT' : 'E — sit in the chair') : '');
+    if (!wantPrompt) wantPrompt = seated ? (IS_MOBILE ? 'TAP USE — STAND UP' : 'E — stand up') : (canSit() ? (IS_MOBILE ? 'TAP USE — SIT IN THE CHAIR' : 'E — sit in the chair') : '');
   }
   if (wantPrompt !== promptText) {
     promptText = wantPrompt; const el = $('#prompt');
@@ -533,6 +547,13 @@ function frame(now) {
   if (typeof doorTick === 'function') doorTick(dt);
   if (typeof bathFrame === 'function') bathFrame(dt);
   for (let hi = 0; hi < frameHooks.length; hi++) frameHooks[hi](dt);
+  // mobile USE button: always present, lights up only when something is targeted (or when seated)
+  if (mUseBtn) {
+    const lab = seated ? 'STAND' : 'USE';
+    const ready = seated || !!promptText;
+    if (lab !== mUseLabel) { mUseLabel = lab; mUseBtn.textContent = lab; }
+    if (ready !== mUseReady) { mUseReady = ready; mUseBtn.classList.toggle('ready', ready); }
+  }
 
   // --- ambient animation ---
   if (fanBlades) fanBlades.rotation.z -= dt * 9;
@@ -556,7 +577,7 @@ window.__room = {
   setPose(x, z, yaw, pitch) { player.x = x; player.z = z; player.yaw = yaw; player.pitch = pitch; player.vx = player.vz = 0; player.y = 0; player.vy = 0; player.onGround = true; yVis = 0; seated = false; sitBlend = 0; applyPose(); },
   getPose() { return { x: +player.x.toFixed(3), z: +player.z.toFixed(3), y: +player.y.toFixed(3), eye: +eyeH.toFixed(3), ground: player.onGround, seated, yaw: +player.yaw.toFixed(3), pitch: +player.pitch.toFixed(3), thirdPerson }; },
   setRed, setLamp, scene, camera, renderer, colliders, player, resetPlayer, sit: sitDown, stand: standUp,
-  jump: doJump, roll: startRoll, supportAt, hits, frame, frameHooks, keys, TOUCH, MOVE, isMobile: IS_MOBILE, thirdPerson: () => thirdPerson, toggleThird: () => setThirdPerson(!thirdPerson),
+  jump: doJump, roll: startRoll, use: doUse, lookingAt, aimDotTo, supportAt, hits, frame, frameHooks, keys, TOUCH, MOVE, isMobile: IS_MOBILE, thirdPerson: () => thirdPerson, toggleThird: () => setThirdPerson(!thirdPerson),
   pump(seconds, dt = 1 / 60) { const prev = skipRender; skipRender = true; let t = last; const n = Math.round(seconds / dt); for (let i = 0; i < n; i++) { t += dt * 1000; frame(t); } skipRender = prev; },
   fixedDt: FIXED_DT, phys: () => ({ steps: physLastSteps, acc: +fixedAcc.toFixed(4) }), nudgeFree,
   setSkip(v) { skipRender = !!v; }

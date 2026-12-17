@@ -404,7 +404,7 @@ function boomboxWorldPos() {
 function nearBoombox() {
   const p = boomboxWorldPos(); if (!p) return false;
   const dx = player.x - p.x, dy = (player.y + eyeH) - p.y, dz = player.z - p.z;
-  return Math.hypot(dx, dy, dz) < 1.15;
+  return Math.hypot(dx, dy, dz) < 1.75 && lookingAt(p.x, p.y + 0.18, p.z, 0.72);
 }
 function boomboxPrompt() {
   if (!nearBoombox()) return '';
@@ -537,7 +537,6 @@ addEventListener('keydown', e => {
 });
 
 /* ---------- per-frame extra tick ---------- */
-const mSitBtn = IS_MOBILE ? document.querySelector('#m-actions button[data-act="sit"]') : null;
 frameHooks.push((dt) => {
   // boombox LED pulse
   if (BOOMBOX.ledMat) {
@@ -549,11 +548,6 @@ frameHooks.push((dt) => {
   if ((MUSIC.playing || MUSIC.loading) && !boomWrap.classList.contains('hidden')) {
     musicUiT -= dt;
     if (musicUiT <= 0) { musicUiT = 0.25; updateBoomUI(); }
-  }
-  // mobile chair button label (and context-sensitive boombox use)
-  if (mSitBtn) {
-    const label = nearBoombox() ? 'MUSIC' : ((typeof nearDoor === 'function' && nearDoor()) ? 'DOOR' : (seated ? 'STAND' : 'SIT'));
-    if (label !== lastSitLabel) { lastSitLabel = label; mSitBtn.textContent = label; }
   }
   // health bottle pulse and teardown outside live rounds
   if (HEAL.active) {

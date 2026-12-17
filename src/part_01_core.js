@@ -23,7 +23,7 @@ ui.innerHTML = `
   <div id="m-actions" class="m-ctl">
     <div id="m-extra">
       <button data-act="view">VIEW</button>
-      <button data-act="sit">SIT</button>
+      <button data-act="use">USE</button>
       <button data-act="run">RUN</button>
       <button data-act="talk">TALK</button>
     </div>

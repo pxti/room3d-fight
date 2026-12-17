@@ -318,8 +318,8 @@ frameHooks.push((dt) => {
 (function () {
   const linkRow = document.querySelector('#mp-link');
   const row = linkRow ? linkRow.closest('.mp-row') : null;
-  if (row) row.insertAdjacentHTML('afterend', '<div class="mp-row"><button id="mp-share" class="mp-half">SHARE SCREEN</button><button id="mp-pc" class="mp-half">USE PC</button></div>');
-  const sb = document.getElementById('mp-share'), ub = document.getElementById('mp-pc');
+  if (row) row.insertAdjacentHTML('afterend', '<div class="mp-row"><button id="mp-share" class="mp-half">SHARE SCREEN</button></div>');
+  const sb = document.getElementById('mp-share'), ub = null;
   if (sb) {
     if (IS_MOBILE) sb.style.display = 'none';
     sb.addEventListener('click', e => {
@@ -328,11 +328,6 @@ frameHooks.push((dt) => {
       if (PC16.local) pc16StopShare(true); else if (!PC16.focus) { if (seated) pc16EnterFocus(); else showToast('SIT AT THE DESK PC FIRST (E)', false); pc16StartShare(); } else pc16StartShare();
     });
   }
-  if (ub) ub.addEventListener('click', e => {
-    e.stopPropagation();
-    if (IS_MOBILE) { showToast('USE THE PC FROM A DESKTOP BROWSER', false); return; }
-    if (PC16.focus) pc16ExitFocus(); else if (seated) pc16EnterFocus(); else showToast('SIT AT THE DESK CHAIR FIRST (E)', false);
-  });
 })();
 
 /* ---------- debug handle ---------- */
