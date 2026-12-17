@@ -18,16 +18,17 @@ const ACTIONS = {
   kick:  { name: 'KICK',  dmgMul: 1.00, durMul: 1.00, cdMul: 1.00, rangeMul: 1.00, knock: 3.6, heavy: false }
 };
 const ENERGY = { max: 100, regen: 16, costs: { light: 10, heavy: 26, kick: 18, roll: 22 } };
+const CD_SCALE = 0.78, CD_SCALE_GUN = 0.85;   // global hit-cooldown trim (melee ~22 % shorter, gun ~15 %)
 function maxHpVal() { return 300; }   // long fights: 3x the old 100 HP
 function attackSpec(wpn, action = 'light') {
   const a = action || 'light';
-  if (a === 'kick') return { key: 'kick', name: 'KICK', action: 'kick', dmg: 18, range: 1.04, cd: 0.74, dur: 0.46, hitT: 0.16, knock: 3.6, color: 0xffffff, heavy: false };
+  if (a === 'kick') return { key: 'kick', name: 'KICK', action: 'kick', dmg: 18, range: 1.04, cd: 0.74 * CD_SCALE, dur: 0.46, hitT: 0.16, knock: 3.6, color: 0xffffff, heavy: false };
   const base = (wpn && WEAPONS[wpn]) || PUNCH;
   const act = ACTIONS[a] || ACTIONS.light;
   return {
     key: base.key, name: base.name, action: act === ACTIONS.heavy ? 'heavy' : 'light',
     dmg: Math.round(base.dmg * act.dmgMul), range: base.range * act.rangeMul,
-    cd: base.cd * act.cdMul, dur: base.dur * act.durMul, hitT: base.hitT * act.durMul,
+    cd: base.cd * act.cdMul * (base.ranged ? CD_SCALE_GUN : CD_SCALE), dur: base.dur * act.durMul, hitT: base.hitT * act.durMul,
     knock: act.knock, color: base.color, heavy: act.heavy, ranged: !!base.ranged, rare: !!base.rare
   };
 }
@@ -84,29 +85,515 @@ function enterDowned(byId) {
   if (typeof sfx === 'function') sfx('ko', 0.85);
   if (mpNetActive()) mpSendState();
 }
+/* ================= FINISHER CUTSCENES =================
+   One shared timeline per style. The leading player anchors it to a wall-clock timestamp `t0` carried in
+   the existing finish message; both sides derive the same beats (approach -> wind-up -> strikes -> victory)
+   from that anchor (wall-clock now, with sim-dt fallback for paused/pumped tabs), so attacker and victim
+   (human peer or bot remote) see the same choreography, FX and camera cuts in sync. All root/pose/camera
+   data below is deterministic in cut-time t; nothing is per-frame allocated. */
+const FIN_LEAD = 0.16;      // s: anchor lead carried by t0 so the peer joins before beat 0
+const FIN_TAIL = 0.18;      // s: hold after the last beat before the cut releases
+const FIN_AK_DEF = { ap: 0, lunge: 0, y: 0, yaw: 0, roll: 0 };                 // attacker root keys
+const FIN_VK_DEF = { rx: 1.45, ry: 0, rz: 0, y: 0.09, f: 0, s: 0 };            // victim root keys
+/* key format: { t (s in cut time), e (ease into key), v { fields... } }; missing fields carry forward */
+const FIN_CUT = [
+  { // 0 · BRUTAL — "THE EXECUTION" (5.0 s)
+    dur: 5.0, kill: 3.70,
+    ev: [
+      { t: 0.00, k: 'step' },
+      { t: 0.95, k: 'swing', s: 'swing_heavy', v: 0.6 },
+      { t: 1.27, k: 'swing', s: 'swing_heavy', v: 1.0 },
+      { t: 1.30, k: 'hit', hv: 1, amp: 1.0, ifr: 0.8 },
+      { t: 1.30, k: 'toast', text: 'FINISHER · BRUTAL' },
+      { t: 1.76, k: 'swing', s: 'swing_heavy', v: 0.7 },
+      { t: 2.13, k: 'swing', s: 'swing_heavy', v: 1.0 },
+      { t: 2.16, k: 'hit', hv: 1, amp: 1.0, ifr: 1.0 },
+      { t: 2.98, k: 'swing', s: 'swing_kick', v: 0.9 },
+      { t: 3.06, k: 'hit', hv: 0.9, amp: 0.9, ifr: 0.85, w: 'kick' },
+      { t: 3.70, k: 'ko' },
+      { t: 3.76, k: 'toast', text: 'BRUTAL FINISH' }
+    ],
+    ak: [
+      { t: 0.00, e: 'lin', v: {} },
+      { t: 0.60, e: 'out', v: { ap: 1, y: -0.03 } },
+      { t: 1.26, e: 'inOut', v: { ap: 1, y: 0.03, lunge: -0.05 } },
+      { t: 1.32, e: 'snap', v: { ap: 1, y: -0.10, lunge: 0.16 } },
+      { t: 1.78, e: 'inOut', v: { ap: 1, y: 0.02, lunge: -0.03 } },
+      { t: 2.12, e: 'inOut', v: { ap: 1, y: 0.04, lunge: -0.06 } },
+      { t: 2.18, e: 'snap', v: { ap: 1, y: -0.12, lunge: 0.20 } },
+      { t: 2.64, e: 'inOut', v: { ap: 1, y: 0.0, lunge: 0.0, yaw: 0.10 } },
+      { t: 3.04, e: 'snap', v: { ap: 1, y: 0.04, lunge: 0.22, yaw: 0.16 } },
+      { t: 3.44, e: 'inOut', v: { ap: 0.90, y: 0, lunge: 0.05, yaw: 0.05 } },
+      { t: 4.10, e: 'out', v: { ap: 0.82, lunge: 0, y: 0, yaw: -0.22, roll: 0.04 } },
+      { t: 5.00, e: 'inOut', v: {} }
+    ],
+    vk: [
+      { t: 0.00, e: 'lin', v: {} },
+      { t: 1.26, e: 'lin', v: {} },
+      { t: 1.32, e: 'snap', v: { rx: 1.12, ry: 0.10, rz: 0.12, y: 0.22 } },
+      { t: 1.52, e: 'out', v: { rx: 1.30, ry: 0.12, rz: 0.05, y: 0.16 } },
+      { t: 1.74, e: 'inOut', v: { rx: 1.45, ry: 0.12, rz: 0.00, y: 0.10 } },
+      { t: 2.12, e: 'lin', v: {} },
+      { t: 2.18, e: 'snap', v: { rx: 0.95, ry: 0.45, rz: -0.14, y: 0.34 } },
+      { t: 2.42, e: 'out', v: { rx: 1.35, ry: 0.55, rz: 0.05, y: 0.17 } },
+      { t: 2.68, e: 'inOut', v: { rx: 1.45, ry: 0.60, rz: 0.00, y: 0.09 } },
+      { t: 3.04, e: 'lin', v: {} },
+      { t: 3.10, e: 'snap', v: { rx: 0.84, ry: 1.25, rz: 0.28, y: 0.38 } },
+      { t: 3.36, e: 'out', v: { rx: 1.43, ry: 2.10, rz: 0.06, y: 0.13 } },
+      { t: 3.70, e: 'inOut', v: { rx: 1.45, ry: 2.55, rz: 0.00, y: 0.09 } },
+      { t: 5.00, e: 'inOut', v: {} }
+    ],
+    /* camera shots: [F along attacker->victim from midpoint, R right, Y height, lookF, lookR, lookY, fov] */
+    camA: [
+      { t0: 0.00, t1: 1.06, e: 'inOut', a: [0.95, -1.80, 0.62, 0.30, 0.20, 1.02, 52], b: [0.62, -1.55, 0.72, 0.28, 0.14, 0.98, 50] },
+      { t0: 1.06, t1: 2.60, e: 'inOut', a: [-0.20, -2.10, 0.95, 0.00, 0.00, 0.70, 56], b: [-0.08, -1.90, 0.72, 0.02, 0.00, 0.55, 58] },
+      { t0: 2.60, t1: 3.58, e: 'inOut', a: [-0.58, 0.90, 1.28, 0.26, 0.00, 0.55, 58], b: [-0.44, 0.78, 1.10, 0.22, 0.00, 0.48, 60] },
+      { t0: 3.58, t1: 5.00, e: 'out', a: [-1.95, 0.55, 1.32, -0.62, 0.06, 1.24, 46], b: [-1.55, -0.45, 1.48, -0.66, 0.00, 1.32, 42] }
+    ],
+    camV: [
+      { t0: 0.00, t1: 1.18, e: 'inOut', a: [0.62, 0.55, 0.26, -0.45, 0.00, 1.05, 50], b: [0.50, 0.70, 0.34, -0.40, 0.00, 1.15, 48] },
+      { t0: 1.18, t1: 2.62, e: 'inOut', a: [0.45, 1.65, 1.72, -0.05, -0.05, 0.50, 58], b: [0.30, 1.40, 1.55, -0.05, 0.00, 0.42, 60] },
+      { t0: 2.62, t1: 3.62, e: 'inOut', a: [1.15, -0.65, 0.42, -0.34, 0.00, 0.96, 54], b: [1.05, -0.55, 0.50, -0.30, 0.00, 1.04, 52] },
+      { t0: 3.62, t1: 5.00, e: 'out', a: [0.95, 1.30, 1.95, -0.20, 0.00, 0.72, 60], b: [1.60, 1.95, 2.24, -0.12, 0.00, 0.68, 62] }
+    ]
+  },
+  { // 1 · HUMILIATING — "THE MOCKERY" (4.8 s)
+    dur: 4.8, kill: 3.60,
+    ev: [
+      { t: 0.66, k: 'step' },
+      { t: 1.15, k: 'swing', s: 'swing_light', v: 0.6 },
+      { t: 1.36, k: 'hit', hv: 0, amp: 0.55 },
+      { t: 1.36, k: 'toast', text: 'FINISHER · HUMILIATING' },
+      { t: 1.90, k: 'step' },
+      { t: 2.30, k: 'step' },
+      { t: 2.70, k: 'swing', s: 'swing_heavy', v: 1.0 },
+      { t: 2.74, k: 'hit', hv: 1, amp: 1.0, ifr: 0.75 },
+      { t: 3.60, k: 'ko' },
+      { t: 3.66, k: 'toast', text: 'HUMILIATING FINISH' }
+    ],
+    ak: [
+      { t: 0.00, e: 'lin', v: {} },
+      { t: 0.52, e: 'out', v: { ap: 1, y: -0.02 } },
+      { t: 1.10, e: 'inOut', v: { ap: 1, lunge: 0.10, y: -0.12 } },
+      { t: 1.34, e: 'inOut', v: { ap: 1, lunge: 0.12, y: -0.06 } },
+      { t: 1.38, e: 'snap', v: { ap: 1, lunge: 0.16, y: -0.10 } },
+      { t: 1.86, e: 'inOut', v: { ap: 1, lunge: 0.16, y: -0.20 } },
+      { t: 2.48, e: 'inOut', v: { ap: 1, lunge: 0.20, y: -0.14 } },
+      { t: 2.72, e: 'inOut', v: { ap: 1, lunge: 0.16, y: 0.04 } },
+      { t: 2.76, e: 'snap', v: { ap: 1, lunge: 0.20, y: -0.12 } },
+      { t: 3.30, e: 'inOut', v: { ap: 1, lunge: 0.04, y: -0.02, yaw: 0.12 } },
+      { t: 4.00, e: 'out', v: { ap: 0.80, lunge: 0, y: 0, yaw: -0.30, roll: 0.05 } },
+      { t: 4.80, e: 'inOut', v: {} }
+    ],
+    vk: [
+      { t: 0.00, e: 'lin', v: {} },
+      { t: 1.34, e: 'lin', v: {} },
+      { t: 1.38, e: 'snap', v: { rx: 1.24, ry: 0.22, rz: 0.10, y: 0.17 } },
+      { t: 1.62, e: 'out', v: { rx: 1.42, ry: 0.36, rz: 0.04, y: 0.10 } },
+      { t: 1.86, e: 'inOut', v: { rx: 1.42, ry: 0.40 } },
+      { t: 2.14, e: 'inOut', v: { rx: 0.50, ry: 0.48, rz: 0.05, y: 0.05, f: -0.10 } },
+      { t: 2.48, e: 'inOut', v: { rx: 0.12, ry: 0.55, rz: 0.06, y: 0.00, f: -0.12 } },
+      { t: 2.72, e: 'inOut', v: { rx: 0.08, ry: 0.58, rz: 0.04, y: 0.00, f: -0.12 } },
+      { t: 2.78, e: 'snap', v: { rx: 0.86, ry: 0.92, rz: 0.26, y: 0.12, f: -0.04 } },
+      { t: 3.02, e: 'out', v: { rx: 1.45, ry: 1.02, rz: 0.10, y: 0.17, f: 0.02 } },
+      { t: 3.24, e: 'inOut', v: { rx: 1.45, ry: 1.05, rz: 0.00, y: 0.09, f: 0.02 } },
+      { t: 3.60, e: 'inOut', v: {} },
+      { t: 4.80, e: 'inOut', v: {} }
+    ],
+    camA: [
+      { t0: 0.00, t1: 1.08, e: 'inOut', a: [0.90, -1.70, 0.62, 0.30, 0.15, 1.02, 50], b: [0.60, -1.45, 0.70, 0.26, 0.10, 0.96, 48] },
+      { t0: 1.08, t1: 1.88, e: 'inOut', a: [-0.30, -1.65, 1.05, 0.05, 0.05, 0.72, 54], b: [-0.22, -1.45, 0.86, 0.02, 0.05, 0.62, 56] },
+      { t0: 1.88, t1: 2.80, e: 'inOut', a: [-0.48, 1.00, 1.10, 0.10, 0.00, 0.48, 56], b: [-0.42, 0.86, 0.92, 0.10, 0.00, 0.42, 58] },
+      { t0: 2.80, t1: 4.80, e: 'out', a: [-1.80, 0.35, 1.25, -0.58, 0.04, 1.18, 46], b: [-1.42, -0.55, 1.42, -0.64, 0.00, 1.30, 42] }
+    ],
+    camV: [
+      { t0: 0.00, t1: 1.16, e: 'inOut', a: [0.66, 0.50, 0.24, -0.42, 0.00, 1.02, 50], b: [0.56, 0.68, 0.32, -0.38, 0.00, 1.12, 48] },
+      { t0: 1.16, t1: 1.94, e: 'inOut', a: [0.50, 1.40, 1.45, -0.10, -0.04, 0.52, 56], b: [0.40, 1.25, 1.30, -0.06, 0.00, 0.45, 58] },
+      { t0: 1.94, t1: 2.84, e: 'inOut', a: [0.86, -0.78, 0.36, -0.22, 0.00, 0.62, 52], b: [0.74, -0.62, 0.52, -0.22, 0.00, 0.78, 50] },
+      { t0: 2.84, t1: 4.80, e: 'out', a: [1.00, 1.15, 1.75, -0.14, 0.00, 0.72, 58], b: [1.55, 1.75, 2.10, -0.08, 0.00, 0.66, 60] }
+    ]
+  },
+  { // 2 · THEATRICAL — "THE GRAND FINALE" (5.4 s)
+    dur: 5.4, kill: 4.15,
+    ev: [
+      { t: 0.52, k: 'step' },
+      { t: 1.10, k: 'swing', s: 'swing_kick', v: 0.8 },
+      { t: 1.44, k: 'hit', hv: 0.8, amp: 0.75, w: 'kick' },
+      { t: 1.44, k: 'toast', text: 'FINISHER · THEATRICAL' },
+      { t: 2.55, k: 'swing', s: 'swing_heavy', v: 0.8 },
+      { t: 2.86, k: 'swing', s: 'swing_heavy', v: 1.0 },
+      { t: 2.90, k: 'hit', hv: 1, amp: 1.0, ifr: 0.9 },
+      { t: 4.15, k: 'ko' },
+      { t: 4.22, k: 'toast', text: 'THEATRICAL FINISH' }
+    ],
+    ak: [
+      { t: 0.00, e: 'lin', v: {} },
+      { t: 0.46, e: 'out', v: { ap: 1, y: -0.03 } },
+      { t: 1.12, e: 'inOut', v: { ap: 1, lunge: 0.02, y: 0.02, yaw: 0.55 } },
+      { t: 1.44, e: 'snap', v: { ap: 1, lunge: 0.16, y: 0.03, yaw: -0.85 } },
+      { t: 1.98, e: 'inOut', v: { ap: 1, lunge: 0.08, y: 0.0, yaw: -0.35 } },
+      { t: 2.52, e: 'inOut', v: { ap: 1, lunge: 0.0, y: 0.06, yaw: 0.10 } },
+      { t: 2.88, e: 'snap', v: { ap: 1, lunge: 0.24, y: -0.14, yaw: -0.12 } },
+      { t: 3.58, e: 'inOut', v: { ap: 1, lunge: 0.10, y: -0.06, yaw: -0.18 } },
+      { t: 4.20, e: 'out', v: { ap: 0.82, lunge: 0, y: 0, yaw: 0.18, roll: 0.04 } },
+      { t: 5.40, e: 'inOut', v: {} }
+    ],
+    vk: [
+      { t: 0.00, e: 'lin', v: {} },
+      { t: 1.40, e: 'lin', v: {} },
+      { t: 1.46, e: 'snap', v: { rx: 1.10, ry: 0.55, rz: -0.22, y: 0.28 } },
+      { t: 1.74, e: 'out', v: { rx: 1.34, ry: 1.45, rz: 0.12, y: 0.18 } },
+      { t: 2.12, e: 'inOut', v: { rx: 1.45, ry: 1.90, rz: 0.00, y: 0.09 } },
+      { t: 2.86, e: 'lin', v: {} },
+      { t: 2.92, e: 'snap', v: { rx: 0.80, ry: 2.30, rz: 0.30, y: 0.44 } },
+      { t: 3.20, e: 'out', v: { rx: 1.42, ry: 2.60, rz: 0.05, y: 0.20 } },
+      { t: 3.42, e: 'in', v: { rx: 1.08, ry: 2.75, rz: -0.06, y: 0.28 } },
+      { t: 3.74, e: 'out', v: { rx: 1.44, ry: 2.85, rz: 0.00, y: 0.11 } },
+      { t: 4.15, e: 'inOut', v: { rx: 1.45, ry: 2.90, rz: 0.00, y: 0.09 } },
+      { t: 5.40, e: 'inOut', v: {} }
+    ],
+    camA: [
+      { t0: 0.00, t1: 0.94, e: 'inOut', a: [0.95, -1.85, 0.60, 0.30, 0.20, 1.02, 52], b: [0.62, -1.60, 0.70, 0.28, 0.14, 0.98, 50] },
+      { t0: 0.94, t1: 2.02, e: 'inOut', a: [-0.10, -2.30, 0.85, 0.00, 0.00, 0.80, 54], b: [0.05, -2.05, 0.78, 0.02, 0.00, 0.70, 56] },
+      { t0: 2.02, t1: 3.30, e: 'inOut', a: [-1.95, 0.55, 1.38, -0.55, 0.06, 1.20, 50], b: [-1.62, -0.35, 1.30, -0.60, 0.00, 1.16, 48] },
+      { t0: 3.30, t1: 5.40, e: 'inOut', a: [-1.70, -0.30, 1.26, -0.58, 0.00, 1.20, 44], b: [-1.95, 0.75, 1.40, -0.55, 0.02, 1.26, 40] }
+    ],
+    camV: [
+      { t0: 0.00, t1: 1.24, e: 'inOut', a: [0.66, 0.52, 0.24, -0.42, 0.00, 1.02, 50], b: [0.56, 0.70, 0.34, -0.38, 0.00, 1.12, 48] },
+      { t0: 1.24, t1: 2.10, e: 'inOut', a: [0.36, 1.75, 1.78, -0.06, -0.05, 0.55, 58], b: [0.24, 1.50, 1.62, -0.06, 0.00, 0.48, 60] },
+      { t0: 2.10, t1: 3.40, e: 'inOut', a: [0.80, -1.05, 0.55, -0.18, 0.00, 0.80, 54], b: [0.68, -0.86, 0.50, -0.18, 0.00, 0.86, 52] },
+      { t0: 3.40, t1: 5.40, e: 'out', a: [1.00, 1.25, 1.90, -0.16, 0.00, 0.72, 60], b: [1.70, 2.00, 2.20, -0.10, 0.00, 0.68, 62] }
+    ]
+  }
+];
+/* carry missing key fields forward at load (no per-frame merging) */
+function finFillKeys(keys, def) {
+  const cur = {}; for (const k in def) cur[k] = def[k];
+  for (let i = 0; i < keys.length; i++) {
+    const v = keys[i].v || (keys[i].v = {});
+    for (const f in def) { if (v[f] === undefined) v[f] = cur[f]; else cur[f] = v[f]; }
+  }
+  return keys;
+}
+for (let i = 0; i < FIN_CUT.length; i++) { const c = FIN_CUT[i]; finFillKeys(c.ak, FIN_AK_DEF); finFillKeys(c.vk, FIN_VK_DEF); }
+
+/* preallocated scratch (no per-frame allocations in the cutscene path) */
+const FIN_AS = { ap: 0, lunge: 0, y: 0, yaw: 0, roll: 0, x: 0, z: 0, rx: 0, rz: 0 };
+const FIN_VS = { rx: 1.45, ry: 0, rz: 0, y: 0.09, f: 0, s: 0, x: 0, z: 0, yaw: 0 };
+const FIN_ROOT = { x: 0, y: 0, z: 0, yaw: 0, rx: 0, rz: 0 };
+const FIN_EVP = { x: 0, y: 0, z: 0 }, FIN_EVD = { x: 0, z: 0 };
+const FIN_B = { x1: 0, x2: 0, z1: 0, z2: 0, y1: 0, y2: 0 };
+
+function finEvalKeys(keys, t, out, def) {
+  const n = keys.length;
+  let i = 0; while (i < n - 2 && t >= keys[i + 1].t) i++;
+  const a = keys[i], b = keys[Math.min(n - 1, i + 1)];
+  const span = Math.max(1e-5, b.t - a.t);
+  let u = (t - a.t) / span; if (u < 0) u = 0; else if (u > 1) u = 1;
+  const e = (typeof POSE_EASE !== 'undefined' && POSE_EASE[b.e]) ? POSE_EASE[b.e] : (x => x);
+  u = e(u);
+  for (const k in def) { const av = a.v[k], bv = b.v[k]; out[k] = av + (bv - av) * u; }
+  return out;
+}
+/* attacker root at cut-time t (bases stored on F at cut start: ax/az/ay/ayaw = start, atx/atz = stand-off spot) */
+function finEvalAtt(cut, F, t, out) {
+  finEvalKeys(cut.ak, t, out, FIN_AK_DEF);
+  const yaw = F.ayawT + out.yaw;
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  out.x = F.ax + (F.atx - F.ax) * out.ap + fx * out.lunge;
+  out.z = F.az + (F.atz - F.az) * out.ap + fz * out.lunge;
+  out.yaw = yaw; out.y = F.ay + out.y; out.rx = 0; out.rz = out.roll;
+  return out;
+}
+/* victim root at cut-time t (relative to the downed victim base; dirAV = attacker->victim) */
+function finEvalVic(cut, F, t, out) {
+  finEvalKeys(cut.vk, t, out, FIN_VK_DEF);
+  const rxv = -F.dz, rzv = F.dx;
+  out.x = F.vx0 + F.dx * out.f + rxv * out.s;
+  out.z = F.vz0 + F.dz * out.f + rzv * out.s;
+  out.y = F.vy0 + out.y; out.yaw = F.vyaw0 + out.ry;
+  return out;
+}
+function finGeom(F) {
+  let dx = F.vx0 - F.ax, dz = F.vz0 - F.az;
+  let d = Math.hypot(dx, dz);
+  if (d < 0.05) { dx = -Math.sin(F.ayaw || 0); dz = -Math.cos(F.ayaw || 0); d = 1; }
+  F.dx = dx / d; F.dz = dz / d;
+  F.atx = F.vx0 - F.dx * 0.70; F.atz = F.vz0 - F.dz * 0.70;
+  F.ayawT = Math.atan2(-(F.vx0 - F.atx), -(F.vz0 - F.atz));
+}
+function finCutK(st) { const F = FIGHT.finisher; if (!F || !F.cut) return 1; const cut = FIN_CUT[Math.max(0, Math.min(2, st | 0))] || FIN_CUT[0]; return Math.max(0, Math.min(1, F.ct / cut.dur)); }
+function finSelfRole() {
+  const F = FIGHT.finisher; if (!F || !F.cut) return 0;
+  if (F.incoming) return 2;
+  if (F.active) return 1;
+  return 0;
+}
+function finRemoteRole(id) {
+  const F = FIGHT.finisher; if (!F || !F.cut || !id || id === MP.myId) return 0;
+  if (F.incoming) return (F.att && F.att === id) ? 1 : 0;
+  return F.victim === id ? 2 : 0;
+}
+function finSelfRoot(role) {
+  const F = FIGHT.finisher; if (!F || !F.cut) return null;
+  const cut = FIN_CUT[Math.max(0, Math.min(2, F.style | 0))] || FIN_CUT[0];
+  const O = FIN_ROOT;
+  if (role === 1) { finEvalAtt(cut, F, F.ct, FIN_AS); O.x = FIN_AS.x; O.y = FIN_AS.y; O.z = FIN_AS.z; O.yaw = FIN_AS.yaw; O.rx = 0; O.rz = FIN_AS.rz; }
+  else { finEvalVic(cut, F, F.ct, FIN_VS); O.x = FIN_VS.x; O.y = FIN_VS.y; O.z = FIN_VS.z; O.yaw = FIN_VS.yaw; O.rx = FIN_VS.rx; O.rz = FIN_VS.rz; }
+  return O;
+}
+function finRemoteRoot(id) { const role = finRemoteRole(id); return role ? finSelfRoot(role) : null; }
+
+function finLockLocal() {
+  if (typeof keys !== 'undefined' && keys) {
+    keys.KeyW = keys.KeyA = keys.KeyS = keys.KeyD = false;
+    keys.ArrowUp = keys.ArrowDown = keys.ArrowLeft = keys.ArrowRight = false;
+    keys.Space = false; keys.KeyQ = false; keys.KeyV = false;
+  }
+  if (typeof TOUCH !== 'undefined' && TOUCH) { TOUCH.joyX = 0; TOUCH.joyY = 0; TOUCH.run = false; TOUCH.joyActive = false; }
+  if (typeof player !== 'undefined' && player) { player.vx = 0; player.vz = 0; if (!player.onGround && player.vy > 0) player.vy = 0; }
+  if (typeof MOVE !== 'undefined' && MOVE) { MOVE.blocking = false; MOVE.rollT = 0; }
+  FIGHT.atk.on = false; FIGHT.buffer = null;
+}
+function finCutEnter() {
+  finLockLocal();
+  if (typeof selfBody !== 'undefined' && selfBody) {
+    if (selfBody.userData.setHeadVisible) selfBody.userData.setHeadVisible(true);
+    selfBody.visible = true;
+  }
+  if (!window.__cutscene) window.__cutscene = { active: false };
+  window.__cutscene.active = true;
+}
+function finRestoreLocal(role) {
+  if (!role) return;
+  if (window.__cutscene && window.__cutscene.active) {
+    let peta = false;
+    try { peta = !!(window.__peta && typeof window.__peta.state === 'function' && window.__peta.state().active); } catch (e) { }
+    if (!peta) window.__cutscene.active = false;
+  }
+  if (typeof selfBody !== 'undefined' && selfBody) {
+    if (selfBody.userData.setHeadVisible) selfBody.userData.setHeadVisible(!!(typeof thirdPerson !== 'undefined' && thirdPerson));
+    selfBody.rotation.x = 0; selfBody.rotation.z = 0;
+  }
+  if (typeof applyPose === 'function') { try { applyPose(); } catch (e) { } }   // snap the camera back immediately
+}
+function finCutAbort() {
+  const F = FIGHT.finisher; if (!F || !F.cut) return;
+  const role = finSelfRole();
+  if (role) finRestoreLocal(role);
+  F.cut = false; F.active = false; F.incoming = false;
+}
+function finInitTimeline(F, style, t0) {
+  const cut = FIN_CUT[style] || FIN_CUT[0];
+  const now = Date.now();
+  F.cut = true; F.style = style; F.animStyle = style; F.dur = cut.dur; F.kill = cut.kill;
+  F.t0 = t0;
+  let ct = (now - t0) / 1000; if (ct < -FIN_LEAD * 1.4) ct = -FIN_LEAD * 1.4; else if (ct > 0.4) ct = 0.4;
+  F.ct = ct; F.wOff = ct - (now - t0) / 1000;
+  F.killed = false; F.ev = 0; F.adv = false; F.cutFlag = false;
+  return cut;
+}
+function finBeginCutAtt(F, style, t0, victimId) {
+  if (!F || typeof player === 'undefined' || typeof MP === 'undefined') return false;
+  const r = MP.remotes.get(victimId);
+  if (!r || !r.tgt || r.tgt.dead) return false;      // no victim body to choreograph -> legacy path
+  style = Math.max(0, Math.min(2, style | 0));
+  const tt = (typeof t0 === 'number' && isFinite(t0)) ? t0 : (Date.now() + FIN_LEAD * 1000);
+  finInitTimeline(F, style, tt);
+  F.offer = false; F.active = true; F.incoming = false; F.att = MP.myId; F.victim = victimId; F.victimName = r.name || F.victimName || 'PLAYER';
+  F.ax = player.x; F.az = player.z; F.ay = player.y; F.ayaw = player.yaw;
+  F.vx0 = r.cur.x; F.vz0 = r.cur.z; F.vy0 = r.cur.y || 0; F.vyaw0 = r.cur.yaw || 0;
+  finGeom(F);
+  finCutEnter();
+  return true;
+}
+function finBeginCutVic(style, attId, t0, F) {
+  if (typeof FIGHT === 'undefined' || typeof player === 'undefined' || !FIGHT.downed || FIGHT.dead) return false;
+  style = Math.max(0, Math.min(2, style | 0));
+  const nf = F || { offer: false, t: 0 };
+  if (!FIGHT.finisher) FIGHT.finisher = nf;
+  const tt = (typeof t0 === 'number' && isFinite(t0)) ? t0 : (Date.now() + 60);
+  finInitTimeline(nf, style, tt);
+  nf.offer = false; nf.active = false; nf.incoming = true; nf.victim = MP.myId; nf.att = attId || ''; nf.animT = 0;
+  nf.vx0 = player.x; nf.vz0 = player.z; nf.vy0 = player.y; nf.vyaw0 = player.yaw;
+  const ar = attId ? MP.remotes.get(attId) : null;
+  if (ar && ar.cur) { nf.ax = ar.cur.x; nf.az = ar.cur.z; nf.ay = ar.cur.y || 0; nf.ayaw = ar.cur.yaw || 0; }
+  else { const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw); nf.ax = player.x + fx * 0.8; nf.az = player.z + fz * 0.8; nf.ay = player.y; nf.ayaw = player.yaw + Math.PI; }
+  finGeom(nf);
+  finCutEnter();
+  return true;
+}
+/* shared timeline advance (called once per frame from the pose hook before avatars are posed) */
+function finAdvance(dt) {
+  const F = FIGHT.finisher;
+  if (!F || !F.cut || F.adv) return;
+  F.adv = true;
+  const cut = FIN_CUT[Math.max(0, Math.min(2, F.style | 0))] || FIN_CUT[0];
+  let ct = F.ct + dt;
+  const w = (Date.now() - F.t0) / 1000 + F.wOff;   // wall-clock share: both peers stay on the same beat across slow-mo / pauses
+  if (w > ct) ct = w;
+  const lim = cut.dur + FIN_TAIL + 0.5;
+  if (ct > lim) ct = lim;
+  F.ct = ct;
+}
+function finEvent(cut, F, ev, role) {
+  const k = ev.k;
+  if (k === 'swing') { if (typeof sfx === 'function') sfx(ev.s || 'swing_heavy', ev.v == null ? 0.9 : ev.v); }
+  else if (k === 'step') { if (typeof sfx === 'function') sfx('step', 0.6); }
+  else if (k === 'hit') {
+    const hv = ev.hv !== 0;
+    finEvalVic(cut, F, ev.t, FIN_VS);
+    FIN_EVP.x = FIN_VS.x; FIN_EVP.y = FIN_VS.y + 0.55; FIN_EVP.z = FIN_VS.z;
+    FIN_EVD.x = F.dx; FIN_EVD.z = F.dz;
+    if (typeof spawnHitFx === 'function') spawnHitFx(FIN_EVP, FIN_EVD, { heavy: hv, weapon: ev.w || '', blocked: false });
+    camShake = Math.max(camShake, hv ? 0.5 : 0.3);
+    FIGHT.hitMark = 0.24;
+    FIGHT.hitFlash = Math.max(FIGHT.hitFlash, role === 2 ? (hv ? 0.9 : 0.6) : 0.25);
+    if (typeof sfx === 'function') sfx(hv ? 'impact' : 'hit', 0.9);
+    if (ev.ifr && typeof impactFrame === 'function') impactFrame(ev.ifr);
+  }
+  else if (k === 'ko') { if (typeof sfx === 'function') sfx('ko', 0.9); }
+  else if (k === 'toast') { if (typeof showToast === 'function') showToast(ev.text || '', true); }
+}
+function finRoomBounds(x, z) {
+  const m = 0.16;
+  const B = FIN_B;
+  if (typeof BATH !== 'undefined' && x > BATH.x1 - 0.4 && x < BATH.x2 + 0.4 && z > BATH.z1 - 0.6 && z < BATH.z2 + 0.6) {
+    B.x1 = BATH.x1 + m; B.x2 = BATH.x2 - m; B.z1 = BATH.z1 + m; B.z2 = BATH.z2 - m; B.y1 = 0.22; B.y2 = BATH.h - 0.22; return B;
+  }
+  if (typeof HALL !== 'undefined' && x > HALL.x1 - 0.2 && x < HALL.x2 + 0.2 && z > HALL.z1 - 0.2 && z < HALL.z2 + 0.2) {
+    B.x1 = HALL.x1 + m; B.x2 = HALL.x2 - m; B.z1 = HALL.z1 + m; B.z2 = HALL.z2 - m; B.y1 = 0.22; B.y2 = HALL.h - 0.22; return B;
+  }
+  if (typeof LIVING !== 'undefined' && x > LIVING.x1 && x < LIVING.x2 && z > LIVING.z1 - 0.3 && z < LIVING.z2) {
+    B.x1 = LIVING.x1 + m; B.x2 = LIVING.x2 - m; B.z1 = LIVING.z1 + m; B.z2 = LIVING.z2 - m; B.y1 = 0.22; B.y2 = LIVING.h - 0.22; return B;
+  }
+  B.x1 = -ROOM.hw + m; B.x2 = ROOM.hw - m; B.z1 = -ROOM.hd + m; B.z2 = ROOM.hd - m; B.y1 = 0.22; B.y2 = ROOM.h - 0.22;
+  return B;
+}
+function finCamera(F, cut, role, ct) {
+  const shots = (role === 2 ? cut.camV : cut.camA);
+  if (!shots || !shots.length) return;
+  let sh = shots[0];
+  for (let i = 0; i < shots.length; i++) if (ct >= shots[i].t0 && ct < shots[i].t1) { sh = shots[i]; break; }
+  let u = (ct - sh.t0) / Math.max(1e-3, sh.t1 - sh.t0); if (u < 0) u = 0; else if (u > 1) u = 1;
+  u = (typeof POSE_EASE !== 'undefined' && POSE_EASE[sh.e]) ? POSE_EASE[sh.e](u) : u;
+  const a = sh.a, b = sh.b;
+  finEvalAtt(cut, F, ct, FIN_AS); finEvalVic(cut, F, ct, FIN_VS);
+  const mx = (FIN_AS.x + FIN_VS.x) * 0.5, mz = (FIN_AS.z + FIN_VS.z) * 0.5;
+  const dx = F.dx, dz = F.dz, rxv = -dz, rzv = dx;
+  const Fv = a[0] + (b[0] - a[0]) * u, Rv = a[1] + (b[1] - a[1]) * u, Yv = a[2] + (b[2] - a[2]) * u;
+  const LF = a[3] + (b[3] - a[3]) * u, LR = a[4] + (b[4] - a[4]) * u, LY = a[5] + (b[5] - a[5]) * u;
+  const fov = a[6] + (b[6] - a[6]) * u;
+  let cx = mx + dx * Fv + rxv * Rv, cz = mz + dz * Fv + rzv * Rv, cy = F.vy0 + Yv;
+  const lx = mx + dx * LF + rxv * LR, ly = F.vy0 + LY, lz = mz + dz * LF + rzv * LR;
+  const B = finRoomBounds(mx, mz);
+  if (cx < B.x1) cx = B.x1; else if (cx > B.x2) cx = B.x2;
+  if (cz < B.z1) cz = B.z1; else if (cz > B.z2) cz = B.z2;
+  if (cy < B.y1) cy = B.y1; else if (cy > B.y2) cy = B.y2;
+  // deterministic impact shake from the hit beats (same on both sides)
+  let shk = 0;
+  for (let i = 0; i < cut.ev.length; i++) {
+    const ev = cut.ev[i];
+    if (ev.k === 'hit' && ct >= ev.t) { const d = ct - ev.t; shk += (ev.amp || 1) * Math.exp(-d * 7.5); }
+  }
+  if (shk > 0.002) {
+    cx += Math.sin(ct * 61.0 + 1.3) * shk * 0.040; cy += Math.sin(ct * 47.0 + 0.7) * shk * 0.036; cz += Math.sin(ct * 53.0 + 2.1) * shk * 0.040;
+  }
+  camera.position.set(cx, cy, cz);
+  camera.lookAt(lx, ly, lz);
+  if (shk > 0.002) camera.rotateZ(Math.sin(ct * 59.0) * shk * 0.035);
+  if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+}
+function finEndCut(F, role, cut) {
+  if (role === 1 && typeof player !== 'undefined') {
+    // leave the attacker standing where the choreography ended them (if that spot is walkable)
+    finEvalAtt(cut, F, cut.dur, FIN_AS);
+    if (typeof hits === 'function' ? !hits(FIN_AS.x, FIN_AS.z, player.y) : true) { player.x = FIN_AS.x; player.z = FIN_AS.z; }
+    player.yaw = FIN_AS.yaw; player.vx = player.vz = 0;
+  } else if (role === 2 && typeof player !== 'undefined') {
+    // commit the victim's final rest pose (spin / small slide) so the body stays where the cutscene left it
+    finEvalVic(cut, F, cut.dur, FIN_VS);
+    player.x = FIN_VS.x; player.z = FIN_VS.z; player.yaw = FIN_VS.yaw; player.vx = player.vz = 0;
+  }
+  if (role && typeof mpSendState === 'function' && typeof mpNetActive === 'function' && mpNetActive()) { try { mpSendState(); } catch (e) { } }
+  finRestoreLocal(role);
+  F.cut = false; F.active = false; F.incoming = false; F.adv = false;
+  if (FIGHT.finisher === F) FIGHT.finisher = null;
+}
+/* per-frame cutscene driver (events, kill beat, camera, end) — called from the combat hook */
+function finApply(dt) {
+  const F = FIGHT.finisher;
+  if (!F || !F.cut) return;
+  if (!F.adv) finAdvance(dt);
+  F.adv = false;
+  if (!F.cut) return;
+  const st = Math.max(0, Math.min(2, F.style | 0));
+  const cut = FIN_CUT[st] || FIN_CUT[0];
+  const role = finSelfRole();
+  const ct = F.ct;
+  if (!F.cutFlag) {
+    F.cutFlag = true;
+    if (role) finCutEnter();
+  }
+  if (role) {
+    finLockLocal();
+    if (typeof selfBody !== 'undefined' && selfBody && selfBody.userData.setHeadVisible) selfBody.userData.setHeadVisible(true);
+  }
+  while (F.ev < cut.ev.length && ct >= cut.ev[F.ev].t) { finEvent(cut, F, cut.ev[F.ev], role); F.ev++; }
+  if (!F.killed && ct >= cut.kill) {
+    F.killed = true;
+    if (role === 2) { if (!FIGHT.dead) killSelf(); }
+    else if (role === 1) {
+      const r = MP.remotes.get(F.victim);
+      if (r && r.isBot && typeof botFinish === 'function') botFinish(F.victim);   // bot victim dies on the kill beat
+    }
+  }
+  if (role) finCamera(F, cut, role, ct);
+  if (ct >= cut.dur + FIN_TAIL) finEndCut(F, role, cut);
+}
 function chooseFinisher(style) {
   const F = FIGHT.finisher;
   if (!F || !F.offer) return false;
   style = Math.max(0, Math.min(2, style | 0));
-  F.style = style; F.offer = false; F.active = true; F.animT = 1.1; F.animStyle = style;
-  sendFight({ t: 'finish', i: MP.myId, to: F.victim, style });
-  if (typeof botFinish === 'function') botFinish(F.victim);
-  showToast('FINISHER · ' + FINISHERS[style].name, true);
-  if (typeof impactFrame === 'function') impactFrame(1);
+  const t0 = Date.now() + FIN_LEAD * 1000, dur = (FIN_CUT[style] || FIN_CUT[0]).dur;
+  const ok = finBeginCutAtt(F, style, t0, F.victim);
+  sendFight({ t: 'finish', i: MP.myId, to: F.victim, style, t0, dur, cut: ok ? 1 : 0 });
+  if (ok) {
+    showToast('FINISHER · ' + FINISHERS[style].name, true);
+  } else {
+    // legacy single-beat finisher (victim state missing)
+    F.offer = false; F.active = true; F.animT = 1.1; F.style = style; F.animStyle = style;
+    if (typeof botFinish === 'function') botFinish(F.victim);
+    showToast('FINISHER · ' + FINISHERS[style].name, true);
+    if (typeof impactFrame === 'function') impactFrame(1);
+  }
   return true;
 }
 function onFinishMsg(d) {
   if (!d || d.t !== 'finish') return;
+  const style = Math.max(0, Math.min(2, d.style | 0));
   if (d.to === MP.myId && FIGHT.downed) {
-    // victim: play the incoming finisher, then die
-    if (!FIGHT.finisher) FIGHT.finisher = { offer: false, style: d.style | 0, t: 0, victim: MP.myId, incoming: true, active: false };
-    FIGHT.finisher.incoming = true; FIGHT.finisher.style = d.style | 0; FIGHT.finisher.t = 0;
-    showToast('FINISHER · ' + FINISHERS[d.style | 0].name, true);
-    if (typeof sfx === 'function') sfx('impact', 0.9);
-    if (typeof impactFrame === 'function') impactFrame(1);
-    if (typeof spawnHitFx === 'function') spawnHitFx({ x: player.x, y: player.y + 1.0, z: player.z }, null, { heavy: true, blocked: false, weapon: 'finish' });
+    if (FIGHT.dead || (FIGHT.finisher && FIGHT.finisher.cut)) return;   // already dying / already in a cutscene
+    const t0 = (typeof d.t0 === 'number' && isFinite(d.t0)) ? d.t0 : (Date.now() + 60);
+    if (finBeginCutVic(style, d.i || '', t0, FIGHT.finisher)) {
+      showToast('FINISHER · ' + FINISHERS[style].name, true);
+      if (typeof sfx === 'function') sfx('impact', 0.9);
+    } else {
+      // legacy: hit reaction, then die after ~1 s (updateFinisher incoming timer)
+      if (!FIGHT.finisher) FIGHT.finisher = { offer: false, style, t: 0, victim: MP.myId, incoming: true, active: false };
+      const F2 = FIGHT.finisher;
+      F2.incoming = true; F2.style = style; F2.t = 0; F2.cut = false;
+      showToast('FINISHER · ' + FINISHERS[style].name, true);
+      if (typeof sfx === 'function') sfx('impact', 0.9);
+      if (typeof impactFrame === 'function') impactFrame(1);
+      if (typeof spawnHitFx === 'function') spawnHitFx({ x: player.x, y: player.y + 1.0, z: player.z }, null, { heavy: true, blocked: false, weapon: 'finish' });
+    }
   } else if (d.i === MP.myId && FIGHT.finisher && FIGHT.finisher.victim === d.to) {
-    FIGHT.finisher.offer = false; FIGHT.finisher.active = true; FIGHT.finisher.style = d.style | 0; FIGHT.finisher.animT = 1.1; FIGHT.finisher.animStyle = d.style | 0;
+    const F = FIGHT.finisher;
+    F.offer = false; F.active = true; F.style = style; F.animStyle = style;
+    if (F.cut) { /* already running locally */ }
+    else if (d.cut && finBeginCutAtt(F, style, d.t0, d.to)) { /* adopted */ }
+    else F.animT = 1.1;
   }
 }
 
@@ -430,13 +917,15 @@ const VM_CLIPS = {};
     { rx: 0.09, ry: 0.01, rz: 0.14, rrx: -0.38, rry: -0.18, rrz: 0.16, lx: 0.02, ly: 0.09, lz: -0.10, lrx: 0.32, lry: -0.16, lrz: 0.14, vx: 0.020, vz: 0.030, vry: 0.10, vy: 0.012, vrx: -0.02, vrz: -0.05 },
     { rx: 0.105, ry: 0.012, rz: 0.16, rrx: -0.45, rry: -0.21, rrz: 0.18, lx: 0.022, ly: 0.10, lz: -0.11, lrx: 0.36, lry: -0.17, lrz: 0.15, vx: 0.025, vz: 0.042, vry: 0.13, vy: 0.018, vrx: -0.03, vrz: -0.065 },
     { rx: -0.22, ry: 0.13, rz: -0.35, rrx: 0.52, rry: 0.28, rrz: -0.36, lx: -0.02, ly: 0.05, lz: -0.04, lrx: 0.20, lry: -0.12, lrz: 0.10, vx: -0.022, vz: -0.045, vry: -0.11, vy: -0.028, vrx: 0.045, vrz: 0.07 });
-  /* --- melee weapons: per-weapon light swing / heavy swing (compiled from each hitT) --- */
-  const SWING_L_TELE = { wx: 0.07, wy: 0.10, wz: 0.11, wrx: -0.38, wry: -0.32, wrz: -0.48, vx: 0.016, vz: 0.015, vry: -0.05, vy: 0.01, vrz: 0.035 };
-  const SWING_L_DEEP = { wx: 0.085, wy: 0.12, wz: 0.13, wrx: -0.45, wry: -0.38, wrz: -0.56, vx: 0.018, vz: 0.022, vry: -0.06, vy: 0.014, vrz: 0.04 };
-  const SWING_L_STRIKE = { wx: -0.27, wy: 0.05, wz: -0.20, wrx: -0.45, wry: 0.45, wrz: 1.25, vx: -0.020, vz: -0.032, vry: 0.055, vy: -0.018, vrx: 0.02, vrz: -0.06 };
-  const SWING_H_TELE = { wx: 0.11, wy: 0.15, wz: 0.15, wrx: -0.56, wry: -0.46, wrz: -0.66, vx: 0.030, vz: 0.038, vry: -0.10, vy: 0.022, vrx: -0.02, vrz: 0.06 };
-  const SWING_H_DEEP = { wx: 0.125, wy: 0.165, wz: 0.16, wrx: -0.63, wry: -0.52, wrz: -0.72, vx: 0.034, vz: 0.045, vry: -0.12, vy: 0.028, vrx: -0.03, vrz: 0.065 };
-  const SWING_H_STRIKE = { wx: -0.32, wy: 0.07, wz: -0.25, wrx: -0.62, wry: 0.56, wrz: 1.50, vx: -0.036, vz: -0.055, vry: 0.11, vy: -0.034, vrx: 0.05, vrz: -0.10 };
+  /* --- melee weapons: per-weapon light swing / heavy swing (compiled from each hitT) ---
+     deltas are authored for the wpnHand rest (-0.95, 0.30, 0.20) = weapon tip forward-up ~39 deg:
+     wind-up raises the tip up-right, the strike sweeps it across to forward-left / forward-down (never behind). */
+  const SWING_L_TELE = { wx: 0.07, wy: 0.10, wz: 0.11, wrx: -0.26, wry: -0.72, wrz: -0.72, vx: 0.016, vz: 0.015, vry: -0.05, vy: 0.01, vrz: 0.035 };
+  const SWING_L_DEEP = { wx: 0.085, wy: 0.12, wz: 0.13, wrx: -0.18, wry: -0.68, wrz: -0.80, vx: 0.018, vz: 0.022, vry: -0.06, vy: 0.014, vrz: 0.04 };
+  const SWING_L_STRIKE = { wx: -0.27, wy: 0.05, wz: -0.20, wrx: -0.86, wry: 0.12, wrz: 0.16, vx: -0.020, vz: -0.032, vry: 0.055, vy: -0.018, vrx: 0.02, vrz: -0.06 };
+  const SWING_H_TELE = { wx: 0.11, wy: 0.15, wz: 0.15, wrx: -0.06, wry: -0.52, wrz: -0.72, vx: 0.030, vz: 0.038, vry: -0.10, vy: 0.022, vrx: -0.02, vrz: 0.06 };
+  const SWING_H_DEEP = { wx: 0.125, wy: 0.165, wz: 0.16, wrx: -0.06, wry: -0.68, wrz: -0.80, vx: 0.034, vz: 0.045, vry: -0.12, vy: 0.028, vrx: -0.03, vrz: 0.065 };
+  const SWING_H_STRIKE = { wx: -0.32, wy: 0.00, wz: -0.25, wrx: -1.02, wry: 0.08, wrz: 0.08, vx: -0.036, vz: -0.055, vry: 0.11, vy: -0.034, vrx: 0.05, vrz: -0.10 };
   for (const wk in WEAPONS) {
     if (wk === 'gun') continue;
     const sl = attackSpec(wk, 'light'), sh = attackSpec(wk, 'heavy');
@@ -586,7 +1075,7 @@ function vmTick(dt, atk) {
   const lightPunchNow = bareAtkNow && atk.action === 'light';
   if (lightPunchNow || bb > 0.02) VM.leftShow = Math.min(1, VM.leftShow + dt * 16);
   else VM.leftShow = Math.max(0, VM.leftShow - dt * 11);
-  const showVM = playing && sitBlend < 0.55 && !thirdPerson && VM.downK < 0.5;
+  const showVM = playing && sitBlend < 0.55 && !thirdPerson && VM.downK < 0.5 && !finSelfRole();
   const wpnShown = showVM && !!FIGHT.wpn;
   const bareShown = showVM && !FIGHT.wpn;
   fistR.visible = bareShown;
@@ -594,7 +1083,7 @@ function vmTick(dt, atk) {
   wpnHand.visible = wpnShown;
   wpnArmG.visible = !holdingGun;
   kickLeg.visible = showVM && kickAction;
-  if (bodyWeaponMesh) bodyWeaponMesh.visible = thirdPerson;
+  if (bodyWeaponMesh) bodyWeaponMesh.visible = thirdPerson || !!finSelfRole();
   if (!showVM) return;
   const bx = MOVE.rollT > 0 ? Math.sin((1 - MOVE.rollT / VM_ROLL_T) * Math.PI) * 0.25 : 0;
   const swayX = Math.cos(player.bob * 0.9) * 0.007 * bobAmp * (1 - crouchAmt * 0.5);
@@ -618,6 +1107,12 @@ function vmTick(dt, atk) {
   kickLeg.rotation.set(R.kR.x + o[27], R.kR.y + o[28], R.kR.z + o[29]);
 }
 let viewWeaponKey = '', viewWeaponMesh = null, bodyWeaponMesh = null;
+/* first-person presentation: extra euler tilt per weapon on top of the wpnHand rest pose (tip forward-up 39 deg
+   by default); heavier heads sit a bit more upright, blades a touch flatter so every model reads naturally. */
+const VIEW_GRIP = {
+  def: [0, 0, 0], bat: [0.06, 0.05, 0], crowbar: [0.04, 0, 0], dumbbell: [0.16, 0, 0], knife: [-0.14, 0.06, 0],
+  pan: [0.12, 0, 0], katana: [-0.06, 0, 0.08], sledge: [0.14, 0, 0], wrench: [0.05, 0, 0], golf: [0.08, 0, 0], gun: [-0.04, 0, 0]
+};
 function refreshViewWeapon() {
   if (FIGHT.wpn === viewWeaponKey) return;
   const prevKey = viewWeaponKey;
@@ -625,10 +1120,14 @@ function refreshViewWeapon() {
   if (viewWeaponMesh) { wpnHand.remove(viewWeaponMesh); viewWeaponMesh = null; }
   if (bodyWeaponMesh) { selfBody.userData.parts.handR.remove(bodyWeaponMesh); bodyWeaponMesh = null; }
   if (viewWeaponKey && WEAPONS[viewWeaponKey]) {
-    viewWeaponMesh = makeWeapon(viewWeaponKey); viewWeaponMesh.scale.setScalar(VIEW_SCALE[viewWeaponKey] || 0.9); wpnHand.add(viewWeaponMesh);
+    viewWeaponMesh = makeWeapon(viewWeaponKey); viewWeaponMesh.scale.setScalar(VIEW_SCALE[viewWeaponKey] || 0.9);
+    const vr = VIEW_GRIP[viewWeaponKey] || VIEW_GRIP.def; viewWeaponMesh.rotation.set(vr[0], vr[1], vr[2]);
+    wpnHand.add(viewWeaponMesh);
     viewWeaponMesh.traverse(o => { if (o.isMesh) o.castShadow = false; });
-    bodyWeaponMesh = makeWeapon(viewWeaponKey); bodyWeaponMesh.position.set(0, -0.05, -0.02);
-    bodyWeaponMesh.rotation.set(viewWeaponKey === 'gun' ? -2.78 : -1.18, 0, 0.12); bodyWeaponMesh.scale.setScalar(0.92);
+    // own third-person body: same grip table as the remote avatars (part_05 WPN_GRIP)
+    const G = (typeof wpnGrip === 'function') ? wpnGrip(viewWeaponKey) : [-3.15, -0.20, 0.10, 0.0, -0.05, -0.02, 0.90];
+    bodyWeaponMesh = makeWeapon(viewWeaponKey); bodyWeaponMesh.position.set(G[3], G[4], G[5]);
+    bodyWeaponMesh.rotation.set(G[0], G[1], G[2]); bodyWeaponMesh.scale.setScalar(G[6] * 1.02);
     selfBody.userData.parts.handR.add(bodyWeaponMesh);
     vmPlay('equip', VM_EQUIP_DUR, 1);
   } else if (prevKey && WEAPONS[prevKey]) {
@@ -718,7 +1217,9 @@ function teleportPlayer(x, z, yaw) {
 function resetSelf() {
   FIGHT.hp = maxHpVal(); FIGHT.dead = false; FIGHT.deathK = 0; FIGHT.wpn = ''; FIGHT.ammo = 0; FIGHT.en = ENERGY.max; FIGHT.noEnT = 0; FIGHT.cd = 0; FIGHT.hitFlash = 0; FIGHT.hitMark = 0;
   FIGHT.atk.on = false; FIGHT.atk.t = 0; FIGHT.atk.action = 'light'; FIGHT.atk.kind = 'light'; FIGHT.atk.def = attackSpec('', 'light'); FIGHT.atk.step = 1; FIGHT.atk.stopT = 0;
-  FIGHT.downed = false; FIGHT.downT = 0; FIGHT.killedBy = ''; FIGHT.buffer = null; FIGHT.comboN = 0; FIGHT.comboT = 0; FIGHT.comboShow = 0; FIGHT.finisher = null; FIGHT.hitLog = {};
+  FIGHT.downed = false; FIGHT.downT = 0; FIGHT.killedBy = ''; FIGHT.buffer = null; FIGHT.comboN = 0; FIGHT.comboT = 0; FIGHT.comboShow = 0;
+  if (FIGHT.finisher && FIGHT.finisher.cut) finCutAbort();   // round reset / respawn clears the cutscene state + camera
+  FIGHT.finisher = null; FIGHT.hitLog = {};
   MOVE.blocking = false; MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.invuln = 0; MOVE.guardBreak = 0;
   if (typeof resetHeal === 'function') resetHeal();
   refreshViewWeapon();
@@ -841,6 +1342,7 @@ function roundAllowsFight() {
 /* ---------- attack / damage ---------- */
 function startRoll() {
   if (!playing || seated || (FIGHT && (FIGHT.dead || FIGHT.downed)) || MOVE.rollT > 0 || MOVE.rollCd > 0) return;
+  if (FIGHT.finisher && FIGHT.finisher.cut) return;   // inputs locked during the finisher cutscene
   if (FIGHT.en < ENERGY.costs.roll) { FIGHT.noEnT = 0.35; return; }
   let mf = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
   let ms = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
@@ -992,6 +1494,8 @@ function remoteGunShot(r, tgt, spec) {
 function doHit(def) {
   if (FIGHT.dead || FIGHT.downed) return;
   if (def.key === 'gun') { fireGun(def); return; }
+  // prop strike hook (part_14_props implements strikeSweep): knock props around the swing arc, even on a whiff
+  if (typeof window.__props !== 'undefined' && window.__props && typeof window.__props.strikeSweep === 'function') window.__props.strikeSweep(player.x, player.y + 0.9, player.z, player.yaw, def.range, def.heavy ? 1.6 : 1.0);
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
   const step = FIGHT.atk.step || 1;
   let any = false, fxDone = false, anyCrit = false, counter = false;
@@ -1139,7 +1643,8 @@ function updateFightUI(dt) {
   // banner
   let main = '', sub = '';
   if (net) {
-    if (FIGHT.downed) { main = 'DOWNED'; sub = (FIGHT.finisher && FIGHT.finisher.incoming) ? 'FINISHER INCOMING…' : 'WAITING FOR THE FINISHER…'; }
+    if (FIGHT.finisher && FIGHT.finisher.cut) { main = FINISHERS[Math.max(0, Math.min(2, FIGHT.finisher.style | 0))].name; sub = 'FINISHER'; }
+    else if (FIGHT.downed) { main = 'DOWNED'; sub = (FIGHT.finisher && FIGHT.finisher.incoming) ? 'FINISHER INCOMING…' : 'WAITING FOR THE FINISHER…'; }
     else if (FIGHT.finisher && FIGHT.finisher.offer) { main = ''; sub = 'CHOOSE FINISHER · [1] BRUTAL  [2] HUMILIATING  [3] THEATRICAL  · ' + Math.max(0, Math.ceil(6 - FIGHT.finisher.t)) + 's'; }
     else if (R.st === 'countdown') { main = String(Math.max(1, Math.ceil(R.t))); sub = 'GET READY · ' + String(R.room || 'BEDROOM').toUpperCase(); }
     else if (R.st === 'live') {
@@ -1185,17 +1690,17 @@ function updateFightUI(dt) {
 /* ---------- downed / finisher flow ---------- */
 function updateFinisher(dt) {
   const R = FIGHT.round;
+  const F = FIGHT.finisher;
+  if (F && F.cut) return;   // synced cutscene running: lifecycle (events, kill beat, camera, end) is driven by finApply
   if (FIGHT.downed) {
-    const F = FIGHT.finisher;
     if (F && F.incoming) {
       F.t += dt;
-      if (F.t >= 0.95) { F.t = 0; killSelf(); }
-    } else if (totalT - FIGHT.downT > 6.5) {
+      if (F.t >= 0.95) { F.t = 0; killSelf(); }        // legacy single-beat incoming finisher
+    } else if (!FIGHT.dead && totalT - FIGHT.downT > 6.5) {
       killSelf();   // timeout fallback: rounds never stall
     }
     return;
   }
-  const F = FIGHT.finisher;
   if (F && F.offer) {
     F.t += dt;
     const r = MP.remotes.get(F.victim);
@@ -1204,7 +1709,7 @@ function updateFinisher(dt) {
     if (F.t > 6) chooseFinisher(Math.floor(Math.random() * 3));
     return;
   }
-  if (F && F.active) { F.animT = Math.max(0, F.animT - dt); if (F.animT <= 0) FIGHT.finisher = null; return; }
+  if (F && F.active) { F.animT = Math.max(0, F.animT - dt); if (F.animT <= 0) FIGHT.finisher = null; return; }   // legacy beat
   if (R.st !== 'live' || !FIGHT.finisher) {
     if (R.st !== 'live') return;
     MP.remotes.forEach((r, id) => {
@@ -1227,7 +1732,7 @@ frameHooks.push((dt) => {
   if (FIGHT.buffer) {
     FIGHT.buffer.t -= dt;
     if (FIGHT.buffer.t <= 0) FIGHT.buffer = null;
-    else if (!FIGHT.atk.on && FIGHT.cd <= 0 && !FIGHT.dead && !FIGHT.downed && !(FIGHT.finisher && FIGHT.finisher.active)) { const b = FIGHT.buffer; FIGHT.buffer = null; triggerAttack(b.action); }
+    else if (!FIGHT.atk.on && FIGHT.cd <= 0 && !FIGHT.dead && !FIGHT.downed && !(FIGHT.finisher && (FIGHT.finisher.active || FIGHT.finisher.cut))) { const b = FIGHT.buffer; FIGHT.buffer = null; triggerAttack(b.action); }
   }
   updateFinisher(dt);
   FIGHT.cd = Math.max(0, FIGHT.cd - dt);
@@ -1239,7 +1744,7 @@ frameHooks.push((dt) => {
   }
   // own death fall
   FIGHT.deathK = Math.min(1, Math.max(0, FIGHT.deathK + (FIGHT.dead ? dt * 3.2 : -dt * 6)));
-  if (typeof selfBody !== 'undefined') { const dk = FIGHT.deathK * FIGHT.deathK * (3 - 2 * FIGHT.deathK); selfBody.rotation.x = 1.45 * dk; }
+  if (typeof selfBody !== 'undefined' && !(FIGHT.finisher && FIGHT.finisher.cut && finSelfRole())) { const dk = FIGHT.deathK * FIGHT.deathK * (3 - 2 * FIGHT.deathK); selfBody.rotation.x = 1.45 * dk; }
   // own attack timeline
   const atk = FIGHT.atk;
   if (atk.on) {
@@ -1259,7 +1764,7 @@ frameHooks.push((dt) => {
   document.body.classList.toggle('blocking', MOVE.blocking);
   document.body.classList.toggle('rolling', MOVE.rollT > 0);
   // weapon pickup (walk over it)
-  if (!FIGHT.dead && !FIGHT.wpn && player.y < 0.4 && FIGHT.weapons.size) {
+  if (!FIGHT.dead && !FIGHT.wpn && player.y < 0.4 && FIGHT.weapons.size && !(FIGHT.finisher && FIGHT.finisher.cut)) {
     FIGHT.weapons.forEach((w, k) => {
       if (FIGHT.wpn) return;
       if (Math.hypot(player.x - w.x, player.z - w.z) < 0.55) {
@@ -1279,6 +1784,8 @@ frameHooks.push((dt) => {
   // view model: phased/eased keyframe clips evaluated on the camera-attached rig
   refreshViewWeapon();
   vmTick(dt, atk);
+  // finisher cutscene: beats, kill, cinematic camera and release (shares the timeline advanced by part_05)
+  finApply(dt);
   // own third-person combat animation is handled by the unified poseCharacter clips in part_05
   // free-roam respawn: no round end, just get back up at a spread floor spot
   if (R.st === 'free') {
@@ -1337,6 +1844,8 @@ frameHooks.push((dt) => {
 
 window.__fight = {
   vm: { clips: VM_CLIPS, state: VM, play: vmPlay, eval: vmEval, channels: VM_CH, rest: VM_REST, block: VM_BLOCK, out: vmOut, tick: vmTick },
+  fin: { cuts: FIN_CUT, lead: FIN_LEAD, tail: FIN_TAIL, advance: finAdvance, apply: finApply, beginAtt: finBeginCutAtt, beginVic: finBeginCutVic, abort: finCutAbort, selfRole: finSelfRole, remoteRole: finRemoteRole, evalAtt: finEvalAtt, evalVic: finEvalVic, k: finCutK, grip: (typeof WPN_GRIP !== 'undefined') ? WPN_GRIP : null, viewGrip: VIEW_GRIP,
+    state: () => { const F = FIGHT.finisher; return F && F.cut ? { cut: true, role: finSelfRole(), style: F.style | 0, ct: +F.ct.toFixed(3), dur: F.dur, kill: F.kill, killed: !!F.killed, ev: F.ev, att: F.att, victim: F.victim, active: !!F.active, incoming: !!F.incoming } : null; } },
   WEAPONS, PUNCH, ACTIONS, FIGHT, MATCH, SPAWN_ROOMS, ROOM_WSPOTS, FREE_SPOTS, COMBOS, FINISHERS, attack: triggerAttack, roll: startRoll, applyHit, killSelf, resetSelf, hostSpawnWeapons, setWeapons, attackSpec, pickDropKey, showToast, startMatch, endMatch, hostStartCountdown, hostFreeInitial, chooseFinisher, enterDowned, onFinishMsg,
   state: () => ({ hp: FIGHT.hp, dead: FIGHT.dead, wpn: FIGHT.wpn, ammo: FIGHT.ammo, en: +FIGHT.en.toFixed(1), noEnT: +FIGHT.noEnT.toFixed(2), round: { ...FIGHT.round }, weapons: [...FIGHT.weapons.keys()], atk: { on: FIGHT.atk.on, t: +FIGHT.atk.t.toFixed(2), kind: FIGHT.atk.kind, action: FIGHT.atk.action }, block: MOVE.blocking, rollT: +MOVE.rollT.toFixed(2), rollCd: +MOVE.rollCd.toFixed(2), invuln: +MOVE.invuln.toFixed(2), hitMark: FIGHT.hitMark, gunFx: gunFx.length, doHit })
 };

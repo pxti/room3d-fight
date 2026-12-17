@@ -75,37 +75,84 @@ const hgLightRecs = [];
   });
 })();
 
-/* ---------- mood panel buttons (compact row in the #mp ROOM panel) ---------- */
+/* ---------- REAL WALL-SWITCH LIGHT CONTROLS (drawer buttons ARE the in-game wall switches) ---------- */
 const hgStyleEl = document.createElement('style');
 hgStyleEl.textContent =
-  '#mp button.mp-mood{flex:1;min-width:0;padding:6px 2px;font-size:8.5px;letter-spacing:.02em}' +
-  '#mp button.mp-mood.on{border-color:rgba(255,190,120,.95);background:linear-gradient(180deg,rgba(255,170,100,.5),rgba(255,120,60,.25));color:#fff;box-shadow:0 0 12px rgba(255,140,80,.25)}' +
+  '#mp button.mp-switch{flex:1;min-width:0;padding:6px 2px;font-size:8.5px;letter-spacing:.02em}' +
+  '#mp button.mp-switch.on{border-color:rgba(255,196,110,.95);background:linear-gradient(180deg,rgba(255,170,100,.5),rgba(255,120,60,.25));color:#fff;box-shadow:0 0 12px rgba(255,140,80,.25)}' +
   'body.lounging #crosshair{opacity:0}';
 document.head.appendChild(hgStyleEl);
 
-const hgMoodBtns = [];
-(function hgInitMoodPanel() {
+/* the physical switches in the rooms: bedroom ceiling lamp plate, bedroom LED strip key, bedroom lamp key, living-room wall switch */
+const HG_SWITCHES = [
+  { id: 'lamp', label: 'CEILING LAMP', wx: -0.22 * hgK, wy: 1.30 * hgK, wz: 1.79 * hgK - 0.008, key: null, led: null },
+  { id: 'led', label: 'LED STRIP', wx: 0.80 * hgK - 0.016 * hgK, wy: 1.30 * hgK, wz: 1.79 * hgK - 0.008, key: null, led: null },
+  { id: 'lamp', label: 'CEILING LAMP', wx: 0.80 * hgK + 0.016 * hgK, wy: 1.30 * hgK, wz: 1.79 * hgK - 0.008, key: null, led: null },
+  { id: 'living', label: 'LIVING LIGHT', wx: 0.06 * hgK, wy: 1.20, wz: 2.04 * hgK, key: null, led: null }
+];
+function hgSwitchState(id) {
+  if (id === 'lamp') return typeof lampOn === 'boolean' ? lampOn : true;
+  if (id === 'led') return typeof redOn === 'boolean' ? redOn : true;
+  return livingHallLight;
+}
+function hgSwitchSet(id, on) {
+  const want = on === undefined ? !hgSwitchState(id) : !!on;
+  if (id === 'lamp') { lampOn = want; if (typeof setLamp === 'function') setLamp(want); }
+  else if (id === 'led') { redOn = want; if (typeof setRed === 'function') setRed(want); }
+  else livingHallLight = want;
+  if (typeof sfx === 'function') sfx('switch', 0.75);
+  hgSwitchSync(true);
+  return want;
+}
+(function hgBuildSwitchKeys() {
+  const keyM = new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.45 });
+  const ledOnM = new THREE.MeshBasicMaterial({ color: 0xffb060, toneMapped: false });
+  const ledOffM = new THREE.MeshBasicMaterial({ color: 0x2b2824, toneMapped: false });
+  const keyGeo = new THREE.BoxGeometry(0.032, 0.048, 0.012);
+  const ledGeo = new THREE.SphereGeometry(0.0042, 8, 6);
+  for (let i = 0; i < 3; i++) {
+    const s = HG_SWITCHES[i];
+    const k = new THREE.Mesh(keyGeo, keyM); k.position.set(s.wx, s.wy, s.wz); k.castShadow = false; scene.add(k); s.key = k;
+    const l = new THREE.Mesh(ledGeo, ledOffM); l.position.set(s.wx, s.wy + 0.033, s.wz - 0.003); scene.add(l); s.led = l; s.ledOnM = ledOnM; s.ledOffM = ledOffM;
+  }
+})();
+let hgSwSig = '';
+function hgSwitchSync(force) {
+  for (let i = 0; i < HG_SWITCHES.length; i++) {
+    const s = HG_SWITCHES[i]; if (!s.key) continue;
+    const on = hgSwitchState(s.id);
+    const rx = on ? -0.14 : 0.14;
+    if (Math.abs(s.key.rotation.x - rx) > 0.002) s.key.rotation.x = rx;
+    const m = on ? s.ledOnM : s.ledOffM;
+    if (s.led && s.led.material !== m) s.led.material = m;
+  }
+  const sig = (hgSwitchState('lamp') ? 1 : 0) + '' + (hgSwitchState('led') ? 1 : 0) + '' + (hgSwitchState('living') ? 1 : 0);
+  if (force || sig !== hgSwSig) { hgSwSig = sig; hgSwitchRefresh(); }
+}
+const hgSwBtns = {};
+(function hgInitSwitchPanel() {
   const mp = document.getElementById('mp');
   if (!mp) return;
   const row = document.createElement('div');
-  row.className = 'mp-row'; row.id = 'mp-mood-row';
-  const labels = ['CHILL', 'FIGHT', 'NIGHT', 'PARTY'];
-  for (let i = 0; i < 4; i++) {
+  row.className = 'mp-row'; row.id = 'mp-switch-row';
+  const defs = [['lamp', 'LAMP', 'Bedroom ceiling lamp switch'], ['led', 'LED STRIP', 'Bedroom LED strip switch'], ['living', 'LIVING', 'Living-room wall switch by the door']];
+  for (let i = 0; i < defs.length; i++) {
     const b = document.createElement('button');
-    b.className = 'mp-mood'; b.id = 'mp-mood-' + i;
-    b.textContent = labels[i]; b.title = HG_PRESET_DEFS[i].name;
-    b.addEventListener('click', (e) => { e.stopPropagation(); hgMoodSet(i); });
+    b.className = 'mp-switch'; b.id = 'mp-switch-' + defs[i][0];
+    b.textContent = defs[i][1]; b.title = defs[i][2];
+    b.addEventListener('click', (e) => { e.stopPropagation(); hgSwitchSet(defs[i][0]); });
     row.appendChild(b);
-    hgMoodBtns.push(b);
+    hgSwBtns[defs[i][0]] = b;
   }
   const anchor = document.getElementById('mp-levels');
   const anchorRow = anchor ? anchor.closest('.mp-row') : (document.getElementById('mp-customize') || {}).closest ? document.getElementById('mp-customize').closest('.mp-row') : null;
   if (anchorRow && anchorRow.parentNode) anchorRow.parentNode.insertBefore(row, anchorRow.nextSibling);
   else mp.appendChild(row);
 })();
-function hgMoodRefreshButtons() {
-  for (let i = 0; i < hgMoodBtns.length; i++) hgMoodBtns[i].classList.toggle('on', i === hgMoodIdx);
+function hgSwitchRefresh() {
+  for (const id in hgSwBtns) { const b = hgSwBtns[id]; if (b) b.classList.toggle('on', hgSwitchState(id)); }
 }
+function hgMoodRefreshButtons() { hgSwitchRefresh(); }
 function hgMoodSet(x) {
   let idx = -1;
   if (typeof x === 'number' && isFinite(x)) idx = Math.floor(x);
@@ -126,7 +173,7 @@ function hgMoodSet(x) {
   if (typeof sfx === 'function') sfx('ui', 0.7);
   return true;
 }
-hgMoodRefreshButtons();
+hgSwitchSync(true);
 
 /* =====================================================================================
    2. LIVING-ROOM TV: animated canvas channel just in front of the existing dark screen
@@ -295,11 +342,10 @@ function hgTvChannel() {
 /* =====================================================================================
    3. LIVING-ROOM WALL LIGHT SWITCH (dims/restores the livingG lights via the mood system)
    ===================================================================================== */
+function hgSetLightSwitch(id) { if (typeof poseAct === 'function') poseAct('use', 0.45); return hgSwitchSet(id); }
 function hgSetLight(v) {
   if (typeof poseAct === 'function') poseAct('use', 0.5);
-  livingHallLight = v === undefined ? !livingHallLight : !!v;
-  if (typeof sfx === 'function') sfx('switch', 0.75);
-  return livingHallLight;
+  return hgSwitchSet('living', v);
 }
 
 /* =====================================================================================
@@ -310,13 +356,8 @@ let hgSitK = 0;   // shared with part_05 pose evaluator via window.__sitK
 const hgSeats = [
   { id: 'sofa', label: 'the sofa', wx: 2.62 * hgK, wz: 4.75 * hgK,
     ex: 2.46 * hgK, ey: 1.41, ez: 4.73 * hgK, yaw: Math.PI / 2, pitch: -0.10,
-    stand: [[2.08 * hgK, 4.75 * hgK, -Math.PI / 2, -0.05], [2.08 * hgK, 4.20 * hgK, -Math.PI / 2, -0.05], [2.08 * hgK, 5.30 * hgK, -Math.PI / 2, -0.05]] },
-  { id: 'armchair', label: 'the armchair', wx: 0.55 * hgK, wz: 3.02 * hgK,
-    ex: 0.55 * hgK, ey: 1.30, ez: 3.14 * hgK, yaw: 0, pitch: 0.30,
-    stand: [[0.55 * hgK, 3.59 * hgK, 0, 0.10], [0.20 * hgK, 3.59 * hgK, 0, 0.10], [0.95 * hgK, 3.59 * hgK, 0, 0.10]] },
-  { id: 'armchair', label: 'the armchair', wx: 1.35 * hgK, wz: 3.02 * hgK,
-    ex: 1.35 * hgK, ey: 1.30, ez: 3.14 * hgK, yaw: 0, pitch: 0.30,
-    stand: [[1.35 * hgK, 3.59 * hgK, 0, 0.10], [1.75 * hgK, 3.59 * hgK, 0, 0.10], [1.05 * hgK, 3.59 * hgK, 0, 0.10]] }
+    stand: [[2.08 * hgK, 4.75 * hgK, -Math.PI / 2, -0.05], [2.08 * hgK, 4.20 * hgK, -Math.PI / 2, -0.05], [2.08 * hgK, 5.30 * hgK, -Math.PI / 2, -0.05]] }
+  // NOTE: the two tan armchairs in front of the TV were removed (they blocked movement in front of the TV)
 ];
 function hgSeatSafeStand(s) {
   for (let i = 0; i < s.stand.length; i++) {
@@ -417,10 +458,12 @@ function hgComputeChoice() {
     const d = Math.hypot(px - 0.70 * hgK, pz - 2.06 * hgK);
     if (d < best && look(0.70 * hgK, 1.28, 2.10 * hgK, 0.6)) { best = d; code = 2; idx = 0; }
   }
-  // wall light switch
-  if (hgNearSwitchAt(lx, lz)) {
-    const d = Math.hypot(px - 0.06 * hgK, pz - 2.012 * hgK);
-    if (d < 1.45 && d < best && look(0.06 * hgK, 1.2, 2.04 * hgK, 0.72)) { best = d; code = 3; idx = 0; }
+  // real wall light switches: bedroom ceiling lamp / LED strip plates + living-room switch by the door
+  for (let i = 0; i < HG_SWITCHES.length; i++) {
+    const sw = HG_SWITCHES[i];
+    const d = Math.hypot(px - sw.wx, pz - sw.wz);
+    const reach = sw.id === 'living' ? 1.45 : 1.20;
+    if (d < reach && d < best && look(sw.wx, sw.wy, sw.wz, sw.id === 'living' ? 0.72 : 0.62)) { best = d; code = 3; idx = i; }
   }
   // sofa / armchairs
   if (player.onGround && player.y < 0.3) {
@@ -437,7 +480,12 @@ function hgChoicePrompt() {
   switch (hgChoice.code) {
     case 1: return IS_MOBILE ? 'TAP STAND — STAND UP' : 'E — stand up';
     case 2: return hgTvPrompt();
-    case 3: return IS_MOBILE ? 'TAP USE — LIGHT SWITCH' : 'E — light switch';
+    case 3: {
+      const sw = HG_SWITCHES[hgChoice.idx] || HG_SWITCHES[3];
+      const on = hgSwitchState(sw.id);
+      if (IS_MOBILE) return 'TAP USE — ' + sw.label + (on ? ' OFF' : ' ON');
+      return 'E — ' + sw.label.toLowerCase() + (on ? ' off' : ' on');
+    }
     case 4: {
       const sofa = hgSeats[hgChoice.idx].id === 'sofa';
       if (IS_MOBILE) return sofa ? 'TAP USE — SIT ON THE SOFA' : 'TAP USE — SIT IN THE ARMCHAIR';
@@ -460,7 +508,11 @@ function hgDoUse() {
   switch (hgChoice.code) {
     case 1: hgLoungeExit(false); return true;
     case 2: hgTvEKey(); return true;
-    case 3: hgSetLight(); return true;
+    case 3: {
+      const sw = HG_SWITCHES[hgChoice.idx] || HG_SWITCHES[3];
+      hgSetLightSwitch(sw.id);
+      return true;
+    }
     case 4: hgLoungeEnter(hgChoice.idx); return true;
     default: return false;
   }
@@ -524,6 +576,7 @@ frameHooks.push((dt) => {
   for (let i = 0; i < 3; i++) hgMoodT[i] += (hgMoodTgtT[i] - hgMoodT[i]) * km;
   hgMoodExp += (hgMoodTgtExp - hgMoodExp) * km;
   hgLivingK += ((livingHallLight ? 1 : 0.06) - hgLivingK) * (1 - Math.exp(-dt * 9));
+  hgSwitchSync(false);   // switch keys + pilot LEDs + drawer buttons always mirror the real switch state
 
   /* --- apply to collected lights (multipliers + tint, no per-frame allocations) --- */
   const partyOn = hgMoodIdx === 3 && typeof MUSIC !== 'undefined' && !!MUSIC && MUSIC.playing;

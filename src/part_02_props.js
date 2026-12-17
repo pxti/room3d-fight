@@ -3,30 +3,112 @@
 const BOTTLE_PROPS = [];
 const BOOMBOX = { group: null, led: null, ledMat: null };
 
+/* ================= P2 SURFACE KIT (phase-2 polish) =================
+   Shared clean procedural detail maps + calibrated material families (one cached instance per
+   family/key, so repeated props merge in part_08) + shared static contact-shadow decals. */
+const P2 = (() => {
+  const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const lin = (c, rx = 1, ry = 1) => {
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.LinearEncoding;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
+    t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
+  };
+  // calm twill weave bump (low contrast, tileable 8px over/under threads) — shared by all fabric families
+  const weaveB = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+    g.fillStyle = '#808080'; g.fillRect(0, 0, 128, 128);
+    for (let y = 0; y < 128; y += 8) for (let x = 0; x < 128; x += 8) {
+      const on = (((x >> 3) + (y >> 3)) & 1) === 0;
+      g.fillStyle = on ? '#8c8c8c' : '#747474'; g.fillRect(x, y, 8, 8);
+      g.fillStyle = on ? 'rgba(255,255,255,.10)' : 'rgba(0,0,0,.10)'; g.fillRect(x, y, 8, 3);
+      g.fillStyle = on ? 'rgba(0,0,0,.06)' : 'rgba(255,255,255,.06)'; g.fillRect(x + 3, y, 2, 8);
+    }
+    return lin(c, 6, 6);
+  })();
+  // brushed-metal roughness map (G channel, horizontal low-contrast streaks)
+  const brush = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+    g.fillStyle = 'rgb(84,84,84)'; g.fillRect(0, 0, 256, 256);
+    for (let k = 0; k < 420; k++) {
+      const y = rr(0, 256), v = Math.floor(rr(66, 102));
+      g.fillStyle = `rgba(${v},${v},${v},.55)`; g.fillRect(0, y, 256, rr(0.6, 1.8));
+    }
+    return lin(c, 1, 3);
+  })();
+  // one cached material instance per family|key
+  const cache = new Map();
+  const M = (key, o) => {
+    let x = cache.get(key);
+    if (!x) { x = mat(o); x.name = 'p2:' + key; cache.set(key, x); }
+    return x;
+  };
+  // soft matte fabric — effective roughness 0.88-0.97 from weaveORM, calm weave bump, soft AO
+  const fabric = (k, color, o = {}) => M('fab|' + k, Object.assign({ color, roughness: 1, metalness: 0, bumpMap: weaveB, bumpScale: 0.006, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.45 }, o));
+  // coated leather / vinyl — semi-matte with fine grain
+  const leather = (k, color, o = {}) => M('lea|' + k, Object.assign({ color, roughness: 0.52, metalness: 0.02, bumpMap: fabricBump, bumpScale: 0.004 }, o));
+  // varnished wood — satin, roughness 0.59-0.75 from woodORM, wood-grain map + bump
+  const wood = (k, color, o = {}) => M('wd|' + k, Object.assign({ color, roughness: 1, metalness: 0, map: woodGrainTex, bumpMap: woodBump, bumpScale: 0.004, roughnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.35 }, o));
+  // painted wood / trim — matte-satin 0.62-0.70 with subtle grain bump only (no colour shift)
+  const paint = (k, color, o = {}) => M('pt|' + k, Object.assign({ color, roughness: 0.66, metalness: 0, bumpMap: woodBump, bumpScale: 0.0025 }, o));
+  // laminate / lacquer — 0.42-0.55 with very subtle surface bump
+  const lam = (k, color, o = {}) => M('lm|' + k, Object.assign({ color, roughness: 0.48, metalness: 0.02, bumpMap: weaveB, bumpScale: 0.0016 }, o));
+  // moulded plastic — 0.38-0.52
+  const plastic = (k, color, o = {}) => M('pl|' + k, Object.assign({ color, roughness: 0.46, metalness: 0, bumpMap: weaveB, bumpScale: 0.0012 }, o));
+  // bare / brushed metal — metalness 0.85-0.96, roughness 0.25-0.41 from brush map
+  const metal = (k, color, o = {}) => M('mt|' + k, Object.assign({ color, metalness: 0.9, roughness: 1, roughnessMap: brush }, o));
+  const chrome = (k = 'chrome', o = {}) => M('mt|chr:' + k, Object.assign({ color: 0xd8dce4, metalness: 0.96, roughness: 0.16 }, o));
+  // rubber / foam / felt
+  const rubber = (k, color = 0x131316, o = {}) => M('rb|' + k, Object.assign({ color, roughness: 0.96, metalness: 0, bumpMap: weaveB, bumpScale: 0.002 }, o));
+  // tinted glass panel (clear panes use part_01 glassM)
+  const glassPanel = (k, color, opacity = 0.55) => M('gl|' + k, { color, roughness: 0.06, metalness: 0.3, transparent: true, opacity });
+  // contact decals: one shared plane geometry + shared opacity tiers (static, no per-frame cost)
+  const decalGeo = new THREE.PlaneGeometry(1, 1);
+  const mkSoft = (op) => new THREE.MeshBasicMaterial({ map: shadowBlobTex, color: 0x000000, transparent: true, opacity: op, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, fog: false });
+  const softMats = [mkSoft(0.92), mkSoft(0.78), mkSoft(0.62), mkSoft(0.46)];
+  const wallShadowMat = mkSoft(0.6);
+  const tierOf = (op) => op >= 0.58 ? 0 : op >= 0.5 ? 1 : op >= 0.42 ? 2 : 3;
+  const soft = (w, d, x, z, op = 0.5, y = 0.0036, parent = scene, rot = 0) => {
+    const m = new THREE.Mesh(decalGeo, softMats[tierOf(op)]);
+    m.position.set(x, y, z); m.scale.set(w, d, 1);
+    m.rotation.x = -Math.PI / 2; m.rotation.z = rot;
+    m.renderOrder = 2; m.castShadow = false; m.receiveShadow = false;
+    parent.add(m); return m;
+  };
+  const wallShadow = (w, h, x, y, z, o = {}) => mesh(new THREE.PlaneGeometry(w, h), wallShadowMat, x, y, z, Object.assign({ cast: false, recv: false }, o));
+  return { weaveB, brush, M, fabric, leather, wood, paint, lam, plastic, metal, chrome, rubber, glassPanel, soft, wallShadow, wallShadowMat };
+})();
+const P2_ZERO_LAB = canvasTex(128, 64, (c, w, h) => { c.fillStyle = '#f4f1ea'; c.fillRect(0, 0, w, h); c.fillStyle = '#d5281e'; c.fillRect(0, 0, w, 14); c.fillStyle = '#20242c'; c.font = 'bold 30px Arial'; c.textAlign = 'center'; c.fillText('ZERO', w / 2, 50); });
+
 /* ---------- small reusable builders ---------- */
 function zeroBottle(x, y, z, s = 1, parent = scene) {
   const g = new THREE.Group(); g.position.set(x, y, z); g.scale.setScalar(s); parent.add(g);
-  const body = mat({ color: 0xdfe9ee, roughness: 0.15, transparent: true, opacity: 0.62 });
+  const body = P2.plastic('bottlebody', 0xdfe9ee, { roughness: 0.14, transparent: true, opacity: 0.62 });
   mesh(new THREE.CylinderGeometry(0.034, 0.036, 0.17, 14), body, 0, 0.085, 0, { parent: g });
   mesh(new THREE.CylinderGeometry(0.016, 0.03, 0.035, 12), body, 0, 0.187, 0, { parent: g });
-  cyl(0.017, 0.017, 0.03, mat({ color: 0xd5281e, roughness: 0.45 }), 0, 0.218, 0, { parent: g });
-  const lab = canvasTex(128, 64, (c, w, h) => { c.fillStyle = '#f4f1ea'; c.fillRect(0, 0, w, h); c.fillStyle = '#d5281e'; c.fillRect(0, 0, w, 14); c.fillStyle = '#20242c'; c.font = 'bold 30px Arial'; c.textAlign = 'center'; c.fillText('ZERO', w / 2, 50); });
-  mesh(new THREE.CylinderGeometry(0.0345, 0.0355, 0.07, 14, 1, true), mat({ map: lab, roughness: 0.5 }), 0, 0.10, 0, { parent: g, cast: false });
+  cyl(0.017, 0.017, 0.03, P2.plastic('bottlecap', 0xd5281e, { roughness: 0.45 }), 0, 0.218, 0, { parent: g });
+  mesh(new THREE.CylinderGeometry(0.0345, 0.0355, 0.07, 14, 1, true), P2.M('bottlelabel', { map: P2_ZERO_LAB, roughness: 0.5, bumpMap: P2.weaveB, bumpScale: 0.001, aoMap: null }), 0, 0.10, 0, { parent: g, cast: false });
   BOTTLE_PROPS.push(g);
   return g;
 }
 
 /* ---------- BED (NE corner: dark frame, visible mattress edge, slate sheet, rumpled sage duvet, pillows) ---------- */
 (() => {
-  const frameM = mat({ color: 0x161518, roughness: 0.72 });
-  const mattressM = mat({ color: 0xd8d3c9, roughness: 1, bumpMap: fabricBump, bumpScale: 0.01, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.5 });
-  const sheetM = mat({ color: 0x485c6b, roughness: 1, bumpMap: fabricBump, bumpScale: 0.008, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.5 });
-  const duvetM = mat({ color: 0x838d7e, roughness: 1, side: THREE.DoubleSide, bumpMap: fabricBump, bumpScale: 0.010, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.5 });
+  const frameM = P2.lam('bedframe', 0x161518, { roughness: 0.6 });
+  const mattressM = P2.fabric('mattress', 0xd8d3c9);
+  const sheetM = P2.fabric('sheet', 0x485c6b);
+  const duvetM = P2.fabric('duvet', 0x838d7e, { side: THREE.DoubleSide });
+  const pipeM = P2.fabric('sheetpipe', 0x36495a, { bumpScale: 0.003 });
+  const throwM = P2.fabric('bedthrow', 0xd6cdbc);
+  // recessed toe-kick plinth so the base reads as standing on the floor, not pasted onto it
+  box(1.34, 0.055, 1.94, P2.rubber('plinth'), 1.08, 0.0275, -0.74, { cast: false });
   // bed base + visible mattress trim
   rbox(1.42, 0.24, 2.02, 0.03, frameM, 1.08, 0.14, -0.74);
   rbox(1.40, 0.15, 1.98, 0.04, mattressM, 1.07, 0.32, -0.74);
   // fitted slate-blue sheet with subtle crease ripples
   rbox(1.44, 0.14, 2.02, 0.045, sheetM, 1.07, 0.43, -0.74);
+  // seamed sheet piping beads along the rounded top shoulder (inset 1.5 cm)
+  for (const sx of [-1, 1]) cyl(0.008, 0.008, 1.95, pipeM, 1.07 + sx * 0.700, 0.495, -0.74, { rx: Math.PI / 2, seg: 8, cast: false });
+  for (const sz of [-1, 1]) cyl(0.008, 0.008, 1.39, pipeM, 1.07, 0.495, -0.74 + sz * 0.985, { rz: Math.PI / 2, seg: 8, cast: false });
   const sg = new THREE.PlaneGeometry(1.40, 1.96, 24, 30); {
     const p = sg.attributes.position;
     for (let i = 0; i < p.count; i++) {
@@ -49,6 +131,8 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
     dg.computeVertexNormals();
   }
   mesh(dg, duvetM, 1.38, 0.555, -0.50, { rx: -Math.PI / 2, rz: -0.06 });
+  // duvet body underneath the rippled top so the cover has visible loft/thickness at its edges
+  rbox(0.82, 0.038, 1.52, 0.014, duvetM, 1.34, 0.532, -0.50, { rz: -0.06, cast: false });
   // trailing duvet fold hanging down slightly near the foot/center
   const tailG = new THREE.PlaneGeometry(0.62, 0.44, 16, 12); {
     const p = tailG.attributes.position;
@@ -59,13 +143,21 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
     tailG.computeVertexNormals();
   }
   mesh(tailG, duvetM, 1.06, 0.54, -0.08, { rx: -Math.PI / 2, rz: 0.35 });
-  // pillows (dark taupe-brown bolster + folded corner pillow, matching photos 2 & 3)
-  rbox(0.56, 0.15, 0.34, 0.072, mat({ color: 0x352e2a, roughness: 0.96, bumpMap: fabricBump, bumpScale: 0.015 }), 0.90, 0.575, -1.56, { ry: 0.08, rx: 0.05 });
-  rbox(0.46, 0.14, 0.36, 0.068, mat({ color: 0x8e8b7c, roughness: 0.96, bumpMap: fabricBump, bumpScale: 0.015 }), 1.54, 0.575, -1.54, { ry: -0.18, rx: 0.04 });
-  // tablet + small white earbuds case on the bed
-  rbox(0.24, 0.011, 0.17, 0.004, mat({ color: 0x15161a, roughness: 0.25 }), 0.62, 0.511, -1.36, { ry: 0.42 });
-  plane(0.215, 0.145, mat({ color: 0x1d232e, roughness: 0.08, metalness: 0.25 }), 0.62, 0.518, -1.36, { rx: -Math.PI / 2, rz: -0.42, cast: false });
-  rbox(0.055, 0.022, 0.044, 0.01, whitePlastic, 0.86, 0.518, -1.16, { ry: 0.25 });
+  // folded cream throw at the foot of the bed (two soft layers)
+  rbox(0.92, 0.036, 0.32, 0.016, throwM, 1.02, 0.528, 0.12, { ry: -0.03, cast: false });
+  rbox(0.86, 0.03, 0.26, 0.014, throwM, 1.00, 0.560, 0.10, { ry: 0.04, cast: false });
+  // pillows: contrast welt/gusset layers peek out around the cushion bodies as seamed piping
+  const pilA = P2.fabric('pillowA', 0x352e2a);
+  const pilB = P2.fabric('pillowB', 0x8e8b7c);
+  const welt = P2.fabric('pillowwelt', 0x26211e, { bumpScale: 0.003 });
+  rbox(0.575, 0.152, 0.355, 0.074, welt, 0.90, 0.572, -1.56, { ry: 0.08, rx: 0.05 });
+  rbox(0.56, 0.144, 0.34, 0.070, pilA, 0.90, 0.578, -1.56, { ry: 0.08, rx: 0.05 });
+  rbox(0.475, 0.142, 0.375, 0.070, welt, 1.54, 0.572, -1.54, { ry: -0.18, rx: 0.04 });
+  rbox(0.46, 0.134, 0.36, 0.066, pilB, 1.54, 0.578, -1.54, { ry: -0.18, rx: 0.04 });
+  // tablet + small white earbuds case on the bed (calibrated glossy glass / rubber case)
+  rbox(0.24, 0.011, 0.17, 0.004, P2.lam('tablet', 0x15161a, { roughness: 0.26, metalness: 0.2 }), 0.62, 0.511, -1.36, { ry: 0.42 });
+  plane(0.215, 0.145, mat({ color: 0x1d232e, roughness: 0.09, metalness: 0.3, emissive: 0x141c30, emissiveIntensity: 0.22 }), 0.62, 0.518, -1.36, { rx: -Math.PI / 2, rz: -0.42, cast: false });
+  rbox(0.055, 0.022, 0.044, 0.01, P2.plastic('earbuds', 0xf0eee8, { roughness: 0.4 }), 0.86, 0.518, -1.16, { ry: 0.25 });
   addCol(0.31, -1.78, 1.80, 0.36, 0.57);
 })();
 
@@ -73,34 +165,46 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
 (() => {
   const g = new THREE.Group(); scene.add(g);
   const cx = 0.05, cz = -1.52, W = 0.50, D = 0.42, H = 0.68;
+  const frameM = P2.lam('cartframe', 0x141418, { roughness: 0.44, metalness: 0.2 });
+  const wireM = P2.metal('cartwire', 0x2c2d31);
+  const tyreM = P2.rubber('caster');
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    cyl(0.011, 0.011, H - 0.03, blackMat, cx + sx * (W / 2 - 0.014), H / 2 + 0.015, cz + sz * (D / 2 - 0.014), { parent: g, seg: 10 });
-    cyl(0.018, 0.018, 0.02, blackMat, cx + sx * (W / 2 - 0.014), 0.018, cz + sz * (D / 2 - 0.014), { rz: Math.PI / 2, parent: g, seg: 10 });
+    const px = cx + sx * (W / 2 - 0.014), pz = cz + sz * (D / 2 - 0.014);
+    cyl(0.010, 0.010, H - 0.03, frameM, px, H / 2 + 0.015, pz, { parent: g, seg: 10 });
+    // swivel caster: dark rubber tyre + steel hub, sits on the floor
+    cyl(0.019, 0.019, 0.016, tyreM, px, 0.020, pz, { rz: Math.PI / 2, parent: g, seg: 10, cast: false });
+    cyl(0.007, 0.007, 0.019, steel, px, 0.020, pz, { rz: Math.PI / 2, parent: g, seg: 8, cast: false });
   }
-  for (const y of [0.055, H * 0.52, H]) rbox(W, 0.022, D, 0.008, blackMat, cx, y, cz, { parent: g });
-  // wire basket rails around top shelf
-  for (const sz of [-1, 1]) box(W, 0.008, 0.008, darkSteel, cx, H + 0.045, cz + sz * (D / 2 - 0.01), { parent: g, cast: false });
+  for (const y of [0.055, H * 0.52, H]) rbox(W + 0.008, 0.022, D + 0.008, 0.008, frameM, cx, y, cz, { parent: g });
+  // wire basket rails around top + middle shelf (tray rims)
+  for (const yy of [H + 0.045, H * 0.52 + 0.042]) for (const sz of [-1, 1]) box(W, 0.007, 0.007, wireM, cx, yy, cz + sz * (D / 2 - 0.01), { parent: g, cast: false });
+  for (const yy of [H + 0.045, H * 0.52 + 0.042]) for (const sx of [-1, 1]) box(0.007, 0.007, D, wireM, cx + sx * (W / 2 - 0.01), yy, cz, { parent: g, cast: false });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(0.007, 0.045, 0.007, wireM, cx + sx * (W / 2 - 0.01), H + 0.022, cz + sz * (D / 2 - 0.01), { parent: g, cast: false });
   const ty = H + 0.011;
   zeroBottle(cx - 0.16, ty, cz - 0.11, 0.92, g);
   zeroBottle(cx + 0.16, ty, cz - 0.10, 0.88, g);
-  cyl(0.026, 0.028, 0.15, whitePlastic, cx + 0.18, ty + 0.075, cz + 0.10, { parent: g });  // pump bottle
-  cyl(0.011, 0.011, 0.045, whitePlastic, cx + 0.18, ty + 0.17, cz + 0.10, { parent: g });
-  rbox(0.05, 0.018, 0.16, 0.006, whiteMatte, cx - 0.16, ty + 0.01, cz + 0.10, { parent: g, ry: 0.35 }); // remote
-  box(0.22, 0.16, 0.26, mat({ color: 0x1d1c20, roughness: 0.9 }), cx - 0.05, 0.37, cz + 0.02, { parent: g, ry: 0.15 }); // shelf 2 clutter
-  cyl(0.04, 0.04, 0.15, whiteMatte, cx - 0.13, 0.13, cz + 0.06, { parent: g });
+  cyl(0.026, 0.028, 0.15, P2.plastic('pumpbottle', 0xe9e7e1, { roughness: 0.36 }), cx + 0.18, ty + 0.075, cz + 0.10, { parent: g });  // pump bottle
+  cyl(0.011, 0.011, 0.045, P2.plastic('pumpnozzle', 0xe9e7e1, { roughness: 0.36 }), cx + 0.18, ty + 0.17, cz + 0.10, { parent: g });
+  rbox(0.05, 0.018, 0.16, 0.006, P2.plastic('remote', 0xdcdad4, { roughness: 0.5 }), cx - 0.16, ty + 0.01, cz + 0.10, { parent: g, ry: 0.35 }); // remote
+  // tiny keypad buttons on the remote
+  for (let i = 0; i < 4; i++) box(0.008, 0.004, 0.008, P2.rubber('btn', 0x2a2b30, { roughness: 0.7 }), cx - 0.16 - (0.02 - i * 0.006) * Math.sin(0.35), ty + 0.0205, cz + 0.10 + (i - 1.5) * 0.032, { parent: g, ry: 0.35, cast: false });
+  box(0.22, 0.16, 0.26, P2.fabric('cartclutter', 0x1d1c20), cx - 0.05, 0.37, cz + 0.02, { parent: g, ry: 0.15 }); // shelf 2 clutter
+  cyl(0.04, 0.04, 0.15, P2.plastic('cartcup', 0xdcdad4, { roughness: 0.4 }), cx - 0.13, 0.13, cz + 0.06, { parent: g });
   // two bottles standing on the floor beside cart
   zeroBottle(-0.14, 0, -1.08, 0.95); zeroBottle(-0.03, 0, -1.03, 0.9);
 
   // sleek interactive boombox on the nightstand cart (keeps E-BOOMBOX gameplay right by the bed)
   const B = new THREE.Group(); B.position.set(cx, ty + 0.095, cz - 0.01); B.scale.setScalar(0.68); scene.add(B); BOOMBOX.group = B;
-  const bBody = mat({ color: 0x1a1b21, roughness: 0.4, metalness: 0.35 });
-  const bPanel = mat({ color: 0x2c303a, roughness: 0.48, metalness: 0.25 });
-  const bGrille = mat({ color: 0x08090c, roughness: 0.88 });
-  const bMetal = mat({ color: 0x9aa0ac, roughness: 0.22, metalness: 0.86 });
-  const bOrange = mat({ color: 0xd65b24, roughness: 0.35, metalness: 0.4 });
+  const bBody = P2.plastic('boombody', 0x1a1b21, { roughness: 0.4, metalness: 0.15 });
+  const bPanel = P2.lam('boompanel', 0x2c303a, { roughness: 0.46 });
+  const bGrille = P2.fabric('boomgrille', 0x08090c, { bumpScale: 0.004 });
+  const bMetal = P2.metal('boommetal', 0x9aa0ac);
+  const bOrange = P2.plastic('boomorange', 0xd65b24, { roughness: 0.38, metalness: 0.25 });
   const bLedMat = new THREE.MeshStandardMaterial({ color: 0x16354f, emissive: 0x2b8fff, emissiveIntensity: 0.14, roughness: 0.24, metalness: 0.2 });
   BOOMBOX.ledMat = bLedMat;
   rbox(0.50, 0.24, 0.14, 0.045, bBody, 0, 0, 0, { parent: B });
+  // rubber feet so the unit sits on the shelf instead of hovering
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(0.016, 0.016, 0.012, P2.rubber('boomfoot'), sx * 0.19, -0.128, sz * 0.045, { parent: B, cast: false, seg: 8 });
   rbox(0.53, 0.032, 0.15, 0.018, bPanel, 0, 0.128, 0, { parent: B, cast: false });
   rbox(0.53, 0.028, 0.15, 0.018, bPanel, 0, -0.128, 0, { parent: B, cast: false });
   rbox(0.45, 0.198, 0.012, 0.024, bPanel, 0, 0, 0.071, { parent: B, cast: false });
@@ -108,6 +212,8 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
     const gx = sx * 0.148;
     mesh(new THREE.TorusGeometry(0.080, 0.012, 8, 24), bMetal, gx, 0.004, 0.082, { parent: B, cast: false });
     cyl(0.069, 0.069, 0.009, bGrille, gx, 0.004, 0.082, { rx: Math.PI / 2, parent: B, cast: false });
+    // concentric speaker cone rings for a cleaner driver read
+    for (const rr2 of [0.056, 0.042]) mesh(new THREE.TorusGeometry(rr2, 0.0035, 5, 20), bPanel, gx, 0.004, 0.078, { parent: B, cast: false });
     cyl(0.025, 0.038, 0.018, bPanel, gx, 0.004, 0.089, { rx: Math.PI / 2, parent: B, cast: false });
     cyl(0.011, 0.011, 0.02, bMetal, gx, 0.004, 0.095, { rx: Math.PI / 2, parent: B, cast: false });
   }
@@ -115,6 +221,8 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
   for (const sx of [-1, 1]) mesh(new THREE.TorusGeometry(0.016, 0.004, 6, 16), bMetal, sx * 0.036, 0.018, 0.089, { parent: B, cast: false });
   for (let i = 0; i < 4; i++) box(0.026, 0.022, 0.012, i === 2 ? bOrange : bMetal, -0.075 + i * 0.05, -0.076, 0.083, { parent: B, cast: false });
   box(0.18, 0.01, 0.005, bLedMat, 0, 0.094, 0.081, { parent: B, cast: false });
+  // tiny orange power LED beside the display strip
+  box(0.012, 0.008, 0.005, new THREE.MeshBasicMaterial({ color: 0xff9a3c, toneMapped: false }), -0.105, 0.094, 0.081, { parent: B, cast: false });
   mesh(new THREE.TorusGeometry(0.135, 0.014, 6, 20, Math.PI), bMetal, 0, 0.118, 0, { parent: B, cast: false, sc: [1, 0.55, 1] });
   cyl(0.004, 0.004, 0.20, bMetal, -0.22, 0.23, 0.03, { parent: B, cast: false, rz: 0.25 });
   cyl(0.015, 0.015, 0.02, bMetal, -0.22, 0.13, 0.03, { parent: B, cast: false });
@@ -126,20 +234,26 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
 let fanBlades = null;
 (() => {
   const g = new THREE.Group(); g.position.set(-0.84, 0, -1.24); g.rotation.y = -0.62; scene.add(g);
-  const fm = mat({ color: 0xefede7, roughness: 0.40, metalness: 0.08 });
-  const fc = mat({ color: 0xd0cec8, roughness: 0.55 });
+  const fm = P2.plastic('fanwhite', 0xefede7, { roughness: 0.42 });
+  const fc = P2.plastic('fancream', 0xd0cec8, { roughness: 0.55 });
+  const footM = P2.rubber('fanfoot');
+  const darkPl = P2.plastic('fandark', 0x2a2b2f, { roughness: 0.5 });
   for (const a of [0.785, -0.785]) {
-    rbox(0.64, 0.026, 0.044, 0.01, fm, 0, 0.024, 0, { parent: g, ry: a });
+    rbox(0.64, 0.026, 0.044, 0.01, fm, 0, 0.030, 0, { parent: g, ry: a });
+    // rubber anti-slip pads under each X-stand leg so the base visibly contacts the floor
+    for (const sx of [-1, 1]) cyl(0.026, 0.028, 0.018, footM, sx * Math.cos(a) * 0.295, 0.010, -sx * Math.sin(a) * 0.295, { parent: g, seg: 10, cast: false });
   }
   for (const a of [0.785, -0.785, 2.356, -2.356]) {
-    cyl(0.024, 0.026, 0.018, blackMat, Math.cos(a) * 0.30, 0.009, Math.sin(a) * 0.30, { parent: g, seg: 10, cast: false });
+    cyl(0.024, 0.026, 0.018, darkPl, Math.cos(a) * 0.30, 0.009, Math.sin(a) * 0.30, { parent: g, seg: 10, cast: false });
   }
   cyl(0.042, 0.058, 0.07, fm, 0, 0.062, 0, { parent: g });
   cyl(0.021, 0.023, 0.56, fm, 0, 0.36, 0, { parent: g });
   cyl(0.030, 0.030, 0.055, fc, 0, 0.65, 0, { parent: g });
   cyl(0.015, 0.015, 0.37, chrome, 0, 0.85, 0, { parent: g });
-  // control box on neck
+  // control box on neck with buttons + oscillation knob
   rbox(0.05, 0.14, 0.06, 0.014, fm, 0, 0.72, 0.015, { parent: g });
+  for (let i = 0; i < 3; i++) rbox(0.022, 0.016, 0.01, 0.004, fc, 0, 0.765 - i * 0.026, 0.046, { parent: g, cast: false });
+  cyl(0.012, 0.012, 0.012, darkPl, 0, 0.685, 0.046, { rx: Math.PI / 2, parent: g, seg: 12, cast: false });
   const head = new THREE.Group(); head.position.set(0, 1.05, 0); head.rotation.x = -0.12; g.add(head);
   // sculpted motor housing + oscillation knob
   cyl(0.048, 0.054, 0.10, fm, 0, 0, -0.085, { rx: Math.PI / 2, parent: head });
@@ -151,9 +265,12 @@ let fanBlades = null;
   }
   for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; box(0.005, 0.21, 0.004, fm, Math.sin(a) * 0.148, Math.cos(a) * 0.148, 0.090, { parent: head, rz: -a, cast: false }); }
   cyl(0.048, 0.054, 0.022, fm, 0, 0, 0.096, { rx: Math.PI / 2, parent: head });
+  // front badge disc + centre grille cap
+  cyl(0.026, 0.026, 0.008, fc, 0, 0, 0.108, { rx: Math.PI / 2, parent: head, seg: 16, cast: false });
+  cyl(0.012, 0.012, 0.011, chrome, 0, 0, 0.111, { rx: Math.PI / 2, parent: head, seg: 12, cast: false });
   // 5 translucent curved blades
   fanBlades = new THREE.Group(); fanBlades.position.set(0, 0, 0.032); head.add(fanBlades);
-  const bm = mat({ color: 0xe6eef4, roughness: 0.18, transparent: true, opacity: 0.76, side: THREE.DoubleSide });
+  const bm = P2.M('fanblade', { color: 0xe6eef4, roughness: 0.22, metalness: 0.02, transparent: true, opacity: 0.74, side: THREE.DoubleSide });
   for (let i = 0; i < 5; i++) {
     const b = mesh(new THREE.CircleGeometry(0.086, 16), bm, 0, 0, 0, { parent: fanBlades, cast: false });
     b.scale.set(0.56, 1.08, 1); b.geometry.translate(0, 0.112, 0);
@@ -166,11 +283,23 @@ let fanBlades = null;
 
 /* ---------- WHITE MINI FRIDGE / CABINET + LEANING PICTURE ---------- */
 (() => {
-  const bodyM = mat({ color: 0xe9e7e2, roughness: 0.4, metalness: 0.05 });
+  const bodyM = P2.plastic('fridgebody', 0xe9e7e2, { roughness: 0.42 });
+  const doorM = P2.plastic('fridgedoor', 0xf1efea, { roughness: 0.36 });
+  const gasketM = P2.rubber('fridgegasket', 0x50525a, { roughness: 0.82 });
+  const handleM = P2.plastic('fridgehandle', 0xd8d2c4, { roughness: 0.46 });
+  // recessed dark plinth + rubber feet so the cabinet meets the floor cleanly
+  box(0.46, 0.05, 0.52, P2.rubber('fridgeplinth'), -1.49, 0.025, -1.44, { cast: false });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(0.022, 0.022, 0.014, P2.rubber('fridgefoot'), -1.49 + sx * 0.20, 0.007, -1.44 + sz * 0.22, { seg: 10, cast: false });
   rbox(0.54, 0.88, 0.60, 0.035, bodyM, -1.49, 0.44, -1.44);
-  rbox(0.035, 0.80, 0.545, 0.012, mat({ color: 0xf1efea, roughness: 0.35 }), -1.205, 0.45, -1.44);
-  rbox(0.012, 0.80, 0.012, 0.004, mat({ color: 0x8f8d88, roughness: 0.6 }), -1.184, 0.45, -1.16);
-  box(0.022, 0.26, 0.035, mat({ color: 0xd8d2c4, roughness: 0.5 }), -1.175, 0.66, -1.195);
+  // door gasket seal between carcass and door
+  box(0.012, 0.79, 0.53, gasketM, -1.224, 0.45, -1.44, { cast: false });
+  rbox(0.035, 0.80, 0.545, 0.012, doorM, -1.205, 0.45, -1.44);
+  // door edge trim seam + hinges (dark caps top & bottom on the eastern edge)
+  rbox(0.012, 0.80, 0.012, 0.004, gasketM, -1.184, 0.45, -1.16, { cast: false });
+  for (const hy of [0.105, 0.795]) rbox(0.028, 0.06, 0.03, 0.008, P2.metal('fridgehinge', 0x8f8d88), -1.178, hy, -1.145, { cast: false });
+  // moulded recessed handle: dark shadow well + rounded grip bar
+  box(0.012, 0.30, 0.055, gasketM, -1.185, 0.66, -1.195, { cast: false });
+  rbox(0.034, 0.28, 0.045, 0.014, handleM, -1.172, 0.66, -1.195);
   // stickers
   const st1 = canvasTex(64, 48, (g, w, h) => { g.fillStyle = '#1d5a3a'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.fillRect(6, 8, 34, 5); g.fillRect(6, 18, 44, 3); g.fillRect(6, 25, 40, 3); g.fillRect(6, 32, 26, 3); });
   const st2 = canvasTex(64, 48, (g, w, h) => { g.fillStyle = '#2666b5'; g.fillRect(0, 0, w, h); g.fillStyle = '#eaf4ff'; g.beginPath(); g.arc(20, 24, 10, 0, 7); g.fill(); g.fillRect(36, 14, 20, 5); g.fillRect(36, 24, 20, 4); });
@@ -178,14 +307,16 @@ let fanBlades = null;
   plane(0.07, 0.05, new THREE.MeshBasicMaterial({ map: st2 }), -1.184, 0.69, -1.37, { ry: Math.PI / 2, cast: false, recv: false });
   // items on top
   const ty = 0.88;
-  cyl(0.105, 0.105, 0.012, whiteMatte, -1.50, ty + 0.006, -1.57);
-  cyl(0.10, 0.10, 0.012, whiteMatte, -1.49, ty + 0.019, -1.565);
-  cyl(0.085, 0.07, 0.045, mat({ color: 0xeeb0ac, roughness: 0.6 }), -1.46, ty + 0.03, -1.25);
+  const plateM = P2.plastic('paperplate', 0xe8e3d8, { roughness: 0.72 });
+  cyl(0.105, 0.105, 0.012, plateM, -1.50, ty + 0.006, -1.57);
+  cyl(0.10, 0.10, 0.012, plateM, -1.49, ty + 0.019, -1.565);
+  cyl(0.085, 0.07, 0.045, P2.plastic('fridgebowl', 0xeeb0ac, { roughness: 0.5 }), -1.46, ty + 0.03, -1.25);
   zeroBottle(-1.62, ty, -1.40, 1.0); zeroBottle(-1.55, ty, -1.34, 0.95); zeroBottle(-1.36, ty, -1.36, 1.0); zeroBottle(-1.33, ty, -1.46, 1.05);
-  cyl(0.034, 0.036, 0.25, mat({ color: 0x24262a, roughness: 0.4, metalness: 0.3 }), -1.40, ty + 0.125, -1.60);
-  // leaning framed picture
+  cyl(0.034, 0.036, 0.25, P2.metal('thermos', 0x24262a, { metalness: 0.55 }), -1.40, ty + 0.125, -1.60);
+  // leaning framed picture: beveled black frame + white mat + calibrated print
   const pg = new THREE.Group(); pg.position.set(-1.705, 1.20, -1.44); pg.rotation.z = 0.10; scene.add(pg);
-  box(0.035, 0.62, 0.46, blackMat, 0, 0, 0, { parent: pg });
+  rbox(0.035, 0.62, 0.46, 0.007, P2.lam('pictureframe', 0x141417, { roughness: 0.44 }), 0, 0, 0, { parent: pg });
+  plane(0.435, 0.595, P2.paint('picturemat', 0xf0ede6, { roughness: 0.9 }), 0.019, 0, 0, { ry: Math.PI / 2, parent: pg, cast: false });
   const pt = canvasTex(256, 340, (g, w, h) => {
     g.fillStyle = '#f0ede6'; g.fillRect(0, 0, w, h);
     const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#9a948c'); gr.addColorStop(0.55, '#4c4842'); gr.addColorStop(1, '#1c1a18');
@@ -194,7 +325,7 @@ let fanBlades = null;
     for (let i = 0; i < 7; i++) { g.beginPath(); g.ellipse(w / 2, h * 0.78, 30 + i * 14, 14 + i * 7, 0, Math.PI, Math.PI * 2); g.stroke(); }
     g.fillStyle = 'rgba(240,235,225,.6)'; g.fillRect(0, h * 0.55, w, 3);
   });
-  plane(0.40, 0.56, new THREE.MeshStandardMaterial({ map: pt, roughness: 0.18 }), 0.02, 0, 0, { ry: Math.PI / 2, parent: pg, cast: false });
+  plane(0.40, 0.56, mat({ map: pt, roughness: 0.22, metalness: 0.0 }), 0.02, 0, 0, { ry: Math.PI / 2, parent: pg, cast: false });
   addCol(-1.78, -1.76, -1.14, -1.10, 0.90);
 })();
 
@@ -220,9 +351,15 @@ function ivy(pts, faceRy, opts = {}) {
 }
 function framedPoster(texKey, z, y, w, h, matW, matH) {
   const x = 1.8, tx = imgTex(texKey);
-  box(0.03, matH + 0.03, matW + 0.03, blackMat, x - 0.028, y, z);
-  plane(matW, matH, mat({ color: 0xf1eee6, roughness: 0.9 }), x - 0.046, y, z, { ry: -Math.PI / 2, cast: false });
-  plane(w, h, mat({ map: tx, roughness: 0.50, emissive: 0xffffff, emissiveMap: tx, emissiveIntensity: 0.18 }), x - 0.049, y, z, { ry: -Math.PI / 2, cast: false });
+  // soft wall drop-shadow behind the frame (grounds it on the wall)
+  P2.wallShadow(matW + 0.15, matH + 0.15, 1.7986, y - 0.012, z, { ry: -Math.PI / 2 });
+  rbox(0.03, matH + 0.03, matW + 0.03, 0.007, P2.lam('posterframe', 0x0f0f12, { roughness: 0.42 }), x - 0.028, y, z);
+  plane(matW, matH, P2.paint('postermat', 0xf1eee6, { roughness: 0.9 }), x - 0.046, y, z, { ry: -Math.PI / 2, cast: false });
+  plane(w, h, mat({ map: tx, roughness: 0.52, metalness: 0.0, bumpMap: P2.weaveB, bumpScale: 0.001, emissive: 0xffffff, emissiveMap: tx, emissiveIntensity: 0.18 }), x - 0.049, y, z, { ry: -Math.PI / 2, cast: false });
+  // beveled inner slip-frame lip around the print opening
+  const lipM = P2.lam('posterlip', 0x1a1a1e, { roughness: 0.4 });
+  for (const sz of [-1, 1]) box(0.014, h + 0.03, 0.014, lipM, x - 0.0435, y, z + sz * (w / 2 + 0.009), { cast: false });
+  for (const sy of [-1, 1]) box(0.014, 0.014, w + 0.03, lipM, x - 0.0435, y + sy * (h / 2 + 0.009), z, { cast: false });
   // subtle reflective glass pane over the poster (like photo 3)
   plane(matW - 0.01, matH - 0.01, glassM, x - 0.052, y, z, { ry: -Math.PI / 2, cast: false, recv: false });
 }
@@ -237,10 +374,11 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
     const gr = g.createLinearGradient(0, 10, 0, h - 10); gr.addColorStop(0, '#f0dc9a'); gr.addColorStop(0.5, '#c9a959'); gr.addColorStop(1, '#8d7434');
     g.fillStyle = gr; g.fillText('WU-TANG', w / 2, h / 2 + 4);
   });
-  plane(0.3, 0.094, new THREE.MeshStandardMaterial({ map: wt, transparent: true, alphaTest: 0.25, roughness: 0.4, metalness: 0.4, emissive: 0xffffff, emissiveMap: wt, emissiveIntensity: 0.55 }), 1.76, 2.01, 0.925, { ry: -Math.PI / 2, cast: false });
-  cyl(0.115, 0.115, 0.012, mat({ color: 0x0c0c0e, roughness: 0.28, metalness: 0.2 }), 1.772, 1.77, 0.925, { rz: Math.PI / 2 });
-  cyl(0.038, 0.038, 0.016, mat({ color: 0xd8401c, roughness: 0.5 }), 1.764, 1.77, 0.925, { rz: Math.PI / 2 });
-  cyl(0.012, 0.012, 0.018, whiteMatte, 1.762, 1.77, 0.925, { rz: Math.PI / 2 });
+  plane(0.3, 0.094, new THREE.MeshStandardMaterial({ map: wt, transparent: true, alphaTest: 0.25, roughness: 0.34, metalness: 0.55, bumpMap: P2.brush, bumpScale: 0.001, emissive: 0xffffff, emissiveMap: wt, emissiveIntensity: 0.55 }), 1.76, 2.01, 0.925, { ry: -Math.PI / 2, cast: false });
+  P2.wallShadow(0.40, 0.30, 1.7985, 1.86, 0.925, { ry: -Math.PI / 2 });
+  cyl(0.115, 0.115, 0.012, P2.M('vinyl', { color: 0x0c0c0e, roughness: 0.3, metalness: 0.25, bumpMap: P2.brush, bumpScale: 0.0008 }), 1.772, 1.77, 0.925, { rz: Math.PI / 2 });
+  cyl(0.038, 0.038, 0.016, P2.plastic('vincylabel', 0xd8401c, { roughness: 0.5 }), 1.764, 1.77, 0.925, { rz: Math.PI / 2 });
+  cyl(0.012, 0.012, 0.018, P2.plastic('vincypin', 0xf0eee8, { roughness: 0.4 }), 1.762, 1.77, 0.925, { rz: Math.PI / 2 });
   // ivy strands on the poster wall
   ivy([[1.735, 2.14, 0.14], [1.74, 1.94, 0.17], [1.735, 1.72, 0.13], [1.74, 1.5, 0.17], [1.735, 1.28, 0.14]], -Math.PI / 2, { tan: 'z', size: 1.05 });
   ivy([[1.735, 2.12, 0.845], [1.74, 1.94, 0.83], [1.735, 1.78, 0.855], [1.74, 1.62, 0.83]], -Math.PI / 2, { tan: 'z' });
@@ -263,22 +401,34 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
       g.beginPath(); g.ellipse(rr(20, w - 20), rr(20, h - 20), rr(7, 18), rr(4, 11), rr(0, 3), 0, 7); g.fill();
     }
   });
-  const wm = mat({ map: wardrobeTex, color: 0xb68d65, roughness: 0.72, bumpMap: woodTex, bumpScale: 0.008 });
-  const wmCarcass = mat({ map: woodTex, color: 0x9b7450, roughness: 0.76 });
-  const darkTrim = mat({ color: 0x2c2017, roughness: 0.8 });
+  const wm = P2.M('wardrobeDoor', { map: wardrobeTex, color: 0xb68d65, roughness: 1, metalness: 0, bumpMap: woodBump, bumpScale: 0.004, roughnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.4 });
+  const wmCarcass = P2.wood('wardrobeCarcass', 0x9b7450, { bumpScale: 0.003 });
+  const wmPanel = P2.wood('wardrobePanel', 0xa47a55, { bumpScale: 0.003, aoMapIntensity: 0.45 });
+  const darkTrim = P2.paint('wardrobeTrim', 0x2c2017, { roughness: 0.72 });
   // placed along West wall in SW corner: x [-1.80..-1.28], z [0.60..1.77], height 2.12, front faces East (+x at x = -1.28)
   const W = 0.52, D = 1.17, H = 2.12, wx = -1.80 + W / 2, wz = 1.185;
   box(W, H, D, wmCarcass, wx, H / 2, wz);                                        // carcass
-  box(W + 0.02, 0.04, D + 0.02, mat({ color: 0x38281c, roughness: 0.8 }), wx, 0.02, wz); // plinth
-  box(W + 0.03, 0.04, D + 0.03, mat({ color: 0x6f4f33, roughness: 0.75 }), wx, H + 0.02, wz); // top cap
+  // recessed shadow plinth (toe-kick) then plinth board so the unit doesn't float on the floor
+  box(W - 0.06, 0.05, D - 0.06, P2.rubber('toekick'), wx, 0.025, wz, { cast: false });
+  box(W + 0.02, 0.04, D + 0.02, darkTrim, wx, 0.04, wz); // plinth
+  box(W + 0.03, 0.04, D + 0.03, P2.wood('wardrobeCap', 0x6f4f33), wx, H + 0.02, wz); // top cap
   // two tall front doors facing East (+x)
   box(0.026, H - 0.07, D / 2 - 0.014, wm, -1.272, (H - 0.04) / 2 + 0.02, wz - D / 4);
   box(0.026, H - 0.07, D / 2 - 0.014, wm, -1.272, (H - 0.04) / 2 + 0.02, wz + D / 4);
+  // raised shaker-style panel fields on each door (gives the fronts real relief + seams)
+  for (const dz of [wz - D / 4, wz + D / 4]) {
+    rbox(0.012, H - 0.44, D / 2 - 0.19, 0.008, wmPanel, -1.2585, 1.08, dz, { cast: false });
+    // bevel shadow grooves framing the panel
+    for (const sz of [-1, 1]) box(0.007, H - 0.4, 0.008, darkTrim, -1.2545, 1.08, dz + sz * (D / 4 - 0.075), { cast: false });
+    for (const sy of [-0.94, 0.94]) box(0.007, 0.008, D / 2 - 0.17, darkTrim, -1.2545, 1.08 + sy, dz, { cast: false });
+  }
   box(0.030, H - 0.08, 0.018, darkTrim, -1.268, (H - 0.04) / 2 + 0.02, wz);     // center vertical shadow seam
-  // small round wood/bronze knobs
-  for (const kz of [wz - 0.07, wz + 0.07]) sph(0.015, darkTrim, -1.250, 0.96, kz, { cast: false });
+  // hinge barrels on the outer edges, top/mid/bottom
+  for (const hz2 of [wz - D / 2 + 0.015, wz + D / 2 - 0.015]) for (const hy2 of [0.34, 1.08, 1.86]) cyl(0.009, 0.009, 0.075, P2.metal('wardrobeHinge', 0x6d5a3c, { metalness: 0.7 }), -1.262, hy2, hz2, { cast: false, seg: 8 });
+  // small round bronze knobs with rosette bases
+  for (const kz of [wz - 0.07, wz + 0.07]) { cyl(0.020, 0.020, 0.006, P2.metal('wardrobeRose', 0x4a3a26, { metalness: 0.75 }), -1.252, 0.96, kz, { rz: Math.PI / 2, cast: false, seg: 12 }); sph(0.015, P2.metal('wardrobeKnob', 0x5a452c, { metalness: 0.8 }), -1.240, 0.96, kz, { cast: false }); }
   // wire storage basket + box on top of the wardrobe (visible in photos 1 & 2)
-  const bskM = mat({ color: 0x3b3d42, roughness: 0.4, metalness: 0.75 });
+  const bskM = P2.metal('wardrobeBasket', 0x3b3d42);
   box(0.28, 0.008, 0.36, bskM, wx + 0.06, H + 0.044, wz + 0.14, { cast: false });
   for (const sy of [H + 0.14]) {
     box(0.28, 0.008, 0.008, bskM, wx + 0.06, sy, wz + 0.14 - 0.18, { cast: false });
@@ -287,7 +437,7 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
     box(0.008, 0.008, 0.36, bskM, wx + 0.06 + 0.14, sy, wz + 0.14, { cast: false });
   }
   for (const sx of [-0.136, 0.136]) for (const sz of [-0.176, 0.176]) box(0.008, 0.10, 0.008, bskM, wx + 0.06 + sx, H + 0.092, wz + 0.14 + sz, { cast: false });
-  box(0.16, 0.09, 0.22, mat({ color: 0x8a857e, roughness: 0.82 }), wx + 0.04, H + 0.085, wz - 0.24);
+  box(0.16, 0.09, 0.22, P2.paint('wardrobeBox', 0x8a857e, { roughness: 0.8 }), wx + 0.04, H + 0.085, wz - 0.24);
   // hanging ivy strands along the top & front of the wardrobe doors
   const fx = -1.246;
   ivy([[fx, 2.08, wz - 0.46], [fx, 1.82, wz - 0.42], [fx, 1.56, wz - 0.45], [fx, 1.32, wz - 0.40]], Math.PI / 2, { tan: 'z', size: 0.95 });
@@ -301,14 +451,19 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
 (() => {
   const g = new THREE.Group(); scene.add(g);
   const P = { z: -0.42 };
-  const frameM = mat({ color: 0x26282e, roughness: 0.42, metalness: 0.62 });
-  const armM = mat({ color: 0x383b42, roughness: 0.38, metalness: 0.58 });
-  const padM = mat({ color: 0x16161b, roughness: 0.62, bumpMap: fabricBump, bumpScale: 0.008 });
-  // base
-  box(0.92, 0.055, 0.07, frameM, -1.30, 0.03, P.z - 0.51, { parent: g });
-  box(0.92, 0.055, 0.07, frameM, -1.30, 0.03, P.z + 0.51, { parent: g });
-  box(0.07, 0.055, 1.06, frameM, -1.725, 0.03, P.z, { parent: g });
-  box(0.07, 0.055, 1.06, frameM, -0.87, 0.03, P.z, { parent: g });
+  const frameM = P2.metal('gymframe', 0x26282e);
+  const armM = P2.metal('gymarm', 0x383b42);
+  const padM = P2.leather('gympad', 0x16161b, { roughness: 0.7 });
+  const plateM = P2.metal('gymplate', 0x2a2d34);
+  const rubberM = P2.rubber('gymrubber');
+  // rubber gym mat under the footprint so the rack stands on a grounded pad (inside the collider bounds)
+  rbox(0.95, 0.016, 1.10, 0.008, rubberM, -1.30, 0.008, P.z, { parent: g, cast: false });
+  // base + rubber end caps on the floor rails
+  box(0.92, 0.055, 0.07, frameM, -1.30, 0.035, P.z - 0.51, { parent: g });
+  box(0.92, 0.055, 0.07, frameM, -1.30, 0.035, P.z + 0.51, { parent: g });
+  box(0.07, 0.055, 1.06, frameM, -1.725, 0.035, P.z, { parent: g });
+  box(0.07, 0.055, 1.06, frameM, -0.87, 0.035, P.z, { parent: g });
+  for (const ez of [-1, 1]) { rbox(0.075, 0.06, 0.022, 0.008, rubberM, -0.832, 0.035, P.z + ez * 0.51, { parent: g, cast: false }); rbox(0.022, 0.06, 0.075, 0.008, rubberM, -1.725, 0.035, P.z + ez * 0.525, { parent: g, cast: false }); }
   // uprights + top beam
   box(0.07, 2.0, 0.07, frameM, -1.56, 1.05, P.z - 0.51, { parent: g });
   box(0.07, 2.0, 0.07, frameM, -1.56, 1.05, P.z + 0.51, { parent: g });
@@ -316,8 +471,10 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
   // weight stack tower (south side)
   cyl(0.014, 0.014, 1.85, chrome, -1.60, 1.02, P.z + 0.33, { parent: g });
   cyl(0.014, 0.014, 1.85, chrome, -1.42, 1.02, P.z + 0.33, { parent: g });
-  for (let i = 0; i < 11; i++) box(0.30, 0.045, 0.17, mat({ color: 0x2a2d34, roughness: 0.45, metalness: 0.45 }), -1.51, 0.24 + i * 0.048, P.z + 0.33, { parent: g });
-  box(0.32, 0.035, 0.19, mat({ color: 0x3c3e44, roughness: 0.4, metalness: 0.6 }), -1.51, 0.78, P.z + 0.33, { parent: g });
+  for (let i = 0; i < 11; i++) box(0.30, 0.045, 0.17, plateM, -1.51, 0.24 + i * 0.048, P.z + 0.33, { parent: g });
+  // rubber stack bumpers between the plates
+  for (let i = 0; i < 4; i++) cyl(0.018, 0.018, 0.012, rubberM, -1.60, 0.212 + i * 0.144, P.z + 0.33, { parent: g, cast: false, seg: 8 });
+  box(0.32, 0.035, 0.19, P2.metal('gymtop', 0x3c3e44), -1.51, 0.78, P.z + 0.33, { parent: g });
   box(0.05, 0.03, 0.03, chrome, -1.36, 0.50, P.z + 0.33, { parent: g });
   box(0.34, 1.25, 0.022, frameM, -1.51, 0.62, P.z + 0.235, { parent: g });
   box(0.34, 1.25, 0.022, frameM, -1.51, 0.62, P.z + 0.425, { parent: g });
@@ -346,70 +503,93 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
     cyl(0.019, 0.019, 0.11, padM, 0, -0.085, s * 0.42, { rx: Math.PI / 2 - s * 0.50, parent: bar });
   }
   // cream/beige towel + black garment draped over the seat
-  const towelM = mat({ color: 0xdccbb8, roughness: 1, bumpMap: fabricBump, bumpScale: 0.010, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.5 });
+  const towelM = P2.fabric('gymtowel', 0xdccbb8);
   rbox(0.34, 0.04, 0.44, 0.02, towelM, -1.14, 0.585, P.z, { parent: g });
   cyl(0.05, 0.05, 0.42, towelM, -1.075, 0.575, P.z, { rx: Math.PI / 2, parent: g });
   box(0.035, 0.34, 0.40, towelM, -1.06, 0.42, P.z, { parent: g, rz: 0.04 });
-  box(0.035, 0.48, 0.26, mat({ color: 0x15161b, roughness: 0.95 }), -1.04, 0.27, P.z - 0.03, { parent: g, rz: -0.03 });
+  box(0.035, 0.48, 0.26, P2.fabric('gymcloth', 0x15161b), -1.04, 0.27, P.z - 0.03, { parent: g, rz: -0.03 });
   // shrink-wrapped 6-pack of water bottles on the floor beside the gym (clearly visible in photos 1, 2, 3!)
   const packG = new THREE.Group(); packG.position.set(-0.96, 0, P.z + 0.62); packG.rotation.y = 0.22; g.add(packG);
-  const wBtlM = mat({ color: 0xcbe3ee, roughness: 0.16, transparent: true, opacity: 0.68 });
-  const wCapM = mat({ color: 0x2674c4, roughness: 0.4 });
+  const wBtlM = P2.plastic('packbottle', 0xcbe3ee, { roughness: 0.16, transparent: true, opacity: 0.68 });
+  const wCapM = P2.plastic('packcap', 0x2674c4, { roughness: 0.42 });
   for (let ix = 0; ix < 2; ix++) for (let iz = 0; iz < 3; iz++) {
     const bx = (ix - 0.5) * 0.088, bz = (iz - 1) * 0.088;
     cyl(0.038, 0.038, 0.23, wBtlM, bx, 0.115, bz, { parent: packG, seg: 12 });
     cyl(0.015, 0.015, 0.02, wCapM, bx, 0.24, bz, { parent: packG, seg: 10, cast: false });
   }
-  rbox(0.19, 0.23, 0.28, 0.018, mat({ color: 0xeaf2f8, roughness: 0.2, transparent: true, opacity: 0.24 }), 0, 0.125, 0, { parent: packG, cast: false });
-  // two paper plates on the floor in front
-  cyl(0.11, 0.10, 0.012, mat({ color: 0xf2efe8, roughness: 0.7 }), -0.74, 0.008, -0.60);
-  cyl(0.10, 0.09, 0.012, mat({ color: 0xf2efe8, roughness: 0.7 }), -0.66, 0.008, -0.36);
+  rbox(0.19, 0.23, 0.28, 0.018, P2.M('packsleeve', { color: 0xeaf2f8, roughness: 0.22, transparent: true, opacity: 0.24 }), 0, 0.125, 0, { parent: packG, cast: false });
+  // two paper plates on the floor in front (slightly proud of the floor, with a contact dot)
+  const plate2M = P2.plastic('floorplate', 0xf2efe8, { roughness: 0.7 });
+  cyl(0.11, 0.10, 0.012, plate2M, -0.74, 0.008, -0.60);
+  cyl(0.10, 0.09, 0.012, plate2M, -0.66, 0.008, -0.36);
+  P2.soft(0.26, 0.26, -0.74, -0.60, 0.45);
+  P2.soft(0.24, 0.24, -0.66, -0.36, 0.45);
   addCol(-1.79, -0.98, -0.86, 0.14, 2.10);
 })();
 
 /* ---------- DOORS + AC + OUTLETS on the south wall ---------- */
 (() => {
-  const caseM = mat({ color: 0xd6cdc0, roughness: 0.58 });
-  const darkHardware = mat({ color: 0x352a22, roughness: 0.42, metalness: 0.68 });
+  const caseM = P2.paint('doorcase', 0xd6cdc0, { roughness: 0.6 });
+  const darkHardware = P2.metal('darkhardware', 0x352a22, { metalness: 0.72 });
+  const gapM = P2.rubber('doorshadow', 0x0e0d0d, { roughness: 0.9 });
   function door(cx, tex, handleSide) {
     const w = 0.85, h = 2.04, z = 1.79;
+    // architrave casings + head with a slight inner bead for depth
     rbox(0.07, h + 0.06, 0.06, 0.008, caseM, cx - w / 2 - 0.035, (h + 0.06) / 2, z, { cast: false });
     rbox(0.07, h + 0.06, 0.06, 0.008, caseM, cx + w / 2 + 0.035, (h + 0.06) / 2, z, { cast: false });
     rbox(w + 0.14, 0.07, 0.06, 0.008, caseM, cx, h + 0.035, z, { cast: false });
-    box(w - 0.02, h - 0.02, 0.045, mat({ map: tex, roughness: 0.60, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.16 }), cx, (h - 0.02) / 2, z - 0.035);
+    rbox(0.012, h, 0.016, 0.004, caseM, cx - w / 2 - 0.001, h / 2, z - 0.038, { cast: false });
+    rbox(0.012, h, 0.016, 0.004, caseM, cx + w / 2 + 0.001, h / 2, z - 0.038, { cast: false });
+    box(w, 0.012, 0.016, caseM, cx, h + 0.002, z - 0.038, { cast: false });
+    // beveled door slab with wood-grain bump + satin roughness
+    rbox(w - 0.02, h - 0.02, 0.045, 0.008, mat({ map: tex, roughness: 1, metalness: 0, bumpMap: woodBump, bumpScale: 0.003, roughnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.3, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.16 }), cx, (h - 0.02) / 2, z - 0.035);
+    // bottom gap shadow strip at the floor threshold
+    box(w - 0.06, 0.02, 0.02, gapM, cx, 0.01, z - 0.056, { cast: false });
     const hx = cx + handleSide * (w / 2 - 0.075), hz = z - 0.075;
     for (const yy of [1.03, 0.925]) {
       cyl(0.024, 0.024, 0.018, darkHardware, hx, yy, hz, { rx: Math.PI / 2 });
     }
     rbox(0.115, 0.018, 0.018, 0.006, darkHardware, hx - handleSide * 0.05, 1.03, hz - 0.020);
     box(0.014, 0.014, 0.026, darkHardware, hx, 1.03, hz - 0.008);
+    // two hinge knuckles on the opposite jamb
+    for (const hy of [0.42, 1.62]) cyl(0.011, 0.011, 0.11, darkHardware, cx - handleSide * (w / 2 - 0.014), hy, z - 0.064, { cast: false, seg: 10 });
   }
   // the cream door under the AC is built with its hinge in part_02b_living.js so it can open into the living room
   door(1.26, oakDoorTex, -1);     // light-oak door = portal to the bathroom (see part_02b_living.js)
   for (const [hx] of [[-1.16], [1.68]]) for (const yy of [0.3, 1.0, 1.72]) box(0.02, 0.09, 0.03, steel, hx, yy, 1.752, { cast: false });
-  // split AC above cream door (sculpted front fascia + red LED display + horizontal conduit turning up)
-  const acM = mat({ color: 0xeae8e3, roughness: 0.34, metalness: 0.06 });
+  // split AC above cream door (sculpted front fascia + louver slats + red LED display + horizontal conduit turning up)
+  const acM = P2.plastic('acwhite', 0xeae8e3, { roughness: 0.4 });
+  const acPanel = P2.plastic('acpanel', 0xf4f2ee, { roughness: 0.34 });
   rbox(0.88, 0.27, 0.20, 0.032, acM, -0.74, 2.36, 1.69);
-  rbox(0.84, 0.16, 0.04, 0.018, mat({ color: 0xf4f2ee, roughness: 0.28 }), -0.74, 2.395, 1.585);
-  box(0.80, 0.035, 0.03, mat({ color: 0x3b3c40, roughness: 0.6 }), -0.74, 2.245, 1.588);
+  rbox(0.84, 0.16, 0.04, 0.018, acPanel, -0.74, 2.395, 1.585);
+  // angled outlet louver slats
+  for (let i = 0; i < 4; i++) box(0.78, 0.009, 0.03, acPanel, -0.74, 2.262 - i * 0.013, 1.572, { rx: 0.5, cast: false });
+  rbox(0.80, 0.035, 0.03, 0.006, P2.plastic('acvent', 0x3b3c40, { roughness: 0.6 }), -0.74, 2.245, 1.588, { cast: false });
+  // small dark display window + red emissive status LED
+  rbox(0.07, 0.028, 0.004, 0.002, P2.lam('acdisplay', 0x0b0d10, { roughness: 0.2 }), -0.64, 2.332, 1.563, { cast: false });
   sph(0.007, new THREE.MeshBasicMaterial({ color: 0xff2818, toneMapped: false }), -0.62, 2.33, 1.568);
   box(0.06, 0.012, 0.005, steel, -0.74, 2.31, 1.564, { cast: false });
-  // AC conduit exiting East side (+x) and turning up toward the ceiling
+  // AC conduit exiting East side (+x) and turning up toward the ceiling + wall clips
   rbox(0.46, 0.055, 0.052, 0.012, acM, -0.07, 2.41, 1.772, { cast: false });
   rbox(0.055, 0.16, 0.052, 0.012, acM, 0.145, 2.465, 1.772, { cast: false });
+  for (const cx2 of [-0.22, 0.06]) box(0.03, 0.07, 0.06, acM, cx2, 2.41, 1.772, { cast: false });
   // wall switches & double power outlet (matches photos 1 & 4)
+  const swM = P2.plastic('switchplate', 0xe8e6e0, { roughness: 0.44 });
+  const swKey = P2.plastic('switchkey', 0xf2f0ea, { roughness: 0.48 });
   for (const [sx, sy, n] of [[-0.22, 1.30, 1], [0.80, 1.30, 2]]) {
-    rbox(0.088, 0.088, 0.014, 0.004, whitePlastic, sx, sy, 1.79, { cast: false });
-    for (let i = 0; i < n; i++) box(0.026, 0.042, 0.012, mat({ color: 0xf2f0ea, roughness: 0.48 }), sx + (n === 2 ? (i - 0.5) * 0.032 : 0), sy, 1.78, { cast: false });
+    rbox(0.088, 0.088, 0.014, 0.004, swM, sx, sy, 1.79, { cast: false });
+    for (let i = 0; i < n; i++) box(0.026, 0.042, 0.012, swKey, sx + (n === 2 ? (i - 0.5) * 0.032 : 0), sy, 1.78, { cast: false });
   }
   // double EU wall outlet low by the right end of the desk
-  rbox(0.145, 0.082, 0.016, 0.006, whitePlastic, -0.22, 0.36, 1.79, { cast: false });
-  for (const ox of [-0.255, -0.185]) cyl(0.024, 0.024, 0.012, whiteMatte, ox, 0.36, 1.782, { rx: Math.PI / 2, cast: false });
+  rbox(0.145, 0.082, 0.016, 0.006, swM, -0.22, 0.36, 1.79, { cast: false });
+  for (const ox of [-0.255, -0.185]) cyl(0.024, 0.024, 0.012, P2.plastic('socket', 0xdcdad4, { roughness: 0.5 }), ox, 0.36, 1.782, { rx: Math.PI / 2, cast: false });
 })();
 
 /* ---------- DESK SETUP (south wall, contoured gaming desk + PC tower with 2 blue front ring fans) ---------- */
 (() => {
-  const topM = mat({ color: 0x161518, roughness: 0.44, metalness: 0.12 });
+  const topM = P2.lam('desktop', 0x161518, { roughness: 0.46, metalness: 0.1 });
+  const legM = P2.metal('deskleg', 0x26282e);
+  const rubberM = P2.rubber('deskfoot');
   // contoured gaming desk top (cutout notch on front edge + wing on West side matching photos 1 & 2)
   const deskShape = new THREE.Shape();
   deskShape.moveTo(-0.58, -0.32); deskShape.lineTo(0.58, -0.32);
@@ -419,20 +599,31 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
   const deskGeo = new THREE.ExtrudeGeometry(deskShape, { depth: 0.034, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 2 });
   deskGeo.rotateX(-Math.PI / 2);
   mesh(deskGeo, topM, 0.16, 0.728, 1.48);
+  // thin bevel edge trim strip under the front lip for a crisp top edge read
+  box(1.12, 0.008, 0.012, P2.plastic('desktopslip', 0x26262c, { roughness: 0.45 }), 0.16, 0.726, 1.166, { cast: false });
   for (const lx of [-0.38, 0.70]) {
-    box(0.044, 0.71, 0.044, darkSteel, lx, 0.355, 1.72);
-    box(0.044, 0.71, 0.044, darkSteel, lx, 0.355, 1.24);
-    box(0.044, 0.038, 0.52, darkSteel, lx, 0.045, 1.48);
+    box(0.044, 0.71, 0.044, legM, lx, 0.355, 1.72);
+    box(0.044, 0.71, 0.044, legM, lx, 0.355, 1.24);
+    box(0.044, 0.038, 0.52, legM, lx, 0.045, 1.48);
+    // rubber floor glides + bolts under the leg frames
+    for (const lz of [1.25, 1.47, 1.71]) cyl(0.026, 0.028, 0.014, rubberM, lx, 0.018, lz, { seg: 10, cast: false });
+    for (const ly of [0.16, 0.62]) cyl(0.011, 0.011, 0.05, P2.metal('deskbolt', 0x8a8d94), lx, ly, 1.442, { rx: Math.PI / 2, seg: 8, cast: false });
   }
-  box(0.045, 0.065, 1.04, darkSteel, 0.16, 0.695, 1.50);
+  box(0.045, 0.065, 1.04, legM, 0.16, 0.695, 1.50);
+  // under-desk steel cable tray + brackets (routes the monitor/PC cables)
+  rbox(0.74, 0.06, 0.11, 0.012, P2.metal('cabletray', 0x1c1d21), 0.22, 0.692, 1.66, { cast: false });
+  for (const bx of [-0.06, 0.50]) box(0.03, 0.07, 0.03, legM, bx, 0.72, 1.62, { cast: false });
+  tube([[-0.05, 0.69, 1.60], [-0.16, 0.64, 1.56], [-0.28, 0.56, 1.52], [-0.29, 0.32, 1.44]], 0.006, P2.rubber('cable', 0x111114, { roughness: 0.62 }), { seg: 16 });
+  box(0.7, 0.008, 0.012, P2.metal('traylip', 0x33353b), 0.22, 0.654, 1.61, { cast: false });
   const TY = 0.768;
-  // desk mat
+  // desk mat (carbon weave) — calmer pattern, calibrated fabric/neoprene feel
   const matTex = canvasTex(512, 256, (g, w, h) => {
-    g.fillStyle = '#18181e'; g.fillRect(0, 0, w, h);
-    for (let i = -h; i < w; i += 12) { g.strokeStyle = 'rgba(110,112,140,.14)'; g.lineWidth = 3; g.beginPath(); g.moveTo(i, 0); g.lineTo(i + h, h); g.stroke(); }
-    g.strokeStyle = 'rgba(210,195,215,.14)'; g.lineWidth = 5; g.strokeRect(4, 4, w - 8, h - 8);
+    g.fillStyle = '#17171c'; g.fillRect(0, 0, w, h);
+    for (let i = -h; i < w; i += 14) { g.strokeStyle = 'rgba(104,106,134,.10)'; g.lineWidth = 3; g.beginPath(); g.moveTo(i, 0); g.lineTo(i + h, h); g.stroke(); }
+    for (let i = 0; i < w; i += 14) { g.strokeStyle = 'rgba(70,72,96,.08)'; g.lineWidth = 2; g.beginPath(); g.moveTo(i, 0); g.lineTo(i - h, h); g.stroke(); }
+    g.strokeStyle = 'rgba(198,186,204,.11)'; g.lineWidth = 4; g.strokeRect(4, 4, w - 8, h - 8);
   });
-  box(0.92, 0.005, 0.40, mat({ map: matTex, roughness: 0.65 }), 0.16, TY + 0.003, 1.41);
+  rbox(0.92, 0.006, 0.40, 0.003, P2.M('deskmat', { map: matTex, roughness: 0.82, metalness: 0, bumpMap: P2.weaveB, bumpScale: 0.002 }), 0.16, TY + 0.0035, 1.41, { cast: false });
 
   // ---- monitor screens (right/center = active dark blue app UI matching photo 4; left = powered off glossy black) ----
   const deskTex = canvasTex(1024, 576, (g, w, h) => {
@@ -452,24 +643,31 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
   });
   function monitor(cx, cy, cz, tex, ry, mw = 0.56, mh = 0.32) {
     const mg = new THREE.Group(); mg.position.set(cx, cy, cz); mg.rotation.y = ry; scene.add(mg);
-    rbox(mw + 0.022, mh + 0.028, 0.026, 0.012, blackMat, 0, 0, 0, { parent: mg });
+    const bezM = P2.lam('monitorbezel', 0x0e0f12, { roughness: 0.36, metalness: 0.12 });
+    rbox(mw + 0.022, mh + 0.028, 0.026, 0.012, bezM, 0, 0, 0, { parent: mg });
+    // rear electronics bulge + small vent ridges so the screen has a body from behind
+    rbox(mw * 0.52, mh * 0.52, 0.03, 0.014, P2.lam('monitorrear', 0x121317, { roughness: 0.44 }), 0, -0.02, -0.024, { parent: mg, cast: false });
     const scrMat = tex
       ? new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })
       : new THREE.MeshPhysicalMaterial({ color: 0x07080c, roughness: 0.10, metalness: 0.15, clearcoat: 0.9, clearcoatRoughness: 0.08 });
     const scr = plane(mw, mh, scrMat, 0, 0.004, 0.015, { parent: mg, cast: false, recv: false });
     if (tex) scr.material.color.setScalar(1.06);
-    box(0.018, 0.010, 0.018, whiteMatte, 0, -mh / 2 - 0.008, 0.018, { parent: mg, cast: false });
+    box(0.018, 0.010, 0.018, P2.plastic('monbtn', 0xdcdad4, { roughness: 0.44 }), 0, -mh / 2 - 0.008, 0.018, { parent: mg, cast: false });
+    // tiny power LED on the chin bezel (emissive cue)
+    sph(0.0028, P2.M('monled', { color: 0x1a2030, emissive: 0xbfe0ff, emissiveIntensity: 2.2, roughness: 0.3 }), mw / 2 - 0.030, -mh / 2 - 0.008, 0.0145, { parent: mg, ws: 8, hs: 6, cast: false, recv: false });
     return mg;
   }
   monitor(0.04, 1.07, 1.60, deskTex, Math.PI + 0.06, 0.58, 0.32);   // main center-right monitor
   monitor(0.54, 1.07, 1.50, null, Math.PI - 0.36, 0.52, 0.30);      // angled left monitor (powered off, glossy)
-  // monitor stands
+  // monitor stands (VESA neck + weighted base plate with rubber ring)
   for (const [sx, sz, ry] of [[0.04, 1.65, 0.06], [0.56, 1.53, -0.36]]) {
-    box(0.046, 0.21, 0.032, blackMat, sx, 0.88, sz, { ry });
-    rbox(0.22, 0.015, 0.16, 0.006, blackMat, sx, TY + 0.008, sz - 0.015, { ry });
+    box(0.046, 0.21, 0.032, P2.metal('monstand', 0x1d1e22, { metalness: 0.6 }), sx, 0.88, sz, { ry });
+    rbox(0.09, 0.09, 0.022, 0.008, P2.lam('monvesa', 0x141519, { roughness: 0.42 }), sx - Math.sin(ry) * 0.024, 1.03, sz - Math.cos(ry) * 0.024, { ry, cast: false });
+    rbox(0.22, 0.015, 0.16, 0.006, P2.lam('monbase', 0x141519, { roughness: 0.4 }), sx, TY + 0.008, sz - 0.015, { ry });
+    cyl(0.02, 0.02, 0.006, P2.rubber('monbasepad'), sx, TY + 0.0015, sz - 0.015, { seg: 12, cast: false });
   }
 
-  // keyboard
+  // keyboard (cleaner low-contrast keycap rows, calibrated matte plastic top)
   const kbTex = canvasTex(512, 160, (g, w, h) => {
     g.fillStyle = '#121317'; g.fillRect(0, 0, w, h);
     const rows = 5, keyW = 26, gap = 3;
@@ -479,54 +677,71 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
         const kw = (r === 4 && c > 3 && c < 12) ? 78 : (c === 16 && r < 4 ? 40 : keyW);
         const y = 8 + r * 29;
         g.fillStyle = '#24252c'; g.beginPath(); g.roundRect(x, y, kw, 22, 4); g.fill();
-        g.fillStyle = 'rgba(130,150,255,.32)'; g.fillRect(x + 3, y + 20, kw - 6, 2.2);
+        g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(x + 2, y + 2, kw - 4, 2);
+        g.fillStyle = 'rgba(126,146,255,.26)'; g.fillRect(x + 3, y + 20, kw - 6, 2.2);
         x += kw + gap; if (x > w - 20) break;
       }
     }
   });
-  mesh(new THREE.BoxGeometry(0.42, 0.020, 0.135), [blackMat, blackMat, mat({ map: kbTex, roughness: 0.52 }), blackMat, blackMat, blackMat], 0.05, TY + 0.013, 1.385, { ry: 0.04 });
-  // white ergonomic wireless mouse on right (-x) wing (matching photos 1 & 2!)
-  sph(1, mat({ color: 0xeceae4, roughness: 0.32 }), -0.22, TY + 0.023, 1.40, { sc: [0.035, 0.023, 0.058], ry: 0.12 });
-  box(0.010, 0.008, 0.024, blackMat, -0.22, TY + 0.044, 1.386, { ry: 0.12 });
+  mesh(new THREE.BoxGeometry(0.42, 0.020, 0.135), [P2.lam('kbcase', 0x121317, { roughness: 0.5 }), P2.lam('kbcase', 0x121317, { roughness: 0.5 }), P2.M('kbmatt', { map: kbTex, roughness: 0.55, metalness: 0, bumpMap: P2.weaveB, bumpScale: 0.0015 }), P2.lam('kbcase', 0x121317, { roughness: 0.5 }), P2.lam('kbcase', 0x121317, { roughness: 0.5 }), P2.lam('kbcase', 0x121317, { roughness: 0.5 })], 0.05, TY + 0.013, 1.385, { ry: 0.04 });
+  // slim wrist rest in front of the keyboard
+  rbox(0.40, 0.012, 0.055, 0.006, P2.rubber('wristrest', 0x1c1d22, { roughness: 0.88 }), 0.05, TY + 0.009, 1.305, { ry: 0.04, cast: false });
+  // mouse pad + white ergonomic wireless mouse on right (-x) wing (matching photos 1 & 2!)
+  rbox(0.17, 0.004, 0.22, 0.012, P2.fabric('mousepad', 0x15161b, { bumpScale: 0.003 }), -0.22, TY + 0.002, 1.41, { ry: 0.10, cast: false });
+  sph(1, P2.plastic('mousewhite', 0xeceae4, { roughness: 0.32 }), -0.22, TY + 0.026, 1.40, { sc: [0.035, 0.023, 0.058], ry: 0.12 });
+  box(0.010, 0.008, 0.024, P2.plastic('mousewheel', 0x18191d, { roughness: 0.5 }), -0.22, TY + 0.047, 1.386, { ry: 0.12 });
   // dark headphones resting on desk
-  const hpM = mat({ color: 0x1e1d22, roughness: 0.45, metalness: 0.3 });
+  const hpM = P2.plastic('headphones', 0x1e1d22, { roughness: 0.42, metalness: 0.3 });
   cyl(0.046, 0.046, 0.048, hpM, 0.28, TY + 0.048, 1.42, { rz: Math.PI / 2, ry: 0.4 });
   cyl(0.046, 0.046, 0.048, hpM, 0.35, TY + 0.048, 1.38, { rz: Math.PI / 2, ry: 0.4 });
   mesh(new THREE.TorusGeometry(0.078, 0.013, 8, 20, Math.PI), hpM, 0.315, TY + 0.052, 1.40, { ry: 0.4, rz: 0.15 });
   // white tissue on left (+x) end of desk (visible in photo 4)
-  sph(1, whiteMatte, 0.54, TY + 0.022, 1.32, { sc: [0.06, 0.024, 0.05], ry: 0.4 });
+  sph(1, P2.fabric('tissue', 0xdcdad4, { bumpScale: 0.003 }), 0.54, TY + 0.022, 1.32, { sc: [0.06, 0.024, 0.05], ry: 0.4 });
 
   // right (-x) end of desk: ZERO bottle, white bottle, remote, copper vase, dark leafy plant, charger cord (matches photos 1 & 4!)
   zeroBottle(-0.34, TY, 1.48, 0.96);
-  cyl(0.028, 0.030, 0.155, whitePlastic, -0.29, TY + 0.078, 1.54);
-  cyl(0.014, 0.014, 0.024, mat({ color: 0xc83a28, roughness: 0.4 }), -0.29, TY + 0.165, 1.54);
-  rbox(0.046, 0.016, 0.145, 0.006, whiteMatte, -0.27, TY + 0.010, 1.40, { ry: -0.35 });
+  cyl(0.028, 0.030, 0.155, P2.plastic('deskbottle', 0xe9e7e1, { roughness: 0.36 }), -0.29, TY + 0.078, 1.54);
+  cyl(0.014, 0.014, 0.024, P2.plastic('deskcap', 0xc83a28, { roughness: 0.42 }), -0.29, TY + 0.165, 1.54);
+  rbox(0.046, 0.016, 0.145, 0.006, P2.plastic('deskremote', 0xdcdad4, { roughness: 0.5 }), -0.27, TY + 0.010, 1.40, { ry: -0.35 });
   // copper/amber geometric cup/vase + dark plant
-  cyl(0.046, 0.034, 0.15, mat({ color: 0xc27a48, roughness: 0.36, metalness: 0.45 }), -0.38, TY + 0.075, 1.66, { seg: 8 });
-  const plantM = mat({ color: 0x1e251c, roughness: 0.85, side: THREE.DoubleSide });
+  cyl(0.046, 0.034, 0.15, P2.metal('coppervase', 0xc27a48, { metalness: 0.62 }), -0.38, TY + 0.075, 1.66, { seg: 8 });
+  const plantM = P2.M('deskplant', { color: 0x1e251c, roughness: 0.86, metalness: 0, side: THREE.DoubleSide, bumpMap: P2.weaveB, bumpScale: 0.002 });
   for (let i = 0; i < 12; i++) {
     const a = i / 12 * Math.PI * 2, tilt = rr(0.20, 0.65), len = rr(0.22, 0.34);
     const pg = new THREE.Group(); pg.position.set(-0.38, TY + 0.14, 1.66); pg.rotation.set(0, a, 0); scene.add(pg);
     mesh(new THREE.PlaneGeometry(0.026, len), plantM, 0, len / 2, 0, { rx: Math.PI / 2 - tilt, parent: pg, cast: false });
   }
-  tube([[-0.25, 0.36, 1.77], [-0.30, 0.48, 1.72], [-0.35, TY + 0.02, 1.52], [-0.30, TY + 0.012, 1.38]], 0.005, whitePlastic, { seg: 20 });
+  tube([[-0.25, 0.36, 1.77], [-0.30, 0.48, 1.72], [-0.35, TY + 0.02, 1.52], [-0.30, TY + 0.012, 1.38]], 0.005, P2.plastic('cablewhite', 0xe6e2da, { roughness: 0.5 }), { seg: 20 });
 
   // PC tower under the right (-x) end of the desk, front facing North (-z) with TWO bright blue-violet ring fans (matches photo 4!)
   const pcx = -0.28, pcz = 1.42;
-  rbox(0.21, 0.47, 0.44, 0.01, blackMat, pcx, 0.255, pcz);
-  plane(0.40, 0.43, mat({ color: 0x111324, roughness: 0.08, metalness: 0.45, transparent: true, opacity: 0.72 }), pcx + 0.107, 0.255, pcz, { ry: Math.PI / 2, cast: false });
+  const pcBodyM = P2.lam('pcbody', 0x121216, { roughness: 0.42, metalness: 0.12 });
+  rbox(0.21, 0.47, 0.44, 0.01, pcBodyM, pcx, 0.255, pcz);
+  // rubber feet + tinted tempered-glass side panel
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(0.02, 0.022, 0.014, P2.rubber('pcfoot'), pcx + sx * 0.075, 0.009, pcz + sz * 0.17, { seg: 10, cast: false });
+  plane(0.40, 0.43, P2.glassPanel('pcglass', 0x111324, 0.62), pcx + 0.107, 0.255, pcz, { ry: Math.PI / 2, cast: false });
+  // front fascia recessed panel + top I/O strip (fans mount proud of it)
+  rbox(0.17, 0.41, 0.012, 0.01, P2.lam('pcfront', 0x0d0e11, { roughness: 0.4 }), pcx, 0.255, pcz - 0.223, { cast: false });
+  box(0.12, 0.008, 0.006, P2.M('pcstrip', { color: 0x0a0c14, emissive: 0x7d94ff, emissiveIntensity: 1.6, roughness: 0.3 }), pcx, 0.462, pcz - 0.228, { cast: false });
+  // ring fans: HDR-cool MeshBasic rings + inner hub glow + blade silhouettes (in front of the fascia)
+  const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.85, 1.15, 2.45), toneMapped: false });
+  const discMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.22, 0.34, 1.25), toneMapped: false });
+  const bladeMat = P2.lam('pcblade', 0x151a2e, { roughness: 0.38, metalness: 0.2 });
   const fanGlow = [];
   for (const fy of [0.35, 0.17]) {
-    const ring = mesh(new THREE.TorusGeometry(0.064, 0.011, 8, 28), new THREE.MeshBasicMaterial({ color: 0x5878ff, toneMapped: false }), pcx, fy, pcz - 0.223, { cast: false, recv: false });
-    const disc = mesh(new THREE.CircleGeometry(0.056, 24), new THREE.MeshBasicMaterial({ color: 0x2030a8, toneMapped: false }), pcx, fy, pcz - 0.222, { ry: Math.PI, cast: false, recv: false });
+    const ring = mesh(new THREE.TorusGeometry(0.064, 0.011, 8, 28), ringMat, pcx, fy, pcz - 0.231, { cast: false, recv: false });
+    const disc = mesh(new THREE.CircleGeometry(0.056, 24), discMat, pcx, fy, pcz - 0.233, { ry: Math.PI, cast: false, recv: false });
+    // 7 dark blade fins + hub cap inside the glowing ring
+    for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; box(0.008, 0.046, 0.004, bladeMat, pcx + Math.sin(a) * 0.024, fy + Math.cos(a) * 0.024, pcz - 0.235, { rz: -a, cast: false }); }
+    cyl(0.016, 0.016, 0.008, bladeMat, pcx, fy, pcz - 0.236, { rx: Math.PI / 2, seg: 12, cast: false });
     fanGlow.push(ring, disc);
   }
   const pcLight = new THREE.PointLight(0x465cff, 0.65, 1.8, 2); pcLight.position.set(pcx, 0.28, pcz - 0.36); scene.add(pcLight);
   // small square Tulsi print mounted above main monitor (matches photo 4)
   (() => {
     const tx = imgTex('tulsi');
-    box(0.28, 0.28, 0.014, blackMat, 0.04, 1.56, 1.792, { cast: false });
-    plane(0.275, 0.275, mat({ map: tx, roughness: 0.52, emissive: 0xffffff, emissiveMap: tx, emissiveIntensity: 0.28 }), 0.04, 1.56, 1.783, { ry: Math.PI, cast: false });
+    rbox(0.28, 0.28, 0.014, 0.004, P2.lam('tulsiframe', 0x121316, { roughness: 0.42 }), 0.04, 1.56, 1.792, { cast: false });
+    plane(0.268, 0.268, mat({ map: tx, roughness: 0.54, bumpMap: P2.weaveB, bumpScale: 0.001, emissive: 0xffffff, emissiveMap: tx, emissiveIntensity: 0.28 }), 0.04, 1.56, 1.7835, { ry: Math.PI, cast: false });
   })();
   // monitor glow fill
   const monLight = new THREE.PointLight(0x6d7cff, 0.42, 1.8, 2); monLight.position.set(0.04, 1.05, 1.28); scene.add(monLight);
@@ -536,21 +751,27 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
 /* ---------- OFFICE CHAIR (polished chrome 5-star base + segmented espresso leather cushions + fabric side trim) ---------- */
 (() => {
   const g = new THREE.Group(); g.position.set(0.10, 0, 0.80); g.rotation.y = 0.14; scene.add(g);
-  const leather = mat({ color: 0x201a18, roughness: 0.48, metalness: 0.04, bumpMap: fabricBump, bumpScale: 0.011 });
-  const leatherDk = mat({ color: 0x161211, roughness: 0.54 });
-  const sideFabric = mat({ color: 0x4b352d, roughness: 1, bumpMap: fabricBump, bumpScale: 0.008, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.5 });
-  const plast = mat({ color: 0x141417, roughness: 0.46 });
+  const leather = P2.leather('chairleather', 0x201a18);
+  const leatherDk = P2.leather('chairleatherdk', 0x161211, { roughness: 0.58 });
+  const sideFabric = P2.fabric('chairfabric', 0x4b352d);
+  const plast = P2.plastic('chairplast', 0x141417, { roughness: 0.46 });
+  const wheelM = P2.rubber('chairwheel');
   // 5-star polished chrome base + twin-wheel casters
   for (let i = 0; i < 5; i++) {
     const a = i / 5 * Math.PI * 2 + 0.3;
     rbox(0.036, 0.028, 0.31, 0.01, chrome, Math.sin(a) * 0.155, 0.072, Math.cos(a) * 0.155, { ry: a, parent: g });
-    cyl(0.028, 0.028, 0.044, blackMat, Math.sin(a) * 0.295, 0.032, Math.cos(a) * 0.295, { rz: Math.PI / 2, ry: a + Math.PI / 2, parent: g });
+    // caster: rubber tyre + chrome hub cap (sits on the floor)
+    cyl(0.028, 0.028, 0.044, wheelM, Math.sin(a) * 0.295, 0.032, Math.cos(a) * 0.295, { rz: Math.PI / 2, ry: a + Math.PI / 2, parent: g });
+    cyl(0.012, 0.012, 0.048, chrome, Math.sin(a) * 0.295, 0.032, Math.cos(a) * 0.295, { rz: Math.PI / 2, ry: a + Math.PI / 2, parent: g, seg: 10, cast: false });
+    cyl(0.012, 0.012, 0.03, plast, Math.sin(a) * 0.30, 0.058, Math.cos(a) * 0.30, { parent: g, seg: 10, cast: false });
   }
   cyl(0.028, 0.028, 0.34, chrome, 0, 0.25, 0, { parent: g });
+  cyl(0.036, 0.036, 0.06, plast, 0, 0.315, 0, { parent: g });
   cyl(0.044, 0.060, 0.14, plast, 0, 0.40, 0, { parent: g });
-  // contoured seat cushion
+  // contoured seat cushion with front piping bead
   rbox(0.54, 0.115, 0.52, 0.055, leather, 0, 0.505, 0.02, { parent: g });
   cyl(0.052, 0.052, 0.51, leather, 0, 0.502, 0.245, { rz: Math.PI / 2, parent: g });
+  cyl(0.009, 0.009, 0.46, leatherDk, 0, 0.545, 0.225, { rz: Math.PI / 2, parent: g, seg: 8, cast: false });
   box(0.46, 0.048, 0.46, leatherDk, 0, 0.450, 0, { parent: g });
   // high-back executive backrest with 4 segmented horizontal cushions + brown woven side trim (photo 4)
   const back = new THREE.Group(); back.position.set(0, 0.55, -0.24); back.rotation.x = -0.10; g.add(back);
@@ -558,6 +779,8 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
   for (let i = 0; i < 4; i++) {
     const yy = 0.12 + i * 0.205, h = i === 3 ? 0.21 : 0.185;
     rbox(0.46, h, 0.075, 0.034, leather, 0, yy, 0.025, { parent: back });
+    // horizontal seam beads between the padded segments
+    if (i < 3) cyl(0.007, 0.007, 0.44, leatherDk, 0, yy + 0.098, 0.062, { rz: Math.PI / 2, parent: back, seg: 8, cast: false });
   }
   for (const s of [-1, 1]) {
     rbox(0.065, 0.80, 0.11, 0.028, sideFabric, s * 0.245, 0.42, -0.005, { parent: back, ry: s * -0.18 });
@@ -566,20 +789,35 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
   for (const s of [-1, 1]) {
     rbox(0.042, 0.25, 0.048, 0.012, plast, s * 0.305, 0.62, 0.03, { parent: g });
     rbox(0.088, 0.042, 0.31, 0.02, leather, s * 0.305, 0.77, 0.06, { parent: g });
+    cyl(0.009, 0.009, 0.29, leatherDk, s * 0.305, 0.752, 0.06, { rx: Math.PI / 2, parent: g, seg: 8, cast: false });
   }
   addCol(-0.22, 0.48, 0.42, 1.12, 0.52);
 })();
 
-/* ---------- fake contact shadows (blob AO under furniture) ---------- */
+/* ---------- fake contact shadows (shared decals) + wall/floor AO ---------- */
 (() => {
-  blob(1.85, 2.45, 1.07, -0.71, 0.60);     // bed
-  blob(0.95, 0.85, 0.05, -1.50, 0.55);     // cart
-  blob(0.78, 0.78, -0.84, -1.24, 0.45);    // fan
-  blob(0.95, 1.0, -1.44, -1.44, 0.55);     // fridge
-  blob(1.35, 1.5, -1.28, -0.42, 0.60);     // gym
-  blob(0.82, 1.45, -1.52, 1.18, 0.58);     // wardrobe on West wall
-  blob(1.55, 1.0, 0.16, 1.50, 0.50);       // desk
-  blob(1.08, 1.08, 0.12, 0.82, 0.62);      // chair
+  // major furniture footprints — one shared geometry + opacity-tier material, static
+  P2.soft(1.90, 2.50, 1.07, -0.71, 0.64);     // bed
+  P2.soft(0.95, 0.85, 0.05, -1.50, 0.55);     // cart
+  P2.soft(0.80, 0.80, -0.84, -1.24, 0.5);     // fan
+  P2.soft(0.95, 1.0, -1.44, -1.44, 0.55);     // fridge
+  P2.soft(1.35, 1.5, -1.28, -0.42, 0.55);     // gym
+  P2.soft(0.82, 1.45, -1.52, 1.18, 0.55);     // wardrobe on West wall
+  P2.soft(1.55, 1.0, 0.16, 1.50, 0.5);        // desk
+  P2.soft(1.08, 1.08, 0.12, 0.82, 0.58);      // chair
+  // tighter contact bands where plinths/legs meet the floor
+  P2.soft(1.44, 0.34, 1.08, 0.12, 0.62);      // bed foot plinth
+  P2.soft(0.62, 0.28, -1.48, -1.50, 0.58);    // fridge plinth
+  P2.soft(0.52, 1.10, 0.05, -1.52, 0.55);     // cart casters
+  P2.soft(0.95, 0.30, 0.16, 1.70, 0.5);       // desk wall-side legs
+  // wall/floor ambient-occlusion strips around the bedroom perimeter (under the skirting line)
+  P2.soft(3.50, 0.30, 0, -1.66, 0.58, 0.0028);
+  P2.soft(3.50, 0.30, 0, 1.66, 0.58, 0.0028);
+  P2.soft(0.30, 3.32, -1.66, 0, 0.58, 0.0028);
+  P2.soft(0.30, 3.32, 1.66, 0, 0.58, 0.0028);
+  // door-bottom gap shadows at the two bedroom doors on the south wall
+  P2.soft(0.82, 0.14, 1.26, 1.71, 0.58, 0.0034);
+  P2.soft(0.66, 0.16, -0.74, 1.69, 0.5, 0.0034);
 })();
 
 /* ---------- bedroom storytelling: floor scuffs, PC cable, slippers, desk sticky notes ---------- */
@@ -593,25 +831,26 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
     }
     for (let k = 0; k < 7; k++) { g.strokeStyle = `rgba(18,14,12,${rr(0.08, 0.18)})`; g.lineWidth = rr(1, 3); g.beginPath(); const x = rr(20, w - 60), y = rr(20, h - 20); g.moveTo(x, y); g.quadraticCurveTo(x + rr(20, 50), y + rr(-10, 10), x + rr(50, 90), y + rr(-8, 8)); g.stroke(); }
   });
-  const scuffM = new THREE.MeshBasicMaterial({ map: scuffTex, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const scuffM = new THREE.MeshBasicMaterial({ map: scuffTex, transparent: true, opacity: 0.46, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   for (const [x, z, s, r] of [[0.10, 0.75, 1.2, 0.4], [0.35, 1.25, 1.0, 1.2], [-0.55, 0.45, 0.9, 0.2], [0.95, 0.25, 1.1, 1.7], [-0.95, 0.95, 0.85, 0.8]]) {
-    const p = mesh(new THREE.PlaneGeometry(0.9 * s, 0.9 * s), scuffM, x, 0.004, z, { rx: -Math.PI / 2, rz: r, cast: false, recv: false });
+    const p = mesh(new THREE.PlaneGeometry(0.9 * s, 0.9 * s), scuffM, x, 0.0042, z, { rx: -Math.PI / 2, rz: r, cast: false, recv: false });
     p.renderOrder = 1;
   }
   // PC power cable from the tower to the double outlet by the desk
-  const cableM = mat({ color: 0x111114, roughness: 0.62 });
+  const cableM = P2.rubber('cable', 0x111114, { roughness: 0.62 });
   tube([[-0.28, 0.10, 1.64], [-0.26, 0.03, 1.68], [-0.24, 0.025, 1.74], [-0.22, 0.06, 1.78], [-0.22, 0.22, 1.785], [-0.22, 0.36, 1.782]], 0.007, cableM, { cast: false });
-  // slippers beside the bed
-  const slipM = mat({ color: 0x8a8f98, roughness: 0.95, bumpMap: fabricBump, bumpScale: 0.008 });
+  // slippers beside the bed (felt fabric + tiny contact shadow)
+  const slipM = P2.fabric('slippers', 0x8a8f98);
   for (const [sx, sz, ry] of [[0.28, -0.22, 0.5], [0.40, -0.12, 0.32]]) {
     const s = new THREE.Group(); s.position.set(sx, 0, sz); s.rotation.y = ry; scene.add(s);
     rbox(0.10, 0.035, 0.25, 0.015, slipM, 0, 0.018, 0, { parent: s, cast: false });
     rbox(0.095, 0.05, 0.11, 0.02, slipM, 0, 0.05, -0.06, { parent: s, cast: false });
+    P2.soft(0.18, 0.30, sx, sz, 0.5, 0.0038, scene, -ry);
   }
   // sticky notes on the desk edge by the monitor
   const noteCols = [0xf2e27a, 0xf2b8c6, 0xa8d8f0];
   for (let i = 0; i < 3; i++) {
-    plane(0.055, 0.055, mat({ color: noteCols[i], roughness: 0.85, side: THREE.DoubleSide }), -0.34 + i * 0.07, 0.766, 1.26 + (i % 2) * 0.03, { rx: -Math.PI / 2, rz: rr(-0.25, 0.25), cast: false });
+    plane(0.055, 0.055, P2.M('sticky' + i, { color: noteCols[i], roughness: 0.86, metalness: 0, side: THREE.DoubleSide, bumpMap: P2.weaveB, bumpScale: 0.001 }), -0.34 + i * 0.07, 0.770, 1.26 + (i % 2) * 0.03, { rx: -Math.PI / 2, rz: rr(-0.25, 0.25), cast: false });
   }
 })();
 

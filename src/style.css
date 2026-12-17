@@ -43,8 +43,10 @@ body.debug #fps{opacity:1}
 
 #mp{position:absolute;left:16px;top:14px;width:246px;padding:12px 12px 11px;border-radius:16px;touch-action:pan-y;
   background:linear-gradient(180deg,rgba(20,17,30,.9),rgba(10,9,15,.8));
-  border:1px solid rgba(255,255,255,.11);backdrop-filter:blur(10px);font-size:12px;color:#cfc9dc;pointer-events:auto;z-index:20;
-  box-shadow:0 16px 44px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06)}
+  border:1px solid rgba(255,255,255,.11);backdrop-filter:blur(10px);font-size:12px;color:#cfc9dc;pointer-events:auto;z-index:32;
+  box-shadow:0 16px 44px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06);
+  max-height:calc(100vh - 224px);max-height:max(180px,calc(100dvh - 224px));
+  overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
 .mp-h{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10px;letter-spacing:.26em;color:#ff8a6f;margin-bottom:9px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,.07)}
 .mp-title{font-weight:700}
 .mp-h-r{display:flex;align-items:center;gap:8px;min-width:0}
@@ -131,6 +133,7 @@ audio{display:none}
 #hitmark::after{transform:translate(-50%,-50%) rotate(-45deg)}
 
 /* ---------- mobile / touch controls ---------- */
+:root{--ma-btn:58px;--ma-extra:34px;--ma-gap:8px;--ma-pad:16px}
 #mobile{display:none}
 body.mobile #mobile{display:block;position:absolute;inset:0;z-index:14;pointer-events:none;-webkit-touch-callout:none}
 #mobile .m-ctl{opacity:0;pointer-events:none;transition:opacity .25s}
@@ -145,10 +148,10 @@ body.mobile.lobby #m-lobby-btn{border-color:rgba(255,120,90,.7);background:rgba(
 #m-stick{position:absolute;left:calc(18px + env(safe-area-inset-left,0px));bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:3;width:128px;height:128px;border-radius:50%;background:radial-gradient(circle at 50% 50%,rgba(255,255,255,.13),rgba(12,11,18,.52) 72%);border:1px solid rgba(255,255,255,.24);box-shadow:inset 0 0 26px rgba(0,0,0,.25),0 8px 26px rgba(0,0,0,.25);touch-action:none;backdrop-filter:blur(4px)}
 #m-knob{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:radial-gradient(circle at 38% 32%,rgba(255,255,255,.46),rgba(190,185,210,.2));border:1px solid rgba(255,255,255,.5);box-shadow:0 4px 12px rgba(0,0,0,.4);pointer-events:none}
 #m-actions{position:absolute;right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:3;width:min(46vw,238px);touch-action:none}
-#m-extra{display:flex;gap:6px;justify-content:flex-end;margin-bottom:8px}
-#m-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-#m-actions button{height:58px;padding:0;border-radius:16px;border:1px solid rgba(255,255,255,.24);background:rgba(11,10,16,.64);color:#fff;font:700 10.5px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.08em;box-shadow:0 4px 16px rgba(0,0,0,.28);backdrop-filter:blur(4px);touch-action:none}
-#m-extra button{height:34px;border-radius:999px;background:rgba(11,10,16,.42);font-size:9px;letter-spacing:.1em;color:#d6d1e2;flex:1}
+#m-extra{display:flex;gap:6px;justify-content:flex-end;margin-bottom:var(--ma-gap)}
+#m-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--ma-gap)}
+#m-actions button{height:var(--ma-btn);padding:0;border-radius:16px;border:1px solid rgba(255,255,255,.24);background:rgba(11,10,16,.64);color:#fff;font:700 10.5px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.08em;box-shadow:0 4px 16px rgba(0,0,0,.28);backdrop-filter:blur(4px);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#m-extra button{height:var(--ma-extra);border-radius:999px;background:rgba(11,10,16,.42);font-size:9px;letter-spacing:.1em;color:#d6d1e2;flex:1}
 #m-extra button[data-act="talk"]{border-color:rgba(255,120,160,.55);color:#ffd8e4}
 #m-extra button[data-act="use"]{font-weight:800;letter-spacing:.16em;opacity:.5;border-color:rgba(255,255,255,.2);color:#cfc9dc}
 #m-extra button[data-act="use"].ready{opacity:1;border-color:rgba(255,205,120,.95);background:rgba(255,150,60,.32);color:#fff;box-shadow:0 0 16px rgba(255,160,70,.45)}
@@ -159,12 +162,26 @@ body.mobile.lobby #m-lobby-btn{border-color:rgba(255,120,90,.7);background:rgba(
 #m-grid button[data-act="jump"]{border-color:rgba(200,160,255,.65);color:#eadbff}
 #m-actions button.active{background:rgba(255,255,255,.22);transform:scale(.96)}
 #mp{transition:opacity .2s}
-body.mobile #mp{display:none;left:calc(10px + env(safe-area-inset-left,0px));top:calc(54px + env(safe-area-inset-top,0px));width:198px;z-index:30;max-height:calc(100vh - 68px - env(safe-area-inset-top,0px));overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+body.mobile #mp{display:none;left:calc(10px + env(safe-area-inset-left,0px));top:calc(54px + env(safe-area-inset-top,0px));width:min(198px,calc(100vw - 20px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));z-index:32;
+  max-height:calc(100vh - 204px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+  max-height:max(140px,calc(100dvh - 54px - 150px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)));
+  overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-width:thin}
 body.mobile.lobby #mp{display:block}
 body.mobile #hint{display:none}
 body.mobile #minimap{width:88px;height:88px;top:calc(10px + env(safe-area-inset-top,0px));right:calc(10px + env(safe-area-inset-right,0px))}
-body.mobile #selfcard{left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(158px + env(safe-area-inset-bottom,0px));width:174px;padding:8px 10px 8px}
-body.mobile #prompt{bottom:calc(214px + env(safe-area-inset-bottom,0px))}
+body.mobile #selfcard{left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(156px + env(safe-area-inset-bottom,0px));width:164px;padding:6px 9px 6px 11px;border-radius:12px}
+body.mobile #selfcard::before{top:7px;bottom:7px;width:2px}
+body.mobile .sc-top{font-size:9.5px;letter-spacing:.03em;gap:5px;margin-bottom:4px;white-space:nowrap}
+body.mobile #selfname{flex:0 0 auto;white-space:nowrap}
+body.mobile .sc-wpn{flex:0 1 auto;gap:4px;min-width:0;white-space:nowrap}
+body.mobile #selfwpn{font-size:9px;letter-spacing:.01em;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.mobile #selfammo{height:14px;min-width:14px;font-size:8.5px;padding:0 3px;border-radius:4px}
+body.mobile #selfcard .hpbar{height:4px}
+body.mobile .sc-en{margin-top:4px;gap:5px}
+body.mobile .sc-en>span{font-size:7px;letter-spacing:.1em;min-width:38px}
+body.mobile .sc-en .enbar{height:3px}
+body.mobile .sc-act{margin-top:4px;font-size:8.5px;letter-spacing:.1em;gap:6px}
+body.mobile #prompt{bottom:calc(244px + env(safe-area-inset-bottom,0px));max-width:calc(100vw - 24px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));overflow:hidden;text-overflow:ellipsis;font-size:11.5px;padding:6px 14px}
 body.mobile #hpbars{top:calc(8px + env(safe-area-inset-top,0px));transform:translateX(-50%) scale(.70);transform-origin:top center}
 body.mobile .hpc{min-width:90px;padding:5px 7px;border-left-width:2px}
 body.mobile .hpn{font-size:10px;gap:4px}
@@ -174,21 +191,29 @@ body.mobile .vs{font-size:10px;padding:5px 7px}
 body.mobile #banner{top:calc(56px + env(safe-area-inset-top,0px))}
 body.mobile #toast{top:calc(116px + env(safe-area-inset-top,0px));max-width:calc(100vw - 32px);overflow:hidden;text-overflow:ellipsis}
 @media (max-width:620px){
+  :root{--ma-btn:52px}
   body.mobile #hpbars{transform:translateX(-50%) scale(.64)}
-  body.mobile #selfcard{width:154px}
+  body.mobile #selfcard{width:160px;padding:6px 8px 6px 10px}
+  body.mobile .sc-top{font-size:9px;letter-spacing:.02em}
+  body.mobile #selfwpn{font-size:8.5px}
   #m-actions{width:min(48vw,216px)}
-  #m-actions button{height:52px}
 }
 @media (max-width:380px){
+  :root{--ma-btn:50px}
   body.mobile #hpbars{left:52%;transform:translateX(-50%) scale(.58)}
   body.mobile #minimap{width:82px;height:82px}
+  body.mobile #selfcard{width:146px;padding:5px 7px 5px 9px}
+  body.mobile .sc-top{font-size:8.5px;gap:4px}
+  body.mobile #selfwpn{font-size:8px}
 }
 @media (max-height:430px){
+  :root{--ma-btn:48px;--ma-extra:30px}
   body.mobile #selfcard{bottom:calc(140px + env(safe-area-inset-bottom,0px))}
   body.mobile #m-stick{width:110px;height:110px}
   #m-knob{width:49px;height:49px;margin:-24.5px 0 0 -24.5px}
-  #m-actions button{height:48px}
-  #m-extra button{height:30px}
+  body.mobile #prompt{bottom:calc(216px + env(safe-area-inset-bottom,0px))}
+  #m-actions button{height:var(--ma-btn)}
+  #m-extra button{height:var(--ma-extra)}
 }
 
 /* ================= MODALS: CHARACTER CUSTOMIZER + BOOMBOX ================= */
@@ -360,3 +385,78 @@ body.mobile #prog .pg-next{display:none}
 #finishbar button:hover{background:linear-gradient(180deg,rgba(255,140,100,.42),rgba(255,80,55,.24))}
 body.mobile #finishbar{bottom:auto;top:calc(120px + env(safe-area-inset-top,0px));transform:translateX(-50%) scale(.86);transform-origin:top center}
 body.mobile #finishbar.show{transform:translateX(-50%) scale(.86)}
+
+/* ================= STATE-BASED HUD VISIBILITY (title / modal / drawer) ================= */
+/* fight HUD, level widget, prompt, finish chooser and emote button only exist during gameplay */
+body:not(.playing) #fight,body:not(.playing) #prompt,body:not(.playing) #finishbar,
+body:not(.playing) #dmgflash,body:not(.playing) #hitmark,body:not(.playing) #prog,body:not(.playing) #buffrow,
+body:not(.playing) #impact,body:not(.playing) #healshine,body:not(.playing) #emote-btn{
+  opacity:0 !important;visibility:hidden !important;pointer-events:none !important}
+body.modal-open #emote-btn{opacity:0 !important;visibility:hidden !important;pointer-events:none !important}
+body.modal-open #emote-wheel{opacity:0 !important;visibility:hidden !important}
+body.modal-open #emote-wheel #ew-disc{pointer-events:none !important}
+/* mobile ROOM drawer open: clear the HUD out of the way (drawer z 32 sits above all of these) */
+body.mobile.lobby #hpbars,body.mobile.lobby #banner,body.mobile.lobby #selfcard,body.mobile.lobby #minimap,
+body.mobile.lobby #toast,body.mobile.lobby #prog,body.mobile.lobby #buffrow,body.mobile.lobby #prompt,
+body.mobile.lobby #finishbar,body.mobile.lobby #emote-btn{
+  opacity:0 !important;visibility:hidden !important;pointer-events:none !important}
+/* narrow desktop windows: keep hpbars / banner / toast clear of the always-open left drawer */
+@media (max-width:980px){
+  body:not(.mobile) #hpbars,body:not(.mobile) #banner,body:not(.mobile) #toast{left:calc(50% + 138px)}
+}
+
+/* ================= RADIAL EMOTE WHEEL + HUD EMOTE BUTTON ================= */
+#emote-btn{position:fixed;right:calc(18px + env(safe-area-inset-right,0px));bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:45;
+  width:44px;height:44px;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 38% 30%,rgba(255,255,255,.17),rgba(16,14,24,.8) 70%);
+  border:1px solid rgba(255,255,255,.22);color:#f1edf8;font-size:21px;line-height:1;cursor:pointer;
+  box-shadow:0 6px 20px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.1);
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;outline:none;
+  transition:opacity .2s,transform .12s,border-color .15s,box-shadow .15s}
+#emote-btn:hover{border-color:rgba(255,150,110,.72);box-shadow:0 6px 22px rgba(0,0,0,.4),0 0 18px rgba(255,110,70,.25)}
+#emote-btn:active{transform:scale(.94)}
+#emote-btn.open{border-color:rgba(255,150,100,.92);box-shadow:0 0 0 2px rgba(255,120,80,.22),0 8px 26px rgba(0,0,0,.45);transform:scale(1.04)}
+#emote-btn>span{display:block;transform:translateY(-1px);pointer-events:none;font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",system-ui,sans-serif}
+body.mobile #emote-btn{width:48px;height:48px;font-size:23px;
+  right:calc(16px + env(safe-area-inset-right,0px));
+  bottom:calc(var(--ma-pad) + var(--ma-extra) + var(--ma-gap) * 2 + var(--ma-btn) * 2 + 10px + env(safe-area-inset-bottom,0px))}
+
+#emote-wheel{position:fixed;inset:0;z-index:60;pointer-events:none;opacity:0;visibility:hidden;
+  transition:opacity .18s ease,visibility .18s;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none}
+#emote-wheel.open{opacity:1;visibility:visible}
+#ew-disc{position:absolute;left:50%;top:50%;width:min(56vmin,320px);height:min(56vmin,320px);transform:translate(-50%,-50%) scale(.94);
+  border-radius:50%;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none;
+  background:radial-gradient(circle at 50% 50%,rgba(10,9,16,.34) 0 34%,rgba(10,9,16,.54) 62%,rgba(8,7,13,.22) 100%);
+  box-shadow:0 24px 70px rgba(0,0,0,.42),0 0 0 1px rgba(255,255,255,.08),inset 0 0 40px rgba(0,0,0,.35);
+  backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+  transition:transform .18s cubic-bezier(.2,.9,.3,1.2)}
+#emote-wheel.open #ew-disc{pointer-events:auto;transform:translate(-50%,-50%) scale(1)}
+.ew-wedge{position:absolute;inset:0;--i:0;--c:#6ee7ff;transform:rotate(calc(var(--i) * 60deg));transform-origin:50% 50%;pointer-events:none}
+.ew-wedge .ew-edge{position:absolute;inset:0;display:block;opacity:.2;background:var(--c);transition:opacity .12s;
+  clip-path:polygon(50% 50%, 27.61% 6.98%, 31.83% 5.03%, 36.23% 3.5%, 40.75% 2.39%, 45.35% 1.72%, 50% 1.5%, 54.65% 1.72%, 59.25% 2.39%, 63.77% 3.5%, 68.17% 5.03%, 72.39% 6.98%)}
+.ew-wedge .ew-fill{position:absolute;inset:0;display:block;background:linear-gradient(180deg,rgba(31,28,46,.84),rgba(13,12,21,.8));transition:background .12s;
+  clip-path:polygon(50% 50%, 29.16% 7.65%, 33.12% 5.92%, 37.21% 4.57%, 41.41% 3.59%, 45.69% 3%, 50% 2.8%, 54.31% 3%, 58.59% 3.59%, 62.79% 4.57%, 66.88% 5.92%, 70.84% 7.65%)}
+.ew-wedge:nth-child(even) .ew-fill{background:linear-gradient(180deg,rgba(19,17,29,.86),rgba(9,8,15,.82))}
+.ew-wedge.hot .ew-edge{opacity:1}
+.ew-wedge.hot .ew-fill{background:radial-gradient(circle at 50% 50%,rgba(255,255,255,.24),rgba(30,27,46,.92) 68%)}
+.ew-inner{position:absolute;left:50%;top:9%;width:34%;height:27%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  transform:translateX(-50%) rotate(calc(var(--i) * -60deg));transform-origin:50% 50%;white-space:nowrap;pointer-events:none;transition:transform .12s}
+.ew-wedge.hot .ew-inner{transform:translateX(-50%) rotate(calc(var(--i) * -60deg)) scale(1.1)}
+.ew-ico{font-size:clamp(20px,6.2vmin,32px);line-height:1;font-family:"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",system-ui,sans-serif;
+  filter:drop-shadow(0 2px 6px rgba(0,0,0,.55));transition:filter .12s}
+.ew-wedge.hot .ew-ico{filter:drop-shadow(0 0 10px var(--c)) drop-shadow(0 2px 6px rgba(0,0,0,.5))}
+.ew-lbl{font:800 8px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.14em;color:#bdb6ce;text-shadow:0 1px 2px rgba(0,0,0,.8);transition:color .12s}
+.ew-wedge.hot .ew-lbl{color:#fff;text-shadow:0 0 10px var(--c),0 1px 2px rgba(0,0,0,.8)}
+#ew-cancel{position:absolute;left:50%;top:50%;width:30%;height:30%;transform:translate(-50%,-50%);border-radius:50%;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;pointer-events:none;
+  background:radial-gradient(circle at 42% 34%,rgba(38,33,52,.95),rgba(11,10,17,.94) 72%);
+  border:1px solid rgba(255,255,255,.2);box-shadow:0 8px 22px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.09);
+  transition:border-color .12s,box-shadow .12s}
+.ew-cx{font:700 clamp(13px,3.4vmin,18px)/1 "Segoe UI",system-ui,sans-serif;color:#ffb39f;transition:color .12s}
+.ew-cl{font:800 6.5px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.16em;color:#9a93ad}
+#ew-disc.ew-cancelhot #ew-cancel{border-color:rgba(255,130,95,.85);box-shadow:0 0 0 2px rgba(255,90,60,.2),0 0 22px rgba(255,90,60,.25),inset 0 1px 0 rgba(255,255,255,.09)}
+#ew-disc.ew-cancelhot .ew-cx{color:#fff}
+@media (max-height:520px) and (orientation:landscape){
+  #ew-disc{left:42%;width:min(42vh,190px);height:min(42vh,190px)}
+}

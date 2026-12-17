@@ -535,6 +535,34 @@ const POSE_DOWNED = poseAdd(POSE_ZERO, {
   armL: 0.35, foreL: 0.50, armLz: 0.75, armLy: 0.10, armR: 0.30, foreR: 0.60, armRz: -0.80, armRy: -0.10,
   handLx: 0.20, handRx: 0.20, handLz: 0.0, handRz: 0.0, foreLz: 0.0, foreRz: 0.0, dy: 0
 });
+const VD = (o) => poseAdd(POSE_DOWNED, o || {});
+/* weapon guard hold: right arm up, elbow bent, hand at chest/hip height so a melee weapon (held along the
+   forearm line, see WPN_GRIP) is presented forward-up; left hand supports in front. Arm-only overlay. */
+const POSE_WGUARD = poseAdd(POSE_GUARD, {
+  armR: 0.62, foreR: 1.30, armRz: -0.20, armRy: -0.28, handRx: 0.10, handRz: 0.0, foreRz: 0.0,
+  armL: 0.78, foreL: 1.42, armLz: 0.30, armLy: 0.24, handLx: 0.18, handLz: 0.0, foreLz: 0.0
+});
+const POSE_ARM_J = ['armL', 'armLy', 'armLz', 'foreL', 'foreLz', 'handLx', 'handLz', 'armR', 'armRy', 'armRz', 'foreR', 'foreRz', 'handRx', 'handRz'];
+function poseArmMix(o, src, w) { for (let i = 0; i < POSE_ARM_J.length; i++) { const nm = POSE_ARM_J[i]; o[nm] += (src[nm] - o[nm]) * w; } return o; }
+/* third-person weapon grip: [rotX, rotY, rotZ, posX, posY, posZ, scale] applied to the handR child.
+   Weapon models have the handle at the origin and the business end along +y. The x rotation is flipped
+   (~pi) so the weapon runs along the forearm line: tip forward-up in the weapon guard, back-up in a
+   wind-up, forward/down at swing contact (previously the tip pointed behind the character in guard
+   and in both swing strikes because arm+forearm wrist flex added up to a backward +y). */
+const WPN_GRIP = {
+  def:      [-3.15, -0.20, 0.10, 0.0, -0.05, -0.02, 0.90],
+  bat:      [-3.15, -0.20, 0.10, 0.0, -0.05, -0.02, 0.90],
+  crowbar:  [-3.15, -0.20, 0.10, 0.0, -0.05, -0.02, 0.90],
+  dumbbell: [-3.15, -0.20, 0.10, 0.0, -0.05, -0.02, 0.90],
+  knife:    [-3.12, -0.22, 0.20, 0.0, -0.05, -0.02, 0.90],
+  pan:      [-3.15, -0.20, 0.10, 0.0, -0.05, -0.02, 0.90],
+  katana:   [-3.15, -0.20, 0.16, 0.0, -0.05, -0.02, 0.90],
+  sledge:   [-3.18, -0.20, 0.08, 0.0, -0.05, -0.02, 0.90],
+  wrench:   [-3.15, -0.20, 0.10, 0.0, -0.05, -0.02, 0.90],
+  golf:     [-3.15, -0.20, 0.10, 0.0, -0.05, -0.02, 0.90],
+  gun:      [-3.15, 0.00, 0.12, 0.0, -0.05, -0.02, 0.90]
+};
+function wpnGrip(k) { return WPN_GRIP[k] || WPN_GRIP.def; }
 /* keyed clips: at = 0..1 phase position, e = easing INTO this key, p = joint targets
    (missing joints follow the base layer). Mid keys are full poses (guard template + overrides);
    a final empty key returns to the base layer. */
@@ -636,6 +664,116 @@ const POSE_CLIPS = {
     { at: 0.86, e: 'inOut', p: poseAdd(POSE_GUARD, { pelvisY: -0.20, pelvisX: 0.02, torsoY: -0.15, torsoX: -0.04, legR: 0.35, kneeR: -0.60, legRz: -0.12, legL: 0.10, kneeL: -0.18, armR: 0.95, foreR: 1.10, armRz: -0.25, armL: 0.90, foreL: 1.20, armLz: 0.30, dy: -0.02 }) },
     { at: 1, e: 'inOut', p: {} }
   ],
+  /* ---- finisher cutscene clips (full-timeline key sets; k = cutscene time / duration) ----
+     finA* = attacker choreography, finV* = victim reaction. Right-arm values are authored for the
+     flipped weapon grip (WPN_GRIP): overhead wind-ups hold the tip back/up, strikes drive it down/forward. */
+  finA0: [   // 0 BRUTAL 5.0 s: step in -> hammer smash #1 -> hammer smash #2 -> punt kick -> victory pose
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.06, e: 'out', p: poseAdd(POSE_GUARD, { legL: 0.48, legR: -0.34, kneeL: -0.58, kneeR: -0.78, torsoX: -0.26, torsoY: 0.08, pelvisY: 0.05, armR: 0.70, foreR: 1.24, armRz: -0.20, armRy: -0.24, handRx: 0.10, armL: 0.86, foreL: 1.34, armLz: 0.30, armLy: 0.16, handLx: 0.20, headX: 0.04, headY: -0.04, dy: -0.07 }) },
+    { at: 0.124, e: 'out', p: poseAdd(POSE_GUARD, { legL: 0.30, legR: -0.18, kneeL: -0.44, kneeR: -0.40, legLz: 0.12, legRz: -0.14, torsoX: -0.12, torsoY: 0.16, pelvisY: 0.10, pelvisX: -0.03, headX: 0.02, headY: -0.08, armR: 0.62, foreR: 1.30, armRz: -0.20, armRy: -0.28, handRx: 0.10, armL: 0.80, foreL: 1.42, armLz: 0.30, armLy: 0.24, handLx: 0.18, dy: -0.06 }) },
+    { at: 0.19, e: 'inOut', p: poseAdd(POSE_GUARD, { legL: 0.26, legR: -0.22, kneeL: -0.24, kneeR: -0.42, legLz: 0.10, legRz: -0.15, torsoX: 0.07, torsoY: 0.30, pelvisY: 0.14, torsoZ: 0.03, pelvisX: 0.02, headX: 0.06, headY: -0.12, armR: 1.85, foreR: 1.28, armRz: -0.24, armRy: 0.06, handRx: 0.28, armL: 0.78, foreL: 1.40, armLz: 0.30, armLy: 0.18, dy: 0.02 }) },
+    { at: 0.252, e: 'inOut', p: poseAdd(POSE_GUARD, { legL: 0.28, legR: -0.26, kneeL: -0.22, kneeR: -0.46, legLz: 0.10, legRz: -0.16, torsoX: 0.18, torsoY: 0.42, pelvisY: 0.20, torsoZ: 0.04, pelvisX: 0.05, headX: 0.10, headY: -0.14, armR: 2.42, foreR: 1.06, armRz: -0.22, armRy: 0.10, handRx: 0.24, armL: 0.72, foreL: 1.46, armLz: 0.30, armLy: 0.14, dy: 0.035 }) },
+    { at: 0.26, e: 'snap', p: poseAdd(POSE_GUARD, { legL: 0.50, legR: -0.40, kneeL: -0.84, kneeR: -0.66, legLz: 0.14, legRz: -0.18, torsoX: -0.58, torsoY: -0.48, torsoZ: -0.06, pelvisY: -0.26, pelvisX: -0.20, headX: -0.24, headY: 0.14, armR: 0.86, foreR: 0.22, armRz: 0.04, armRy: 0.10, handRx: 0.10, armL: 0.45, foreL: 1.52, armLz: 0.34, armLy: 0.10, handLx: 0.20, dy: -0.24 }) },
+    { at: 0.30, e: 'out', p: poseAdd(POSE_GUARD, { legL: 0.46, legR: -0.36, kneeL: -0.76, kneeR: -0.62, legLz: 0.13, legRz: -0.17, torsoX: -0.52, torsoY: -0.42, torsoZ: -0.05, pelvisY: -0.22, pelvisX: -0.18, headX: -0.20, headY: 0.12, armR: 0.80, foreR: 0.30, armRz: 0.04, armRy: 0.08, handRx: 0.10, armL: 0.50, foreL: 1.48, armLz: 0.32, armLy: 0.10, dy: -0.22 }) },
+    { at: 0.356, e: 'inOut', p: poseAdd(POSE_GUARD, { legL: 0.24, legR: -0.20, kneeL: -0.26, kneeR: -0.38, legLz: 0.10, legRz: -0.14, torsoX: 0.05, torsoY: 0.28, torsoZ: 0.02, pelvisY: 0.14, pelvisX: 0.02, headX: 0.04, headY: -0.10, armR: 1.70, foreR: 1.22, armRz: -0.22, armRy: 0.06, handRx: 0.26, armL: 0.72, foreL: 1.42, armLz: 0.28, armLy: 0.16, dy: 0.0 }) },
+    { at: 0.42, e: 'inOut', p: poseAdd(POSE_GUARD, { legL: 0.30, legR: -0.28, kneeL: -0.21, kneeR: -0.48, legLz: 0.10, legRz: -0.16, torsoX: 0.20, torsoY: 0.46, pelvisY: 0.22, torsoZ: 0.05, pelvisX: 0.05, headX: 0.12, headY: -0.14, armR: 2.46, foreR: 1.04, armRz: -0.22, armRy: 0.10, handRx: 0.26, armL: 0.70, foreL: 1.48, armLz: 0.30, armLy: 0.14, dy: 0.04 }) },
+    { at: 0.432, e: 'snap', p: poseAdd(POSE_GUARD, { legL: 0.54, legR: -0.44, kneeL: -0.90, kneeR: -0.70, legLz: 0.16, legRz: -0.20, torsoX: -0.64, torsoY: -0.52, torsoZ: -0.07, pelvisY: -0.28, pelvisX: -0.22, headX: -0.26, headY: 0.16, armR: 0.82, foreR: 0.18, armRz: 0.06, armRy: 0.10, handRx: 0.10, armL: 0.42, foreL: 1.55, armLz: 0.36, armLy: 0.10, handLx: 0.20, dy: -0.28 }) },
+    { at: 0.472, e: 'out', p: poseAdd(POSE_GUARD, { legL: 0.48, legR: -0.38, kneeL: -0.78, kneeR: -0.62, legLz: 0.14, legRz: -0.17, torsoX: -0.56, torsoY: -0.44, torsoZ: -0.05, pelvisY: -0.22, pelvisX: -0.18, headX: -0.20, headY: 0.12, armR: 0.80, foreR: 0.28, armRz: 0.04, armRy: 0.08, handRx: 0.10, armL: 0.46, foreL: 1.50, armLz: 0.32, armLy: 0.10, dy: -0.24 }) },
+    { at: 0.532, e: 'inOut', p: poseAdd(POSE_GUARD, { legL: 0.22, legR: -0.12, kneeL: -0.32, kneeR: -0.26, legLz: 0.08, legRz: -0.10, torsoX: -0.04, torsoY: 0.06, pelvisY: 0.02, pelvisX: 0.0, headX: 0.0, headY: -0.04, armR: 1.20, foreR: 1.05, armRz: -0.18, armRy: -0.08, handRx: 0.16, armL: 0.70, foreL: 1.38, armLz: 0.24, armLy: 0.10, dy: -0.02 }) },
+    { at: 0.592, e: 'inOut', p: poseAdd(POSE_GUARD, { pelvisY: -0.22, pelvisX: 0.06, torsoY: 0.24, torsoX: 0.10, torsoZ: 0.03, headY: -0.14, headX: 0.02, legR: 0.60, kneeR: -1.34, legRz: -0.12, legL: 0.04, kneeL: -0.18, legLz: 0.05, armL: 1.00, foreL: 1.40, armLz: 0.22, armLy: 0.10, armR: 0.64, foreR: 1.28, armRz: -0.20, armRy: -0.26, handRx: 0.10, dy: 0.01 }) },
+    { at: 0.612, e: 'snap', p: poseAdd(POSE_GUARD, { pelvisY: -0.34, pelvisX: 0.12, torsoY: 0.36, torsoX: 0.18, torsoZ: 0.06, headY: -0.18, headX: 0.0, legR: 1.42, kneeR: -0.10, legRz: -0.20, legL: 0.0, kneeL: -0.10, legLz: 0.12, armL: 0.48, foreL: 0.95, armLz: 0.40, armLy: 0.06, handLx: 0.30, armR: 0.72, foreR: 1.12, armRz: -0.24, armRy: -0.26, handRx: 0.10, dy: 0.04 }) },
+    { at: 0.66, e: 'inOut', p: poseAdd(POSE_GUARD, { pelvisY: -0.14, pelvisX: 0.03, torsoY: 0.12, torsoX: 0.02, torsoZ: 0.02, headY: -0.04, headX: 0.0, legR: 0.42, kneeR: -1.12, legRz: -0.12, legL: 0.12, kneeL: -0.24, legLz: 0.06, armL: 0.86, foreL: 1.24, armLz: 0.26, armLy: 0.14, armR: 0.64, foreR: 1.28, armRz: -0.20, armRy: -0.26, handRx: 0.10, dy: -0.02 }) },
+    { at: 0.74, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: 0.06, torsoY: 0.10, pelvisY: 0.05, pelvisX: 0.02, headX: 0.06, headY: -0.04, legL: 0.20, legR: -0.12, kneeL: -0.30, kneeR: -0.26, legLz: 0.10, legRz: -0.12, armR: 1.55, foreR: 0.85, armRz: -0.55, armRy: -0.06, handRx: 0.10, armL: 0.35, foreL: 0.95, armLz: 0.30, armLy: 0.10, handLx: 0.20, dy: -0.01 }) },
+    { at: 0.84, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: 0.02, torsoY: 0.16, pelvisY: 0.08, pelvisX: 0.02, headX: 0.10, headY: -0.02, legL: 0.16, legR: -0.10, kneeL: -0.24, kneeR: -0.22, legLz: 0.10, legRz: -0.12, armR: 1.65, foreR: 0.78, armRz: -0.58, armRy: -0.04, handRx: 0.10, armL: 0.30, foreL: 1.95, armLz: 0.45, armLy: 0.20, handLx: 0.16, dy: -0.01 }) },
+    { at: 1, e: 'inOut', p: poseAdd(POSE_GUARD, { torsoX: 0.05, torsoY: 0.16, pelvisY: 0.08, pelvisX: 0.02, headX: 0.12, headY: -0.02, legL: 0.16, legR: -0.10, kneeL: -0.24, kneeR: -0.22, legLz: 0.10, legRz: -0.12, armR: 1.63, foreR: 0.80, armRz: -0.58, armRy: -0.04, handRx: 0.10, armL: 0.30, foreL: 1.95, armLz: 0.45, armLy: 0.20, handLx: 0.16, dy: -0.015 }) }
+  ],
+  finA1: [   // 1 HUMILIATING 4.8 s: swagger in -> mock point -> light slash -> bend/grab -> raise -> club down -> gloat hands-on-hip
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.0625, e: 'out', p: poseAdd(POSE_GUARD, { legL: 0.42, legR: -0.28, kneeL: -0.52, kneeR: -0.66, torsoX: -0.16, torsoY: 0.10, pelvisY: 0.06, armR: 0.66, foreR: 1.26, armRz: -0.20, armRy: -0.26, handRx: 0.10, armL: 0.82, foreL: 1.36, armLz: 0.30, armLy: 0.18, handLx: 0.20, headX: 0.04, headY: -0.06, dy: -0.05 }) },
+    { at: 0.1083, e: 'out', p: poseAdd(POSE_GUARD, { legL: 0.26, legR: -0.14, kneeL: -0.40, kneeR: -0.34, legLz: 0.10, legRz: -0.12, torsoX: -0.10, torsoY: 0.14, pelvisY: 0.08, pelvisX: -0.02, torsoZ: 0.02, headX: 0.03, headY: -0.06, armR: 0.62, foreR: 1.30, armRz: -0.20, armRy: -0.28, handRx: 0.10, armL: 0.78, foreL: 1.42, armLz: 0.30, armLy: 0.22, dy: -0.04 }) },
+    { at: 0.1708, e: 'inOut', p: poseAdd(POSE_GUARD, { torsoX: -0.26, torsoY: 0.10, torsoZ: 0.04, pelvisX: -0.08, pelvisY: 0.06, headX: 0.14, headY: -0.10, headZ: -0.04, legL: 0.30, legR: -0.16, kneeL: -0.44, kneeR: -0.40, legLz: 0.10, legRz: -0.14, armR: 0.72, foreR: 0.55, armRz: -0.12, armRy: -0.10, handRx: 0.06, armL: 0.30, foreL: 1.60, armLz: 0.42, armLy: 0.16, handLx: 0.16, dy: -0.09 }) },
+    { at: 0.2292, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: -0.34, torsoY: 0.14, torsoZ: 0.05, pelvisX: -0.10, pelvisY: 0.08, headX: 0.20, headY: -0.10, headZ: -0.05, legL: 0.34, legR: -0.18, kneeL: -0.50, kneeR: -0.46, legLz: 0.11, legRz: -0.15, armR: 0.75, foreR: 0.18, armRz: -0.06, armRy: -0.10, handRx: 0.05, armL: 0.25, foreL: 1.75, armLz: 0.46, armLy: 0.18, handLx: 0.16, dy: -0.12 }) },
+    { at: 0.2792, e: 'inOut', p: poseAdd(POSE_GUARD, { torsoX: 0.04, torsoY: 0.26, torsoZ: 0.03, pelvisX: 0.02, pelvisY: 0.12, headX: 0.08, headY: -0.12, legL: 0.24, legR: -0.16, kneeL: -0.30, kneeR: -0.36, legLz: 0.10, legRz: -0.14, armR: 2.02, foreR: 1.24, armRz: -0.22, armRy: 0.10, handRx: 0.28, armL: 0.66, foreL: 1.44, armLz: 0.30, armLy: 0.16, dy: 0.01 }) },
+    { at: 0.2875, e: 'snap', p: poseAdd(POSE_GUARD, { torsoX: -0.22, torsoY: -0.26, torsoZ: -0.04, pelvisX: -0.06, pelvisY: -0.14, headX: -0.04, headY: 0.12, legL: 0.38, legR: -0.28, kneeL: -0.56, kneeR: -0.48, legLz: 0.12, legRz: -0.16, armR: 1.30, foreR: 0.30, armRz: 0.02, armRy: 0.06, handRx: 0.10, armL: 0.55, foreL: 1.30, armLz: 0.30, armLy: 0.12, handLx: 0.20, dy: -0.07 }) },
+    { at: 0.3333, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: -0.26, torsoY: -0.30, torsoZ: -0.05, pelvisX: -0.08, pelvisY: -0.16, headX: -0.06, headY: 0.10, legL: 0.36, legR: -0.26, kneeL: -0.54, kneeR: -0.46, legLz: 0.12, legRz: -0.16, armR: 1.08, foreR: 0.42, armRz: 0.10, armRy: 0.10, handRx: 0.10, armL: 0.58, foreL: 1.26, armLz: 0.28, armLy: 0.12, dy: -0.08 }) },
+    { at: 0.3875, e: 'inOut', p: poseAdd(POSE_GUARD, { torsoX: -0.58, torsoY: 0.16, torsoZ: 0.06, pelvisX: -0.16, pelvisY: 0.08, headX: 0.18, headY: 0.06, legL: 0.66, legR: 0.34, kneeL: -1.04, kneeR: -1.10, legLz: 0.14, legRz: -0.16, armR: 0.90, foreR: 0.56, armRz: -0.16, armRy: -0.04, handRx: 0.30, armL: 0.95, foreL: 0.80, armLz: 0.26, armLy: 0.16, handLx: 0.30, dy: -0.22 }) },
+    { at: 0.4458, e: 'inOut', p: poseAdd(POSE_GUARD, { torsoX: -0.50, torsoY: 0.14, torsoZ: 0.05, pelvisX: -0.12, pelvisY: 0.06, headX: 0.14, headY: 0.04, legL: 0.56, legR: 0.26, kneeL: -0.86, kneeR: -0.92, legLz: 0.14, legRz: -0.16, armR: 0.98, foreR: 0.72, armRz: -0.18, armRy: -0.04, handRx: 0.30, armL: 0.86, foreL: 0.92, armLz: 0.26, armLy: 0.14, handLx: 0.28, dy: -0.16 }) },
+    { at: 0.5167, e: 'inOut', p: poseAdd(POSE_GUARD, { torsoX: -0.18, torsoY: 0.20, torsoZ: 0.03, pelvisX: -0.04, pelvisY: 0.10, headX: 0.04, headY: -0.06, legL: 0.34, legR: -0.06, kneeL: -0.48, kneeR: -0.44, legLz: 0.12, legRz: -0.12, armR: 1.40, foreR: 0.85, armRz: -0.20, armRy: 0.0, handRx: 0.24, armL: 0.75, foreL: 1.05, armLz: 0.30, armLy: 0.14, dy: -0.06 }) },
+    { at: 0.5667, e: 'inOut', p: poseAdd(POSE_GUARD, { torsoX: 0.14, torsoY: 0.36, torsoZ: 0.05, pelvisX: 0.04, pelvisY: 0.16, headX: 0.08, headY: -0.10, legL: 0.26, legR: -0.20, kneeL: -0.30, kneeR: -0.40, legLz: 0.10, legRz: -0.14, armR: 2.38, foreR: 1.18, armRz: -0.22, armRy: 0.10, handRx: 0.40, armL: 0.62, foreL: 1.46, armLz: 0.30, armLy: 0.14, dy: 0.02 }) },
+    { at: 0.5792, e: 'snap', p: poseAdd(POSE_GUARD, { torsoX: -0.50, torsoY: -0.44, torsoZ: -0.06, pelvisX: -0.18, pelvisY: -0.24, headX: -0.22, headY: 0.14, legL: 0.46, legR: -0.36, kneeL: -0.76, kneeR: -0.62, legLz: 0.14, legRz: -0.18, armR: 0.85, foreR: 0.20, armRz: 0.05, armRy: 0.10, handRx: 0.10, armL: 0.44, foreL: 1.50, armLz: 0.34, armLy: 0.10, handLx: 0.20, dy: -0.22 }) },
+    { at: 0.6167, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: -0.48, torsoY: -0.40, torsoZ: -0.05, pelvisX: -0.16, pelvisY: -0.20, headX: -0.18, headY: 0.10, legL: 0.42, legR: -0.32, kneeL: -0.70, kneeR: -0.58, legLz: 0.13, legRz: -0.17, armR: 0.85, foreR: 0.24, armRz: 0.05, armRy: 0.10, handRx: 0.10, armL: 0.46, foreL: 1.48, armLz: 0.32, armLy: 0.10, dy: -0.20 }) },
+    { at: 0.6875, e: 'inOut', p: poseAdd(POSE_GUARD, { torsoX: -0.12, torsoY: -0.08, pelvisX: -0.04, pelvisY: 0.0, headX: -0.02, headY: 0.04, legL: 0.24, legR: -0.14, kneeL: -0.36, kneeR: -0.30, legLz: 0.08, legRz: -0.10, armR: 1.05, foreR: 0.75, armRz: -0.24, armRy: -0.10, handRx: 0.14, armL: 0.58, foreL: 1.28, armLz: 0.24, armLy: 0.12, dy: -0.04 }) },
+    { at: 0.7625, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: 0.02, torsoY: 0.14, torsoZ: 0.04, pelvisX: 0.02, pelvisY: 0.06, headX: 0.06, headY: -0.12, headZ: -0.06, legL: 0.18, legR: -0.10, kneeL: -0.26, kneeR: -0.22, legLz: 0.10, legRz: -0.12, armR: 0.45, foreR: 1.85, armRz: -0.42, armRy: -0.20, handRx: 0.20, armL: 0.30, foreL: 1.90, armLz: 0.45, armLy: 0.20, handLx: 0.15, dy: -0.015 }) },
+    { at: 0.8542, e: 'inOut', p: poseAdd(POSE_GUARD, { torsoX: 0.02, torsoY: 0.20, torsoZ: 0.04, pelvisX: 0.02, pelvisY: 0.07, headX: 0.06, headY: 0.06, headZ: 0.08, legL: 0.18, legR: -0.10, kneeL: -0.26, kneeR: -0.22, legLz: 0.10, legRz: -0.12, armR: 0.48, foreR: 1.82, armRz: -0.42, armRy: -0.20, handRx: 0.20, armL: 0.30, foreL: 1.90, armLz: 0.45, armLy: 0.20, handLx: 0.15, dy: -0.01 }) },
+    { at: 1, e: 'inOut', p: poseAdd(POSE_GUARD, { torsoX: 0.02, torsoY: 0.14, torsoZ: 0.04, pelvisX: 0.02, pelvisY: 0.06, headX: 0.06, headY: -0.08, headZ: -0.04, legL: 0.18, legR: -0.10, kneeL: -0.26, kneeR: -0.22, legLz: 0.10, legRz: -0.12, armR: 0.45, foreR: 1.85, armRz: -0.42, armRy: -0.20, handRx: 0.20, armL: 0.30, foreL: 1.90, armLz: 0.45, armLy: 0.20, handLx: 0.15, dy: -0.015 }) }
+  ],
+  finA2: [   // 2 THEATRICAL 5.4 s: pivot spin -> sweeping spin kick -> gather & raise high -> grand slam -> flourish -> stage bow -> hero pose
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.0481, e: 'out', p: poseAdd(POSE_GUARD, { legL: 0.46, legR: -0.30, kneeL: -0.56, kneeR: -0.70, torsoX: -0.22, torsoY: 0.10, pelvisY: 0.06, armR: 0.68, foreR: 1.24, armRz: -0.20, armRy: -0.26, handRx: 0.10, armL: 0.84, foreL: 1.34, armLz: 0.30, armLy: 0.18, handLx: 0.20, headX: 0.04, headY: -0.06, dy: -0.06 }) },
+    { at: 0.0852, e: 'out', p: poseAdd(POSE_GUARD, { legL: 0.24, legR: -0.18, kneeL: -0.36, kneeR: -0.32, legLz: 0.14, legRz: -0.14, torsoX: -0.08, torsoY: 0.10, pelvisX: -0.02, pelvisY: 0.06, headX: 0.02, headY: -0.04, armR: 0.64, foreR: 1.28, armRz: -0.24, armRy: -0.26, handRx: 0.10, armL: 0.74, foreL: 1.40, armLz: 0.34, armLy: 0.22, dy: -0.05 }) },
+    { at: 0.1481, e: 'inOut', p: poseAdd(POSE_GUARD, { pelvisY: 0.42, torsoY: 0.50, torsoX: 0.04, torsoZ: 0.05, pelvisX: 0.03, headY: 0.22, headX: 0.06, legL: 0.16, legR: -0.12, kneeL: -0.22, kneeR: -0.44, legLz: 0.12, legRz: -0.18, armR: 1.15, foreR: 1.20, armRz: -0.42, armRy: -0.06, handRx: 0.20, armL: 0.90, foreL: 1.28, armLz: 0.48, armLy: 0.12, handLx: 0.20, dy: 0.01 }) },
+    { at: 0.2074, e: 'inOut', p: poseAdd(POSE_GUARD, { pelvisY: 0.56, torsoY: 0.64, torsoX: 0.06, torsoZ: 0.06, pelvisX: 0.04, headY: 0.24, headX: 0.06, legL: 0.18, legR: -0.10, kneeL: -0.24, kneeR: -0.42, legLz: 0.12, legRz: -0.18, armR: 1.05, foreR: 1.24, armRz: -0.48, armRy: -0.06, handRx: 0.20, armL: 0.88, foreL: 1.26, armLz: 0.50, armLy: 0.12, handLx: 0.20, dy: 0.02 }) },
+    { at: 0.237, e: 'inOut', p: poseAdd(POSE_GUARD, { pelvisY: -0.10, torsoY: 0.20, torsoX: 0.06, torsoZ: 0.03, pelvisX: 0.05, headY: 0.04, headX: 0.04, legL: 0.20, legR: 0.16, kneeL: -0.30, kneeR: -0.62, legLz: 0.12, legRz: -0.14, armR: 1.00, foreR: 0.90, armRz: -0.55, armRy: -0.06, handRx: 0.14, armL: 0.72, foreL: 0.90, armLz: 0.62, armLy: 0.10, handLx: 0.20, dy: 0.03 }) },
+    { at: 0.2667, e: 'snap', p: poseAdd(POSE_GUARD, { pelvisY: -0.85, pelvisX: 0.14, torsoY: -0.62, torsoX: 0.12, torsoZ: 0.08, headY: 0.12, headX: 0.04, legR: 1.58, kneeR: -0.04, legRz: -0.30, legL: 0.0, kneeL: -0.08, legLz: 0.14, armL: 0.36, foreL: 0.62, armLz: 0.82, armLy: 0.10, handLx: 0.30, armR: 1.05, foreR: 0.50, armRz: -0.68, armRy: -0.10, handRx: 0.10, dy: 0.06 }) },
+    { at: 0.3148, e: 'out', p: poseAdd(POSE_GUARD, { pelvisY: -0.72, pelvisX: 0.11, torsoY: -0.52, torsoX: 0.08, torsoZ: 0.07, headY: 0.08, headX: 0.03, legR: 1.50, kneeR: -0.10, legRz: -0.26, legL: 0.05, kneeL: -0.12, legLz: 0.12, armL: 0.42, foreL: 0.72, armLz: 0.90, armLy: 0.10, handLx: 0.30, armR: 1.02, foreR: 0.52, armRz: -0.70, armRy: -0.10, handRx: 0.10, dy: 0.045 }) },
+    { at: 0.3667, e: 'inOut', p: poseAdd(POSE_GUARD, { pelvisY: -0.22, pelvisX: 0.03, torsoY: -0.16, torsoX: -0.02, torsoZ: 0.03, headY: 0.04, headX: 0.02, legR: 0.36, kneeR: -0.62, legRz: -0.12, legL: 0.12, kneeL: -0.18, legLz: 0.08, armL: 0.72, foreL: 1.20, armLz: 0.40, armLy: 0.14, handLx: 0.20, armR: 0.90, foreR: 1.10, armRz: -0.30, armRy: -0.16, handRx: 0.14, dy: -0.01 }) },
+    { at: 0.4222, e: 'inOut', p: poseAdd(POSE_GUARD, { pelvisY: -0.05, torsoY: 0.04, torsoX: 0.08, headY: -0.02, headX: 0.06, legL: 0.20, legR: -0.12, kneeL: -0.28, kneeR: -0.24, legLz: 0.10, legRz: -0.10, armL: 1.15, foreL: 1.10, armLz: 0.42, armLy: 0.20, handLx: 0.24, armR: 1.90, foreR: 1.12, armRz: -0.22, armRy: 0.06, handRx: 0.22, dy: 0.03 }) },
+    { at: 0.4667, e: 'inOut', p: poseAdd(POSE_GUARD, { pelvisY: 0.02, pelvisX: 0.02, torsoY: 0.10, torsoX: 0.12, torsoZ: 0.02, headY: -0.02, headX: 0.10, legL: 0.14, legR: -0.10, kneeL: -0.16, kneeR: -0.14, legLz: 0.10, legRz: -0.10, armL: 1.25, foreL: 0.95, armLz: 0.45, armLy: 0.22, handLx: 0.26, armR: 2.50, foreR: 1.00, armRz: -0.20, armRy: 0.08, handRx: 0.20, dy: 0.06 }) },
+    { at: 0.5037, e: 'inOut', p: poseAdd(POSE_GUARD, { pelvisY: 0.04, torsoY: 0.14, torsoX: 0.16, torsoZ: 0.03, headY: -0.02, headX: 0.12, legL: 0.12, legR: -0.08, kneeL: -0.06, kneeR: -0.05, legLz: 0.10, legRz: -0.10, armL: 1.28, foreL: 0.98, armLz: 0.46, armLy: 0.22, handLx: 0.26, armR: 2.52, foreR: 1.04, armRz: -0.20, armRy: 0.10, handRx: 0.26, dy: 0.09 }) },
+    { at: 0.5333, e: 'snap', p: poseAdd(POSE_GUARD, { pelvisY: -0.10, pelvisX: 0.10, torsoY: -0.40, torsoX: -0.52, torsoZ: -0.02, headY: 0.10, headX: -0.18, legL: 0.48, legR: -0.36, kneeL: -0.82, kneeR: -0.66, legLz: 0.14, legRz: -0.18, armL: 0.50, foreL: 1.40, armLz: 0.40, armLy: 0.10, handLx: 0.24, armR: 0.86, foreR: 0.22, armRz: 0.05, armRy: 0.10, handRx: 0.10, dy: -0.16 }) },
+    { at: 0.5741, e: 'out', p: poseAdd(POSE_GUARD, { pelvisY: -0.12, pelvisX: 0.11, torsoY: -0.44, torsoX: -0.62, torsoZ: -0.03, headY: 0.12, headX: -0.24, legL: 0.54, legR: -0.42, kneeL: -0.92, kneeR: -0.74, legLz: 0.16, legRz: -0.20, armL: 0.42, foreL: 1.54, armLz: 0.38, armLy: 0.10, handLx: 0.22, armR: 0.82, foreR: 0.26, armRz: 0.06, armRy: 0.10, handRx: 0.10, dy: -0.24 }) },
+    { at: 0.663, e: 'inOut', p: poseAdd(POSE_GUARD, { pelvisY: 0.0, pelvisX: 0.02, torsoY: -0.12, torsoX: -0.08, headY: 0.04, headX: -0.04, legL: 0.26, legR: -0.14, kneeL: -0.36, kneeR: -0.30, legLz: 0.10, legRz: -0.12, armL: 0.56, foreL: 1.25, armLz: 0.34, armLy: 0.12, handLx: 0.20, armR: 1.25, foreR: 1.02, armRz: -0.26, armRy: -0.10, handRx: 0.14, dy: -0.04 }) },
+    { at: 0.7407, e: 'out', p: poseAdd(POSE_GUARD, { pelvisY: 0.06, torsoY: 0.22, torsoX: 0.02, torsoZ: 0.03, headY: -0.10, headX: 0.02, legL: 0.18, legR: -0.12, kneeL: -0.26, kneeR: -0.22, legLz: 0.10, legRz: -0.12, armL: 0.40, foreL: 1.10, armLz: 0.40, armLy: 0.14, handLx: 0.20, armR: 1.62, foreR: 0.80, armRz: -0.62, armRy: -0.04, handRx: 0.10, dy: -0.01 }) },
+    { at: 0.8148, e: 'inOut', p: poseAdd(POSE_GUARD, { pelvisY: 0.04, torsoY: 0.08, torsoX: -0.46, torsoZ: 0.02, headY: -0.02, headX: 0.14, legL: 0.16, legR: -0.10, kneeL: -0.24, kneeR: -0.20, legLz: 0.10, legRz: -0.10, armL: 0.52, foreL: 0.90, armLz: 0.52, armLy: 0.12, handLx: 0.20, armR: 2.30, foreR: 1.20, armRz: -0.30, armRy: 0.06, handRx: 0.25, dy: -0.05 }) },
+    { at: 0.8926, e: 'out', p: poseAdd(POSE_GUARD, { pelvisY: 0.06, pelvisX: 0.02, torsoY: 0.16, torsoX: 0.04, torsoZ: 0.02, headY: -0.06, headX: 0.06, legL: 0.18, legR: -0.10, kneeL: -0.24, kneeR: -0.22, legLz: 0.10, legRz: -0.10, armL: 0.35, foreL: 1.90, armLz: 0.45, armLy: 0.20, handLx: 0.16, armR: 1.58, foreR: 0.82, armRz: -0.60, armRy: -0.04, handRx: 0.10, dy: -0.01 }) },
+    { at: 1, e: 'inOut', p: poseAdd(POSE_GUARD, { pelvisY: 0.06, pelvisX: 0.02, torsoY: 0.20, torsoX: 0.04, torsoZ: 0.02, headY: -0.04, headX: 0.02, legL: 0.18, legR: -0.10, kneeL: -0.24, kneeR: -0.22, legLz: 0.10, legRz: -0.10, armL: 0.35, foreL: 1.90, armLz: 0.45, armLy: 0.20, handLx: 0.16, armR: 1.60, foreR: 0.80, armRz: -0.60, armRy: -0.04, handRx: 0.10, dy: -0.01 }) }
+  ],
+  finV0: [   // victim 0 BRUTAL 5.0 s: sprawled, jolts up on each of the two smashes, flails on the punt, then lies still
+    { at: 0, e: 'lin', p: VD({}) },
+    { at: 0.06, e: 'lin', p: VD({}) },
+    { at: 0.252, e: 'lin', p: VD({}) },
+    { at: 0.264, e: 'snap', p: VD({ torsoX: 0.30, torsoZ: 0.12, torsoY: 0.10, headX: 0.34, headY: 0.18, headZ: 0.08, legL: 0.62, legR: 0.55, kneeL: -0.95, kneeR: -0.85, legLz: 0.30, legRz: -0.28, armL: 1.00, foreL: 0.45, armLz: 0.65, armLy: 0.12, armR: 1.05, foreR: 0.50, armRz: -0.65, armRy: -0.12, handLx: 0.10, handRx: 0.10 }) },
+    { at: 0.304, e: 'out', p: VD({ torsoX: -0.04, torsoZ: 0.04, torsoY: 0.08, headX: -0.06, headY: 0.20, legL: 0.30, legR: 0.16, kneeL: -0.60, kneeR: -0.50, armL: 0.55, foreL: 0.48, armLz: 0.78, armR: 0.55, foreR: 0.58, armRz: -0.78 }) },
+    { at: 0.348, e: 'inOut', p: VD({}) },
+    { at: 0.424, e: 'lin', p: VD({}) },
+    { at: 0.436, e: 'snap', p: VD({ torsoX: 0.38, torsoZ: -0.10, torsoY: 0.08, headX: 0.42, headY: 0.20, headZ: 0.16, legL: 0.75, legR: 0.68, kneeL: -1.10, kneeR: -1.05, legLz: 0.34, legRz: -0.32, armL: 1.15, foreL: 0.50, armLz: 0.80, armLy: 0.14, armR: 1.10, foreR: 0.55, armRz: -0.80, armRy: -0.14, handLx: 0.12, handRx: 0.12 }) },
+    { at: 0.488, e: 'out', p: VD({ torsoX: 0.00, torsoZ: -0.02, headX: -0.08, headY: 0.24, legL: 0.34, legR: 0.10, kneeL: -0.56, kneeR: -0.42, armL: 0.60, foreL: 0.50, armLz: 0.78, armR: 0.58, foreR: 0.60, armRz: -0.80 }) },
+    { at: 0.536, e: 'inOut', p: VD({}) },
+    { at: 0.608, e: 'lin', p: VD({}) },
+    { at: 0.62, e: 'snap', p: VD({ torsoX: 0.42, torsoZ: 0.20, torsoY: 0.10, headX: 0.36, headY: 0.18, headZ: 0.25, legL: 0.85, legR: 0.75, kneeL: -1.25, kneeR: -0.95, legLz: 0.40, legRz: -0.36, armL: 1.20, foreL: 0.40, armLz: 0.90, armLy: 0.14, armR: 1.30, foreR: 0.45, armRz: -0.90, armRy: -0.12, handLx: 0.10, handRx: 0.10 }) },
+    { at: 0.672, e: 'out', p: VD({ torsoX: 0.06, torsoZ: 0.06, headX: 0.10, headY: 0.22, legL: 0.35, legR: 0.25, kneeL: -0.60, kneeR: -0.40, armL: 0.50, foreL: 0.55, armLz: 0.80, armR: 0.40, foreR: 0.62, armRz: -0.80 }) },
+    { at: 0.74, e: 'inOut', p: VD({}) },
+    { at: 1, e: 'inOut', p: VD({}) }
+  ],
+  finV1: [   // victim 1 HUMILIATING 4.8 s: sprawled -> shoved -> dragged up to kneeling -> clubbed flat -> sprawled
+    { at: 0, e: 'lin', p: VD({}) },
+    { at: 0.2792, e: 'lin', p: VD({}) },
+    { at: 0.2875, e: 'snap', p: VD({ torsoX: 0.24, torsoZ: 0.12, torsoY: 0.08, headX: 0.30, headY: 0.28, headZ: 0.08, legL: 0.52, legR: 0.34, kneeL: -0.82, kneeR: -0.62, legLz: 0.30, legRz: -0.26, armL: 0.80, foreL: 0.50, armLz: 0.70, armLy: 0.10, armR: 0.72, foreR: 0.58, armRz: -0.74, armRy: -0.10, handLx: 0.12, handRx: 0.12 }) },
+    { at: 0.3375, e: 'out', p: VD({ torsoX: -0.04, headX: -0.06, headY: 0.26, legL: 0.30, legR: 0.0, kneeL: -0.52, kneeR: -0.38, armL: 0.50, foreL: 0.52, armLz: 0.78, armR: 0.42, foreR: 0.62, armRz: -0.80 }) },
+    { at: 0.3875, e: 'inOut', p: VD({ torsoY: 0.08 }) },
+    { at: 0.4458, e: 'inOut', p: VD({ torsoX: 0.34, torsoY: 0.08, torsoZ: 0.10, pelvisX: 0.04, pelvisY: 0.03, headX: 0.20, headY: 0.10, headZ: 0.12, legL: 1.05, legR: 0.85, kneeL: -1.75, kneeR: -1.55, legLz: 0.30, legRz: -0.24, armL: 0.45, foreL: 0.60, armLz: 0.42, armLy: 0.10, armR: 0.90, foreR: 0.70, armRz: -0.40, armRy: -0.08, handLx: 0.30, handRx: 0.30, dy: -0.22 }) },
+    { at: 0.5167, e: 'inOut', p: VD({ torsoX: 0.42, torsoY: 0.06, torsoZ: 0.12, pelvisX: 0.05, pelvisY: 0.03, pelvisZ: 0.08, headX: 0.24, headY: 0.12, headZ: 0.12, legL: 1.40, legR: 1.22, kneeL: -2.20, kneeR: -2.10, legLz: 0.40, legRz: -0.32, armL: 0.30, foreL: 0.50, armLz: 0.44, armLy: 0.10, armR: 1.00, foreR: 0.75, armRz: -0.42, armRy: -0.10, handLx: 0.30, handRx: 0.30, dy: -0.70 }) },
+    { at: 0.5667, e: 'inOut', p: VD({ torsoX: 0.54, torsoY: 0.06, torsoZ: 0.12, pelvisX: 0.02, pelvisY: 0.03, pelvisZ: 0.08, headX: 0.32, headY: 0.10, headZ: 0.14, legL: 1.42, legR: 1.25, kneeL: -2.22, kneeR: -2.12, legLz: 0.40, legRz: -0.32, armL: 0.26, foreL: 0.46, armLz: 0.42, armLy: 0.10, armR: 0.98, foreR: 0.72, armRz: -0.42, armRy: -0.10, handLx: 0.30, handRx: 0.30, dy: -0.74 }) },
+    { at: 0.5792, e: 'snap', p: VD({ torsoX: 0.30, torsoY: 0.06, torsoZ: 0.15, pelvisX: 0.02, pelvisY: 0.02, pelvisZ: 0.04, headX: 0.32, headY: 0.10, headZ: 0.10, legL: 0.90, legR: 0.75, kneeL: -1.20, kneeR: -1.00, legLz: 0.32, legRz: -0.26, armL: 0.90, foreL: 0.40, armLz: 0.85, armLy: 0.10, armR: 1.00, foreR: 0.40, armRz: -0.85, armRy: -0.10, handLx: 0.12, handRx: 0.12, dy: -0.30 }) },
+    { at: 0.6292, e: 'out', p: VD({ torsoX: -0.02, torsoZ: 0.06, headX: 0.08, headY: 0.20, legL: 0.30, legR: 0.20, kneeL: -0.50, kneeR: -0.35, armL: 0.50, foreL: 0.50, armLz: 0.80, armR: 0.45, foreR: 0.60, armRz: -0.80 }) },
+    { at: 0.675, e: 'inOut', p: VD({}) },
+    { at: 0.75, e: 'inOut', p: VD({}) },
+    { at: 1, e: 'inOut', p: VD({}) }
+  ],
+  finV2: [   // victim 2 THEATRICAL 5.4 s: sprawled -> spin-kick tumbled -> slammed with a double bounce -> still
+    { at: 0, e: 'lin', p: VD({}) },
+    { at: 0.2593, e: 'lin', p: VD({}) },
+    { at: 0.2667, e: 'snap', p: VD({ torsoX: 0.26, torsoZ: -0.16, torsoY: 0.12, headX: 0.30, headY: 0.18, headZ: -0.12, legL: 0.70, legR: 0.60, kneeL: -1.00, kneeR: -0.85, legLz: 0.34, legRz: -0.30, armL: 0.95, foreL: 0.45, armLz: 0.70, armLy: 0.10, armR: 0.90, foreR: 0.50, armRz: -0.75, armRy: -0.10, handLx: 0.10, handRx: 0.10 }) },
+    { at: 0.3185, e: 'out', p: VD({ torsoX: 0.08, torsoZ: 0.08, headX: 0.04, headY: 0.24, legL: 0.34, legR: 0.10, kneeL: -0.56, kneeR: -0.42, armL: 0.60, foreL: 0.50, armLz: 0.78, armR: 0.58, foreR: 0.60, armRz: -0.80 }) },
+    { at: 0.3926, e: 'inOut', p: VD({}) },
+    { at: 0.5259, e: 'lin', p: VD({}) },
+    { at: 0.537, e: 'snap', p: VD({ torsoX: 0.45, torsoZ: 0.25, torsoY: 0.10, headX: 0.42, headY: 0.16, headZ: 0.28, legL: 1.00, legR: 0.85, kneeL: -1.40, kneeR: -1.15, legLz: 0.44, legRz: -0.40, armL: 1.30, foreL: 0.35, armLz: 0.95, armLy: 0.12, armR: 1.25, foreR: 0.40, armRz: -0.95, armRy: -0.12, handLx: 0.10, handRx: 0.10 }) },
+    { at: 0.5889, e: 'out', p: VD({ torsoX: -0.05, torsoZ: 0.05, headX: -0.12, headY: 0.20, legL: 0.45, legR: 0.35, kneeL: -0.80, kneeR: -0.60, armL: 0.70, foreL: 0.50, armLz: 0.85, armLy: 0.10, armR: 0.60, foreR: 0.55, armRz: -0.85 }) },
+    { at: 0.6333, e: 'inOut', p: VD({ torsoX: 0.18, torsoZ: 0.10, headX: 0.20, headY: 0.18, legL: 0.55, legR: 0.40, kneeL: -0.90, kneeR: -0.70, armL: 0.55, foreL: 0.50, armLz: 0.80, armR: 0.50, foreR: 0.58, armRz: -0.85 }) },
+    { at: 0.6926, e: 'out', p: VD({ torsoX: -0.04, headX: -0.05, headY: 0.24 }) },
+    { at: 0.7685, e: 'inOut', p: VD({}) },
+    { at: 1, e: 'inOut', p: VD({}) }
+  ],
   hit: [    // hit-react stagger: impact recoil → counter-sway overshoot → settle to neutral
     { at: 0, e: 'lin', p: { torsoX: 0.34, torsoY: 0.10, torsoZ: 0.10, pelvisX: 0.06, pelvisY: 0.05, pelvisZ: 0.04, headX: 0.26, headY: 0.16, headZ: 0.08, legL: 0.10, legR: -0.22, kneeL: -0.28, kneeR: -0.48, legLz: 0.10, legRz: -0.16, armL: 0.55, foreL: 0.95, armLz: 0.36, armLy: 0.05, armR: 0.48, foreR: 1.05, armRz: -0.32, armRy: -0.05, handLx: 0.20, handRx: 0.20, handLz: 0, handRz: 0, foreLz: 0, foreRz: 0, dy: -0.035 } },
     { at: 0.36, e: 'out', p: { torsoX: -0.10, torsoY: -0.05, torsoZ: -0.05, pelvisX: -0.02, pelvisY: -0.02, pelvisZ: -0.02, headX: -0.08, headY: -0.06, headZ: -0.04, legL: 0.14, legR: -0.08, kneeL: -0.22, kneeR: -0.26, legLz: 0.05, legRz: -0.08, armL: 0.50, foreL: 0.80, armLz: 0.26, armLy: 0.08, armR: 0.45, foreR: 0.85, armRz: -0.24, armRy: -0.08, handLx: 0.20, handRx: 0.20, handLz: 0, handRz: 0, foreLz: 0, foreRz: 0, dy: -0.012 } },
@@ -707,6 +845,28 @@ const POSE_CLIPS = {
 };
 POSE_CLIPS.jab = POSE_CLIPS.chest;
 POSE_CLIPS.gun = POSE_CLIPS.shoot;
+/* weapon-aware swing variants: same body keys as swing/heavy/kick but right-arm values re-authored for the
+   flipped grip (wind-up raises the weapon up/back instead of pushing it forward; strikes sweep it down/forward). */
+function poseRetune(clip, ov) {
+  const out = new Array(clip.length);
+  for (let i = 0; i < clip.length; i++) { const k = clip[i], o = ov[i]; out[i] = o ? { at: k.at, e: k.e, p: poseAdd(k.p, o) } : k; }
+  return out;
+}
+POSE_CLIPS.swingW = poseRetune(POSE_CLIPS.swing, [null,
+  { armR: 2.20, foreR: 1.24, armRz: -0.30, armRy: 0.12, handRx: 0.30 },
+  { armR: 1.34, foreR: 0.24, armRz: 0.02, armRy: 0.06, handRx: 0.10 },
+  { armR: 1.10, foreR: 0.42, armRz: 0.14, armRy: 0.10, handRx: 0.10 },
+  { armR: 0.66, foreR: 1.26, armRz: -0.20, armRy: -0.26, handRx: 0.10 }, null]);
+POSE_CLIPS.heavyW = poseRetune(POSE_CLIPS.heavy, [null,
+  { armR: 2.42, foreR: 1.08, armRz: -0.22, armRy: 0.10, handRx: 0.28 },
+  { armR: 0.86, foreR: 0.20, armRz: 0.05, armRy: 0.10, handRx: 0.10 },
+  { armR: 0.86, foreR: 0.26, armRz: 0.04, armRy: 0.08, handRx: 0.10 },
+  { armR: 0.70, foreR: 1.24, armRz: -0.20, armRy: -0.22, handRx: 0.10 }, null]);
+POSE_CLIPS.kickW = poseRetune(POSE_CLIPS.kick, [null,
+  { armR: 0.64, foreR: 1.28, armRz: -0.20, armRy: -0.26, handRx: 0.10 },
+  { armR: 0.70, foreR: 1.14, armRz: -0.24, armRy: -0.26, handRx: 0.10 },
+  { armR: 0.68, foreR: 1.20, armRz: -0.22, armRy: -0.24, handRx: 0.10 },
+  { armR: 0.64, foreR: 1.28, armRz: -0.20, armRy: -0.26, handRx: 0.10 }, null]);
 function evalPoseClip(keys, k, base, out) {
   const n = keys.length;
   let i = 0;
@@ -818,6 +978,9 @@ function poseCharacter(g, s) {
     base.torsoX += -0.06 * upK + 0.10 * dnK;
   }
   if (blocking && seatedW < 0.5) poseMixInto(base, POSE_BLOCK, 1);
+  /* melee weapon held: right (and support) arm presented forward-up instead of the fists guard */
+  const holdW = clamp(s.holdW || 0, 0, 1);
+  if (holdW > 0.003 && !blocking && seatedW < 0.5) poseArmMix(base, POSE_WGUARD, holdW);
   /* seated / sit-down blend (chair): hands to lap/desk */
   if (seatedW > 0.001) {
     poseMixInto(base, POSE_SIT, seatedW);
@@ -831,11 +994,11 @@ function poseCharacter(g, s) {
     const type = String(act.type), w = act.weapon || '';
     if (type === 'light') {
       if (w === 'gun') clip = POSE_CLIPS.shoot;
-      else if (w) clip = POSE_CLIPS.swing;
+      else if (w) clip = POSE_CLIPS.swingW;
       else { const hnd = act.hand != null ? (act.hand & 1) : ((act.ac || 0) & 1); clip = hnd ? POSE_CLIPS.cross : POSE_CLIPS.chest; }
     }
-    else if (type === 'heavy') clip = w === 'gun' ? POSE_CLIPS.shoot : POSE_CLIPS.heavy;
-    else if (type === 'kick') clip = POSE_CLIPS.kick;
+    else if (type === 'heavy') clip = w === 'gun' ? POSE_CLIPS.shoot : (w ? POSE_CLIPS.heavyW : POSE_CLIPS.heavy);
+    else if (type === 'kick') clip = (w && w !== 'gun') ? POSE_CLIPS.kickW : POSE_CLIPS.kick;
     else if (type === 'aim') clip = POSE_CLIPS.aim;
     else if (type === 'block') clip = POSE_CLIPS.block;
     else if (type === 'blockHit' || type === 'blockhit' || type === 'guard') clip = POSE_CLIPS.blockHit;
@@ -926,7 +1089,7 @@ function poseCharacter(g, s) {
   return res.dy;
 }
 /* debug / verification handle for the pose system */
-window.__pose = { poseCharacter, evalPoseClip, POSE_CLIPS, POSE_JOINTS, POSE_EASE };
+window.__pose = { poseCharacter, evalPoseClip, POSE_CLIPS, POSE_JOINTS, POSE_EASE, WPN_GRIP, POSE_WGUARD };
 
 /* ---------- player look: saved locally and synced with the room ---------- */
 const LOOK_COLOR_KEYS = ['skin', 'shirt', 'pants', 'shoes', 'hair', 'eye'];
@@ -1363,7 +1526,7 @@ function mpUpdateRemote(d) {
     const shadow = new THREE.Mesh(bodyShadowGeo, bodyShadowMat); shadow.rotation.x = -Math.PI / 2; shadow.renderOrder = 2; scene.add(shadow);
     r = { char: ch, tag, shadow, lookSig: JSON.stringify(lk), cur: { x: d.x, y: d.y || 0, z: d.z, yaw: d.yaw || 0, se: d.se || 0, cr: d.cr || 0, v: 0, g: d.g !== 0, sx: d.sx || 0 }, tgt: null, phase: 0, seen: 0, name: d.n, color: d.c || 0x3b6ea8, curAc: 0, curHc: 0, wpnKey: '\u0000', atk: null, flinch: 0, dead: false, deathK: 0, handItem: null, land: 0, rollK: 0,
       actObj: { type: '', weapon: '', k: 0, style: 0, hand: 0, ac: 0 },
-      state: { v: 0, phase: 0, strafe: 0, sprint: 0, block: false, roll: 0, rollDir: 0, hit: 0, crouch: 0, sitK: 0, loungeK: 0, carryK: 0, grounded: true, vy: 0, land: 0, combat: false, ready: false, aimGun: false, action: null, localAct: null, gesture: null, time: 0, seed: 0 } };
+      state: { v: 0, phase: 0, strafe: 0, sprint: 0, block: false, roll: 0, rollDir: 0, hit: 0, crouch: 0, sitK: 0, loungeK: 0, carryK: 0, grounded: true, vy: 0, land: 0, combat: false, ready: false, aimGun: false, holdW: 0, action: null, localAct: null, gesture: null, time: 0, seed: 0 } };
     MP.remotes.set(d.i, r);
     if (MP.voice.enabled && MP.myId && !String(d.i).startsWith('bot') && MP.myId < d.i) voiceCall(d.i);
   }
@@ -1404,13 +1567,16 @@ function mpSendState() {
 }
 
 /* preallocated pose state / action scratch for the local body (no per-frame allocations in the pose path) */
-const POSE_SELF_STATE = { v: 0, phase: 0, strafe: 0, sprint: 0, block: false, roll: 0, rollDir: 0, hit: 0, crouch: 0, sitK: 0, loungeK: 0, carryK: 0, grounded: true, vy: 0, land: 0, combat: false, ready: false, aimGun: false, action: null, localAct: null, time: 0, seed: 1 };
+const POSE_SELF_STATE = { v: 0, phase: 0, strafe: 0, sprint: 0, block: false, roll: 0, rollDir: 0, hit: 0, crouch: 0, sitK: 0, loungeK: 0, carryK: 0, grounded: true, vy: 0, land: 0, combat: false, ready: false, aimGun: false, holdW: 0, action: null, localAct: null, time: 0, seed: 1 };
 const POSE_SELF_ACT = { type: '', weapon: '', k: 0, style: 0, hand: 0, ac: 0 };
 
 /* ---------- per-frame hook: own body + remote avatar interpolation + net send ---------- */
 frameHooks.push((dt) => {
-  // own body: only animate and draw it in third person. First person is the view model only.
-  if (thirdPerson) {
+  // finisher cutscene: advance the shared timeline first so avatars, camera and FX read the same time
+  if (typeof finAdvance === 'function') finAdvance(dt);
+  const finSelf = (typeof finSelfRole === 'function') ? finSelfRole() : 0;
+  // own body: third person, or the finisher cutscene camera (which shows the body even in first person)
+  if (thirdPerson || finSelf) {
     let e = 0;
     if (sitBlend > 0.001) e = sitBlend * sitBlend * (3 - 2 * sitBlend);
     const bx = player.x + (SIT.x - player.x) * e, bz = player.z + (SIT.z - player.z) * e;
@@ -1427,38 +1593,58 @@ frameHooks.push((dt) => {
     S.block = !!MOVE.blocking;
     S.roll = MOVE.rollT > 0 ? 1 - MOVE.rollT / 0.42 : 0;
     S.rollDir = MOVE.rollT > 0 ? (MOVE.rollDirX * rx + MOVE.rollDirZ * rz) : 0;
-    S.time = totalT; S.seed = 1;
+    S.time = totalT; S.seed = 1; S.holdW = 0;
     let fa = null;
     if (typeof FIGHT !== 'undefined' && FIGHT) {
-      S.hit = Math.min(1, FIGHT.hitFlash || 0);
-      S.combat = !FIGHT.dead && !FIGHT.downed && (FIGHT.round.st === 'live' || FIGHT.round.st === 'free' || !!FIGHT.wpn);
-      S.ready = FIGHT.round.st === 'countdown' && !FIGHT.dead && !FIGHT.downed;
-      if (FIGHT.atk && FIGHT.atk.on) {
-        A.type = FIGHT.atk.action || FIGHT.atk.kind || 'light';
-        A.weapon = FIGHT.wpn || '';
-        A.style = 0; A.hand = ((FIGHT.atk.step || 1) - 1) & 1; A.ac = FIGHT.atk.ac || 0;
-        A.k = Math.min(1, FIGHT.atk.t / ((FIGHT.atk.def && FIGHT.atk.def.dur) || 0.34));
-        fa = A;
-      } else if (FIGHT.downed) {
-        A.type = 'knockdown'; A.weapon = ''; A.style = 0; A.hand = 0; A.ac = 0;
-        A.k = Math.max(0, Math.min(1, (totalT - FIGHT.downT) / 0.8));
-        fa = A;
-      } else if (FIGHT.finisher && FIGHT.finisher.active) {
-        A.type = 'finisher'; A.weapon = ''; A.style = FIGHT.finisher.animStyle | 0; A.hand = 0; A.ac = 0;
-        A.k = Math.max(0, Math.min(1, 1 - FIGHT.finisher.animT / 1.1));
-        fa = A;
+      if (finSelf) {
+        /* finisher cutscene: attacker (1) or victim (2) clip over the shared timeline */
+        const F = FIGHT.finisher, fst = Math.max(0, Math.min(2, F.style | 0));
+        S.hit = 0; S.block = false; S.ready = false; S.roll = 0; S.sitK = 0; S.loungeK = 0; S.carryK = 0;
+        S.crouch = 0; S.grounded = true; S.vy = 0; S.land = 0; S.combat = finSelf === 1;
+        S.holdW = finSelf === 1 ? 1 : 0;
+        A.type = (finSelf === 1 ? 'finA' : 'finV') + fst; A.weapon = ''; A.style = fst; A.hand = 0; A.ac = 0;
+        A.k = (typeof finCutK === 'function') ? finCutK(fst) : 1;
+        fa = A; S.aimGun = false;
+      } else {
+        S.hit = Math.min(1, FIGHT.hitFlash || 0);
+        S.combat = !FIGHT.dead && !FIGHT.downed && (FIGHT.round.st === 'live' || FIGHT.round.st === 'free' || !!FIGHT.wpn);
+        S.ready = FIGHT.round.st === 'countdown' && !FIGHT.dead && !FIGHT.downed;
+        S.holdW = (FIGHT.wpn && FIGHT.wpn !== 'gun' && !FIGHT.downed) ? 1 : 0;
+        if (FIGHT.atk && FIGHT.atk.on) {
+          A.type = FIGHT.atk.action || FIGHT.atk.kind || 'light';
+          A.weapon = FIGHT.wpn || '';
+          A.style = 0; A.hand = ((FIGHT.atk.step || 1) - 1) & 1; A.ac = FIGHT.atk.ac || 0;
+          A.k = Math.min(1, FIGHT.atk.t / ((FIGHT.atk.def && FIGHT.atk.def.dur) || 0.34));
+          fa = A;
+        } else if (FIGHT.downed) {
+          A.type = 'knockdown'; A.weapon = ''; A.style = 0; A.hand = 0; A.ac = 0;
+          A.k = Math.max(0, Math.min(1, (totalT - FIGHT.downT) / 0.8));
+          fa = A;
+        } else if (FIGHT.finisher && FIGHT.finisher.active) {
+          A.type = 'finisher'; A.weapon = ''; A.style = FIGHT.finisher.animStyle | 0; A.hand = 0; A.ac = 0;
+          A.k = Math.max(0, Math.min(1, 1 - FIGHT.finisher.animT / 1.1));
+          fa = A;
+        }
+        S.aimGun = !FIGHT.dead && !FIGHT.downed && FIGHT.wpn === 'gun' && !MOVE.blocking && MOVE.rollT <= 0 && !(FIGHT.atk && FIGHT.atk.on);
       }
-      S.aimGun = !FIGHT.dead && !FIGHT.downed && FIGHT.wpn === 'gun' && !MOVE.blocking && MOVE.rollT <= 0 && !(FIGHT.atk && FIGHT.atk.on);
     } else { S.hit = 0; S.combat = false; S.ready = false; S.aimGun = false; }
     S.action = fa;
-    S.localAct = (!fa && window.__act && window.__act.type) ? window.__act : null;   // extra-gesture contract (part_07/13/14): local body only
+    S.localAct = (!fa && !finSelf && window.__act && window.__act.type) ? window.__act : null;   // extra-gesture contract (part_07/13/14): local body only
     const dy = poseCharacter(selfBody, S);
-    selfBody.position.set(bx, yVis + dy, bz);
-    selfBody.rotation.y = player.yaw;
-    selfBody.rotation.z = MOVE.rollT > 0 ? Math.sin((1 - MOVE.rollT / 0.42) * Math.PI) * 0.55 : 0;
-    selfShadow.visible = selfBody.visible;
-    const sy = supportAt(player.x, player.z);
-    selfShadow.position.set(player.x, sy + 0.014, player.z);
+    const froot = (finSelf && typeof finSelfRoot === 'function') ? finSelfRoot(finSelf) : null;
+    if (froot) {
+      selfBody.position.set(froot.x, froot.y + dy, froot.z);
+      selfBody.rotation.x = froot.rx; selfBody.rotation.y = froot.yaw; selfBody.rotation.z = froot.rz;
+      selfBody.visible = true; selfShadow.visible = true;
+      selfShadow.position.set(froot.x, supportAt(froot.x, froot.z) + 0.014, froot.z);
+    } else {
+      selfBody.position.set(bx, yVis + dy, bz);
+      selfBody.rotation.y = player.yaw;
+      selfBody.rotation.z = MOVE.rollT > 0 ? Math.sin((1 - MOVE.rollT / 0.42) * Math.PI) * 0.55 : 0;
+      selfShadow.visible = selfBody.visible;
+      const sy = supportAt(player.x, player.z);
+      selfShadow.position.set(player.x, sy + 0.014, player.z);
+    }
   } else {
     selfShadow.visible = false;
   }
@@ -1476,6 +1662,7 @@ frameHooks.push((dt) => {
       c.x += (t.x - c.x) * k; c.y += (t.y - c.y) * k; c.z += (t.z - c.z) * k;
       let d = t.yaw - c.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
       c.yaw += d * k;
+      if (t.dead) c.yaw = t.yaw;   // dead bodies take their final (post-finisher) yaw without a slow lerp
       c.se += ((t.se ? 1 : 0) - c.se) * k; c.cr += (t.cr - c.cr) * k; c.v += (t.v - c.v) * k;
       c.sx += ((t.sx || 0) - c.sx) * k;
       const wasG = c.g; c.g = t.g;
@@ -1485,8 +1672,13 @@ frameHooks.push((dt) => {
       r.phase += dt * (4.5 + c.v * 3.4);
       // unified state + action for the remote rig (preallocated scratch; no per-frame objects)
       const RS = r.state, RA = r.actObj;
+      const cutRole = (typeof finRemoteRole === 'function') ? finRemoteRole(id) : 0;
       let rAct = null;
-      if (t.dn && !t.dead) {
+      if (cutRole) {
+        const fst = Math.max(0, Math.min(2, FIGHT.finisher.style | 0));
+        RA.type = (cutRole === 1 ? 'finA' : 'finV') + fst; RA.weapon = ''; RA.style = fst; RA.hand = 0; RA.ac = 0;
+        RA.k = (typeof finCutK === 'function') ? finCutK(fst) : 1; rAct = RA;
+      } else if (t.dn && !t.dead) {
         RA.type = 'downed'; RA.weapon = ''; RA.k = 0.5; RA.style = 0; RA.hand = 0; RA.ac = 0; rAct = RA;
       } else if (r.atk) {
         RA.type = r.atk.action; RA.weapon = r.atk.weapon; RA.k = Math.min(1, r.atk.t / (r.atk.dur || 0.34));
@@ -1499,20 +1691,22 @@ frameHooks.push((dt) => {
       RS.crouch = c.cr; RS.sitK = (c.se > 0.5 && !t.dead && !t.dn) ? c.se : 0; RS.loungeK = 0; RS.carryK = 0;
       RS.grounded = c.g; RS.vy = 0; RS.land = r.land; RS.block = !!t.bl;
       RS.roll = t.rl ? Math.max(0.12, Math.min(1, r.rollK)) : 0; RS.rollDir = t.rd || 0;
-      RS.hit = r.flinch > 0 ? Math.min(1, r.flinch / 0.36) : 0;
+      RS.hit = (r.flinch > 0 && !cutRole) ? Math.min(1, r.flinch / 0.36) : 0;
       RS.combat = !!t.cm; RS.ready = !!t.rdy;
+      RS.holdW = (t.w && t.w !== 'gun' && !t.dead && !t.dn) ? 1 : 0;
       RS.aimGun = !t.dead && !t.dn && !t.bl && !r.atk && !t.rl && !rAct && t.w === 'gun';
       RS.action = rAct; RS.localAct = null; RS.time = totalT; RS.seed = (String(r.name || '').length * 7) % 10;
       const rdy = poseCharacter(r.char, RS);
       const RP = r.char.userData.parts;
-      // weapon in the right hand
+      // weapon in the right hand (grip table shared with the own third-person body)
       const wk = t.w || '';
       if (wk !== r.wpnKey) {
         r.wpnKey = wk;
         if (r.handItem) { RP.handR.remove(r.handItem); r.handItem = null; }
         if (wk && typeof makeWeapon === 'function' && typeof WEAPONS !== 'undefined' && WEAPONS[wk]) {
+          const G = (typeof wpnGrip === 'function') ? wpnGrip(wk) : [-3.15, -0.20, 0.10, 0.0, -0.05, -0.02, 0.90];
           r.handItem = makeWeapon(wk);
-          r.handItem.position.set(0.0, -0.05, -0.02); r.handItem.rotation.set(wk === 'gun' ? -2.78 : -1.18, 0, 0.12); r.handItem.scale.setScalar(0.9);
+          r.handItem.position.set(G[3], G[4], G[5]); r.handItem.rotation.set(G[0], G[1], G[2]); r.handItem.scale.setScalar(G[6]);
           RP.handR.add(r.handItem);
         }
       }
@@ -1536,14 +1730,21 @@ frameHooks.push((dt) => {
       }
       if (r.flinch > 0) r.flinch = Math.max(0, r.flinch - dt);
       // roll lean
-      r.char.rotation.z += ((t.rl ? 0.55 : 0) - r.char.rotation.z) * (1 - Math.exp(-dt * 16));
+      if (!cutRole) r.char.rotation.z += ((t.rl ? 0.55 : 0) - r.char.rotation.z) * (1 - Math.exp(-dt * 16));
       // fall over when dead, get back up on the next round
       r.deathK = Math.min(1, Math.max(0, (r.deathK || 0) + ((r.dead || r.down) ? dt * 3.2 : -dt * 6)));
       const dk = r.deathK * r.deathK * (3 - 2 * r.deathK);
-      r.char.rotation.x = 1.45 * dk;
-      r.char.position.set(c.x, c.y + rdy * (1 - dk) + 0.09 * dk, c.z);
-      r.char.rotation.y = c.yaw;
-      if (r.shadow) r.shadow.position.set(c.x, supportAt(c.x, c.z) + 0.014, c.z);
+      const croot = cutRole ? (typeof finRemoteRoot === 'function' ? finRemoteRoot(id) : null) : null;
+      if (croot) {
+        r.char.position.set(croot.x, croot.y + rdy, croot.z);
+        r.char.rotation.x = croot.rx; r.char.rotation.y = croot.yaw; r.char.rotation.z = croot.rz;
+        if (r.shadow) r.shadow.position.set(croot.x, supportAt(croot.x, croot.z) + 0.014, croot.z);
+      } else {
+        r.char.rotation.x = 1.45 * dk;
+        r.char.position.set(c.x, c.y + rdy * (1 - dk) + 0.09 * dk, c.z);
+        r.char.rotation.y = c.yaw;
+        if (r.shadow) r.shadow.position.set(c.x, supportAt(c.x, c.z) + 0.014, c.z);
+      }
     });
   }
 

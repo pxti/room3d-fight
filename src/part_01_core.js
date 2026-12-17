@@ -7,13 +7,13 @@ ui.innerHTML = `
 <div id="prompt"></div>
 <canvas id="minimap" width="340" height="340"></canvas>
 <div id="fps"></div>
-<div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>LMB</b> light attack</span><span><b>RMB</b> heavy attack</span><span><b>Q</b> block</span><span><b>V</b> kick</span><span><b>X</b> dodge</span><span><b>Space</b> jump</span><span><b>Shift</b> sprint</span><span><b>T</b> third person</span><span><b>B</b> talk</span><span><b>Enter</b> chat</span><span><b>E</b> use</span><span><b>C</b> crouch</span><span><b>F</b> red LED</span><span><b>L</b> lamp</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
+<div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>LMB</b> light attack</span><span><b>RMB</b> heavy attack</span><span><b>Q</b> block</span><span><b>V</b> kick</span><span><b>X</b> dodge</span><span><b>Space</b> jump</span><span><b>Shift</b> sprint</span><span><b>T</b> third person</span><span><b>N</b> talk</span><span><b>B</b> emotes</span><span><b>K</b> cam lock</span><span><b>Enter</b> chat</span><span><b>E</b> use</span><span><b>C</b> crouch</span><span><b>F</b> red LED</span><span><b>L</b> lamp</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
 <div id="overlay">
   <div class="kicker">1V1 ARENA</div>
   <h1>THE ROOM<small>1v1 Death Battle...</small></h1>
-  <div class="keys"><span><b>W A S D</b> — move</span><span><b>Mouse</b> — look</span><span><b>Left click</b> — light attack</span><span><b>Right click</b> — heavy attack</span><span><b>Q</b> — block</span><span><b>V</b> — kick</span><span><b>X</b> — dodge roll</span><span><b>Space</b> — jump (onto the bed & desk)</span><span><b>T</b> — third person</span><span><b>C</b> / Ctrl — crouch</span><span><b>E</b> — sit</span><span><b>Shift</b> — sprint</span><span><b>B</b> — hold to talk</span><span><b>Enter</b> — chat</span><span><b>Multiplayer</b> — host / join in the top-left panel</span></div>
+  <div class="keys"><span><b>W A S D</b> — move</span><span><b>Mouse</b> — look</span><span><b>Left click</b> — light attack</span><span><b>Right click</b> — heavy attack</span><span><b>Q</b> — block</span><span><b>V</b> — kick</span><span><b>X</b> — dodge roll</span><span><b>Space</b> — jump (onto the bed & desk)</span><span><b>T</b> — third person</span><span><b>C</b> / Ctrl — crouch</span><span><b>E</b> — sit</span><span><b>Shift</b> — sprint</span><span><b>N</b> — hold to talk</span><span><b>B</b> — emote wheel</span><span><b>K</b> — smart camera lock</span><span><b>Enter</b> — chat</span><span><b>Multiplayer</b> — host / join in the top-left panel</span></div>
   <div class="cta">Click to enter</div>
-  <div class="note">Q blocks · heavy attacks break guard · X dodges · B voice · Enter chat · esc releases the mouse</div>
+  <div class="note">Q blocks · heavy attacks break guard · X dodges · N voice · B emotes · K camera lock · Enter chat · esc releases the mouse</div>
 </div>
 <div id="toast"></div>
 <div id="mobile">
@@ -58,12 +58,13 @@ const rng = (seed => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 429496
 const rr = (a, b) => a + (b - a) * rng();
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+const TONE_EXPOSURE = 1.04;                             // single source of truth for exposure (the post grade pass reads this too)
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, IS_MOBILE ? 1.5 : 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, IS_MOBILE ? 1.25 : 1.75));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
+renderer.toneMappingExposure = TONE_EXPOSURE;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.insertBefore(renderer.domElement, document.body.firstChild);
@@ -74,7 +75,7 @@ scene.fog = new THREE.FogExp2(0x0b0a10, 0.028);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.03, 60);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
-camera.add(new THREE.PointLight(0xfff0e0, 0.07, 2.2, 2)); // subtle "you are here" fill
+camera.add(new THREE.PointLight(0xfff0e0, 0.08, 2.2, 2)); // subtle "you are here" fill
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
@@ -100,9 +101,19 @@ function imgTex(name) {
   t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t;
 }
 function mat(o) {
+  const q = Object.assign({}, o);                        // never mutate the caller's options (callers reuse the object)
+  if (q.roughness === undefined && q.roughnessMap === undefined) q.roughness = 0.8;
   // clamp high-frequency bump strength so plaster/fabric do not sparkle at grazing angles
-  if (o && o.bumpScale !== undefined) o.bumpScale = Math.min(o.bumpScale, 0.012);
-  return new THREE.MeshStandardMaterial(o);
+  if (q.bumpScale !== undefined) q.bumpScale = Math.min(q.bumpScale, 0.012);
+  // bare matte surfaces without detail maps of their own get the shared tiling micro-roughness / micro-bump
+  if (!q.roughnessMap && !q.metalnessMap && !q.map && !q.aoMap && !q.transparent && !q.envMap) {
+    const metal = q.metalness || 0;
+    if (metal < 0.5) q.roughnessMap = microRoughTex;
+    if (q.bumpMap === undefined && q.bumpScale === undefined && q.roughness >= 0.8 && metal < 0.5) { q.bumpMap = microBumpTex; q.bumpScale = 0.0016; }
+  }
+  // matching IBL defaults for materials created after the cube capture (part_04 applies the same numbers to the room)
+  if (q.envMapIntensity === undefined) q.envMapIntensity = (q.metalness || 0) > 0.5 ? 1.25 : 0.55;
+  return new THREE.MeshStandardMaterial(q);
 }
 function mesh(geo, m, x, y, z, o = {}) {
   const ms = new THREE.Mesh(geo, m); ms.position.set(x, y, z);
@@ -356,6 +367,29 @@ const plasterORM = makeORM(256, (g, w, h) => {
   for (let k = 0; k < 12; k++) { g.fillStyle = 'rgba(0,0,0,.05)'; g.beginPath(); g.ellipse(rr(0, w), rr(0, h), rr(10, 40), rr(6, 22), rr(0, 3), 0, 7); g.fill(); }
 }, [3, 2]);
 
+/* ---------- shared micro-detail maps for mat(): tiling roughness variation + fine bump (cached, never per-object) ---------- */
+const mrng = (seed => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296)(0x51f3);
+const microRoughTex = makeORM(256, (g, w, h) => {
+  g.fillStyle = 'rgb(255,240,0)'; g.fillRect(0, 0, w, h);          // R = AO (unused), G = roughness ~0.94, B = metal 0
+  g.globalCompositeOperation = 'lighter';
+  for (let k = 0; k < 80; k++) {                                    // soft polished / worn patches
+    const cx = mrng() * w, cy = mrng() * h, r = 12 + mrng() * 44;
+    const gr = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+    gr.addColorStop(0, `rgba(0,${Math.floor(10 + mrng() * 14)},0,.55)`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(cx - r, cy - r, r * 2, r * 2);
+  }
+  g.globalCompositeOperation = 'source-over';
+  for (let k = 0; k < 500; k++) { g.fillStyle = `rgba(0,0,0,${0.02 + mrng() * 0.05})`; g.fillRect(mrng() * w, mrng() * h, 1 + mrng() * 2, 1 + mrng() * 2); }
+}, [2, 2]);
+const microBumpTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const img = g.createImageData(128, 128); const d = img.data;
+  for (let i = 0; i < 128 * 128; i++) { const v = 128 + Math.floor((mrng() - 0.5) * 86); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
+  t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
+})();
+
 const leafTex = (() => {
   const t = canvasTex(128, 128, (g, w, h) => {
     g.clearRect(0, 0, w, h);
@@ -383,7 +417,7 @@ const plasterBump = (() => {
 })();
 const wallMat = mat({ color: 0x4a4753, roughness: 1, metalness: 0, bumpMap: plasterBump, bumpScale: 0.008, roughnessMap: plasterORM, aoMap: plasterORM, aoMapIntensity: 0.35 });
 const ceilMat = mat({ color: 0x2c2933, roughness: 1, bumpMap: plasterBump, bumpScale: 0.006, roughnessMap: plasterORM });
-const floorMat = new THREE.MeshPhysicalMaterial({ map: floorTex, roughnessMap: floorORM, metalnessMap: floorORM, aoMap: floorORM, aoMapIntensity: 0.6, bumpMap: floorRoughTex, bumpScale: 0.004, color: 0xafa79c, roughness: 1.0, metalness: 0.02, clearcoat: 0.34, clearcoatRoughness: 0.28 });
+const floorMat = new THREE.MeshPhysicalMaterial({ map: floorTex, roughnessMap: floorORM, metalnessMap: floorORM, aoMap: floorORM, aoMapIntensity: 0.65, bumpMap: floorRoughTex, bumpScale: 0.004, color: 0xafa79c, roughness: 1.0, metalness: 0.02, clearcoat: 0.4, clearcoatRoughness: 0.24 });
 const whitePlastic = mat({ color: 0xe8e6e0, roughness: 0.50 });
 const whiteMatte = mat({ color: 0xdcdad4, roughness: 0.85 });
 const blackMat = mat({ color: 0x121214, roughness: 0.55 });
@@ -421,6 +455,49 @@ box(2 * R.hw, 0.09, 0.022, skirtM, 0, 0.045, -R.hd + 0.011, { parent: shell, cas
 box(0.022, 0.09, 2 * R.hd, skirtM, R.hw - 0.011, 0.045, 0, { parent: shell, cast: false });
 box(0.022, 0.09, 2 * R.hd, skirtM, -R.hw + 0.011, 0.045, 0, { parent: shell, cast: false });
 for (const [a, b] of [[-R.hw, -1.23], [-0.24, 0.785], [1.705, R.hw]]) rbox(b - a, 0.09, 0.022, 0.004, skirtM, (a + b) / 2, 0.045, R.hd - 0.011, { parent: shell, cast: false });
+
+/* ---------- baked-style contact occlusion: soft dark gradients where walls meet the floor and at corners (1 draw call, no lights) ---------- */
+const aoGradTex = canvasTex(128, 64, (g, w, h) => {
+  g.clearRect(0, 0, w, h);
+  for (let y = 0; y < h; y++) { const a = Math.pow(y / (h - 1), 1.6) * 0.58; g.fillStyle = `rgba(0,0,0,${a.toFixed(3)})`; g.fillRect(0, y, 60, 1); }      // left half: wall-base gradient (dark at floor)
+  for (let x = 0; x < 64; x++) { const a = Math.pow(1 - x / 63, 1.8) * 0.46; g.fillStyle = `rgba(0,0,0,${a.toFixed(3)})`; g.fillRect(64 + x, 0, 1, h); }     // right half: corner gradient (dark at its left edge)
+});
+aoGradTex.generateMipmaps = false; aoGradTex.minFilter = aoGradTex.magFilter = THREE.LinearFilter;
+aoGradTex.wrapS = aoGradTex.wrapT = THREE.ClampToEdgeWrapping;
+const contactAO = (() => {
+  const hw = R.hw, hd = R.hd, pos = [], uv = [], idx = [];
+  // p = bottom-left corner, r = right vector, u = up vector, t = [uA,vA, uB,vB, uC,vC, uD,vD]
+  const quad = (p, r, u, t) => {
+    const n = pos.length / 3;
+    pos.push(p[0], p[1], p[2], p[0] + r[0], p[1] + r[1], p[2] + r[2], p[0] + r[0] + u[0], p[1] + r[1] + u[1], p[2] + r[2] + u[2], p[0] + u[0], p[1] + u[1], p[2] + u[2]);
+    uv.push(t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]);
+    idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
+  };
+  const B = [0.02, 0, 0.46, 0, 0.46, 1, 0.02, 1];        // wall-base gradient (v = 0 at the floor)
+  const CD = [0.52, 0.5, 0.96, 0.5, 0.96, 0.5, 0.52, 0.5]; // corner gradient, dark on the left edge
+  const CM = [0.96, 0.5, 0.52, 0.5, 0.52, 0.5, 0.96, 0.5]; // corner gradient, dark on the right edge
+  const up = [0, 0.5, 0], cu = [0, R.h - 0.06, 0];
+  // wall bases (S wall split around the living-room doorway opening)
+  quad([-hw, 0.004, -hd + 0.03], [2 * hw, 0, 0], up, B);
+  quad([-hw, 0.004, hd - 0.03], [hw - 1.175, 0, 0], up, B);
+  quad([-0.305, 0.004, hd - 0.03], [hw + 0.305, 0, 0], up, B);
+  quad([hw - 0.03, 0.004, -hd], [0, 0, 2 * hd], up, B);
+  quad([-hw + 0.03, 0.004, -hd], [0, 0, 1.4 + hd], up, B);
+  // vertical corners (SW skipped: the closet fills it)
+  quad([-hw + 0.005, 0.004, -hd + 0.032], [0.36, 0, 0], cu, CD);              // NW on N wall
+  quad([-hw + 0.032, 0.004, -hd + 0.006], [0, 0, 0.36], cu, CD);              // NW on W wall
+  quad([hw - 0.365, 0.004, -hd + 0.032], [0.36, 0, 0], cu, CM);               // NE on N wall
+  quad([hw - 0.032, 0.004, -hd + 0.006], [0, 0, 0.36], cu, CD);               // NE on E wall
+  quad([hw - 0.032, 0.004, hd - 0.366], [0, 0, 0.36], cu, CM);                // SE on E wall
+  quad([hw - 0.365, 0.004, hd - 0.032], [0.36, 0, 0], cu, CM);                // SE on S wall
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  const m = new THREE.MeshBasicMaterial({ map: aoGradTex, color: 0x000000, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, toneMapped: false });
+  const ms = new THREE.Mesh(g, m); ms.name = 'contact-ao'; ms.renderOrder = 1; ms.matrixAutoUpdate = false; ms.frustumCulled = false;
+  ms.castShadow = false; ms.receiveShadow = false; shell.add(ms); return ms;
+})();
 // N wall with window opening x:[-1.06,0.36] y:[0.95,2.2]
 const WIN = { x1: -1.06, x2: 0.36, y1: 0.95, y2: 2.2 };
 const NWZ = -R.hd - WT / 2;
@@ -554,31 +631,34 @@ const lampMat = new THREE.MeshBasicMaterial({ color: 0xffd8c8, fog: false });
 const lamp = mesh(new THREE.BoxGeometry(0.44, 0.03, 0.44), lampMat, 0, R.h - 0.02, 0.1, { parent: scene, cast: false, recv: false });
 box(0.5, 0.012, 0.5, mat({ color: 0xcfc9c4, roughness: 0.6 }), 0, R.h - 0.04, 0.1, { cast: false });
 
-/* ---------- lights: darker, moodier, with more shadow-casting sources ---------- */
-scene.add(new THREE.HemisphereLight(0x8a90b4, 0x241f1c, 0.12));
-scene.add(new THREE.AmbientLight(0x262830, 0.07));
+/* ---------- lights: cool window key + warm lamp/LED accent + fill/rim (2 shadow maps total: sun + lamp spot) ---------- */
+scene.add(new THREE.HemisphereLight(0x8e96bd, 0x2a2421, 0.15));
+scene.add(new THREE.AmbientLight(0x282a34, 0.08));
 
-const sun = new THREE.DirectionalLight(0xe4efff, 0.88);
+const sun = new THREE.DirectionalLight(0xe2edff, 0.95);
 sun.position.set(-0.45, 4.4, -5.0); sun.target.position.set(-0.28, 0.05, 0.42); scene.add(sun); scene.add(sun.target);
-sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.radius = 3.0;
-// warm bounce fill from the ceiling lamp / desk side to model faces and furniture fronts
-const bounce = new THREE.DirectionalLight(0xffe4d2, 0.06);
-bounce.position.set(0.7, 1.9, 1.9); bounce.target.position.set(0, 1.0, -0.5); scene.add(bounce); scene.add(bounce.target);
+sun.castShadow = true; { const sm = IS_MOBILE ? 1024 : 2048; sun.shadow.mapSize.set(sm, sm); } sun.shadow.radius = 3.0;
 sun.shadow.camera.left = -3.6; sun.shadow.camera.right = 3.6; sun.shadow.camera.top = 9.4; sun.shadow.camera.bottom = -3.0;
-sun.shadow.camera.near = 1.5; sun.shadow.camera.far = 22; sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.035;
+sun.shadow.camera.near = 1.5; sun.shadow.camera.far = 22; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035;
 
-const winFill = new THREE.PointLight(0xd6e6ff, 0.18, 4.2, 2); winFill.position.set(-0.35, 1.62, -1.28); scene.add(winFill);
-// shadow-casting daylight shaft from the bedroom window
-const winSpot = new THREE.SpotLight(0xd6e6ff, 0.95, 9.5, 0.86, 0.6, 1.5);
+// warm bounce / rim from the desk + LED side so furniture fronts and characters separate from the dark walls
+const bounce = new THREE.DirectionalLight(0xffcf9e, 0.15);
+bounce.position.set(0.75, 2.0, 1.85); bounce.target.position.set(0, 0.85, -0.55); scene.add(bounce); scene.add(bounce.target);
+// faint cool rim from the window side: grazing light that lifts silhouettes off the walls (no shadow)
+const rimLight = new THREE.DirectionalLight(0xb8ccff, 0.13);
+rimLight.position.set(-0.55, 2.7, -3.4); rimLight.target.position.set(0.05, 0.95, 0.75); scene.add(rimLight); scene.add(rimLight.target);
+
+const winFill = new THREE.PointLight(0xcfe0ff, 0.24, 4.2, 2); winFill.position.set(-0.35, 1.62, -1.28); scene.add(winFill);
+// soft daylight shaft from the bedroom window (no shadow map of its own — the sun already casts the window/mullion shadows)
+const winSpot = new THREE.SpotLight(0xcfe0ff, 0.86, 9.5, 0.86, 0.72, 1.5);
 winSpot.position.set(-0.35, 1.85, -1.72); winSpot.target.position.set(-0.05, 0.15, 1.0); scene.add(winSpot); scene.add(winSpot.target);
-winSpot.castShadow = true; winSpot.shadow.mapSize.set(1024, 1024); winSpot.shadow.camera.near = 0.25; winSpot.shadow.camera.far = 11; winSpot.shadow.bias = -0.0005; winSpot.shadow.normalBias = 0.03; winSpot.shadow.radius = 2.5;
 
 const redLights = [];
 [[-1.1, -1.5], [0.7, -1.5], [1.5, -0.8], [1.5, 0.6], [0.75, 1.5], [-0.5, 1.5], [-1.5, 1.05], [-1.5, -0.35]].forEach(([x, z]) => {
   const l = new THREE.PointLight(0xff2208, 0.85, 1.75, 2); l.position.set(x * 0.93, 2.5, z * 0.93); scene.add(l); redLights.push(l);
 });
 const lampLight = new THREE.PointLight(0xffe6d8, 0.10, 4.2, 2); lampLight.position.set(0, 2.2, 0.1); scene.add(lampLight);
-// ceiling lamp as a shadow-casting spot (casts furniture + character shadows on the floor)
-const lampSpot = new THREE.SpotLight(0xffe2cc, 1.05, 7.5, 1.08, 0.7, 1.6);
+// ceiling lamp as the warm shadow-casting accent (casts furniture + character shadows on the floor)
+const lampSpot = new THREE.SpotLight(0xffe2cc, 0.95, 7.5, 1.0, 0.85, 1.6);
 lampSpot.position.set(0, 2.52, 0.1); lampSpot.target.position.set(0, 0, 0.1); scene.add(lampSpot); scene.add(lampSpot.target);
-lampSpot.castShadow = true; lampSpot.shadow.mapSize.set(1024, 1024); lampSpot.shadow.camera.near = 0.25; lampSpot.shadow.camera.far = 9; lampSpot.shadow.bias = -0.0005; lampSpot.shadow.normalBias = 0.03; lampSpot.shadow.radius = 2.5;
+lampSpot.castShadow = !IS_MOBILE; lampSpot.shadow.mapSize.set(1024, 1024); lampSpot.shadow.camera.near = 0.25; lampSpot.shadow.camera.far = 7.5; lampSpot.shadow.bias = -0.0004; lampSpot.shadow.normalBias = 0.03; lampSpot.shadow.radius = 3.0;

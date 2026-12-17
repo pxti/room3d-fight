@@ -206,14 +206,136 @@ const canSit = () => !seated && player.onGround && player.y < 0.3 && Math.hypot(
 /* unified context action: shared by keyboard E and the mobile USE button */
 function doUse() {
   if (typeof lounge !== 'undefined' && lounge && lounge.on) { if (typeof hgLoungeExit === 'function') { hgLoungeExit(false); return true; } }
+  // seated at the desk: USE opens the PC focus (desktop AND mobile); standing up is done with walk/jump/✕
+  if (seated) {
+    if (typeof pc16EnterFocus === 'function' && pc16EnterFocus()) return true;
+    standUp(); return true;
+  }
+  const PR = (typeof window !== 'undefined') ? window.__props : null;
+  // carrying a prop: the same button throws it
+  if (PR && typeof window.__carryK === 'number' && window.__carryK > 0.5) {
+    if (typeof PR.throwHeld === 'function' && PR.throwHeld()) return true;
+  }
   if (typeof interactBoombox === 'function' && interactBoombox()) return true;
   if (typeof interactDog === 'function' && interactDog()) return true;
   if (typeof interactBathroom === 'function' && interactBathroom()) return true;
   if (typeof interactDoor === 'function' && interactDoor()) return true;
-  if (seated) { standUp(); return true; }
   if (canSit()) { sitDown(); return true; }
   if (typeof hgDoUse === 'function' && hgDoUse()) return true;
+  if (PR && typeof PR.tryUse === 'function' && PR.tryUse()) return true;
+  if (PR && typeof PR.grab === 'function' && PR.grab()) return true;
   return false;
+}
+
+/* ---------- smart camera lock (soft target assist; mobile-friendly, toggle in Settings / V) ---------- */
+let lockOverrideT = 0, lockBtn = null, lockSig = '';
+function lockWanted() { try { return !!(typeof SET !== 'undefined' && SET.v && SET.v.lockOn); } catch (e) { return false; } }
+function lockTarget() {
+  if (typeof MP === 'undefined' || !MP || !MP.remotes || !MP.remotes.size) return null;
+  if (typeof FIGHT === 'undefined' || !FIGHT || !FIGHT.round || FIGHT.round.st !== 'live') return null;
+  if (FIGHT.dead || FIGHT.downed) return null;
+  let best = null, bd = 7.5;
+  MP.remotes.forEach((r, id) => {
+    if (!r.tgt || r.tgt.dead || r.tgt.dn) return;
+    if (totalT - r.seen > 6) return;
+    const d = Math.hypot(r.cur.x - player.x, r.cur.z - player.z);
+    if (d < bd) { bd = d; best = { id, x: r.cur.x, y: r.cur.y || 0, z: r.cur.z, d }; }
+  });
+  return best;
+}
+function lockAssistTick(dt) {
+  if (lockOverrideT > 0) lockOverrideT = Math.max(0, lockOverrideT - dt);
+  const want = lockWanted();
+  if (lockBtn) {
+    const on = want && !!lockTarget();
+    const sig = (want ? '1' : '0') + (on ? '1' : '0') + (seated ? '1' : '0');
+    if (sig !== lockSig) { lockSig = sig; lockBtn.classList.toggle('on', on); lockBtn.classList.toggle('off', !want); }
+  }
+  if (!want || seated || MOVE.rollT > 0) return;
+  if (typeof window !== 'undefined' && window.__screen && window.__screen.state && window.__screen.state().focus) return;
+  if (typeof lounge !== 'undefined' && lounge && lounge.on) return;
+  if (typeof thirdPerson !== 'undefined' && thirdPerson) return;
+  const t = lockTarget(); if (!t) return;
+  if (lockOverrideT > 0.25) return;   // the player is actively dragging the camera: let them have it
+  const dx = t.x - player.x, dz = t.z - player.z, hd = Math.hypot(dx, dz) || 1;
+  let dyaw = Math.atan2(-dx, -dz) - player.yaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+  if (Math.abs(dyaw) > 0.035 && Math.abs(dyaw) < 1.6) {
+    const rate = 2.4 * dt;                        // loose follow, never snaps
+    player.yaw += Math.max(-rate, Math.min(rate, dyaw)) * (1 - Math.exp(-dt * 3.6));
+  }
+  const ty = t.y + 1.15, wantPitch = Math.atan2(ty - (yVis + eyeH), hd);
+  if (Math.abs(wantPitch) < 0.55) player.pitch += (wantPitch - player.pitch) * (1 - Math.exp(-dt * 1.4));
+  player.pitch = clamp(player.pitch, pitchLo(), pitchHi());
+}
+function toggleLockOn(v) {
+  try { SET.v.lockOn = v === undefined ? !SET.v.lockOn : !!v; if (typeof set17Save === 'function') set17Save(); } catch (e) { }
+  if (typeof showToast === 'function') showToast('SMART CAMERA LOCK ' + (lockWanted() ? 'ON' : 'OFF'), false);
+  if (typeof haptic === 'function') haptic('tap');
+  lockSig = '';
+  if (typeof SET !== 'undefined' && SET.sync) SET.sync();
+  return lockWanted();
+}
+(function initLockBtn() {
+  if (!IS_MOBILE) return;
+  lockBtn = document.createElement('button'); lockBtn.id = 'lock-btn'; lockBtn.textContent = '◎'; lockBtn.title = 'Smart camera lock';
+  const st = document.createElement('style');
+  st.textContent = '#lock-btn{position:fixed;top:calc(112px + env(safe-area-inset-top,0px));right:calc(10px + env(safe-area-inset-right,0px));z-index:16;width:40px;height:40px;border-radius:50%;border:1px solid rgba(255,255,255,.26);background:rgba(11,10,16,.6);color:#e8e3f2;font-size:17px;line-height:1;touch-action:none;user-select:none;-webkit-user-select:none;backdrop-filter:blur(6px);pointer-events:auto;opacity:.55}' +
+    '#lock-btn.on{opacity:1;color:#ffd08a;border-color:rgba(255,180,90,.9);background:rgba(255,150,60,.26);box-shadow:0 0 14px rgba(255,160,70,.4)}' +
+    'body:not(.playing) #lock-btn{display:none}';
+  document.head.appendChild(st);
+  lockBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); toggleLockOn(); });
+  document.body.appendChild(lockBtn);
+  lockSig = '';
+})();
+
+/* ---------- dynamic resolution / FPS guard (auto step-down of pixel ratio + shadows) ---------- */
+const FPSG = { ema: 1 / 60, slowT: 0, fastT: 0, coolT: 0, step: 0, basePR: 1, shadowLow: false, auto: true, warm: 0, steps: [1, 1, 1, 1] };
+(function initFpsGuard() {
+  try {
+    FPSG.basePR = Math.min(2, window.devicePixelRatio || 1);
+    if (renderer && renderer.getPixelRatio) FPSG.basePR = Math.max(FPSG.basePR, renderer.getPixelRatio());
+  } catch (e) { }
+  FPSG.steps = [FPSG.basePR, FPSG.basePR * 0.86, FPSG.basePR * 0.72, FPSG.basePR * 0.58];
+  try { FPSG.auto = !!(typeof SET !== 'undefined' && SET.v.autoQuality); } catch (e) { }
+})();
+function fpsGuardSetAuto(v) {
+  FPSG.auto = v === undefined ? !FPSG.auto : !!v;
+  if (!FPSG.auto && FPSG.step > 0) { FPSG.step = 0; fpsGuardApply(); }
+  FPSG.slowT = 0; FPSG.fastT = 0;
+}
+function fpsGuardApply() {
+  try {
+    const pr = FPSG.steps[FPSG.step] || FPSG.basePR;
+    if (renderer && renderer.setPixelRatio) renderer.setPixelRatio(pr);
+    if (typeof composer !== 'undefined' && composer && composer.setSize) composer.setSize(innerWidth, innerHeight);
+  } catch (e) { }
+  // once we reach step 2 also halve shadow resolution so shadows are the next thing to give
+  if (FPSG.step >= 2 && !FPSG.shadowLow) {
+    FPSG.shadowLow = true;
+    try {
+      const sunL = typeof sun !== 'undefined' ? sun : null;
+      if (sunL && sunL.shadow) {
+        sunL.shadow.mapSize.set(512, 512);
+        if (sunL.shadow.map) { sunL.shadow.map.dispose(); sunL.shadow.map = null; }
+        sunL.shadow.radius = Math.max(1, (sunL.shadow.radius || 2) * 0.7);
+      }
+    } catch (e) { }
+  }
+}
+function fpsGuardTick(rawDt) {
+  if (!(rawDt > 0) || rawDt > 0.25) return;            // hidden tab / tab-switch spikes
+  if (FPSG.warm < 2.5) { FPSG.warm += rawDt; return; } // don't judge while shaders still compile
+  FPSG.ema += (rawDt - FPSG.ema) * 0.06;
+  if (FPSG.coolT > 0) { FPSG.coolT -= rawDt; return; }
+  if (!FPSG.auto) return;
+  if (FPSG.ema > 0.0255) { FPSG.slowT += rawDt; FPSG.fastT = 0; }        // sustained under ~39 fps
+  else if (FPSG.ema < 0.0185) { FPSG.fastT += rawDt; FPSG.slowT = 0; }   // comfortably over ~54 fps
+  else { FPSG.slowT = 0; FPSG.fastT = 0; }
+  if (FPSG.slowT > 1.6 && FPSG.step < FPSG.steps.length - 1) {
+    FPSG.step++; FPSG.slowT = 0; FPSG.coolT = 2.5; FPSG.fastT = 0; fpsGuardApply();
+  } else if (FPSG.fastT > 7 && FPSG.step > 0) {
+    FPSG.step--; FPSG.fastT = 0; FPSG.coolT = 2.5; fpsGuardApply();
+  }
 }
 
 function setPlaying(v) {
@@ -248,9 +370,11 @@ const pitchHi = () => thirdPerson ? 0.78 : (seated ? 0.85 : 1.25);
 document.addEventListener('mousemove', e => {
   if (document.pointerLockElement === renderer.domElement) {
     const sm = typeof sensMul === 'function' ? sensMul() : 1;
+    lockOverrideT = 0.55;
     player.yaw -= e.movementX * 0.0021 * sm; player.pitch = clamp(player.pitch - e.movementY * 0.0021 * sm, pitchLo(), pitchHi());
   } else if (drag.on) {
     const sm = typeof sensMul === 'function' ? sensMul() : 1;
+    lockOverrideT = 0.7;
     player.yaw -= (e.clientX - drag.x) * 0.004 * sm; player.pitch = clamp(player.pitch - (e.clientY - drag.y) * 0.004 * sm, pitchLo(), pitchHi());
     drag.x = e.clientX; drag.y = e.clientY;
   }
@@ -271,7 +395,7 @@ renderer.domElement.addEventListener('touchstart', e => {
 }, { passive: false });
 renderer.domElement.addEventListener('touchmove', e => {
   if (IS_MOBILE) return;
-  const t = e.touches[0]; const sm = typeof sensMul === 'function' ? sensMul() : 1; player.yaw -= (t.clientX - drag.x) * 0.006 * sm; player.pitch = clamp(player.pitch - (t.clientY - drag.y) * 0.006 * sm, pitchLo(), pitchHi()); drag.x = t.clientX; drag.y = t.clientY; e.preventDefault();
+  const t = e.touches[0]; const sm = typeof sensMul === 'function' ? sensMul() : 1; lockOverrideT = 0.7; player.yaw -= (t.clientX - drag.x) * 0.006 * sm; player.pitch = clamp(player.pitch - (t.clientY - drag.y) * 0.006 * sm, pitchLo(), pitchHi()); drag.x = t.clientX; drag.y = t.clientY; e.preventDefault();
 }, { passive: false });
 renderer.domElement.addEventListener('touchend', () => { if (!IS_MOBILE) drag.on = false; });
 
@@ -316,6 +440,7 @@ if (IS_MOBILE) {
   lookPad.addEventListener('pointermove', e => {
     if (TOUCH.lookId !== e.pointerId) return;
     e.preventDefault();
+    lockOverrideT = 0.7;
     player.yaw -= (e.clientX - TOUCH.lookX) * 0.0058;
     player.pitch = clamp(player.pitch - (e.clientY - TOUCH.lookY) * 0.0058, pMin(), pMax());
     TOUCH.lookX = e.clientX; TOUCH.lookY = e.clientY;
@@ -335,6 +460,7 @@ if (IS_MOBILE) {
       e.preventDefault(); e.stopPropagation();
       if (!playing) return;
       btn.classList.add('active');
+      if (typeof haptic === 'function') haptic('tap');
       try { btn.setPointerCapture(e.pointerId); } catch (err) { }
       if (act === 'light') triggerAttack('light');
       else if (act === 'heavy') triggerAttack('heavy');
@@ -363,12 +489,13 @@ addEventListener('keydown', e => {
     setTimeout(() => { if (typeof openChatPanel === 'function') openChatPanel(); }, 60);
     e.preventDefault(); return;
   }
-  if (e.code === 'KeyB') { if (playing && !e.repeat) voiceTalk(true); return; }
+  if (e.code === 'KeyN') { if (playing && !e.repeat) voiceTalk(true); return; }
   if (e.code === 'KeyF') toggleRed();
   if (e.code === 'KeyL') toggleLamp();
   if (e.code === 'KeyM') { showMap = !showMap; document.body.classList.toggle('nomap', !showMap); }
   if (e.code === 'KeyR') resetPlayer();
   if (e.code === 'KeyT' && !e.repeat) setThirdPerson(!thirdPerson);
+  if (e.code === 'KeyK' && !e.repeat) toggleLockOn();
   if (e.code === 'KeyP' && document.pointerLockElement) document.exitPointerLock();
   if (e.code === 'KeyE' && playing) {
     if (doUse()) { e.preventDefault(); return; }
@@ -380,7 +507,7 @@ addEventListener('keydown', e => {
   keys[e.code] = true;
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
 });
-addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyB') voiceTalk(false); });
+addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyN') voiceTalk(false); });
 
 function toggleRed() { redOn = !redOn; setRed(redOn); if (typeof sfx === 'function') sfx('switch'); }
 function toggleLamp() { lampOn = !lampOn; setLamp(lampOn); if (typeof sfx === 'function') sfx('switch'); }
@@ -477,6 +604,7 @@ function stepMovement(h, tvx, tvz) {
 function frame(now) {
   requestAnimationFrame(frame);
   let dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
+  const rawDt = dt;
   if (typeof globalTimeScale === 'function') { const ts = globalTimeScale(); if (ts > 0 && ts !== 1) dt *= ts; }
   totalT += dt;
 
@@ -489,6 +617,7 @@ function frame(now) {
     if (jl > 0.12) { mf = TOUCH.joyY; ms = TOUCH.joyX; joyMag = Math.min(1, jl); }
     else { mf = 0; ms = 0; joyMag = 0; }
   }
+  if (seated && TOUCH.joyActive && Math.hypot(TOUCH.joyX, TOUCH.joyY) > 0.35 && !(typeof PC16 !== 'undefined' && PC16.focus)) standUp();
   if (seated) { mf = 0; ms = 0; joyMag = 0; }
   if (FIGHT && (FIGHT.dead || FIGHT.downed)) { mf = 0; ms = 0; joyMag = 0; }
   camShake *= Math.exp(-dt * 8);
@@ -528,6 +657,7 @@ function frame(now) {
   const moving = Math.hypot(player.vx, player.vz);
   bobAmp += (((moving > 0.15 && player.onGround && !seated) ? Math.min(1, moving / 1.4) : 0) - bobAmp) * (1 - Math.exp(-dt * 8));
   player.bob += dt * (5.2 + moving * 2.6);
+  lockAssistTick(dt);
   applyPose();
 
   // --- prompts ---
@@ -537,7 +667,7 @@ function frame(now) {
     if (!wantPrompt && typeof dogPrompt === 'function') wantPrompt = dogPrompt();
     if (!wantPrompt && typeof bathPrompt === 'function') wantPrompt = bathPrompt();
     if (!wantPrompt && typeof boomboxPrompt === 'function') wantPrompt = boomboxPrompt();
-    if (!wantPrompt) wantPrompt = seated ? (IS_MOBILE ? 'TAP USE — STAND UP' : 'E — stand up') : (canSit() ? (IS_MOBILE ? 'TAP USE — SIT IN THE CHAIR' : 'E — sit in the chair') : '');
+    if (!wantPrompt) wantPrompt = seated ? (IS_MOBILE ? 'TAP USE — USE THE PC' : 'E — use the PC') : (canSit() ? (IS_MOBILE ? 'TAP USE — SIT IN THE CHAIR' : 'E — sit in the chair') : '');
   }
   if (wantPrompt !== promptText) {
     promptText = wantPrompt; const el = $('#prompt');
@@ -549,8 +679,8 @@ function frame(now) {
   for (let hi = 0; hi < frameHooks.length; hi++) frameHooks[hi](dt);
   // mobile USE button: always present, lights up only when something is targeted (or when seated)
   if (mUseBtn) {
-    const lab = seated ? 'STAND' : 'USE';
-    const ready = seated || !!promptText;
+    const lab = seated ? 'PC' : ((typeof window.__carryK === 'number' && window.__carryK > 0.5) ? 'THROW' : 'USE');
+    const ready = seated || !!promptText || (typeof window.__carryK === 'number' && window.__carryK > 0.5);
     if (lab !== mUseLabel) { mUseLabel = lab; mUseBtn.textContent = lab; }
     if (ready !== mUseReady) { mUseReady = ready; mUseBtn.classList.toggle('ready', ready); }
   }
@@ -565,6 +695,7 @@ function frame(now) {
   if (playing) { hintTimer += dt; if (hintTimer > 8) document.body.classList.add('hintfade'); }
   drawMinimap();
 
+  fpsGuardTick(rawDt);
   fpsAcc += dt; fpsN++; fpsT += dt;
   if (fpsT > 0.5) { $('#fps').textContent = Math.round(fpsN / fpsAcc) + ' FPS · ' + renderer.info.render.calls + ' calls'; fpsAcc = 0; fpsN = 0; fpsT = 0; }
 
@@ -579,7 +710,7 @@ window.__room = {
   setRed, setLamp, scene, camera, renderer, colliders, player, resetPlayer, sit: sitDown, stand: standUp,
   jump: doJump, roll: startRoll, use: doUse, lookingAt, aimDotTo, supportAt, hits, frame, frameHooks, keys, TOUCH, MOVE, isMobile: IS_MOBILE, thirdPerson: () => thirdPerson, toggleThird: () => setThirdPerson(!thirdPerson),
   pump(seconds, dt = 1 / 60) { const prev = skipRender; skipRender = true; let t = last; const n = Math.round(seconds / dt); for (let i = 0; i < n; i++) { t += dt * 1000; frame(t); } skipRender = prev; },
-  fixedDt: FIXED_DT, phys: () => ({ steps: physLastSteps, acc: +fixedAcc.toFixed(4) }), nudgeFree,
+  fixedDt: FIXED_DT, phys: () => ({ steps: physLastSteps, acc: +fixedAcc.toFixed(4) }), nudgeFree, lockAssistTick, toggleLockOn, lockTarget, fpsGuardTick, fpsGuardState: () => ({ step: FPSG.step, pr: +(FPSG.steps[FPSG.step] || 0).toFixed(3), basePR: +FPSG.basePR.toFixed(2), ema: +FPSG.ema.toFixed(4), auto: FPSG.auto, shadowLow: FPSG.shadowLow }),
   setSkip(v) { skipRender = !!v; }
 };
 if (QS.get('pose')) {

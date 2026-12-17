@@ -191,7 +191,7 @@ function pc16Panel() {
     #pc-panel .pcp-row{display:flex;gap:8px;flex-wrap:wrap}
     #pc-panel .pcp-row .primary-btn,#pc-panel .pcp-row .ghost-btn{height:34px;padding:0 13px;font-size:9.5px;letter-spacing:.12em}
     #pc-panel .pcp-note{margin-top:7px;font-size:9.5px;color:#9188a5;line-height:1.35}
-    body.mobile #pc-panel{display:none !important}`;
+    body.mobile #pc-panel{width:min(360px,92vw);bottom:calc(190px + env(safe-area-inset-bottom,0px))}`;
   document.head.appendChild(st);
   PC16.panel = el;
   PC16.statusEl = el.querySelector('#pc-status');
@@ -215,7 +215,7 @@ function pc16UpdatePanel() {
   if (PC16.shareBtn) PC16.shareBtn.textContent = PC16.local ? 'STOP SHARING' : 'SHARE SCREEN';
 }
 function pc16EnterFocus() {
-  if (IS_MOBILE || PC16.focus) return false;
+  if (PC16.focus) return false;
   PC16.focus = true;
   PC16.prevSeated = seated;
   try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) { }
@@ -275,13 +275,13 @@ frameHooks.push((dt) => {
     if (FIGHT && FIGHT.atk && FIGHT.atk.on) FIGHT.atk.on = false;
     if (FIGHT && FIGHT.dead) pc16ExitFocus(true);
     // PC prompt
-    promptText = 'E — close the PC · N — ' + (PC16.local ? 'stop sharing' : 'share screen');
+    promptText = IS_MOBILE ? 'TAP ✕ — CLOSE THE PC' : ('E — close the PC · N — ' + (PC16.local ? 'stop sharing' : 'share screen'));
     const el = $('#prompt');
     if (el && el.textContent !== promptText) { el.textContent = promptText; el.classList.add('show'); }
-  } else if (playing && seated && !IS_MOBILE && !anyModalOpen()) {
+  } else if (playing && seated && !anyModalOpen()) {
     // seated at the desk: offer the PC interaction (part_03 had no prompt for it)
     if (!promptText) {
-      promptText = 'E — use the PC';
+      promptText = IS_MOBILE ? 'TAP USE — USE THE PC' : 'E — use the PC';
       const el = $('#prompt'); if (el) { el.textContent = promptText; el.classList.add('show'); }
     }
   }

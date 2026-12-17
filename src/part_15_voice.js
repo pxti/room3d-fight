@@ -11,8 +11,9 @@
    - Speaking indicator (green dot-ring sprite at y ~2.28 above each remote avatar) fed by wave-analyser level + voice announce
      + push-to-talk presence; typing indicator ('...' sprite) from throttled {t:'presence'} messages (2.5 s timeout).
    - Join/leave system lines in #mp-chatlog (+ sfx('ui')) detected from MP.remotes changes.
-   - 6 emotes (keys 1-6 on desktop / buttons in #mp-emotes): WAVE, LAUGH, TAUNT, DANCE, POINT, GG.
-     Broadcast as {t:'emote'} and exposed as window.__emote / window.__gesture, with a procedural gesture pose. */
+   - 6 emotes (radial emote wheel: HUD smiley button + desktop B hold/release; legacy Digit1-6 fallback disabled while the finisher chooser is offered):
+     WAVE, LAUGH, TAUNT, DANCE, POINT, GG. Broadcast as {t:'emote'} and exposed as window.__emote / window.__gesture, with a
+     procedural gesture pose. Wheel DOM is built once at load; state/API on window.__emoteWheel = { open, close, toggle, state, commit }. */
 
 const V2_NEAR = 1.5, V2_FAR = 7.0, V2_CUT_OPEN = 12000, V2_CUT_MUFFLED = 700, V2_IR_SECONDS = 0.35;
 const V2_WET = { bathroom: 0.35, hall: 0.20, living: 0.18, doorway: 0.16, bedroom: 0.12, outside: 0.08 };
@@ -93,55 +94,259 @@ V2.typingMat = new THREE.SpriteMaterial({ map: V2.typingTex, transparent: true, 
 
 V2.listenerRoom = roomOf(player.x, player.z);
 
-/* ---------- CSS + emote bar in the ROOM panel (existing IDs untouched) ---------- */
+/* ---------- CSS + chat system lines (wheel/button CSS lives in style.css; #mp-emotes strip removed) ---------- */
 (function v2InitUi() {
   const st = document.createElement('style');
   st.id = 'v2-style';
   st.textContent =
-    '#mp-emotes{display:flex;gap:4px;margin-top:7px}' +
-    '#mp-emotes button.mp-emote{flex:1 1 0;min-width:0;padding:4px 0;font-size:14px;line-height:1.2;border-radius:8px;letter-spacing:0;font-family:"Segoe UI Emoji","Segoe UI",system-ui,sans-serif}' +
     '#mp-chatlog div.v2-sys{color:#8fd0c8;font-style:italic}' +
     '#mp-chatlog div.v2-sys:last-child{color:#8fd0c8}';
   document.head.appendChild(st);
+})();
 
-  const social = document.getElementById('mp-social');
-  const chatEl = document.getElementById('mp-chat');
-  if (!social || !chatEl) return;
-  const row = chatEl.closest ? chatEl.closest('.mp-row') : chatEl.parentNode;
-  const bar = document.createElement('div');
-  bar.id = 'mp-emotes'; bar.className = 'mp-row';
-  bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Emotes');
-  let html = '';
+/* ---------- radial emote wheel (preallocated DOM, built once) + HUD smiley button ---------- */
+const V2_EMOTE_COL = ['#5fd8ff', '#ffd166', '#ff6b5c', '#c58bff', '#72e6a1', '#ffa94d'];
+const EW = {
+  open: false, hot: -1, lastId: '', lastAt: -99, cd: 0.4,
+  pointerId: null, keyHeld: false, cancelHot: false,
+  cx: 0, cy: 0, rad: 1, lx: 0, ly: 0, netWas: false,
+  el: null, disc: null, btn: null, cells: [], t0: 0
+};
+function ewNow() {
+  return (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) * 0.001;
+}
+(function v2WheelUi() {
+  const w = document.createElement('div');
+  w.id = 'emote-wheel';
+  w.setAttribute('aria-hidden', 'true');
+  let html = '<div id="ew-disc" role="menu" aria-label="Emote wheel">';
   for (let i = 0; i < V2_EMOTES.length; i++) {
     const em = V2_EMOTES[i];
-    html += '<button type="button" class="mp-emote" data-emote="' + em.id + '" title="' + em.label + ' (' + (i + 1) + ')" aria-label="' + em.label + '">' + em.icon + '</button>';
+    html += '<div class="ew-wedge" role="menuitem" data-emote="' + em.id + '" data-i="' + i + '" style="--i:' + i + ';--c:' + V2_EMOTE_COL[i] + '">' +
+      '<span class="ew-edge"></span><span class="ew-fill"></span>' +
+      '<span class="ew-inner"><span class="ew-ico">' + em.icon + '</span><span class="ew-lbl">' + em.label + '</span></span></div>';
   }
-  bar.innerHTML = html;
-  if (row && row.parentNode === social) social.insertBefore(bar, row.nextSibling);
-  else social.appendChild(bar);
-  bar.addEventListener('pointerdown', e => { e.stopPropagation(); });
-  bar.addEventListener('mousedown', e => { e.stopPropagation(); });
-  bar.addEventListener('click', e => {
+  html += '<div id="ew-cancel" aria-label="Cancel"><span class="ew-cx">✕</span><span class="ew-cl">CANCEL</span></div></div>';
+  w.innerHTML = html;
+  document.body.appendChild(w);
+  EW.el = w;
+  EW.disc = w.querySelector('#ew-disc');
+  const cells = w.querySelectorAll('.ew-wedge');
+  for (let i = 0; i < cells.length; i++) EW.cells.push(cells[i]);
+
+  const btn = document.createElement('button');
+  btn.id = 'emote-btn'; btn.type = 'button';
+  btn.title = 'Emote wheel (B)'; btn.setAttribute('aria-label', 'Emote wheel');
+  btn.innerHTML = '<span aria-hidden="true">🙂</span>';
+  document.body.appendChild(btn);
+  EW.btn = btn;
+  let btnPt = -9;
+  btn.addEventListener('pointerdown', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    btnPt = ewNow();
+    if (document.body.classList.contains('modal-open')) return;
+    if (!EW.open && !document.body.classList.contains('playing')) return;
+    v2WheelToggle();
+  });
+  btn.addEventListener('click', function (e) {   // keyboard / programmatic click fallback (pointerdown already handled the pointer path)
     e.stopPropagation();
-    const btn = e.target && e.target.closest ? e.target.closest('button[data-emote]') : null;
-    if (btn) v2Emote(btn.getAttribute('data-emote'));
+    if (ewNow() - btnPt < 0.6) return;
+    if (document.body.classList.contains('modal-open')) return;
+    if (!EW.open && !document.body.classList.contains('playing')) return;
+    v2WheelToggle();
+  });
+
+  const disc = EW.disc;
+  disc.addEventListener('pointerdown', function (e) {
+    if (!EW.open) return;
+    e.preventDefault(); e.stopPropagation();
+    EW.pointerId = e.pointerId;
+    v2WheelMeasure();
+    v2WheelPoint(e.clientX, e.clientY);
+    try { disc.setPointerCapture(e.pointerId); } catch (err) { }
+  });
+  disc.addEventListener('pointermove', function (e) {
+    if (!EW.open || EW.pointerId !== e.pointerId) return;
+    e.preventDefault(); e.stopPropagation();
+    v2WheelPoint(e.clientX, e.clientY);
+  });
+  const endPtr = function (e) {
+    if (EW.pointerId !== e.pointerId) return;
+    EW.pointerId = null;
+    try { disc.releasePointerCapture(e.pointerId); } catch (err) { }
+    if (!EW.open) return;
+    if (e.type === 'pointerup') {
+      v2WheelMeasure(); v2WheelPoint(e.clientX, e.clientY);
+      if (EW.hot >= 0) v2WheelCommit(EW.hot); else v2WheelClose();
+    } else v2WheelClose();
+  };
+  disc.addEventListener('pointerup', endPtr);
+  disc.addEventListener('pointercancel', endPtr);
+  disc.addEventListener('lostpointercapture', function (e) {
+    if (EW.pointerId === e.pointerId) { EW.pointerId = null; if (EW.open) v2WheelClose(); }
+  });
+  disc.addEventListener('click', function (e) {  // synthetic / accessibility clicks (real pointer commits on pointerup)
+    if (!EW.open) return;
+    e.preventDefault(); e.stopPropagation();
+    v2WheelMeasure(); v2WheelPoint(e.clientX, e.clientY);
+    if (EW.hot >= 0) v2WheelCommit(EW.hot); else v2WheelClose();
   });
 })();
 
-/* ---------- desktop emote keys 1..6 ---------- */
+function v2WheelMeasure() {
+  if (!EW.disc) return;
+  const r = EW.disc.getBoundingClientRect();
+  const d = EW.disc.offsetWidth || r.width;   // offsetWidth ignores the scale() open/close transition
+  EW.cx = r.left + r.width / 2; EW.cy = r.top + r.height / 2; EW.rad = Math.max(1, d / 2);
+}
+function v2WheelAngle(dx, dy) {
+  let a = Math.atan2(dx, -dy) * 57.29577951308232;   // 0 = up, clockwise
+  if (a < 0) a += 360;
+  return a;
+}
+function v2WheelSetHot(i) {
+  if (EW.hot === i) return;
+  const prev = EW.hot;
+  EW.hot = i;
+  if (prev >= 0 && EW.cells[prev]) EW.cells[prev].classList.remove('hot');
+  if (i >= 0 && EW.cells[i]) EW.cells[i].classList.add('hot');
+  if (EW.disc) EW.disc.setAttribute('data-hot', i >= 0 ? V2_EMOTES[i].id : '');
+}
+function v2WheelCancelHot(on) {
+  if (EW.cancelHot === on) return;
+  EW.cancelHot = on;
+  if (EW.disc) EW.disc.classList.toggle('ew-cancelhot', on);
+}
+function v2WheelPoint(x, y) {
+  const dx = x - EW.cx, dy = y - EW.cy;
+  const d = Math.sqrt(dx * dx + dy * dy), R = EW.rad;
+  if (d < R * 0.30) { v2WheelSetHot(-1); v2WheelCancelHot(true); return; }   // centre cancel circle
+  if (d > R * 1.06) { v2WheelSetHot(-1); v2WheelCancelHot(false); return; }  // outside the disc
+  v2WheelCancelHot(false);
+  v2WheelSetHot(Math.floor((v2WheelAngle(dx, dy) + 30) / 60) % V2_EMOTES.length);
+}
+function v2WheelOpen() {
+  if (EW.open) return true;
+  if (document.body.classList.contains('modal-open')) return false;
+  if (typeof anyModalOpen === 'function') { try { if (anyModalOpen()) return false; } catch (err) { } }
+  EW.open = true; EW.hot = -1; EW.cancelHot = false; EW.lx = 0; EW.ly = 0; EW.pointerId = null;
+  if (EW.el) { EW.el.classList.add('open'); EW.el.setAttribute('aria-hidden', 'false'); }
+  if (EW.btn) EW.btn.classList.add('open');
+  v2WheelMeasure();
+  return true;
+}
+function v2WheelClose() {
+  if (!EW.open) return false;
+  EW.open = false; EW.keyHeld = false; EW.pointerId = null; EW.lx = 0; EW.ly = 0;
+  v2WheelSetHot(-1); v2WheelCancelHot(false);
+  if (EW.el) { EW.el.classList.remove('open'); EW.el.setAttribute('aria-hidden', 'true'); }
+  if (EW.btn) EW.btn.classList.remove('open');
+  return true;
+}
+function v2WheelToggle() { return EW.open ? v2WheelClose() : v2WheelOpen(); }
+function v2WheelCommit(i) {
+  const em = V2_EMOTES[i];
+  if (!em) { v2WheelClose(); return false; }
+  const now = ewNow();
+  v2WheelClose();
+  if (now >= EW.lastAt + EW.cd) {
+    EW.lastAt = now; EW.lastId = em.id;
+    v2Emote(em.id);
+  }
+  return true;
+}
+function v2FinisherOffered() {
+  const fb = document.getElementById('finishbar');
+  if (fb && fb.classList.contains('show')) return true;
+  try { if (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.finisher && FIGHT.finisher.offer) return true; } catch (err) { }
+  return false;
+}
+
+/* ---------- desktop hotkey B (tap to toggle, hold + release over a wedge to commit) + Esc ---------- */
+function ewEditable(e) {
+  const t = e.target;
+  return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable));
+}
+addEventListener('keydown', function (e) {
+  if (ewEditable(e)) return;
+  const code = e.code || '';
+  if (code === 'KeyB') {
+    if (document.body.classList.contains('modal-open')) return;
+    e.preventDefault(); e.stopImmediatePropagation();   // shadows the old push-to-talk B binding while the wheel owns B
+    if (e.repeat) return;
+    if (EW.open) { if (!EW.keyHeld) v2WheelClose(); return; }
+    if (!document.body.classList.contains('playing')) return;
+    if (v2WheelOpen()) { EW.keyHeld = true; EW.t0 = ewNow(); }
+    return;
+  }
+  if (code === 'Escape' && EW.open) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    v2WheelClose();
+  }
+}, true);
+addEventListener('keyup', function (e) {
+  if ((e.code || '') !== 'KeyB' || ewEditable(e)) return;
+  if (!EW.keyHeld) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  EW.keyHeld = false;
+  if (!EW.open) return;
+  if (ewNow() - EW.t0 < 0.24) return;                   // quick tap = toggle: stay open for a mouse click
+  if (EW.hot >= 0) v2WheelCommit(EW.hot); else v2WheelClose();
+}, true);
+
+/* ---------- legacy Digit1-6 fallback (never while the finisher bar is offered) ---------- */
 addEventListener('keydown', function (e) {
   if (e.repeat) return;
-  const t = e.target;
-  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+  if (ewEditable(e)) return;
   if (document.body.classList.contains('modal-open')) return;
   if (typeof anyModalOpen === 'function') { try { if (anyModalOpen()) return; } catch (err) { } }
+  if (EW.open) return;
+  if (v2FinisherOffered()) return;
   let idx = -1;
-  if (e.code && e.code.length === 6 && e.code.indexOf('Digit') === 0) { const n = +e.code.charAt(5); if (n >= 1 && n <= 6) idx = n - 1; }
-  else if (e.key && e.key.length === 1 && e.key >= '1' && e.key <= '6') idx = +e.key - 1;
+  if (e.code && e.code.length === 6 && e.code.indexOf('Digit') === 0) { const n = +e.code.charAt(5); if (n >= 1 && n <= V2_EMOTES.length) idx = n - 1; }
+  else if (e.key && e.key.length === 1 && e.key >= '1' && e.key <= String(V2_EMOTES.length)) idx = +e.key - 1;
   if (idx < 0) return;
+  const now = ewNow();
+  if (now < EW.lastAt + EW.cd) return;
   const em = V2_EMOTES[idx];
-  if (em) v2Emote(em.id);
+  if (em) { EW.lastAt = now; EW.lastId = em.id; v2Emote(em.id); }
 });
+
+/* ---------- pointer / hover / safety-net close paths ---------- */
+// clicking anything that is not the disc or the emote button cancels + closes (capture phase so it also sees
+// mobile controls that call stopPropagation; we never stop the event, so gameplay inputs keep working)
+addEventListener('pointerdown', function (e) {
+  if (!EW.open) return;
+  const t = e.target;
+  if (EW.disc && t && (t === EW.disc || (EW.disc.contains && EW.disc.contains(t)))) return;
+  if (EW.btn && t && (t === EW.btn || (EW.btn.contains && EW.btn.contains(t)))) return;
+  v2WheelClose();
+}, true);
+addEventListener('mousemove', function (e) {
+  if (!EW.open) return;
+  if (document.pointerLockElement) {
+    // pointer-locked desktop: steer the wheel with accumulated mouse movement from the open point
+    EW.lx += e.movementX || 0; EW.ly += e.movementY || 0;
+    const d = Math.sqrt(EW.lx * EW.lx + EW.ly * EW.ly);
+    if (d < 10) { v2WheelSetHot(-1); v2WheelCancelHot(true); }
+    else { v2WheelCancelHot(false); v2WheelSetHot(Math.floor((v2WheelAngle(EW.lx, EW.ly) + 30) / 60) % V2_EMOTES.length); }
+    return;
+  }
+  if (EW.pointerId != null) return;
+  v2WheelPoint(e.clientX, e.clientY);
+}, false);
+addEventListener('blur', function () { if (EW.open) v2WheelClose(); });
+addEventListener('pagehide', function () { if (EW.open) v2WheelClose(); });
+document.addEventListener('visibilitychange', function () { if (document.hidden && EW.open) v2WheelClose(); });
+document.addEventListener('pointerlockchange', function () { if (!document.pointerLockElement && EW.open) v2WheelClose(); });
+addEventListener('resize', function () { if (EW.open) v2WheelMeasure(); });
+if (typeof MutationObserver === 'function') {
+  new MutationObserver(function () {
+    if (!EW.open) return;
+    const c = document.body.classList;
+    if (c.contains('modal-open') || c.contains('lobby')) v2WheelClose();
+  }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+}
 
 /* ---------- emote catalogue lookup + sending ---------- */
 function v2FindEmote(k) {
@@ -412,6 +617,9 @@ function v2Tick() {
   const now = V2.clock;
   V2.listenerRoom = roomOf(player.x, player.z);
   V2.doorK = DOOR.k;
+  const netNow = mpNetActive();
+  if (EW.open && EW.netWas && !netNow) v2WheelClose();
+  EW.netWas = netNow;
   if (MP.voice.audios.size) MP.voice.audios.forEach(v2TickAudio);
 
   // typing presence: broadcast while the chat input is focused (throttled ~1.5 s)
@@ -682,6 +890,7 @@ function v2State() {
   ac.emotes = V2_EMOTES.length;
   ac.gesture = { active: !!window.__gesture.active, id: window.__gesture.id, phase: window.__gesture.phase };
   ac.emote = le ? { id: le.id, t: +le.t.toFixed(2), dur: le.dur, active: le.active } : null;
+  ac.wheel = { open: EW.open, hot: EW.hot, id: EW.hot >= 0 ? V2_EMOTES[EW.hot].id : '', last: EW.lastId };
   ac.announce = []; V2.announce.forEach(function (id) { ac.announce.push(id); });
   return ac;
 }
@@ -696,4 +905,21 @@ window.__voice2 = {
   acoustics: v2Acoustics,
   state: v2State,
   log: v2LogSystem
+};
+
+/* emote wheel test API: open()/close()/toggle(), state() snapshot, commit(index) */
+window.__emoteWheel = {
+  open: v2WheelOpen,
+  close: v2WheelClose,
+  toggle: v2WheelToggle,
+  commit: v2WheelCommit,
+  state: function () {
+    return {
+      open: EW.open, hot: EW.hot, index: EW.hot,
+      id: EW.open && EW.hot >= 0 ? V2_EMOTES[EW.hot].id : '',
+      count: V2_EMOTES.length, last: EW.lastId,
+      cooldown: Math.max(0, +(EW.lastAt + EW.cd - ewNow()).toFixed(2)),
+      keyHeld: EW.keyHeld
+    };
+  }
 };

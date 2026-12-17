@@ -138,6 +138,13 @@ const splatTex = canvasTex(128, 128, (g, w, h) => {
     g.beginPath(); g.arc(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, rr(2, 8), 0, 7); g.fill();
   }
 });
+const fxRingTex = canvasTex(96, 96, (g, w, h) => {
+  g.clearRect(0, 0, w, h);
+  const gr = g.createRadialGradient(48, 48, 24, 48, 48, 46);
+  gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.55, 'rgba(255,232,196,.9)'); gr.addColorStop(1, 'rgba(255,170,110,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(48, 48, 46, 0, 6.3); g.fill();
+});
+const fxRingM = new THREE.SpriteMaterial({ map: fxRingTex, color: 0xffe2b8, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
 function addFxPart(sp, vx, vy, vz, ttl, grav, grow) {
   scene.add(sp);
   FX.parts.push({ sp, vx, vy, vz, ttl, max: ttl, grav: grav === undefined ? 7.5 : grav, grow: grow || 0, s0: sp.scale.x });
@@ -173,6 +180,18 @@ function spawnHitFx(pos, dir, opts) {
   const mist = new THREE.Sprite(new THREE.SpriteMaterial({ map: dustTex, color: 0x8a1210, transparent: true, opacity: 0.55, depthWrite: false, fog: false }));
   mist.position.set(pos.x, pos.y, pos.z); const ms = heavy ? 0.34 : 0.24; mist.scale.set(ms, ms, 1);
   addFxPart(mist, dx * 0.5, 0.35, dz * 0.5, 0.24, 0.5, 2.2);
+  // ULTRA+ showcase: shockwave ring + extra additive sparks on every hit
+  if (typeof window !== 'undefined' && window.__ultra && window.__ultra.on) {
+    const ring = new THREE.Sprite(fxRingM); ring.position.set(pos.x, pos.y, pos.z);
+    const rs = heavy ? 0.42 : 0.3; ring.scale.set(rs, rs, 1);
+    addFxPart(ring, dx * 0.25, 0.2, dz * 0.25, 0.26, 0.5, 6.5);
+    for (let i = 0; i < (heavy ? 10 : 5); i++) {
+      const sp = new THREE.Sprite(fxSparkM); sp.position.set(pos.x, pos.y, pos.z);
+      const s = rr(0.04, 0.1); sp.scale.set(s, s, 1);
+      const fwd = rr(1.0, 4.2), side = rr(-2.2, 2.2), up = rr(0.8, 2.8);
+      addFxPart(sp, dx * fwd + rx * side, up, dz * fwd + rz * side, rr(0.22, 0.45), 5.5, 0);
+    }
+  }
   // floor splats
   const nSplat = heavy ? 2 : 1;
   for (let i = 0; i < nSplat; i++) {
@@ -213,6 +232,7 @@ let impactEl = null, impactCv = null, impactKey = '';
 const BASE_FOV = camera.fov;
 const IMP_FREEZE = 0.035, IMP_STYL = 0.075;   // freeze beat, then styled beat, then fade back (total 0.15 s)
 function impactFrame(strength) {
+  if (typeof globalThis !== 'undefined' && globalThis.__ultra && typeof globalThis.__ultra.impact === 'function') globalThis.__ultra.impact(strength || 1);
   impactEl = impactEl || document.getElementById('impact');
   IMPACT.dur = 0.15; IMPACT.t = IMPACT.dur; IMPACT.str = Math.max(0.4, Math.min(1, strength || 1));
   camShake = Math.max(camShake, 0.45 * IMPACT.str);
@@ -282,10 +302,11 @@ const heartTex = canvasTex(64, 64, (g, w, h) => {
   g.fillStyle = 'rgba(255,255,255,.65)'; g.beginPath(); g.ellipse(21, 21, 5, 3.5, -0.5, 0, 7); g.fill();
 });
 function buildDog() {
-  const coat = mat({ color: 0x52260f, roughness: 0.76 });
-  const coatDk = mat({ color: 0x3a1808, roughness: 0.82 });
-  const coatHi = mat({ color: 0x663418, roughness: 0.74 });
-  const feather = mat({ color: 0x5a2b14, roughness: 0.86 });
+  const coat = mat({ color: 0x4c1c0b, roughness: 0.72 });
+  const coatDk = mat({ color: 0x321005, roughness: 0.8 });
+  const coatHi = mat({ color: 0x66280d, roughness: 0.7 });
+  const feather = mat({ color: 0x5a200a, roughness: 0.84 });
+  const featherHi = mat({ color: 0x7d3410, roughness: 0.8 });
   const dogBlack = mat({ color: 0x141213, roughness: 0.32 });
   const dogEyeM = mat({ color: 0x120b07, roughness: 0.08 });
   const eyeHiM = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -334,15 +355,26 @@ function buildDog() {
     ear.rotation.z = sx * 0.16; ear.rotation.x = 0.06;
     rbox(0.058, 0.30, 0.11, 0.028, coatDk, 0, -0.15, 0.01, { parent: ear });
     rbox(0.052, 0.13, 0.10, 0.022, feather, 0, -0.335, 0.02, { parent: ear });
-    rbox(0.03, 0.16, 0.05, 0.012, mat({ color: 0x4e2414, roughness: 0.8 }), 0, -0.13, -0.035, { parent: ear, cast: false });
+    rbox(0.03, 0.16, 0.05, 0.012, mat({ color: 0x351105, roughness: 0.8 }), 0, -0.13, -0.035, { parent: ear, cast: false });
     if (sx < 0) P.earL = ear; else P.earR = ear;
   }
-  // feathery tail (held out and up)
-  const tail = new THREE.Group(); tail.position.set(0, 0.10, 0.36); body.add(tail); P.tail = tail;
+  // feathery tail: one continuous tapered chain rooted in the rump (each segment starts INSIDE the
+  // previous one and bends are nested, so it never splits apart or floats when it wags)
+  const tail = new THREE.Group(); tail.position.set(0, 0.085, 0.30); body.add(tail); P.tail = tail;
   tail.rotation.x = -0.5;
-  rbox(0.075, 0.075, 0.30, 0.035, coat, 0, 0.02, 0.14, { parent: tail, rx: 0.45 });
-  rbox(0.095, 0.09, 0.24, 0.04, feather, 0, 0.12, 0.32, { parent: tail, rx: 0.45 });
-  rbox(0.07, 0.07, 0.14, 0.03, coatHi, 0, 0.2, 0.46, { parent: tail, rx: 0.45 });
+  sph(0.075, coat, 0, 0, 0, { parent: tail, ws: 14, hs: 10 });                 // root blends into the rump
+  const t1 = new THREE.Group(); t1.position.set(0, 0, 0.02); t1.rotation.x = 0.30; tail.add(t1);
+  rbox(0.095, 0.095, 0.20, 0.045, coat, 0, 0, 0.075, { parent: t1 });
+  const t2 = new THREE.Group(); t2.position.set(0, 0.005, 0.145); t2.rotation.x = 0.26; t1.add(t2);
+  rbox(0.088, 0.085, 0.19, 0.04, feather, 0, 0, 0.07, { parent: t2 });
+  rbox(0.03, 0.06, 0.12, 0.012, featherHi, 0, -0.052, 0.085, { parent: t2, rx: -0.12, cast: false }); // underside feathering
+  const t3 = new THREE.Group(); t3.position.set(0, 0.005, 0.14); t3.rotation.x = 0.24; t2.add(t3);
+  rbox(0.074, 0.072, 0.17, 0.035, feather, 0, 0, 0.06, { parent: t3 });
+  rbox(0.026, 0.05, 0.10, 0.01, featherHi, 0, -0.043, 0.075, { parent: t3, rx: -0.12, cast: false });
+  const t4 = new THREE.Group(); t4.position.set(0, 0.005, 0.125); t4.rotation.x = 0.20; t3.add(t4);
+  rbox(0.058, 0.056, 0.15, 0.028, feather, 0, 0, 0.05, { parent: t4 });
+  const t5 = new THREE.Group(); t5.position.set(0, 0.003, 0.11); t5.rotation.x = 0.16; t4.add(t5);
+  rbox(0.042, 0.040, 0.12, 0.02, featherHi, 0, 0, 0.04, { parent: t5 });
   // four legs with feathering and paws
   P.legs = {};
   const legDefs = [['FL', -0.105, -0.20], ['FR', 0.105, -0.20], ['BL', -0.105, 0.24], ['BR', 0.105, 0.24]];
@@ -562,10 +594,27 @@ function botPushState(b, relay) {
   const r = MP.remotes.get(b.id); if (r) r.isBot = true;
   if (relay) mpRelay(d, null);
 }
+/* ---------- bot personalities: 3 simple styles, randomly assigned to each bot ---------- */
+const BOT_PERSONAS = {
+  brawler: { name: 'BRAWLER', speed: 1.08, hold: 0, heavy: 0.42, kick: 0.14, cdMul: 0.78, strafeMin: 0.6, strafeVar: 0.7, flip: 0.3, counter: false, goofy: false, rushJump: true },
+  dodger: { name: 'DODGER', speed: 0.98, hold: 1.32, heavy: 0.08, kick: 0.30, cdMul: 1.05, strafeMin: 0.8, strafeVar: 1.0, flip: 0.55, counter: true, goofy: false, rushJump: false },
+  goofy: { name: 'GOOFY', speed: 0.92, hold: 0.96, heavy: 0.12, kick: 0.34, cdMul: 1.3, strafeMin: 1.0, strafeVar: 1.4, flip: 0.5, counter: false, goofy: true, rushJump: false }
+};
+const BOT_PERSONA_KEYS = ['brawler', 'dodger', 'goofy'];
+const BOT_EMOTES = ['👋', '😂', '🤪', '💃', '🎉', '🤷', '😎', '👀'];
+function botPickPersona() { return BOT_PERSONA_KEYS[Math.floor(Math.random() * BOT_PERSONA_KEYS.length)]; }
+function botEmote(b) {
+  const txt = BOT_EMOTES[Math.floor(Math.random() * BOT_EMOTES.length)];
+  const msg = { t: 'chat', i: b.id, n: b.name, text: txt };
+  if (typeof mpRelay === 'function' && typeof mpNetActive === 'function' && mpNetActive() && MP.isHost) mpRelay(msg, null);
+  if (typeof mpShowChat === 'function') mpShowChat(msg);
+}
 function botMake(def, idx) {
   const sp = SPAWNS[(idx + 1) % SPAWNS.length];
+  const pk = botPickPersona(), ps = BOT_PERSONAS[pk];
   return {
-    id: def.id, name: def.name, color: def.color, look: def.look,
+    id: def.id, name: def.name + ' · ' + ps.name, persona: pk, ps, color: def.color, look: def.look,
+    goofT: 0, goofX: 0, goofZ: 0, emoteT: 1.5 + Math.random() * 2, counterT: 0, wasTgtAtk: false,
     x: sp[0], z: sp[1], y: 0, vy: 0, onGround: true, vx: 0, vz: 0,
     yaw: sp[2], v: 0, hp: maxHpVal(), dead: false, down: false, downT: 0, wpn: '', ac: 0, ak: 'light', hc: 0, bl: 0,
     atk: null, cd: 1.0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, stuckT: 0, jitT: 0, jitX: 0, jitZ: 0, thinkT: 0, seen: 0,
@@ -581,7 +630,7 @@ function addBot(n) {
     const b = botMake(def, BOT.list.length);
     BOT.list.push(b);
     botPushState(b, mpNetActive() && MP.isHost);
-    showToast(def.name + ' JOINED THE FIGHT', true);
+    showToast(b.name + ' JOINED THE FIGHT', true);
     if (typeof sfx === 'function') sfx('pickup', 0.8);
   }
   updateBotButton();
@@ -858,7 +907,7 @@ function botTick(dt, now) {
       const sp = set[(oi >= 0 ? oi : (i + 1)) % set.length];
       b.x = sp[0]; b.z = sp[1]; b.yaw = sp[2] || 0; b.y = 0; b.vy = 0; b.onGround = true; b.vx = 0; b.vz = 0;
       b.hp = maxHpVal(); b.dead = false; b.down = false; b.downT = 0; b.wpn = ''; b.atk = null; b.v = 0; b.hc = 0;
-      b.cd = 0.9 + i * 0.35; b.stuckT = 0; b.jitT = 0; b.bl = 0; b.path = null; b.pathI = 0; b.pathT = 0; b.jumpCd = 0;
+      b.cd = 0.9 + i * 0.35; b.stuckT = 0; b.jitT = 0; b.bl = 0; b.path = null; b.pathI = 0; b.pathT = 0; b.jumpCd = 0; b.counterT = 0; b.wasTgtAtk = false; b.goofT = 0; b.emoteT = 1.2 + i * 0.8;
     });
   }
   for (const b of BOT.list) {
@@ -898,36 +947,96 @@ function botTick(dt, now) {
         botNavigate(b, weaponRun.x, weaponRun.z, 0, moveSpeed, dt);
       }
     } else if (tgt) {
+      const P = b.ps || BOT_PERSONAS.dodger;
       const range = (b.wpn ? attackSpec(b.wpn, 'light').range : PUNCH.range) + 0.06;
       const dx = tgt.x - b.x, dz = tgt.z - b.z, dist = Math.hypot(dx, dz), dy = Math.abs(tgt.y - b.y);
+      const ux = dx / (dist || 1), uz = dz / (dist || 1);
       b.strafeT -= dt;
-      if (b.strafeT <= 0) { b.strafeT = 1.1 + Math.random() * 1.4; if (Math.random() < 0.45) b.strafe = -b.strafe; }
-      if (dist > range + 0.05 || dy > 0.8) {
-        moveSpeed = dist > 2.2 ? 1.9 : 1.6; moving = true;
-        botNavigate(b, tgt.x, tgt.z, tgt.y, moveSpeed, dt);   // approaches / hops up when the target is on furniture
-      } else {
-        b.path = null;
-        botAimYawToward(b, tgt.x, tgt.z, dt, 12);
-        if (dy > 0.3 && b.onGround && b.jumpCd <= 0) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.5; }
-        if (dist > range * 0.8) {
-          botStepPhys(b, dx / (dist || 1) * 1.4, dz / (dist || 1) * 1.4, dt);
-        } else if (dist < range * 0.45) {
-          botStepPhys(b, -dx / (dist || 1) * 1.1, -dz / (dist || 1) * 1.1, dt);   // step back a little
-        } else {
-          const L = dist || 1, sx = -dz / L * b.strafe, sz = dx / L * b.strafe;
-          if (hits(b.x + sx * 0.4, b.z + sz * 0.4, b.y)) {
-            const ahead = supportAt(b.x + sx * 0.5, b.z + sz * 0.5);
-            b.strafe = -b.strafe;
-            if (ahead > b.y + STEP && ahead - b.y <= NAV_MAX_UP && b.onGround && b.jumpCd <= 0) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.6; }
-          } else botStepPhys(b, sx, sz, dt);
+      if (b.strafeT <= 0) { b.strafeT = P.strafeMin + Math.random() * P.strafeVar; if (Math.random() < P.flip) b.strafe = -b.strafe; }
+      // personality reaction layer: wants distance, optional back-off / guard (dodger waits + counters)
+      let wantDist = P.hold ? range * P.hold : range + 0.05, backoff = 0, holdFire = false;
+      if (P.counter) {
+        const rr = tgt.id === MP.myId ? null : MP.remotes.get(tgt.id);
+        const tgtAtk = tgt.id === MP.myId ? !!FIGHT.atk.on : !!(rr && rr.atk);
+        if (tgtAtk && dist < 2.6) { b.bl = 1; b.wasTgtAtk = true; holdFire = true; backoff = 0.9; wantDist = Math.max(wantDist, 2.1); }
+        else { if (b.wasTgtAtk && !tgtAtk) { b.wasTgtAtk = false; b.counterT = 0.9; } b.bl = 0; }
+        if (b.counterT > 0) b.counterT = Math.max(0, b.counterT - dt);
+        if (b.counterT > 0) wantDist = range;   // dash in to punish the whiff
+      } else b.bl = 0;
+      let handled = false;
+      // goofy: wanders to loose props, kicks/flails at anything close, emotes, only really fights when cornered
+      if (P.goofy) {
+        b.goofT -= dt; b.emoteT -= dt;
+        if (b.emoteT <= 0) { b.emoteT = 3.5 + Math.random() * 4.5; botEmote(b); }
+        if (b.goofT <= 0) {
+          b.goofT = 2.0 + Math.random() * 2.8;
+          let gx = 0, gz = 0;
+          const pl = (typeof window !== 'undefined' && window.__props && window.__props.list) ? window.__props.list : null;
+          let picked = false;
+          if (pl && pl.length && Math.random() < 0.7) {
+            let bd = 1e9;
+            for (let i = 0; i < pl.length; i++) {
+              const pp = pl[i]; if (pp.held || pp.heldBy) continue;
+              const dd = Math.hypot(pp.x - tgt.x, pp.z - tgt.z) + Math.hypot(pp.x - b.x, pp.z - b.z) * 0.5;
+              if (dd < bd && Math.abs(pp.y || 0) < 0.5) { bd = dd; gx = pp.x; gz = pp.z; picked = true; }
+            }
+          }
+          if (!picked) {
+            const spots = (typeof ROOM_WSPOTS !== 'undefined' && ROOM_WSPOTS[R.room]) || SPAWNS;
+            const sp = spots[Math.floor(Math.random() * spots.length)];
+            gx = sp[0] + (Math.random() - 0.5) * 0.7; gz = sp[1] + (Math.random() - 0.5) * 0.7;
+          }
+          b.goofX = gx; b.goofZ = gz; b.path = null; b.pathT = 0;
         }
-        // start an attack when close enough and ready
-        if (!b.atk && b.cd <= 0 && dist <= range + 0.12 && dy < 0.85) {
-          const roll = Math.random();
-          const action = roll < 0.26 ? 'heavy' : roll < 0.42 ? 'kick' : 'light';
-          const spec = attackSpec(b.wpn, action);
-          b.atk = { t: 0, dur: spec.dur, hitT: spec.hitT, def: spec, done: false, targetId: tgt.id };
-          b.ak = action; b.ac++; b.cd = spec.cd * 1.15 + 0.12;
+        const goofDist = Math.hypot(b.goofX - b.x, b.goofZ - b.z);
+        if (goofDist > 0.45 && dist > 1.15) {
+          moveSpeed = 1.3 * (P.speed || 1); moving = true;
+          botNavigate(b, b.goofX, b.goofZ, supportAt(b.goofX, b.goofZ), moveSpeed, dt);
+          if (b.onGround && b.jumpCd <= 0 && Math.random() < dt * 0.6) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.9; }
+          if (!b.atk && b.cd <= 0 && dist <= range + 0.1 && dy < 0.85 && Math.random() < 0.5) {
+            const spec = attackSpec(b.wpn, Math.random() < 0.5 ? 'kick' : 'light');
+            b.atk = { t: 0, dur: spec.dur, hitT: spec.hitT, def: spec, done: false, targetId: tgt.id };
+            b.ak = spec.action || 'kick'; b.ac++; b.cd = spec.cd * P.cdMul + 0.3;
+          }
+          handled = true;
+        }
+      }
+      if (!handled) {
+        if (dist > wantDist + (P.hold ? 0.3 : 0.05) || dy > 0.8) {
+          moveSpeed = (dist > 2.2 ? 1.95 : 1.65) * (P.speed || 1); moving = true;
+          botNavigate(b, tgt.x, tgt.z, tgt.y, moveSpeed, dt);   // approaches / hops up when the target is on furniture
+          if (P.rushJump && b.onGround && b.jumpCd <= 0 && dist > 1.3 && dist < 2.5 && Math.random() < dt * 1.1) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.8; }
+        } else if ((backoff > 0 || dist < wantDist * 0.55) && !(P.counter && b.counterT > 0)) {
+          // too close, or guarding while the opponent swings: give ground facing the target
+          b.path = null; moving = true;
+          botAimYawToward(b, tgt.x, tgt.z, dt, 12);
+          const bo = backoff > 0 ? backoff : (P.hold ? 1.25 : 1.0);
+          botStepPhys(b, -ux * bo, -uz * bo, dt);
+        } else {
+          b.path = null;
+          botAimYawToward(b, tgt.x, tgt.z, dt, 12);
+          if (dy > 0.3 && b.onGround && b.jumpCd <= 0) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.5; }
+          if (dist > range * 0.8) {
+            botStepPhys(b, ux * 1.4, uz * 1.4, dt);
+          } else if (dist < range * 0.45) {
+            botStepPhys(b, -ux * 1.1, -uz * 1.1, dt);
+          } else {
+            const sx = -uz * b.strafe, sz = ux * b.strafe;
+            if (hits(b.x + sx * 0.4, b.z + sz * 0.4, b.y)) {
+              const ahead = supportAt(b.x + sx * 0.5, b.z + sz * 0.5);
+              b.strafe = -b.strafe;
+              if (ahead > b.y + STEP && ahead - b.y <= NAV_MAX_UP && b.onGround && b.jumpCd <= 0) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.6; }
+            } else botStepPhys(b, sx, sz, dt);
+          }
+          // start an attack when close enough and ready
+          if (!b.atk && b.cd <= 0 && dist <= range + 0.12 && dy < 0.85 && !holdFire) {
+            const roll = Math.random();
+            const action = roll < P.heavy ? 'heavy' : roll < P.heavy + P.kick ? 'kick' : 'light';
+            const spec = attackSpec(b.wpn, action);
+            b.atk = { t: 0, dur: spec.dur, hitT: spec.hitT, def: spec, done: false, targetId: tgt.id };
+            b.ak = action; b.ac++;
+            b.cd = spec.cd * P.cdMul * (b.counterT > 0 ? 0.55 : 1.0) + 0.1;
+          }
         }
       }
     } else {
@@ -1083,6 +1192,25 @@ function updateBotButton() {
   bb.style.borderColor = n ? 'rgba(255,170,90,.8)' : '';
 }
 
+/* ---------- haptic feedback (mobile): landed hits, heavy hits / crits, guard breaks / parries ---------- */
+const HAPT = { flash: 0, mark: 0, gb: 0, imp: 0 };
+function hapticWatch() {
+  if (typeof haptic !== 'function') return;
+  if (typeof playing === 'undefined' || !playing) return;
+  const F = FIGHT;
+  if (F.hitFlash > 0.8 && HAPT.flash <= 0.5) haptic('strong');
+  else if (F.hitFlash > 0.4 && HAPT.flash <= 0.4) haptic('medium');
+  HAPT.flash = F.hitFlash;
+  if (F.hitMark > 0.15 && HAPT.mark <= 0.05) haptic('light');
+  HAPT.mark = F.hitMark;
+  if (typeof MOVE !== 'undefined') {
+    if (MOVE.guardBreak > 0 && HAPT.gb <= 0) haptic('double');
+    HAPT.gb = MOVE.guardBreak;
+  }
+  if (IMPACT.t > 0.1 && HAPT.imp <= 0.05) haptic('strong');
+  HAPT.imp = IMPACT.t;
+}
+
 /* ============================== 8. PER-FRAME TICK ============================== */
 frameHooks.push((dt) => {
   const now = performance.now();
@@ -1090,6 +1218,7 @@ frameHooks.push((dt) => {
   // effects / impact frames
   updateFx(dt);
   updateImpact(now);
+  hapticWatch();
   // buff timers
   if (BUF.pet.t > 0) BUF.pet.t = Math.max(0, BUF.pet.t - dt);
   if (BUF.frenzy.t > 0) { BUF.frenzy.t = Math.max(0, BUF.frenzy.t - dt); if (BUF.frenzy.t <= 0) showToast('FRENZY ENDED', false); }
@@ -1148,7 +1277,7 @@ window.__lvl = {
   state: () => ({ name: PROG.name, xp: PROG.xp, level: PROG.level, title: levelTitle(PROG.level), info: xpInfo(PROG.xp), buff: { pet: { kind: BUF.pet.kind, t: +BUF.pet.t.toFixed(2), dur: BUF.pet.dur, str: BUF.pet.str }, frenzy: +BUF.frenzy.t.toFixed(2) }, dmgDealt: DMG_DEALT, regenT: +regenT.toFixed(2) })
 };
 window.__bots = {
-  BOT, add: addBot, clear: clearBots, hostActive: botHostActive, ids: botIds, count: botCount, NAV, navBuild, navFindPath, navIdx, navNearest,
-  state: () => ({ count: BOT.list.length, hostActive: botHostActive(), round: { ...FIGHT.round }, bots: BOT.list.map(b => ({ id: b.id, name: b.name, x: +b.x.toFixed(2), y: +b.y.toFixed(2), z: +b.z.toFixed(2), ground: b.onGround, hp: +b.hp.toFixed(1), dead: b.dead, wpn: b.wpn, v: +b.v.toFixed(2), atk: !!b.atk, path: b.path ? b.path.length : 0, pi: b.pathI })) })
+  BOT, add: addBot, clear: clearBots, hostActive: botHostActive, ids: botIds, count: botCount, NAV, navBuild, navFindPath, navIdx, navNearest, PERSONAS: BOT_PERSONAS, setPersona: (id, k) => { const b = BOT.list.find(x => x.id === id); if (b && BOT_PERSONAS[k]) { b.persona = k; b.ps = BOT_PERSONAS[k]; b.name = b.name.replace(/ · [A-Z]+$/, '') + ' · ' + b.ps.name; botPushState(b, false); return true; } return false; },
+  state: () => ({ count: BOT.list.length, hostActive: botHostActive(), round: { ...FIGHT.round }, bots: BOT.list.map(b => ({ id: b.id, persona: b.persona, name: b.name, x: +b.x.toFixed(2), y: +b.y.toFixed(2), z: +b.z.toFixed(2), ground: b.onGround, hp: +b.hp.toFixed(1), dead: b.dead, wpn: b.wpn, v: +b.v.toFixed(2), atk: !!b.atk, path: b.path ? b.path.length : 0, pi: b.pathI })) })
 };
 window.__fx = { spawnHitFx, impactFrame, updateImpact, FX, IMPACT, globalTimeScale, state: () => ({ parts: FX.parts.length, splats: FX.splats.length, impactT: +IMPACT.t.toFixed(3), timeScale: globalTimeScale() }) };

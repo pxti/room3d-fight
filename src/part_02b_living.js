@@ -16,8 +16,9 @@ worldRoot.add(livingG);
 /* ---------- door state + animated cream door under the AC (swings into the living room) ---------- */
 const DOOR = { open: false, k: 0, pivot: null, collider: null, cx: -0.74 * WORLD_SCALE, cz: 1.80 * WORLD_SCALE };
 (() => {
-  const caseM = mat({ color: 0xd6cdc0, roughness: 0.58 });
-  const darkHardware = mat({ color: 0x352a22, roughness: 0.42, metalness: 0.68 });
+  const caseM = P2.paint('livcase', 0xd6cdc0, { roughness: 0.6 });
+  const darkHardware = P2.metal('livhardware', 0x352a22, { metalness: 0.72 });
+  const gapM = P2.rubber('doorshadow', 0x0e0d0d, { roughness: 0.9 });
   const cx = -0.74, w = 0.85, h = 2.04, z = 1.79;
   // bedroom-side casing
   rbox(0.07, h + 0.06, 0.06, 0.008, caseM, cx - w / 2 - 0.035, (h + 0.06) / 2, z, { parent: livingG, cast: false });
@@ -30,12 +31,15 @@ const DOOR = { open: false, k: 0, pivot: null, collider: null, cx: -0.74 * WORLD
   rbox(0.03, h, 0.2, 0.006, caseM, cx - w / 2 - 0.012, h / 2, 1.9, { parent: livingG, cast: false });
   rbox(0.03, h, 0.2, 0.006, caseM, cx + w / 2 + 0.012, h / 2, 1.9, { parent: livingG, cast: false });
   rbox(w, 0.03, 0.2, 0.006, caseM, cx, h + 0.012, 1.9, { parent: livingG, cast: false });
-  // threshold strip
-  rbox(w, 0.018, 0.2, 0.004, mat({ color: 0x8a7a66, roughness: 0.5, metalness: 0.25 }), cx, 0.009, 1.9, { parent: livingG, cast: false });
+  // threshold strip + soft contact shadow at the door base
+  rbox(w, 0.018, 0.2, 0.004, P2.M('doorthreshold', { color: 0x8a7a66, roughness: 0.5, metalness: 0.25, bumpMap: P2.woodBump, bumpScale: 0.002 }), cx, 0.012, 1.9, { parent: livingG, cast: false });
+  P2.soft(0.98, 0.26, cx, 1.99, 0.58, 0.0042, livingG);
   // hinged door slab (hinge on the west jamb, handle on the east side)
   const pivot = new THREE.Group(); pivot.position.set(cx - w / 2, 0, 1.83); livingG.add(pivot);
-  const slabM = mat({ map: creamDoorTex, roughness: 0.60, emissive: 0xffffff, emissiveMap: creamDoorTex, emissiveIntensity: 0.14 });
-  box(w - 0.02, h - 0.02, 0.045, slabM, (w - 0.02) / 2 + 0.01, (h - 0.02) / 2, 0, { parent: pivot });
+  const slabM = P2.M('creamdoor', { map: creamDoorTex, roughness: 1, metalness: 0, bumpMap: woodBump, bumpScale: 0.003, roughnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.3, emissive: 0xffffff, emissiveMap: creamDoorTex, emissiveIntensity: 0.14 });
+  rbox(w - 0.02, h - 0.02, 0.045, 0.008, slabM, (w - 0.02) / 2 + 0.01, (h - 0.02) / 2, 0, { parent: pivot });
+  // bottom gap shadow strip that rides with the slab
+  box(w - 0.07, 0.02, 0.014, gapM, (w - 0.02) / 2 + 0.01, 0.01, 0, { parent: pivot, cast: false });
   const hx = (w - 0.075), hz = -0.055;
   for (const yy of [1.03, 0.925]) cyl(0.024, 0.024, 0.018, darkHardware, hx, yy, hz, { rx: Math.PI / 2, parent: pivot });
   rbox(0.115, 0.018, 0.018, 0.006, darkHardware, hx - 0.05, 1.03, hz - 0.020, { parent: pivot });
@@ -44,6 +48,8 @@ const DOOR = { open: false, k: 0, pivot: null, collider: null, cx: -0.74 * WORLD
     cyl(0.024, 0.024, 0.018, darkHardware, hx, yy, 0.055, { rx: Math.PI / 2, parent: pivot });
   }
   rbox(0.115, 0.018, 0.018, 0.006, darkHardware, hx - 0.05, 1.03, 0.075, { parent: pivot });
+  // three hinge barrels along the pivot edge
+  for (const hy of [0.34, 1.05, 1.74]) cyl(0.011, 0.011, 0.11, darkHardware, 0.012, hy, -0.028, { parent: pivot, cast: false, seg: 10 });
   DOOR.pivot = pivot;
   DOOR.collider = { x1: -1.155 * WORLD_SCALE, x2: -0.325 * WORLD_SCALE, z1: 1.78 * WORLD_SCALE, z2: 2.02 * WORLD_SCALE, top: 3.0, off: false };
   colliders.push(DOOR.collider);
@@ -62,7 +68,8 @@ function interactDoor() {
 }
 /* door with angular velocity + momentum, soft-stop damping and bump responsiveness */
 DOOR.vel = 0; DOOR.bumpCd = -9;
-function doorTick(dt) {
+const DOOR_FIXED = 1 / 120; let doorAcc = 0;
+function doorStep(dt) {
   const tgt = DOOR.open ? 1 : 0;
   const stiff = 46, damp = 10;
   // bump: walking briskly into the closed door gives it a springy nudge that settles shut again
@@ -81,11 +88,18 @@ function doorTick(dt) {
   if (DOOR.pivot) DOOR.pivot.rotation.y = -DOOR.k * 1.45;
   if (DOOR.collider) DOOR.collider.off = DOOR.k > 0.55 || DOOR.open;
 }
+/* fixed-timestep wrapper: the spring stays stable whatever the frame rate */
+function doorTick(dt) {
+  doorAcc = Math.min(doorAcc + Math.max(0, dt), 0.1);
+  let n = 0;
+  while (doorAcc >= DOOR_FIXED && n < 12) { doorStep(DOOR_FIXED); doorAcc -= DOOR_FIXED; n++; }
+  if (n >= 12) doorAcc = 0;
+}
 
 /* ---------- living room shell ---------- */
 (() => {
-  const wallM = mat({ color: 0xd7d1c4, roughness: 1, bumpMap: plasterBump, bumpScale: 0.008, roughnessMap: plasterORM, aoMap: plasterORM, aoMapIntensity: 0.35 });
-  const ceilM = mat({ color: 0xe9e6df, roughness: 1, roughnessMap: plasterORM });
+  const wallM = P2.M('livwall', { color: 0xd7d1c4, roughness: 1, metalness: 0, bumpMap: plasterBump, bumpScale: 0.008, roughnessMap: plasterORM, aoMap: plasterORM, aoMapIntensity: 0.35 });
+  const ceilM = P2.M('livceil', { color: 0xe9e6df, roughness: 1, metalness: 0, roughnessMap: plasterORM });
   // wood-look tile floor
   const livFloorTex = canvasTex(1024, 1024, (g, w, h) => {
     g.fillStyle = '#8d7a68'; g.fillRect(0, 0, w, h);
@@ -105,8 +119,16 @@ function doorTick(dt) {
     }
   }, { repeat: [3.85, 3.36] });
   const livFloorORM = floorORM.clone(); livFloorORM.repeat.set(3.85, 3.36); livFloorORM.needsUpdate = true;
-  mesh(new THREE.PlaneGeometry(6.3, 5.5), mat({ map: livFloorTex, roughness: 1.0, metalness: 0.02, roughnessMap: livFloorORM, metalnessMap: livFloorORM, aoMap: livFloorORM, aoMapIntensity: 0.55, bumpMap: fabricBump, bumpScale: 0.004 }), 0, 0.001, 4.6, { rx: -Math.PI / 2, parent: livingG, cast: false });
+  mesh(new THREE.PlaneGeometry(6.3, 5.5), P2.M('livfloor', { map: livFloorTex, roughness: 1.0, metalness: 0.02, roughnessMap: livFloorORM, metalnessMap: livFloorORM, aoMap: livFloorORM, aoMapIntensity: 0.55, bumpMap: P2.weaveB, bumpScale: 0.003 }), 0, 0.001, 4.6, { rx: -Math.PI / 2, parent: livingG, cast: false });
   mesh(new THREE.PlaneGeometry(6.3, 5.5), ceilM, 0, 2.6, 4.6, { rx: Math.PI / 2, parent: livingG, cast: false });
+  // wall/floor ambient-occlusion darkening strips around the living room perimeter
+  P2.soft(5.86, 0.32, 0, 7.05, 0.55, 0.0036, livingG);          // south wall
+  P2.soft(1.72, 0.32, -2.10, 2.15, 0.55, 0.0036, livingG);      // north wall west of door
+  P2.soft(3.30, 0.32, 1.333, 2.15, 0.55, 0.0036, livingG);      // north wall east of door
+  P2.soft(0.32, 4.96, -2.86, 4.60, 0.55, 0.0036, livingG);      // west wall
+  P2.soft(0.32, 0.46, 2.86, 2.28, 0.55, 0.0036, livingG);       // east wall north of hallway
+  P2.soft(0.32, 1.82, 2.86, 4.66, 0.55, 0.0036, livingG);       // east wall between hallway and window
+  P2.soft(0.32, 0.42, 2.86, 7.22, 0.55, 0.0036, livingG);       // east wall south of window
   // walls: north (shared) with the doorway at x:-1.165..-0.315
   box(1.935, 2.6, 0.1, wallM, -2.1325, 1.3, 1.95, { parent: livingG });     // west of door
   box(3.415, 2.6, 0.1, wallM, 1.3925, 1.3, 1.95, { parent: livingG });      // east of door
@@ -122,27 +144,33 @@ function doorTick(dt) {
   // south (far) wall: full wall now that the glazed window moved to the east wall
   box(6.2, 2.6, 0.1, wallM, 0, 1.3, 7.25, { parent: livingG });
   // skirting
-  const skirtM = mat({ color: 0xe4dfd4, roughness: 0.6 });
+  const skirtM = P2.paint('livskirt', 0xe4dfd4, { roughness: 0.58 });
   rbox(5.9, 0.09, 0.02, 0.004, skirtM, 0, 0.045, 7.19, { parent: livingG, cast: false });
   rbox(0.02, 0.09, 0.5, 0.004, skirtM, 2.99, 0.045, 2.25, { parent: livingG, cast: false });   // east, north of hallway
   rbox(0.02, 0.09, 3.5, 0.004, skirtM, 2.99, 0.045, 5.45, { parent: livingG, cast: false });   // east, south of hallway
   rbox(0.02, 0.09, 5.2, 0.004, skirtM, -2.99, 0.045, 4.6, { parent: livingG, cast: false });
   // white trim around the hallway opening (both faces) + wooden threshold strip
-  const trimM = mat({ color: 0xe4dfd4, roughness: 0.55 });
+  const trimM = P2.paint('livtrim', 0xe4dfd4, { roughness: 0.55 });
   for (const tx of [3.0, 3.1]) {
     rbox(0.05, 2.36, 0.07, 0.008, trimM, tx, 1.18, 2.48, { parent: livingG, cast: false });
     rbox(0.05, 2.36, 0.07, 0.008, trimM, tx, 1.18, 3.72, { parent: livingG, cast: false });
     rbox(0.05, 0.07, 1.34, 0.008, trimM, tx, 2.32, 3.1, { parent: livingG, cast: false });
   }
-  rbox(0.07, 0.014, 1.2, 0.004, mat({ color: 0x8a7a66, roughness: 0.5, metalness: 0.25 }), 3.05, 0.007, 3.1, { parent: livingG, cast: false });
+  rbox(0.07, 0.014, 1.2, 0.004, P2.M('hallthreshold', { color: 0x8a7a66, roughness: 0.5, metalness: 0.25, bumpMap: P2.woodBump, bumpScale: 0.002 }), 3.05, 0.008, 3.1, { parent: livingG, cast: false });
+  P2.soft(0.26, 1.06, 2.90, 3.1, 0.55, 0.004, livingG);
+  P2.soft(0.26, 1.06, 3.20, 3.1, 0.55, 0.004, livingG);
 
   /* ---------- hallway beyond the east wall opening (z 2.5..3.7, runs east to x 7.3) ---------- */
-  const hwM = mat({ color: 0xd7d1c4, roughness: 1, bumpMap: plasterBump, bumpScale: 0.008, roughnessMap: plasterORM, aoMap: plasterORM, aoMapIntensity: 0.35 });
+  const hwM = P2.M('hallwall', { color: 0xd7d1c4, roughness: 1, metalness: 0, bumpMap: plasterBump, bumpScale: 0.008, roughnessMap: plasterORM, aoMap: plasterORM, aoMapIntensity: 0.35 });
   // floor + ceiling (same wood tile scale as the living room floor; hallway ceiling is lower at 2.4)
   const hFloorTex = livFloorTex.clone(); hFloorTex.repeat.set(2.57, 0.73); hFloorTex.needsUpdate = true;
   const hFloorORM = livFloorORM.clone(); hFloorORM.repeat.set(2.57, 0.73); hFloorORM.needsUpdate = true;
-  mesh(new THREE.PlaneGeometry(4.2, 1.2), mat({ map: hFloorTex, roughness: 1.0, metalness: 0.02, roughnessMap: hFloorORM, metalnessMap: hFloorORM, aoMap: hFloorORM, aoMapIntensity: 0.55, bumpMap: fabricBump, bumpScale: 0.004 }), 5.2, 0.001, 3.1, { rx: -Math.PI / 2, parent: livingG, cast: false });
-  mesh(new THREE.PlaneGeometry(4.2, 1.2), mat({ color: 0xe9e6df, roughness: 1, roughnessMap: plasterORM }), 5.2, 2.4, 3.1, { rx: Math.PI / 2, parent: livingG, cast: false });
+  mesh(new THREE.PlaneGeometry(4.2, 1.2), P2.M('hallfloor', { map: hFloorTex, roughness: 1.0, metalness: 0.02, roughnessMap: hFloorORM, metalnessMap: hFloorORM, aoMap: hFloorORM, aoMapIntensity: 0.55, bumpMap: P2.weaveB, bumpScale: 0.003 }), 5.2, 0.001, 3.1, { rx: -Math.PI / 2, parent: livingG, cast: false });
+  mesh(new THREE.PlaneGeometry(4.2, 1.2), P2.M('hallceil', { color: 0xe9e6df, roughness: 1, metalness: 0, roughnessMap: plasterORM }), 5.2, 2.4, 3.1, { rx: Math.PI / 2, parent: livingG, cast: false });
+  // hallway AO strips
+  P2.soft(4.06, 0.24, 5.2, 2.62, 0.55, 0.0036, livingG);
+  P2.soft(4.06, 0.24, 5.2, 3.58, 0.55, 0.0036, livingG);
+  P2.soft(0.24, 0.96, 7.18, 3.1, 0.55, 0.0036, livingG);
   // corridor walls + end wall
   box(4.2, 2.4, 0.1, hwM, 5.2, 1.2, 2.45, { parent: livingG });    // north wall (inner face z 2.5)
   box(4.2, 2.4, 0.1, hwM, 5.2, 1.2, 3.75, { parent: livingG });    // south wall (inner face z 3.7)
@@ -152,10 +180,10 @@ function doorTick(dt) {
   rbox(4.15, 0.09, 0.02, 0.004, skirtM, 5.2, 0.045, 3.69, { parent: livingG, cast: false });
   rbox(0.02, 0.09, 1.16, 0.004, skirtM, 7.29, 0.045, 3.1, { parent: livingG, cast: false });
   // two white interior doors: one on the north wall, one on the south wall
-  const doorWhite = mat({ color: 0xeceae4, roughness: 0.55 });
-  const doorTrim = mat({ color: 0xf2f0ea, roughness: 0.5 });
-  const doorPanel = mat({ color: 0xe2e0da, roughness: 0.55 });
-  const brass = mat({ color: 0xb9a57a, roughness: 0.32, metalness: 0.75 });
+  const doorWhite = P2.paint('halldoor', 0xeceae4, { roughness: 0.55 });
+  const doorTrim = P2.paint('halldoortrim', 0xf2f0ea, { roughness: 0.52 });
+  const doorPanel = P2.paint('halldoorpanel', 0xe2e0da, { roughness: 0.56 });
+  const brass = P2.metal('hallbrass', 0xb9a57a, { metalness: 0.82 });
   const hallDoor = (dx, wz, face) => {
     // face = +1: door on the north wall facing +z; face = -1: door on the south wall facing -z
     rbox(0.95, 0.07, 0.05, 0.008, doorTrim, dx, 2.06, wz, { parent: livingG, cast: false });
@@ -164,37 +192,50 @@ function doorTick(dt) {
     rbox(0.84, 1.99, 0.04, 0.006, doorWhite, dx, 1.0, wz + face * 0.005, { parent: livingG, cast: false });
     rbox(0.62, 0.74, 0.012, 0.006, doorPanel, dx, 1.48, wz + face * 0.022, { parent: livingG, cast: false });
     rbox(0.62, 0.74, 0.012, 0.006, doorPanel, dx, 0.54, wz + face * 0.022, { parent: livingG, cast: false });
+    // panel bevel shadow lines + bottom gap shadow
+    box(0.56, 0.012, 0.008, doorTrim, dx, 1.86, wz + face * 0.026, { parent: livingG, cast: false });
+    box(0.56, 0.012, 0.008, doorTrim, dx, 0.86, wz + face * 0.026, { parent: livingG, cast: false });
+    box(0.78, 0.012, 0.01, P2.rubber('hallgap'), dx, 0.012, wz + face * 0.024, { parent: livingG, cast: false });
     cyl(0.022, 0.022, 0.02, brass, dx + 0.33, 1.0, wz + face * 0.026, { rx: Math.PI / 2, parent: livingG, cast: false });
     rbox(0.11, 0.016, 0.016, 0.004, brass, dx + 0.28, 1.0, wz + face * 0.042, { parent: livingG, cast: false });
+    for (const hy of [0.35, 1.65]) cyl(0.01, 0.01, 0.09, brass, dx - 0.41, hy, wz + face * 0.03, { parent: livingG, cast: false, seg: 8 });
   };
   hallDoor(4.55, 2.505, 1); hallDoor(5.75, 3.695, -1);
   // tall oak wardrobe at the end of the hallway (like the reference photo) + bag and box on top
-  const oakM = mat({ color: 0x9a6a3f, roughness: 1, map: woodGrainTex, bumpMap: woodBump, bumpScale: 0.006, roughnessMap: woodORM, metalnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.45 });
-  const oakDoorM = mat({ color: 0xa87848, roughness: 1, map: woodGrainTex, bumpMap: woodBump, bumpScale: 0.006, roughnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.45 });
+  const oakM = P2.wood('hallwardrobe', 0x9a6a3f, { bumpScale: 0.004, aoMapIntensity: 0.45 });
+  const oakDoorM = P2.wood('hallwardrobedoor', 0xa87848, { bumpScale: 0.004, aoMapIntensity: 0.45 });
   rbox(0.55, 2.0, 1.05, 0.02, oakM, 7.0, 1.0, 3.1, { parent: livingG });
+  // dark recessed plinth under the wardrobe + contact shadow
+  box(0.46, 0.06, 0.94, P2.rubber('toekick'), 6.99, 0.03, 3.1, { parent: livingG, cast: false });
+  P2.soft(0.78, 1.25, 6.86, 3.1, 0.6, 0.0044, livingG);
   for (const sz of [-1, 1]) {
     rbox(0.025, 1.84, 0.47, 0.01, oakDoorM, 6.712, 1.02, 3.1 + sz * 0.255, { parent: livingG, cast: false });
+    rbox(0.012, 1.56, 0.36, 0.01, P2.wood('hallwardrobepanel', 0xa07046, { bumpScale: 0.003 }), 6.699, 1.04, 3.1 + sz * 0.255, { parent: livingG, cast: false });
     rbox(0.02, 0.13, 0.02, 0.005, darkSteel, 6.69, 1.05, 3.1 + sz * 0.06, { parent: livingG, cast: false });
+    for (const hy of [0.35, 1.7]) cyl(0.009, 0.009, 0.08, brass, 6.705, hy, 3.1 + sz * 0.485, { parent: livingG, cast: false, seg: 8 });
   }
-  rbox(0.3, 0.22, 0.34, 0.04, mat({ color: 0x1c1d22, roughness: 0.6 }), 6.98, 2.12, 2.88, { parent: livingG, cast: false });
-  rbox(0.26, 0.16, 0.3, 0.02, mat({ color: 0xb89a6a, roughness: 1 }), 6.98, 2.08, 3.32, { parent: livingG, cast: false });
+  rbox(0.3, 0.22, 0.34, 0.04, P2.fabric('hallbag', 0x1c1d22), 6.98, 2.12, 2.88, { parent: livingG, cast: false });
+  rbox(0.26, 0.16, 0.3, 0.02, P2.paint('hallbox', 0xb89a6a, { roughness: 0.85 }), 6.98, 2.08, 3.32, { parent: livingG, cast: false });
   addColS(6.66, 2.55, 7.3, 3.65, 1.0);
-  // doormat, corridor light switch, small framed print
-  rbox(0.55, 0.015, 0.8, 0.01, mat({ color: 0x4a3628, roughness: 0.95, bumpMap: fabricBump, bumpScale: 0.006 }), 3.55, 0.012, 3.1, { parent: livingG, cast: false });
-  const hswM = mat({ color: 0xf0eee8, roughness: 0.42 });
+  // doormat (woven, with soft contact shadow), corridor light switch, small framed print
+  rbox(0.55, 0.015, 0.8, 0.01, P2.fabric('doormat', 0x4a3628, { bumpScale: 0.005 }), 3.55, 0.012, 3.1, { parent: livingG, cast: false });
+  P2.soft(0.66, 0.92, 3.55, 3.1, 0.55, 0.004, livingG);
+  const hswM = P2.plastic('hallswitch', 0xf0eee8, { roughness: 0.42 });
   rbox(0.088, 0.088, 0.014, 0.004, hswM, 3.35, 1.26, 2.508, { parent: livingG, cast: false });
-  rbox(0.026, 0.042, 0.012, 0.004, mat({ color: 0xf6f4ee, roughness: 0.46 }), 3.35, 1.26, 2.518, { parent: livingG, cast: false });
-  rbox(0.5, 0.4, 0.03, 0.008, mat({ color: 0x1f1c18, roughness: 0.52 }), 6.0, 1.56, 2.512, { parent: livingG, cast: false });
-  plane(0.42, 0.32, mat({ color: 0xb8a488, roughness: 0.85 }), 6.0, 1.56, 2.53, { parent: livingG, cast: false });
-  // flush ceiling light + warm point light
-  cyl(0.11, 0.11, 0.03, mat({ color: 0xf3ecdc, roughness: 0.5, emissive: 0xfff0dc, emissiveIntensity: 0.5 }), 5.2, 2.385, 3.1, { parent: livingG, cast: false });
+  rbox(0.026, 0.042, 0.012, 0.004, P2.plastic('hallkey', 0xf6f4ee, { roughness: 0.46 }), 3.35, 1.26, 2.518, { parent: livingG, cast: false });
+  P2.wallShadow(0.58, 0.48, 6.0, 1.55, 2.514, { parent: livingG });
+  rbox(0.5, 0.4, 0.03, 0.008, P2.lam('hallprintframe', 0x1f1c18, { roughness: 0.52 }), 6.0, 1.56, 2.512, { parent: livingG, cast: false });
+  plane(0.42, 0.32, P2.paint('hallprintmat', 0xb8a488, { roughness: 0.85 }), 6.0, 1.56, 2.53, { parent: livingG, cast: false });
+  // flush ceiling light (warm diffuser) + warm point light
+  cyl(0.12, 0.12, 0.018, P2.M('halllampbase', { color: 0xdcd6c8, roughness: 0.5, metalness: 0.1 }), 5.2, 2.393, 3.1, { parent: livingG, cast: false, seg: 20 });
+  cyl(0.105, 0.105, 0.03, P2.M('halllampglass', { color: 0xf3ecdc, roughness: 0.3, emissive: 0xfff0dc, emissiveIntensity: 0.85 }), 5.2, 2.383, 3.1, { parent: livingG, cast: false, seg: 20 });
   const hallL = new THREE.PointLight(0xffe8d2, 0.17, 4.5, 2); hallL.position.set(5.2, 2.2, 3.1); livingG.add(hallL);
 })();
 
 /* ---------- glazed window + teal curtains on the east wall + dark glass door on the far wall ---------- */
 (() => {
-  const frM = mat({ color: 0xf0ede6, roughness: 0.5 });
-  const blackM = mat({ color: 0x17181c, roughness: 0.5 });
+  const frM = P2.paint('livwinframe', 0xf0ede6, { roughness: 0.52 });
+  const blackM = P2.lam('livwinblack', 0x17181c, { roughness: 0.5, metalness: 0.2 });
   const outTex = canvasTex(512, 512, (g, w, h) => {
     const sky = g.createLinearGradient(0, 0, 0, h * 0.55); sky.addColorStop(0, '#cfe3f7'); sky.addColorStop(1, '#f1ecd8');
     g.fillStyle = sky; g.fillRect(0, 0, w, h);
@@ -214,12 +255,12 @@ function doorTick(dt) {
   rbox(0.08, 2.02, 0.05, 0.006, frM, wx, 1.23, 6.3, { parent: livingG, cast: false });
   rbox(0.08, 0.04, 1.36, 0.006, frM, wx, 1.2, 6.3, { parent: livingG, cast: false });
   rbox(0.16, 0.035, 1.56, 0.01, frM, 2.97, 0.195, 6.3, { parent: livingG, cast: false }); // interior sill
-  const sheerM = mat({ color: 0xf4f2ee, roughness: 0.9, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
+  const sheerM = P2.fabric('livsheer', 0xf4f2ee, { roughness: 0.9, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
   // curtain fabric: repeat matched to the 5 tiles/m of the rbox furniture so texel density agrees
   const tealMap = weaveTex.clone(); tealMap.repeat.set(2.2, 11); tealMap.needsUpdate = true;
-  const tealBump = weaveBump.clone(); tealBump.repeat.set(2.2, 11); tealBump.needsUpdate = true;
+  const tealBump = P2.weaveB.clone(); tealBump.repeat.set(2.2, 11); tealBump.needsUpdate = true;
   const tealORM = weaveORM.clone(); tealORM.repeat.set(2.2, 11); tealORM.needsUpdate = true;
-  const tealM = mat({ color: 0x245754, roughness: 1, map: tealMap, bumpMap: tealBump, bumpScale: 0.008, roughnessMap: tealORM, aoMap: tealORM, aoMapIntensity: 0.5, side: THREE.DoubleSide });
+  const tealM = P2.M('tealcurtain', { color: 0x245754, roughness: 1, metalness: 0, map: tealMap, bumpMap: tealBump, bumpScale: 0.006, roughnessMap: tealORM, aoMap: tealORM, aoMapIntensity: 0.5, side: THREE.DoubleSide });
   const drape = (z, w, matM, x = 2.96, amp = 0.035) => {
     const g = new THREE.PlaneGeometry(w, 2.3, 16, 2); const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const px = p.getX(i), py = p.getY(i); p.setZ(i, Math.sin(px * 34) * amp + Math.sin(px * 13 + py) * amp * 0.6); }
@@ -236,12 +277,14 @@ function doorTick(dt) {
   lws.position.set(2.95, 1.95, 6.3); lws.target.position.set(0.0, 0.1, 4.9); livingG.add(lws); livingG.add(lws.target);
   lws.castShadow = true; lws.shadow.mapSize.set(1024, 1024); lws.shadow.camera.near = 0.3; lws.shadow.camera.far = 12; lws.shadow.bias = -0.0005; lws.shadow.normalBias = 0.03; lws.shadow.radius = 2.5;
   // dark glass balcony door stays on the far wall between the fridge and the corner
-  rbox(0.74, 2.12, 0.05, 0.012, mat({ color: 0x6a655e, roughness: 0.6 }), 0.85, 1.08, 7.17, { parent: livingG, cast: false });
-  plane(0.64, 2.0, mat({ color: 0x15181c, roughness: 0.1, metalness: 0.5 }), 0.85, 1.07, 7.14, { ry: Math.PI, parent: livingG, cast: false });
-  rbox(0.54, 0.04, 0.02, 0.008, mat({ color: 0x5a554e, roughness: 0.5 }), 0.85, 1.02, 7.13, { parent: livingG, cast: false });
+  rbox(0.74, 2.12, 0.05, 0.012, P2.lam('balconydoor', 0x6a655e, { roughness: 0.6 }), 0.85, 1.08, 7.17, { parent: livingG, cast: false });
+  plane(0.64, 2.0, P2.M('balconyglass', { color: 0x15181c, roughness: 0.1, metalness: 0.5, bumpMap: P2.brush, bumpScale: 0.001 }), 0.85, 1.07, 7.14, { ry: Math.PI, parent: livingG, cast: false });
+  rbox(0.54, 0.04, 0.02, 0.008, P2.metal('balconyhandle', 0x5a554e, { metalness: 0.7 }), 0.85, 1.02, 7.13, { parent: livingG, cast: false });
+  box(0.7, 0.02, 0.016, P2.rubber('balconygap'), 0.85, 0.01, 7.145, { parent: livingG, cast: false });
   // slim picture rail / frame on the blank far wall where the window used to sit
-  rbox(0.62, 0.46, 0.03, 0.008, mat({ color: 0x24211d, roughness: 0.52 }), 2.1, 1.58, 7.195, { parent: livingG, cast: false });
-  plane(0.54, 0.38, mat({ color: 0xc7b89c, roughness: 0.88 }), 2.1, 1.58, 7.177, { ry: Math.PI, parent: livingG, cast: false });
+  P2.wallShadow(0.7, 0.54, 2.1, 1.57, 7.197, { ry: Math.PI, parent: livingG });
+  rbox(0.62, 0.46, 0.03, 0.008, P2.lam('livprintframe', 0x24211d, { roughness: 0.52 }), 2.1, 1.58, 7.195, { parent: livingG, cast: false });
+  plane(0.54, 0.38, P2.paint('livprintmat', 0xc7b89c, { roughness: 0.88 }), 2.1, 1.58, 7.177, { ry: Math.PI, parent: livingG, cast: false });
 })();
 
 /* ---------- living room light shafts (volumetric beams) + floating dust ---------- */
@@ -283,45 +326,70 @@ function updateLivingDust(t) {
 
 /* ---------- kitchen: far-wall run (west half), sink run on the west wall, fridge, clock, shelf ---------- */
 (() => {
-  const creamM = mat({ color: 0xe9e2d4, roughness: 0.62 });
-  const creamDk = mat({ color: 0xd6cebd, roughness: 0.68 });
-  const darkWood = mat({ color: 0x3a2a20, roughness: 0.58 });
-  const woodCounter = mat({ color: 0x6a4a34, roughness: 1, metalness: 0.06, map: woodGrainTex, bumpMap: woodBump, bumpScale: 0.006, roughnessMap: woodORM, metalnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.45 });
-  const blackMetal = mat({ color: 0x1a1b1f, roughness: 0.38, metalness: 0.7 });
-  const blackM = mat({ color: 0x17181c, roughness: 0.5 });
-  const whiteM = mat({ color: 0xf1eee8, roughness: 0.42 });
-  const steelM = mat({ color: 0xc9ccd2, roughness: 0.24, metalness: 0.86 });
+  const creamM = P2.lam('kitcream', 0xe9e2d4, { roughness: 0.46 });
+  const creamDk = P2.lam('kitcreamdk', 0xd6cebd, { roughness: 0.52 });
+  const darkWood = P2.paint('kitshelfwood', 0x3a2a20, { roughness: 0.62 });
+  const woodCounter = P2.wood('kitcounter', 0x6a4a34, { bumpScale: 0.004, aoMapIntensity: 0.45 });
+  const blackMetal = P2.metal('kitblackmetal', 0x1a1b1f);
+  const blackM = P2.lam('kitblack', 0x17181c, { roughness: 0.5, metalness: 0.15 });
+  const whiteM = P2.plastic('kitwhite', 0xf1eee8, { roughness: 0.42 });
+  const steelM = P2.metal('kitsteel', 0xc9ccd2);
+  const plinthM = P2.rubber('kitplinth');
+  const appGlass = P2.M('appglass', { color: 0x0b0c10, roughness: 0.08, metalness: 0.35, transparent: true, opacity: 0.86 });
   // far-wall run x:-2.9..-0.5
   rbox(2.4, 0.86, 0.6, 0.01, creamDk, -1.7, 0.43, 6.89, { parent: livingG });
+  // recessed toe-kick shadow under the far-wall cabinets
+  rbox(2.34, 0.075, 0.03, 0.004, plinthM, -1.7, 0.036, 6.593, { parent: livingG, cast: false });
+  P2.soft(2.62, 0.86, -1.7, 6.74, 0.58, 0.0044, livingG);
   rbox(2.48, 0.05, 0.66, 0.015, woodCounter, -1.7, 0.905, 6.88, { parent: livingG });
+  // wood upstand / backsplash lip along the back edge of the counter
+  rbox(2.48, 0.045, 0.028, 0.006, woodCounter, -1.7, 0.948, 7.172, { parent: livingG, cast: false });
   for (let i = 0; i < 4; i++) {
     const cx = -2.6 + i * 0.6;
     rbox(0.52, 0.16, 0.028, 0.01, creamM, cx, 0.80, 6.585, { parent: livingG, cast: false });
     rbox(0.52, 0.62, 0.028, 0.01, creamM, cx, 0.41, 6.585, { parent: livingG, cast: false });
     rbox(0.40, 0.50, 0.014, 0.008, creamDk, cx, 0.41, 6.570, { parent: livingG, cast: false });
     rbox(0.40, 0.075, 0.014, 0.006, creamDk, cx, 0.80, 6.570, { parent: livingG, cast: false });
+    // slim beveled shadow groove around the drawer/door panel
+    box(0.026, 0.56, 0.006, creamDk, cx - 0.225, 0.41, 6.566, { parent: livingG, cast: false });
+    box(0.026, 0.56, 0.006, creamDk, cx + 0.225, 0.41, 6.566, { parent: livingG, cast: false });
     rbox(0.15, 0.018, 0.022, 0.006, blackMetal, cx, 0.80, 6.555, { parent: livingG, cast: false });
     rbox(0.15, 0.018, 0.022, 0.006, blackMetal, cx, 0.685, 6.555, { parent: livingG, cast: false });
   }
-  // honeycomb backsplash
+  // honeycomb backsplash (calmer grout lines + subtle tile bump)
   const hcTex = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#55504a'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#4e4a45'; g.fillRect(0, 0, w, h);
     const R = 22;
     for (let row = -1; row < 8; row++) for (let col = -1; col < 8; col++) {
       const cx = col * R * 1.75 + (row % 2 ? R * 0.875 : 0), cy = row * R * 1.52;
-      g.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; const px = cx + Math.cos(a) * R * 0.92, py = cy + Math.sin(a) * R * 0.92; if (k) g.lineTo(px, py); else g.moveTo(px, py); }
-      g.closePath(); g.fillStyle = ['#5e5750', '#67605a', '#4e4a46', '#6c645c'][(row * 3 + col * 5) & 3]; g.fill(); g.strokeStyle = 'rgba(200,190,175,.55)'; g.lineWidth = 2; g.stroke();
+      g.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; const px = cx + Math.cos(a) * R * 0.94, py = cy + Math.sin(a) * R * 0.94; if (k) g.lineTo(px, py); else g.moveTo(px, py); }
+      g.closePath(); g.fillStyle = ['#5d564f', '#655e58', '#57524d', '#6a625a'][(row * 3 + col * 5) & 3]; g.fill(); g.strokeStyle = 'rgba(196,186,172,.42)'; g.lineWidth = 2; g.stroke();
     }
   }, { repeat: [3.0, 1] });
-  plane(2.42, 0.58, mat({ map: hcTex, roughness: 0.35 }), -1.7, 1.22, 7.19, { ry: Math.PI, parent: livingG, cast: false });
-  // shelf + jars/boxes
-  box(2.0, 0.035, 0.24, darkWood, -1.75, 1.52, 7.06, { parent: livingG, cast: false });
+  const hcBump = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#3e3e3e'; g.fillRect(0, 0, w, h);
+    const R = 22;
+    for (let row = -1; row < 8; row++) for (let col = -1; col < 8; col++) {
+      const cx = col * R * 1.75 + (row % 2 ? R * 0.875 : 0), cy = row * R * 1.52;
+      g.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; const px = cx + Math.cos(a) * R * 0.9, py = cy + Math.sin(a) * R * 0.9; if (k) g.lineTo(px, py); else g.moveTo(px, py); }
+      g.closePath(); g.fillStyle = '#8c8c8c'; g.fill(); g.strokeStyle = '#202020'; g.lineWidth = 3; g.stroke();
+    }
+  }, { repeat: [3.0, 1] });
+  hcBump.encoding = THREE.LinearEncoding;
+  plane(2.42, 0.58, P2.M('backsplash', { map: hcTex, roughness: 0.34, metalness: 0.04, bumpMap: hcBump, bumpScale: 0.004 }), -1.7, 1.22, 7.19, { ry: Math.PI, parent: livingG, cast: false });
+  // under-shelf LED strip (warm emissive line + soft glow plane) above the counter
+  const ledWarm = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 1.02, 0.74), toneMapped: false, fog: false });
+  box(1.94, 0.012, 0.022, ledWarm, -1.75, 1.495, 7.075, { parent: livingG, cast: false });
+  // shelf + brackets + jars/boxes
+  rbox(2.0, 0.035, 0.24, 0.008, darkWood, -1.75, 1.52, 7.06, { parent: livingG, cast: false });
   for (const bx of [-2.6, -1.75, -0.9]) box(0.03, 0.14, 0.2, blackMetal, bx, 1.44, 7.1, { parent: livingG, cast: false });
   const jarCols = [0x3b6ea8, 0xc04a3a, 0xd9b64a, 0x4a8a5c, 0x8a5ca8, 0xe0d9cb, 0x2f3a4a, 0xc97a3a, 0x6d8f4a, 0xa03a4a];
   for (let i = 0; i < 12; i++) {
     const jx = -2.65 + i * 0.175, c = jarCols[i % jarCols.length], tall = 0.12 + (i % 3) * 0.05;
-    if (i % 2) box(0.11, tall, 0.1, mat({ color: c, roughness: 0.6 }), jx, 1.54 + tall / 2, 7.05, { parent: livingG, cast: false });
-    else cyl(0.042, 0.046, tall, mat({ color: c, roughness: 0.45 }), jx, 1.54 + tall / 2, 7.04, { parent: livingG, cast: false });
+    const jm = i % 2 ? P2.plastic('jar' + i, c, { roughness: 0.58 }) : P2.M('jarglass' + i, { color: c, roughness: 0.38, metalness: 0.02 });
+    if (i % 2) box(0.11, tall, 0.1, jm, jx, 1.54 + tall / 2, 7.05, { parent: livingG, cast: false });
+    else cyl(0.042, 0.046, tall, jm, jx, 1.54 + tall / 2, 7.04, { parent: livingG, cast: false });
+    if (i % 2 === 0) cyl(0.034, 0.038, 0.018, P2.metal('jarlid', 0xb8a068), jx, 1.54 + tall + 0.008, 7.04, { parent: livingG, cast: false, seg: 12 });
   }
   // wall clock
   const clockTex = canvasTex(128, 128, (g, w, h) => {
@@ -334,31 +402,71 @@ function updateLivingDust(t) {
   });
   cyl(0.15, 0.15, 0.035, blackMetal, -1.9, 2.03, 7.15, { rx: Math.PI / 2, parent: livingG, cast: false });
   plane(0.28, 0.28, new THREE.MeshBasicMaterial({ map: clockTex, toneMapped: false }), -1.9, 2.03, 7.128, { ry: Math.PI, parent: livingG, cast: false, recv: false });
-  // counter appliances
-  rbox(0.26, 0.34, 0.28, 0.03, mat({ color: 0x17181c, roughness: 0.36 }), -2.45, 1.10, 6.92, { parent: livingG });
-  rbox(0.24, 0.18, 0.18, 0.04, mat({ color: 0x1c1d22, roughness: 0.42 }), -1.85, 1.02, 6.92, { parent: livingG });
-  rbox(0.44, 0.26, 0.34, 0.04, mat({ color: 0x222329, roughness: 0.34, metalness: 0.2 }), -1.2, 1.06, 6.93, { parent: livingG });
-  plane(0.3, 0.14, mat({ color: 0x0b0c10, roughness: 0.1, metalness: 0.4 }), -1.2, 1.09, 6.758, { ry: Math.PI, parent: livingG, cast: false });
+  // counter appliances (steel trim, glass doors, emissive displays)
+  const blackApp = P2.lam('blackapp', 0x17181c, { roughness: 0.38, metalness: 0.12 });
+  const blackApp2 = P2.lam('blackapp2', 0x1c1d22, { roughness: 0.44 });
+  const ovenM = P2.lam('ovenbody', 0x222329, { roughness: 0.36, metalness: 0.22 });
+  const dispMat = P2.M('appdisplay', { color: 0x081208, roughness: 0.25, emissive: 0x63e08a, emissiveIntensity: 1.15 });
+  // microwave (left): steel trim, dark glass door, emissive clock display
+  rbox(0.26, 0.34, 0.28, 0.03, blackApp, -2.45, 1.10, 6.92, { parent: livingG });
+  for (const fx of [-2.545, -2.355]) box(0.012, 0.34, 0.28, steelM, fx, 1.10, 6.92, { parent: livingG, cast: false });
+  plane(0.16, 0.22, appGlass, -2.485, 1.10, 6.777, { ry: Math.PI, parent: livingG, cast: false });
+  rbox(0.16, 0.016, 0.016, 0.006, steelM, -2.485, 1.235, 6.772, { parent: livingG, cast: false });
+  rbox(0.05, 0.022, 0.004, 0.002, dispMat, -2.385, 1.225, 6.779, { parent: livingG, cast: false });
+  for (let i = 0; i < 3; i++) cyl(0.012, 0.012, 0.007, steelM, -2.405, 1.16 - i * 0.04, 6.777, { rx: Math.PI / 2, parent: livingG, seg: 10, cast: false });
+  for (const fx of [-2.56, -2.34]) for (const fz of [6.82, 7.02]) cyl(0.016, 0.016, 0.01, plinthM, fx, 0.937, fz, { parent: livingG, cast: false, seg: 8 });
+  // toaster: chrome band + top slots + lever + feet
+  rbox(0.24, 0.18, 0.18, 0.04, blackApp2, -1.85, 1.02, 6.92, { parent: livingG });
+  rbox(0.22, 0.02, 0.161, 0.045, steelM, -1.85, 0.99, 6.92, { parent: livingG, cast: false });
+  for (const bx of [-1.90, -1.80]) box(0.045, 0.01, 0.12, P2.rubber('toasterslot', 0x0d0d10), bx, 1.112, 6.92, { parent: livingG, cast: false });
+  rbox(0.014, 0.09, 0.024, 0.005, steelM, -1.72, 1.05, 6.90, { parent: livingG, cast: false });
+  // oven (right): glass door, chrome handle, emissive timer strip, indicator LED, feet
+  rbox(0.44, 0.26, 0.34, 0.03, ovenM, -1.2, 1.06, 6.93, { parent: livingG });
+  rbox(0.44, 0.014, 0.34, 0.03, P2.rubber('ovenfoot'), -1.2, 0.937, 6.93, { parent: livingG, cast: false });
+  plane(0.3, 0.14, appGlass, -1.2, 1.09, 6.755, { ry: Math.PI, parent: livingG, cast: false });
+  rbox(0.34, 0.016, 0.022, 0.006, steelM, -1.2, 1.168, 6.748, { parent: livingG, cast: false });
+  rbox(0.09, 0.022, 0.004, 0.002, dispMat, -1.08, 1.185, 6.762, { parent: livingG, cast: false });
+  box(0.02, 0.02, 0.006, P2.M('appdot', { color: 0x200a04, emissive: 0xff5a2a, emissiveIntensity: 1.4, roughness: 0.3 }), -1.05, 1.15, 6.761, { parent: livingG, cast: false });
+  for (const fx of [-1.385, -1.015]) for (const fz of [6.80, 7.06]) cyl(0.018, 0.018, 0.012, plinthM, fx, 0.937, fz, { parent: livingG, cast: false, seg: 8 });
+  // kettle: steel body + lid knob + handle + spout
   cyl(0.085, 0.075, 0.2, steelM, -0.72, 1.03, 6.95, { parent: livingG });
-  for (let i = 0; i < 5; i++) cyl(0.036, 0.04, 0.11 + (i % 2) * 0.03, mat({ color: [0xc04a3a, 0x2a2b30, 0xd9b64a, 0x3b6ea8, 0xe0d9cb][i], roughness: 0.45 }), -2.55 + i * 0.11, 0.985, 6.72, { parent: livingG, cast: false });
+  cyl(0.055, 0.06, 0.02, blackM, -0.72, 1.14, 6.95, { parent: livingG, seg: 14, cast: false });
+  cyl(0.012, 0.012, 0.02, blackM, -0.72, 1.155, 6.95, { parent: livingG, seg: 10, cast: false });
+  mesh(new THREE.TorusGeometry(0.075, 0.009, 6, 16, Math.PI * 0.9), blackM, -0.812, 1.02, 6.95, { ry: Math.PI / 2, parent: livingG, cast: false });
+  tube([[-0.645, 1.04, 6.95], [-0.62, 1.07, 6.95], [-0.60, 1.08, 6.95]], 0.012, steelM, { parent: livingG, seg: 8, cast: false });
+  for (let i = 0; i < 5; i++) {
+    const cm = P2.plastic('countercan' + i, [0xc04a3a, 0x2a2b30, 0xd9b64a, 0x3b6ea8, 0xe0d9cb][i], { roughness: 0.45 });
+    const ch = 0.11 + (i % 2) * 0.03, cxp = -2.55 + i * 0.11;
+    cyl(0.036, 0.04, ch, cm, cxp, 0.93 + ch / 2, 6.72, { parent: livingG, cast: false });
+    cyl(0.034, 0.034, 0.008, steelM, cxp, 0.93 + ch + 0.004, 6.72, { parent: livingG, cast: false, seg: 10 });
+  }
   addColS(-2.9, 6.5, -0.5, 7.2, 0.93);
 
   // sink run along the west wall (z 5.5..7.2) with a small window + grey sheer curtain above it
   rbox(0.55, 0.86, 1.7, 0.01, creamDk, -2.725, 0.43, 6.35, { parent: livingG });
+  // recessed toe-kick shadow under the west run + floor contact band
+  rbox(0.03, 0.075, 1.64, 0.004, plinthM, -2.444, 0.036, 6.35, { parent: livingG, cast: false });
+  P2.soft(0.86, 1.9, -2.56, 6.35, 0.58, 0.0044, livingG);
   rbox(0.6, 0.05, 1.76, 0.015, woodCounter, -2.70, 0.905, 6.35, { parent: livingG });
+  // wood upstand along the west wall
+  rbox(0.028, 0.045, 1.74, 0.006, woodCounter, -2.975, 0.948, 6.35, { parent: livingG, cast: false });
   for (const cz of [5.86, 6.52]) {
     rbox(0.028, 0.62, 0.6, 0.01, creamM, -2.44, 0.41, cz, { parent: livingG, cast: false });
     rbox(0.014, 0.50, 0.48, 0.008, creamDk, -2.425, 0.41, cz, { parent: livingG, cast: false });
+    box(0.006, 0.54, 0.026, creamDk, -2.421, 0.41, cz - 0.235, { parent: livingG, cast: false });
+    box(0.006, 0.54, 0.026, creamDk, -2.421, 0.41, cz + 0.235, { parent: livingG, cast: false });
     rbox(0.022, 0.018, 0.15, 0.006, blackMetal, -2.41, 0.685, cz, { parent: livingG, cast: false });
   }
   rbox(0.028, 0.16, 0.6, 0.01, creamM, -2.44, 0.80, 6.52, { parent: livingG, cast: false });
   rbox(0.022, 0.018, 0.15, 0.006, blackMetal, -2.41, 0.80, 6.52, { parent: livingG, cast: false });
-  // sink + faucet + dish rack
+  // sink + faucet + mixer lever + dish rack
   rbox(0.4, 0.02, 0.5, 0.02, steelM, -2.68, 0.932, 6.25, { parent: livingG, cast: false });
-  rbox(0.32, 0.015, 0.42, 0.02, mat({ color: 0x30343a, roughness: 0.3, metalness: 0.6 }), -2.68, 0.936, 6.25, { parent: livingG, cast: false });
+  rbox(0.32, 0.015, 0.42, 0.02, P2.metal('sinkbasin', 0x30343a, { metalness: 0.55 }), -2.68, 0.936, 6.25, { parent: livingG, cast: false });
+  cyl(0.03, 0.03, 0.012, P2.rubber('sinkdrain', 0x16171a), -2.68, 0.946, 6.25, { parent: livingG, cast: false, seg: 12 });
   tube([[-2.92, 0.94, 6.25], [-2.92, 1.15, 6.25], [-2.84, 1.24, 6.25], [-2.74, 1.18, 6.25], [-2.72, 1.08, 6.25]], 0.018, steelM, { parent: livingG, seg: 20, cast: false });
-  cyl(0.03, 0.03, 0.08, steelM, -2.68, 0.98, 6.25, { parent: livingG, cast: false });
-  for (let i = 0; i < 4; i++) cyl(0.095, 0.06, 0.012, mat({ color: [0xd94a3a, 0xf0b030, 0xf2efe8, 0xd94a3a][i], roughness: 0.5 }), -2.72, 1.03 + i * 0.022, 6.78 + i * 0.035, { rz: Math.PI / 2 - 0.4, parent: livingG, cast: false });
+  cyl(0.03, 0.03, 0.08, steelM, -2.92, 0.97, 6.25, { parent: livingG, cast: false });
+  tube([[-2.93, 0.965, 6.29], [-2.90, 1.02, 6.32], [-2.86, 1.03, 6.32]], 0.007, steelM, { parent: livingG, seg: 8, cast: false });
+  for (let i = 0; i < 4; i++) cyl(0.095, 0.06, 0.012, P2.plastic('dishrackplate' + i, [0xd94a3a, 0xf0b030, 0xf2efe8, 0xd94a3a][i], { roughness: 0.5 }), -2.72, 1.03 + i * 0.022, 6.78 + i * 0.035, { rz: Math.PI / 2 - 0.4, parent: livingG, cast: false });
   // dishwasher tree panel on the west run facing the room
   const treeTex = canvasTex(256, 384, (g, w, h) => {
     g.fillStyle = '#3b3a3a'; g.fillRect(0, 0, w, h);
@@ -371,7 +479,7 @@ function updateLivingDust(t) {
     }
     g.lineWidth = 4; g.beginPath(); g.ellipse(w / 2, h - 22, 70, 12, 0, 0, 7); g.stroke();
   });
-  plane(0.44, 0.58, mat({ map: treeTex, roughness: 0.5, metalness: 0.25 }), -2.422, 0.42, 5.86, { ry: Math.PI / 2, parent: livingG, cast: false });
+  plane(0.44, 0.58, P2.M('treePanel', { map: treeTex, roughness: 0.5, metalness: 0.25 }), -2.422, 0.42, 5.86, { ry: Math.PI / 2, parent: livingG, cast: false });
   addColS(-3.0, 5.5, -2.42, 7.2, 0.93);
   // small sink window on the west wall with grey sheer curtain
   const sinkOut = canvasTex(256, 256, (g, w, h) => {
@@ -380,13 +488,14 @@ function updateLivingDust(t) {
     g.fillStyle = '#7d8f5e'; for (let i = 0; i < 14; i++) { g.beginPath(); g.arc(rr(0, w), rr(h * 0.55, h * 0.85), rr(16, 40), 0, 7); g.fill(); }
   });
   plane(1.0, 1.15, new THREE.MeshBasicMaterial({ map: sinkOut, fog: false, toneMapped: false }), -2.992, 1.52, 6.35, { ry: Math.PI / 2, parent: livingG, cast: false, recv: false });
-  const frM2 = mat({ color: 0xf0ede6, roughness: 0.5 });
+  const frM2 = P2.paint('sinkframe', 0xf0ede6, { roughness: 0.52 });
   rbox(0.06, 1.22, 0.06, 0.006, frM2, -2.98, 1.52, 5.82, { parent: livingG, cast: false });
   rbox(0.06, 1.22, 0.06, 0.006, frM2, -2.98, 1.52, 6.88, { parent: livingG, cast: false });
   rbox(0.06, 0.06, 1.12, 0.006, frM2, -2.98, 2.12, 6.35, { parent: livingG, cast: false });
   rbox(0.06, 0.06, 1.12, 0.006, frM2, -2.98, 0.93, 6.35, { parent: livingG, cast: false });
   rbox(0.05, 1.14, 0.04, 0.005, frM2, -2.98, 1.52, 6.35, { parent: livingG, cast: false });
-  const sheerGrey = mat({ color: 0xd9dde2, roughness: 0.9, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
+  rbox(0.14, 0.03, 1.2, 0.008, frM2, -2.95, 0.912, 6.35, { parent: livingG, cast: false }); // interior sill
+  const sheerGrey = P2.fabric('sinksheer', 0xd9dde2, { roughness: 0.9, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
   {
     const g = new THREE.PlaneGeometry(0.95, 1.3, 14, 2); const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const px = p.getX(i), py = p.getY(i); p.setZ(i, Math.sin(px * 30) * 0.025 + Math.sin(px * 11 + py) * 0.015); }
@@ -418,27 +527,44 @@ function updateLivingDust(t) {
     g.fillStyle = '#7a7368'; for (let i = 0; i < 8; i++) { g.beginPath(); g.arc(rr(20, w - 20), rr(h * 0.45, h * 0.96), rr(3, 7), 0, 7); g.fill(); }
     g.fillStyle = '#2a2825'; g.fillRect(0, h * 0.415, w, 8);
   });
-  rbox(0.74, 1.76, 0.66, 0.03, whiteM, 0.05, 0.88, 6.86, { parent: livingG });
-  plane(0.71, 1.73, mat({ map: fridgeTex, roughness: 0.42, metalness: 0.08 }), 0.05, 0.88, 6.525, { ry: Math.PI, parent: livingG, cast: false });
-  for (const [hy, hh] of [[1.42, 0.5], [0.72, 0.62]]) rbox(0.04, hh, 0.05, 0.015, whiteM, 0.35, hy, 6.50, { parent: livingG, cast: false });
-  cyl(0.20, 0.15, 0.16, mat({ color: 0xe9e2d2, roughness: 0.8, side: THREE.DoubleSide }), 0.0, 1.85, 6.9, { open: true, seg: 18, parent: livingG, cast: false });
-  mesh(new THREE.TorusGeometry(0.17, 0.01, 6, 20, Math.PI), whiteM, 0.0, 1.93, 6.9, { parent: livingG, cast: false });
-  sph(0.09, mat({ color: 0xe06a2a, roughness: 0.55 }), -0.05, 1.82, 6.88, { parent: livingG, sc: [1, 0.82, 1], cast: false });
-  sph(0.065, mat({ color: 0xd9551e, roughness: 0.55 }), 0.12, 1.81, 6.86, { parent: livingG, sc: [1, 0.85, 1], cast: false });
-  cyl(0.05, 0.05, 0.14, mat({ color: 0x8a6a4a, roughness: 0.5 }), 0.3, 1.84, 6.92, { parent: livingG, cast: false });
+  const fridgeM = P2.plastic('livfridge', 0xf1eee8, { roughness: 0.42 });
+  const fridgeH = P2.plastic('livfridgehandle', 0xe6e2da, { roughness: 0.4 });
+  const fridgeGasket = P2.rubber('livfridgegasket', 0x4e5058, { roughness: 0.82 });
+  rbox(0.74, 1.76, 0.66, 0.03, fridgeM, 0.05, 0.88, 6.86, { parent: livingG });
+  // recessed toe-kick + soft contact band at the floor
+  box(0.64, 0.07, 0.56, P2.rubber('toekick'), 0.05, 0.035, 6.88, { parent: livingG, cast: false });
+  P2.soft(0.94, 0.86, 0.05, 6.72, 0.6, 0.0044, livingG);
+  // door seal border + wrap panel + moulded handles with shadow wells and chrome hinge caps
+  box(0.765, 1.795, 0.012, fridgeGasket, 0.05, 0.88, 6.533, { parent: livingG, cast: false });
+  plane(0.71, 1.73, P2.M('fridgewrap', { map: fridgeTex, roughness: 0.44, metalness: 0.06, bumpMap: P2.weaveB, bumpScale: 0.0015 }), 0.05, 0.88, 6.525, { ry: Math.PI, parent: livingG, cast: false });
+  for (const [hy, hh] of [[1.42, 0.5], [0.72, 0.62]]) {
+    box(0.022, hh + 0.02, 0.03, fridgeGasket, 0.352, hy, 6.512, { parent: livingG, cast: false });
+    rbox(0.036, hh, 0.044, 0.016, fridgeH, 0.35, hy, 6.478, { parent: livingG, cast: false });
+  }
+  for (const hy of [0.08, 1.70]) rbox(0.05, 0.03, 0.05, 0.01, P2.metal('fridgehinge', 0x8f8d88), -0.30, hy, 6.50, { parent: livingG, cast: false });
+  cyl(0.20, 0.15, 0.16, P2.M('basket', { color: 0xe9e2d2, roughness: 0.8, metalness: 0, side: THREE.DoubleSide }), 0.0, 1.85, 6.9, { open: true, seg: 18, parent: livingG, cast: false });
+  mesh(new THREE.TorusGeometry(0.17, 0.01, 6, 20, Math.PI), fridgeM, 0.0, 1.93, 6.9, { parent: livingG, cast: false });
+  sph(0.09, P2.plastic('pumpkin', 0xe06a2a, { roughness: 0.55 }), -0.05, 1.82, 6.88, { parent: livingG, sc: [1, 0.82, 1], cast: false });
+  sph(0.065, P2.plastic('pumpkin2', 0xd9551e, { roughness: 0.55 }), 0.12, 1.81, 6.86, { parent: livingG, sc: [1, 0.85, 1], cast: false });
+  cyl(0.05, 0.05, 0.14, P2.paint('fridgebowl', 0x8a6a4a, { roughness: 0.5 }), 0.3, 1.84, 6.92, { parent: livingG, cast: false });
   addColS(-0.32, 6.48, 0.42, 7.2, 1.78);
 })();
 
 /* ---------- pendant bar light over the dining table ---------- */
 (() => {
-  const blackM = mat({ color: 0x17181c, roughness: 0.5 });
-  const shadeM = mat({ color: 0xf3efe6, roughness: 0.4, emissive: 0xffe2bc, emissiveIntensity: 0.35 });
+  const blackM = P2.lam('pendantblack', 0x17181c, { roughness: 0.5, metalness: 0.2 });
+  const shadeM = P2.M('pendentshade', { color: 0xf3efe6, roughness: 0.38, metalness: 0, emissive: 0xffe2bc, emissiveIntensity: 0.85 });
+  const bulbM = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.65, 1.32, 0.92), toneMapped: false, fog: false });
   const TX = 0.75, TZ = 4.55;
   box(1.3, 0.045, 0.045, blackM, TX, 2.03, TZ, { parent: livingG, cast: false });
+  for (const bx of [TX - 0.64, TX + 0.64]) rbox(0.05, 0.06, 0.06, 0.012, blackM, bx, 2.03, TZ, { parent: livingG, cast: false });
   for (const rx of [TX - 0.3, TX, TX + 0.3]) cyl(0.008, 0.008, 0.58, blackM, rx, 2.32, TZ, { parent: livingG, cast: false });
   for (const sx of [TX - 0.45, TX - 0.15, TX + 0.15, TX + 0.45]) {
     cyl(0.034, 0.085, 0.16, shadeM, sx, 1.94, TZ, { parent: livingG, cast: false, seg: 16 });
     cyl(0.036, 0.036, 0.035, blackM, sx, 2.03, TZ, { parent: livingG, cast: false, seg: 12 });
+    // rolled shade rim + warm bulb peeking out of the shade
+    mesh(new THREE.TorusGeometry(0.083, 0.006, 6, 22), shadeM, sx, 1.862, TZ, { parent: livingG, rx: Math.PI / 2, cast: false });
+    sph(0.024, bulbM, sx, 1.846, TZ, { parent: livingG, ws: 10, hs: 8, cast: false, recv: false });
   }
   const pl = new THREE.PointLight(0xffe6c8, 0.10, 6.5, 2); pl.position.set(TX, 1.82, TZ); livingG.add(pl);
   // pendant as a shadow-casting spot over the dining table
@@ -447,49 +573,76 @@ function updateLivingDust(t) {
   psp.castShadow = true; psp.shadow.mapSize.set(1024, 1024); psp.shadow.camera.near = 0.25; psp.shadow.camera.far = 9; psp.shadow.bias = -0.0005; psp.shadow.normalBias = 0.03; psp.shadow.radius = 2.5;
 })();
 
-/* ---------- dining table + 4 leather chairs + clutter (centre-left, east of the entry corridor) ---------- */
+/* ---------- dining table + 2 leather chairs + clutter (whole set rotated 90° so the long axis runs along Z) ---------- */
 (() => {
-  const tableM = mat({ color: 0x9a6f48, roughness: 1, map: woodGrainTex, bumpMap: woodBump, bumpScale: 0.008, roughnessMap: woodORM, metalnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.45 });
-  const legM = mat({ color: 0x1b1c20, roughness: 0.4, metalness: 0.6 });
-  const leather = mat({ color: 0x5a3a2a, roughness: 0.62, bumpMap: fabricBump, bumpScale: 0.006 });
-  const leatherDk = mat({ color: 0x432a1e, roughness: 0.68 });
+  const tableM = P2.wood('diningtop', 0x9a6f48, { bumpScale: 0.004, aoMapIntensity: 0.45 });
+  const legM = P2.metal('diningleg', 0x1b1c20, { metalness: 0.6 });
+  const leather = P2.leather('diningleather', 0x5a3a2a, { roughness: 0.6 });
+  const leatherDk = P2.leather('diningleatherdk', 0x432a1e, { roughness: 0.66 });
+  const piping = P2.leather('diningpiping', 0x35211a, { roughness: 0.62 });
+  const footR = P2.rubber('diningfoot');
   const TX = 0.75, TZ = 4.55, TY = 0.75;
-  rbox(1.62, 0.055, 0.92, 0.02, tableM, TX, TY, TZ, { parent: livingG });
+  // wrap the entire set in a group at the table centre, rotated +90° about Y (long axis along Z)
+  const setG = new THREE.Group(); setG.position.set(TX, 0, TZ); setG.rotation.y = Math.PI / 2; livingG.add(setG);
+  const plateM = P2.plastic('diningplate', 0xf2efe8, { roughness: 0.3 });
+  const bowlM = P2.plastic('diningbowl', 0xd9c48a, { roughness: 0.35 });
+  const glassM2 = P2.M('diningglass', { color: 0x9fd0d8, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.45 });
+  const bookM = P2.lam('dininglaptop', 0x1e2024, { roughness: 0.35, metalness: 0.4 });
+  // table top + recessed apron
+  rbox(1.62, 0.055, 0.92, 0.02, tableM, 0, TY, 0, { parent: setG });
+  rbox(1.34, 0.075, 0.62, 0.012, P2.wood('diningapron', 0x865f3c, { bumpScale: 0.003 }), 0, TY - 0.065, 0, { parent: setG, cast: false });
+  // soft contact shadow under the whole set (world space, after rotation)
+  P2.soft(1.06, 1.92, TX, TZ, 0.6, 0.0046, livingG);
   for (const sx of [-1, 1]) {
-    const fx = TX + sx * 0.62;
-    rbox(0.05, 0.86, 0.075, 0.008, legM, fx, 0.39, TZ, { parent: livingG, rz: 0.80 });
-    rbox(0.05, 0.86, 0.075, 0.008, legM, fx, 0.39, TZ, { parent: livingG, rz: -0.80 });
-    rbox(0.05, 0.05, 0.78, 0.008, legM, fx, 0.05, TZ, { parent: livingG });
+    const fx = sx * 0.62;
+    rbox(0.05, 0.86, 0.075, 0.008, legM, fx, 0.39, 0, { parent: setG, rz: 0.80 });
+    rbox(0.05, 0.86, 0.075, 0.008, legM, fx, 0.39, 0, { parent: setG, rz: -0.80 });
+    rbox(0.05, 0.05, 0.78, 0.008, legM, fx, 0.05, 0, { parent: setG });
+    for (const gz of [-0.38, 0, 0.38]) cyl(0.022, 0.024, 0.026, footR, fx, 0.013, gz, { parent: setG, seg: 8, cast: false });
   }
-  rbox(1.24, 0.045, 0.05, 0.008, legM, TX, 0.36, TZ, { parent: livingG, cast: false });
+  rbox(1.24, 0.045, 0.05, 0.008, legM, 0, 0.36, 0, { parent: setG, cast: false });
   const mkChair = (cx, cz, ry) => {
-    const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = ry; livingG.add(g);
-    for (const [lx, lz] of [[-0.19, -0.18], [0.19, -0.18], [-0.19, 0.18], [0.19, 0.18]]) rbox(0.028, 0.46, 0.028, 0.006, legM, lx, 0.23, lz, { parent: g });
+    const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = ry; setG.add(g);
+    for (const [lx, lz] of [[-0.19, -0.18], [0.19, -0.18], [-0.19, 0.18], [0.19, 0.18]]) {
+      rbox(0.028, 0.46, 0.028, 0.006, legM, lx, 0.23, lz, { parent: g });
+      cyl(0.018, 0.02, 0.012, footR, lx, 0.006, lz, { parent: g, seg: 8, cast: false });
+    }
+    // seat cushion + front piping bead + lower shadow frame
     rbox(0.46, 0.09, 0.44, 0.035, leather, 0, 0.49, 0.0, { parent: g });
+    cyl(0.009, 0.009, 0.42, piping, 0, 0.455, 0.205, { rz: Math.PI / 2, parent: g, seg: 8, cast: false });
+    rbox(0.42, 0.03, 0.40, 0.01, leatherDk, 0, 0.425, 0, { parent: g, cast: false });
     const back = new THREE.Group(); back.position.set(0, 0.53, -0.20); back.rotation.x = -0.14; g.add(back);
     rbox(0.44, 0.56, 0.075, 0.035, leather, 0, 0.26, 0, { parent: back });
-    for (let i = 0; i < 3; i++) rbox(0.012, 0.46, 0.012, 0.004, leatherDk, -0.11 + i * 0.11, 0.25, 0.038, { parent: back, cast: false });
-    rbox(0.46, 0.018, 0.05, 0.008, leatherDk, 0, 0.545, 0, { parent: back, cast: false });
+    // padded vertical channels with piping seams + rolled top cushion
+    for (let i = 0; i < 3; i++) rbox(0.132, 0.44, 0.02, 0.012, leather, -0.145 + i * 0.145, 0.24, 0.042, { parent: back, cast: false });
+    for (let i = 0; i < 2; i++) cyl(0.007, 0.007, 0.42, piping, -0.0725 + i * 0.145, 0.24, 0.054, { parent: back, seg: 6, cast: false });
+    cyl(0.038, 0.038, 0.42, leather, 0, 0.532, 0.0, { rz: Math.PI / 2, parent: back });
   };
-  mkChair(TX - 0.40, TZ + 0.51, Math.PI); mkChair(TX + 0.40, TZ + 0.51, Math.PI);
-  const whiteM = mat({ color: 0xf2efe8, roughness: 0.3 });
-  const glassM2 = mat({ color: 0x9fd0d8, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.45 });
-  for (const [dx, dz, r] of [[-0.42, -0.20, 0.12], [0.10, -0.12, 0.11], [-0.15, 0.16, 0.13], [0.42, 0.14, 0.10]]) cyl(r, r * 0.9, 0.022, whiteM, TX + dx, TY + 0.04, TZ + dz, { parent: livingG, cast: false });
+  // chairs stay on the local +z side: after the +90° rotation they sit east of the table, facing west into it
+  mkChair(-0.40, 0.51, Math.PI); mkChair(0.40, 0.51, Math.PI);
+  // world-space contact shadows under the two rotated chairs (local (x, +0.51) -> world (TZ + 0.51, TZ -/+ x))
+  P2.soft(0.60, 0.60, TX + 0.51, TZ - 0.40, 0.55, 0.0046, livingG);
+  P2.soft(0.60, 0.60, TX + 0.51, TZ + 0.40, 0.55, 0.0046, livingG);
+  // table-top clutter (all local to setG so it rotates with the table)
+  for (const [dx, dz, r] of [[-0.42, -0.20, 0.12], [0.10, -0.12, 0.11], [-0.15, 0.16, 0.13], [0.42, 0.14, 0.10]]) cyl(r, r * 0.9, 0.022, plateM, dx, TY + 0.04, dz, { parent: setG, cast: false });
   for (const [dx, dz, s] of [[-0.15, 0.16, 1], [0.09, -0.11, 0.9], [-0.45, -0.18, 0.85]]) {
-    cyl(0.085 * s, 0.06 * s, 0.07 * s, mat({ color: 0xd9c48a, roughness: 0.35 }), TX + dx, TY + 0.085, TZ + dz, { parent: livingG, cast: false });
+    cyl(0.085 * s, 0.06 * s, 0.07 * s, bowlM, dx, TY + 0.085, dz, { parent: setG, cast: false });
   }
-  rbox(0.5, 0.025, 0.3, 0.015, mat({ color: 0x1e2024, roughness: 0.35, metalness: 0.4 }), TX + 0.28, TY + 0.06, TZ - 0.12, { ry: 0.2, parent: livingG, cast: false });
-  cyl(0.04, 0.045, 0.24, mat({ color: 0x15161a, roughness: 0.4 }), TX - 0.2, TY + 0.15, TZ + 0.0, { parent: livingG, cast: false });
-  cyl(0.032, 0.035, 0.2, mat({ color: 0xe0c040, roughness: 0.25 }), TX + 0.14, TY + 0.13, TZ + 0.18, { parent: livingG, cast: false });
-  cyl(0.03, 0.03, 0.09, glassM2, TX - 0.55, TY + 0.08, TZ + 0.18, { parent: livingG, cast: false });
-  cyl(0.034, 0.03, 0.1, mat({ color: 0x2a3038, roughness: 0.4 }), TX - 0.02, TY + 0.08, TZ - 0.28, { parent: livingG, cast: false });
-  sph(0.04, mat({ color: 0x3a2a1a, roughness: 0.5 }), TX + 0.36, TY + 0.07, TZ + 0.05, { parent: livingG, cast: false });
-  addColS(-0.1, 3.82, 1.6, 5.28, 0.78);
+  rbox(0.5, 0.025, 0.3, 0.015, bookM, 0.28, TY + 0.06, -0.12, { ry: 0.2, parent: setG, cast: false });
+  plane(0.44, 0.25, P2.M('dininglaptopscreen', { color: 0x111319, roughness: 0.12, metalness: 0.3, emissive: 0x1a2030, emissiveIntensity: 0.25 }), 0.28, TY + 0.074, -0.12, { rx: -Math.PI / 2, rz: 0.2, parent: setG, cast: false });
+  cyl(0.04, 0.045, 0.24, P2.plastic('diningbottle', 0x15161a, { roughness: 0.4 }), -0.2, TY + 0.15, 0.0, { parent: setG, cast: false });
+  cyl(0.032, 0.035, 0.2, P2.plastic('diningbottle2', 0xe0c040, { roughness: 0.25 }), 0.14, TY + 0.13, 0.18, { parent: setG, cast: false });
+  cyl(0.03, 0.03, 0.09, glassM2, -0.55, TY + 0.08, 0.18, { parent: setG, cast: false });
+  cyl(0.034, 0.03, 0.1, P2.plastic('diningcan', 0x2a3038, { roughness: 0.4 }), -0.02, TY + 0.08, -0.28, { parent: setG, cast: false });
+  sph(0.04, P2.plastic('diningfruit', 0x3a2a1a, { roughness: 0.5 }), 0.36, TY + 0.07, 0.05, { parent: setG, cast: false });
+  // rotated footprint AABB of the set (was x -0.1..1.6, z 3.82..5.28 around TX/TZ; half extents swap on 90°)
+  addColS(0.02, 3.70, 1.48, 5.40, 0.78);
 })();
 
 /* ---------- black metal playpen (near the kitchen, west-centre) ---------- */
 (() => {
-  const m = mat({ color: 0x1a1b1f, roughness: 0.4, metalness: 0.65 });
+  const m = P2.metal('playpen', 0x1a1b1f, { metalness: 0.8 });
+  const padM = P2.rubber('playpenpad');
   const panel = (cx, cz, len, ry) => {
     const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = ry; livingG.add(g);
     box(len, 0.03, 0.03, m, 0, 0.82, 0, { parent: g, cast: false });
@@ -498,119 +651,170 @@ function updateLivingDust(t) {
     box(0.03, 0.80, 0.03, m, len / 2, 0.43, 0, { parent: g, cast: false });
     const n = Math.floor(len / 0.072);
     for (let i = 1; i < n; i++) box(0.01, 0.76, 0.01, m, -len / 2 + i * (len / n), 0.43, 0, { parent: g, cast: false });
+    // rubber foot caps + small corner pads so the frame does not hover over the tile
+    for (const sx of [-1, 1]) {
+      rbox(0.04, 0.022, 0.04, 0.006, padM, sx * (len / 2), 0.011, 0, { parent: g, cast: false });
+      box(0.036, 0.03, 0.036, padM, sx * (len / 2), 0.86, 0, { parent: g, cast: false });
+    }
   };
   panel(-1.525, 5.5, 0.95, 0);
   panel(-1.525, 6.3, 0.95, 0);
   panel(-2.0, 5.9, 0.80, Math.PI / 2);
   panel(-1.05, 5.9, 0.80, Math.PI / 2);
+  P2.soft(1.14, 1.04, -1.525, 5.9, 0.55, 0.0044, livingG);
   addColS(-2.02, 5.47, -1.03, 6.33, 0.84);
 })();
 
-/* ---------- TV wall (shared wall, LEFT of the door when entering): TV, AC, TV cabinet, tan armchairs ---------- */
+/* ---------- TV wall (shared wall, LEFT of the door when entering): TV, AC, TV cabinet, sofa, wardrobe ---------- */
 (() => {
-  const darkWood = mat({ color: 0x33261e, roughness: 0.56 });
-  const woodMid = mat({ color: 0x7a563c, roughness: 1, map: woodGrainTex, bumpMap: woodBump, bumpScale: 0.006, roughnessMap: woodORM, metalnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.45 });
-  const tanM = mat({ color: 0xb07e56, roughness: 1, map: weaveTex, bumpMap: weaveBump, bumpScale: 0.008, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.5 });
-  const tanDk = mat({ color: 0x8a5e3c, roughness: 1, map: weaveTex, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.5 });
-  const armWood = mat({ color: 0x8a5a34, roughness: 0.48 });
-  const blackM = mat({ color: 0x141518, roughness: 0.42 });
-  // TV + AC above it
+  const darkWood = P2.lam('tvcabinet', 0x33261e, { roughness: 0.54 });
+  const woodMid = P2.wood('tvwoodmid', 0x7a563c, { bumpScale: 0.004, aoMapIntensity: 0.45 });
+  const tanM = P2.fabric('tancushion', 0xb07e56, { bumpScale: 0.008, aoMapIntensity: 0.5 });
+  const blackM = P2.lam('tvblack', 0x141518, { roughness: 0.44, metalness: 0.12 });
+  const tvBezelM = P2.lam('tvbezel', 0x0b0c0f, { roughness: 0.34, metalness: 0.15 });
+  const darkHard = P2.metal('tvhardware', 0xc8b070, { metalness: 0.8 });
+  // TV (box/plane positions preserved: part_13 draws the live channel overlay just in front at z 2.094)
   box(1.38, 0.80, 0.05, blackM, 0.70, 1.48, 2.06, { parent: livingG });
-  plane(1.29, 0.71, mat({ color: 0x06070a, roughness: 0.08, metalness: 0.35 }), 0.70, 1.48, 2.088, { parent: livingG, cast: false });
-  box(0.16, 0.025, 0.03, mat({ color: 0x8a8d94, roughness: 0.3, metalness: 0.6 }), 0.70, 1.085, 2.07, { parent: livingG, cast: false });
-  const acM = mat({ color: 0xeae8e3, roughness: 0.34, metalness: 0.06 });
+  plane(1.29, 0.71, P2.M('tvglass', { color: 0x06070a, roughness: 0.08, metalness: 0.35, emissive: 0x05070c, emissiveIntensity: 0.4 }), 0.70, 1.48, 2.088, { parent: livingG, cast: false });
+  // beveled bezel lips framing the screen + standby LED + wall-mount plate/neck + cable channel
+  for (const sy of [-1, 1]) box(1.33, 0.045, 0.012, tvBezelM, 0.70, 1.48 + sy * 0.3775, 2.0865, { parent: livingG, cast: false });
+  for (const sx of [-1, 1]) box(0.045, 0.80, 0.012, tvBezelM, 0.70 + sx * 0.6675, 1.48, 2.0865, { parent: livingG, cast: false });
+  sph(0.004, P2.M('tvled', { color: 0x200404, emissive: 0xff3020, emissiveIntensity: 1.8, roughness: 0.3 }), 1.368, 1.102, 2.0935, { parent: livingG, ws: 8, hs: 6, cast: false, recv: false });
+  box(0.30, 0.22, 0.02, P2.metal('tvmount', 0x2a2c31), 0.70, 1.48, 2.01, { parent: livingG, cast: false });
+  rbox(0.07, 0.66, 0.03, 0.008, tvBezelM, 0.72, 0.78, 2.014, { parent: livingG, cast: false });
+  box(0.16, 0.025, 0.03, P2.metal('tvfoot', 0x8a8d94), 0.70, 1.085, 2.07, { parent: livingG, cast: false });
+  // split AC above the TV: louver slats + dark outlet + front display LED (faces +z into the room)
+  const acM = P2.plastic('livac', 0xeae8e3, { roughness: 0.4 });
+  const acPanel = P2.plastic('livacpanel', 0xf4f2ee, { roughness: 0.34 });
   rbox(0.86, 0.26, 0.19, 0.03, acM, 0.70, 2.36, 2.11, { parent: livingG });
+  rbox(0.82, 0.15, 0.04, 0.014, acPanel, 0.70, 2.375, 2.20, { parent: livingG, cast: false });
+  for (let i = 0; i < 4; i++) box(0.76, 0.009, 0.03, acPanel, 0.70, 2.262 - i * 0.013, 2.212, { rx: -0.5, parent: livingG, cast: false });
+  rbox(0.78, 0.035, 0.03, 0.006, P2.plastic('livacvent', 0x3b3c40, { roughness: 0.6 }), 0.70, 2.245, 2.20, { parent: livingG, cast: false });
+  rbox(0.07, 0.028, 0.004, 0.002, P2.lam('livacdisplay', 0x0b0d10, { roughness: 0.2 }), 0.92, 2.335, 2.223, { parent: livingG, cast: false });
   sph(0.007, new THREE.MeshBasicMaterial({ color: 0xff2818, toneMapped: false }), 1.0, 2.4, 2.01, { parent: livingG, cast: false });
-  // TV cabinet with drawers + clutter on top
+  sph(0.006, new THREE.MeshBasicMaterial({ color: 0xff2818, toneMapped: false }), 1.0, 2.33, 2.226, { parent: livingG, cast: false });
+  // TV cabinet with visible drawer fronts (front face at z 2.51) + handles + plinth + clutter on top
   rbox(1.6, 0.55, 0.48, 0.02, darkWood, 0.75, 0.275, 2.27, { parent: livingG });
-  for (const dx of [0.25, 0.75, 1.25]) rbox(0.46, 0.4, 0.025, 0.012, mat({ color: 0x42332a, roughness: 0.6 }), dx, 0.29, 2.03, { parent: livingG, cast: false });
-  for (const dx of [0.25, 0.75, 1.25]) rbox(0.05, 0.014, 0.02, 0.004, mat({ color: 0xc8b070, roughness: 0.3, metalness: 0.7 }), dx, 0.36, 2.012, { parent: livingG, cast: false });
+  box(1.5, 0.07, 0.016, P2.rubber('tvcabplinth'), 0.75, 0.037, 2.512, { parent: livingG, cast: false });
+  rbox(1.64, 0.025, 0.5, 0.01, P2.wood('tvcabtop', 0x40302a, { bumpScale: 0.003 }), 0.75, 0.562, 2.27, { parent: livingG, cast: false });
+  P2.soft(1.86, 0.72, 0.75, 2.36, 0.6, 0.0044, livingG);
+  const drawerM = P2.lam('tvdrawer', 0x42332a, { roughness: 0.58 });
+  for (const dx of [0.25, 0.75, 1.25]) {
+    rbox(0.46, 0.4, 0.025, 0.012, drawerM, dx, 0.31, 2.512, { parent: livingG, cast: false });
+    rbox(0.38, 0.30, 0.01, 0.008, P2.lam('tvdrawerpanel', 0x3a2c24, { roughness: 0.58 }), dx, 0.31, 2.527, { parent: livingG, cast: false });
+    rbox(0.05, 0.014, 0.02, 0.004, darkHard, dx, 0.37, 2.545, { parent: livingG, cast: false });
+    rbox(0.05, 0.014, 0.02, 0.004, darkHard, dx - 0.16, 0.25, 2.545, { parent: livingG, cast: false });
+    rbox(0.05, 0.014, 0.02, 0.004, darkHard, dx + 0.16, 0.25, 2.545, { parent: livingG, cast: false });
+  }
   const kbTex = canvasTex(256, 96, (g, w, h) => {
     g.fillStyle = '#131418'; g.fillRect(0, 0, w, h);
     for (let r = 0; r < 4; r++) for (let c = 0; c < 12; c++) { g.fillStyle = '#26272e'; g.fillRect(6 + c * 20, 6 + r * 22, 17, 17); }
   });
-  box(0.42, 0.035, 0.16, mat({ color: 0x15161a, roughness: 0.5 }), 0.55, 0.585, 2.2, { ry: 0.12, parent: livingG, cast: false });
-  box(0.405, 0.025, 0.145, blackM, 0.55, 0.607, 2.2, { ry: 0.12, parent: livingG, cast: false });
-  plane(0.39, 0.135, mat({ map: kbTex, roughness: 0.5 }), 0.55, 0.621, 2.2, { rx: -Math.PI / 2, rz: 0.12, parent: livingG, cast: false });
-  box(0.42, 0.13, 0.28, mat({ color: 0x1d1e22, roughness: 0.55 }), 1.05, 0.62, 2.28, { ry: -0.1, parent: livingG, cast: false });
+  box(0.42, 0.035, 0.16, P2.lam('tvkbcase', 0x15161a, { roughness: 0.5 }), 0.55, 0.592, 2.2, { ry: 0.12, parent: livingG, cast: false });
+  box(0.405, 0.025, 0.145, blackM, 0.55, 0.622, 2.2, { ry: 0.12, parent: livingG, cast: false });
+  plane(0.39, 0.135, P2.M('tvkbkeys', { map: kbTex, roughness: 0.52 }), 0.55, 0.636, 2.2, { rx: -Math.PI / 2, rz: 0.12, parent: livingG, cast: false });
+  box(0.42, 0.13, 0.28, P2.fabric('tvbag', 0x1d1e22, { bumpScale: 0.004 }), 1.05, 0.64, 2.28, { ry: -0.1, parent: livingG, cast: false });
   const filaTex = canvasTex(256, 128, (g, w, h) => { g.fillStyle = '#1c1d21'; g.fillRect(0, 0, w, h); g.fillStyle = '#f2efe8'; g.font = 'bold 44px Arial'; g.textAlign = 'center'; g.fillText('FILA', w / 2, 62); g.font = 'bold 20px Arial'; g.fillText('11990', w / 2, 100); });
-  plane(0.26, 0.13, new THREE.MeshBasicMaterial({ map: filaTex, toneMapped: false }), 1.07, 0.61, 2.136, { ry: -0.1, parent: livingG, cast: false });
-  for (let i = 0; i < 3; i++) plane(0.22, 0.16, mat({ color: 0xeeebe2, roughness: 0.9, side: THREE.DoubleSide }), 1.3 + i * 0.05, 0.56 + i * 0.004, 2.2 - i * 0.05, { rx: -Math.PI / 2, rz: i * 0.3, parent: livingG, cast: false });
-  sph(0.055, mat({ color: 0xb9a48a, roughness: 0.85 }), 1.33, 0.60, 2.14, { parent: livingG, cast: false });
+  plane(0.26, 0.13, new THREE.MeshBasicMaterial({ map: filaTex, toneMapped: false }), 1.07, 0.635, 2.4215, { ry: -0.1, parent: livingG, cast: false });
+  for (let i = 0; i < 3; i++) plane(0.22, 0.16, P2.M('tvpaper', { color: 0xeeebe2, roughness: 0.9, side: THREE.DoubleSide, bumpMap: P2.weaveB, bumpScale: 0.001 }), 1.3 + i * 0.05, 0.5765 + i * 0.004, 2.2 - i * 0.05, { rx: -Math.PI / 2, rz: i * 0.3, parent: livingG, cast: false });
+  sph(0.055, P2.plastic('tvorb', 0xb9a48a, { roughness: 0.85 }), 1.33, 0.63, 2.14, { parent: livingG, cast: false });
   addColS(-0.07, 2.03, 1.57, 2.52, 0.55);
 
-  // tan leather lounge armchairs in front of the TV wall
-  const mkTan = (cx, cz, ry) => {
-    const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = ry; livingG.add(g);
-    rbox(0.66, 0.17, 0.62, 0.07, tanM, 0, 0.35, 0.03, { parent: g });
-    const back = new THREE.Group(); back.position.set(0, 0.42, -0.26); back.rotation.x = -0.16; g.add(back);
-    rbox(0.66, 0.72, 0.16, 0.07, tanM, 0, 0.34, 0, { parent: back });
-    for (let i = 0; i < 3; i++) rbox(0.014, 0.62, 0.014, 0.005, tanDk, -0.16 + i * 0.16, 0.33, 0.078, { parent: back, cast: false });
-    for (const sx of [-1, 1]) {
-      rbox(0.075, 0.06, 0.66, 0.025, armWood, sx * 0.38, 0.595, 0.02, { parent: g });
-      rbox(0.07, 0.58, 0.075, 0.022, armWood, sx * 0.38, 0.30, 0.30, { parent: g, rx: 0.12 });
-      rbox(0.07, 0.56, 0.075, 0.022, armWood, sx * 0.38, 0.29, -0.28, { parent: g });
-      rbox(0.06, 0.055, 0.6, 0.02, armWood, sx * 0.33, 0.16, 0.02, { parent: g, cast: false });
-    }
-    box(0.6, 0.05, 0.03, armWood, 0, 0.13, 0.31, { parent: g, cast: false });
-    box(0.6, 0.05, 0.03, armWood, 0, 0.13, -0.29, { parent: g, cast: false });
-  };
-  mkTan(0.55, 3.05, Math.PI); mkTan(1.35, 3.05, Math.PI);
-  addColS(0.10, 2.69, 0.98, 3.41, 0.86);
-  addColS(0.90, 2.69, 1.78, 3.41, 0.86);
-
   // tall wooden wardrobe with glass-panel doors on the west wall near the entry (right side when entering)
-  const wr = mat({ color: 0x6a4632, roughness: 1, map: woodGrainTex, bumpMap: woodBump, bumpScale: 0.006, roughnessMap: woodORM, metalnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.45 });
+  const wr = P2.wood('livwardrobe', 0x6a4632, { bumpScale: 0.004, aoMapIntensity: 0.45 });
   const wg = new THREE.Group(); wg.position.set(-2.72, 0, 2.72); wg.rotation.y = Math.PI / 2; livingG.add(wg);
   rbox(1.12, 2.16, 0.5, 0.02, wr, 0, 1.08, 0, { parent: wg });
-  box(1.2, 0.08, 0.58, mat({ color: 0x3c2519, roughness: 0.58 }), 0, 2.19, 0, { parent: wg });
+  box(1.0, 0.05, 0.42, P2.rubber('toekick'), 0, 0.025, 0, { parent: wg, cast: false });
+  box(1.2, 0.08, 0.58, P2.lam('livwardropecrown', 0x3c2519, { roughness: 0.58 }), 0, 2.19, 0, { parent: wg });
+  P2.soft(0.72, 1.34, -2.62, 2.72, 0.6, 0.0044, livingG);
+  const handleM = P2.metal('wardrobehandle', 0xc8a25a, { metalness: 0.75 });
   for (const sx of [-1, 1]) {
     rbox(0.52, 1.94, 0.035, 0.012, woodMid, sx * 0.275, 1.1, 0.255, { parent: wg, cast: false });
-    plane(0.36, 1.42, mat({ color: 0x1c1a18, roughness: 0.08, metalness: 0.65 }), sx * 0.275, 1.28, 0.276, { parent: wg, cast: false });
-    rbox(0.03, 0.14, 0.03, 0.01, mat({ color: 0xc8a25a, roughness: 0.3, metalness: 0.7 }), sx * 0.055, 1.12, 0.29, { parent: wg, cast: false });
+    // recessed panel groove framing + dark glass panel
+    box(0.42, 1.56, 0.01, P2.lam('livwardrobeframe', 0x3a2a1c, { roughness: 0.6 }), sx * 0.275, 1.28, 0.273, { parent: wg, cast: false });
+    plane(0.36, 1.42, P2.M('wardrobeglass', { color: 0x1c1a18, roughness: 0.08, metalness: 0.65 }), sx * 0.275, 1.28, 0.279, { parent: wg, cast: false });
+    rbox(0.03, 0.14, 0.03, 0.01, handleM, sx * 0.055, 1.12, 0.29, { parent: wg, cast: false });
+    rbox(0.022, 0.10, 0.026, 0.006, handleM, sx * 0.055, 1.19, 0.292, { parent: wg, cast: false });
+    for (const hy of [0.32, 1.08, 1.84]) cyl(0.008, 0.008, 0.07, P2.metal('livwardrobehinge', 0x8a7a58, { metalness: 0.7 }), sx * 0.53, hy, 0.27, { parent: wg, cast: false, seg: 8 });
   }
-  box(0.4, 0.16, 0.3, blackM, -0.2, 2.31, 0.02, { parent: wg, cast: false });
-  box(0.34, 0.12, 0.26, mat({ color: 0xd9c9a8, roughness: 0.7 }), 0.24, 2.29, 0.04, { parent: wg, cast: false });
+  box(0.4, 0.16, 0.3, P2.fabric('livwardrobebag', 0x141518), -0.2, 2.31, 0.02, { parent: wg, cast: false });
+  box(0.34, 0.12, 0.26, P2.paint('livwardrobebox', 0xd9c9a8, { roughness: 0.7 }), 0.24, 2.29, 0.04, { parent: wg, cast: false });
   addColS(-3.0, 2.14, -2.42, 3.3, 2.2);
 
   // black leather armchair near the wardrobe (west side)
-  const bl = mat({ color: 0x1b1b1f, roughness: 0.55, bumpMap: fabricBump, bumpScale: 0.006 });
+  const bl = P2.leather('blackarmchair', 0x1b1b1f, { roughness: 0.56 });
+  const blDk = P2.leather('blackarmchairdk', 0x111114, { roughness: 0.52 });
   const bg = new THREE.Group(); bg.position.set(-2.05, 0, 3.75); bg.rotation.y = 1.35; livingG.add(bg);
   rbox(0.58, 0.17, 0.56, 0.07, bl, 0, 0.44, 0.02, { parent: bg });
+  // seat piping bead + lower shadow frame
+  cyl(0.011, 0.011, 0.5, blDk, 0, 0.43, 0.295, { rz: Math.PI / 2, parent: bg, seg: 8, cast: false });
+  rbox(0.5, 0.16, 0.5, 0.03, P2.lam('blackarmchairstem', 0x121316, { roughness: 0.5 }), 0, 0.24, 0.02, { parent: bg, cast: false });
   const bb = new THREE.Group(); bb.position.set(0, 0.5, -0.25); bb.rotation.x = -0.17; bg.add(bb);
   rbox(0.58, 0.78, 0.16, 0.07, bl, 0, 0.36, 0, { parent: bb });
-  for (let i = 0; i < 2; i++) rbox(0.014, 0.66, 0.014, 0.005, mat({ color: 0x111114, roughness: 0.5 }), -0.1 + i * 0.2, 0.35, 0.078, { parent: bb, cast: false });
+  for (let i = 0; i < 2; i++) {
+    rbox(0.014, 0.66, 0.014, 0.005, blDk, -0.1 + i * 0.2, 0.35, 0.082, { parent: bb, cast: false });
+    rbox(0.2, 0.62, 0.022, 0.012, bl, -0.11 + i * 0.22, 0.34, 0.07, { parent: bb, cast: false });
+  }
+  cyl(0.034, 0.034, 0.54, bl, 0, 0.75, 0.01, { rz: Math.PI / 2, parent: bb });
   for (const sx of [-1, 1]) {
     rbox(0.15, 0.42, 0.6, 0.06, bl, sx * 0.36, 0.57, 0.0, { parent: bg });
-    rbox(0.13, 0.3, 0.56, 0.04, mat({ color: 0x2a2a2f, roughness: 0.5 }), sx * 0.36, 0.72, 0.0, { parent: bg, cast: false });
+    rbox(0.13, 0.3, 0.56, 0.04, P2.leather('blackarmrestpad', 0x2a2a2f, { roughness: 0.5 }), sx * 0.36, 0.72, 0.0, { parent: bg, cast: false });
+    for (const lz of [-0.2, 0.2]) cyl(0.026, 0.028, 0.03, P2.rubber('armchairfoot'), sx * 0.26, 0.015, lz, { parent: bg, seg: 8, cast: false });
   }
-  rbox(0.5, 0.16, 0.5, 0.03, blackM, 0, 0.24, 0.02, { parent: bg, cast: false });
+  P2.soft(0.92, 0.92, -2.05, 3.75, 0.58, 0.0044, livingG);
   addColS(-2.45, 3.35, -1.65, 4.15, 0.95);
 
   // grey sofa along the east wall (left side when entering) + cream rug
-  const sofaM = mat({ color: 0x7e828c, roughness: 1, map: weaveTex, bumpMap: weaveBump, bumpScale: 0.008, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.5 });
-  const sofaDk = mat({ color: 0x696d77, roughness: 1, map: weaveTex, bumpMap: weaveBump, bumpScale: 0.008, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.5 });
+  const sofaM = P2.fabric('sofagrey', 0x7e828c, { bumpScale: 0.008, aoMapIntensity: 0.5 });
+  const sofaDk = P2.fabric('sofagreydk', 0x696d77, { bumpScale: 0.008, aoMapIntensity: 0.5 });
+  const sofaPipe = P2.fabric('sofapipe', 0x565a64, { bumpScale: 0.004 });
+  const sofaLegM = P2.wood('sofaleg', 0x3a2a1e, { bumpScale: 0.002 });
   const sg = new THREE.Group(); sg.position.set(2.62, 0, 4.75); sg.rotation.y = -Math.PI / 2; livingG.add(sg);
-  rbox(1.6, 0.36, 0.78, 0.05, sofaDk, 0, 0.22, 0, { parent: sg });
+  // base with rounded corners + low shadow gap + tapered wooden legs with rubber glides
+  rbox(1.6, 0.32, 0.78, 0.05, sofaDk, 0, 0.25, 0, { parent: sg });
+  box(1.46, 0.12, 0.66, P2.rubber('toekick'), 0, 0.06, 0, { parent: sg, cast: false });
   rbox(1.6, 0.66, 0.2, 0.06, sofaM, 0, 0.66, -0.32, { parent: sg });
+  // back top roll + seam beads on the sofa back
+  cyl(0.075, 0.075, 1.48, sofaM, 0, 0.965, -0.32, { rz: Math.PI / 2, parent: sg, cast: false });
+  for (const bx of [-0.4, 0, 0.4]) cyl(0.01, 0.01, 0.64, sofaPipe, bx, 0.72, -0.225, { seg: 6, parent: sg, cast: false });
   for (const sx of [-1, 1]) {
+    // seat cushions with rounded nose + front piping bead
     rbox(0.72, 0.17, 0.6, 0.06, sofaM, sx * 0.39, 0.46, 0.03, { parent: sg });
+    cyl(0.011, 0.011, 0.68, sofaPipe, sx * 0.39, 0.455, 0.325, { rz: Math.PI / 2, parent: sg, seg: 8, cast: false });
+    cyl(0.009, 0.009, 0.56, sofaPipe, sx * 0.39 + sx * 0.345, 0.48, 0.03, { rx: Math.PI / 2, parent: sg, seg: 8, cast: false });
+    // angled back cushions with piping + top roll
     rbox(0.7, 0.46, 0.16, 0.06, sofaM, sx * 0.39, 0.72, -0.16, { parent: sg, rx: -0.14 });
+    cyl(0.01, 0.01, 0.62, sofaPipe, sx * 0.39 + 0.0, 0.742, -0.058, { rz: Math.PI / 2, parent: sg, seg: 8, cast: false });
+    // padded armrests with front roll
     rbox(0.17, 0.5, 0.74, 0.05, sofaM, sx * 0.8, 0.44, 0, { parent: sg });
-    for (const lz of [-0.28, 0.28]) box(0.06, 0.08, 0.06, blackM, sx * 0.7, 0.04, lz, { parent: sg, cast: false });
+    cyl(0.085, 0.085, 0.15, sofaM, sx * 0.8, 0.60, 0.0, { rx: Math.PI / 2, parent: sg, cast: false });
+    // tapered legs (2 per end) + rubber glides
+    for (const lz of [-0.27, 0.27]) {
+      rbox(0.055, 0.12, 0.055, 0.008, sofaLegM, sx * 0.68, 0.06, lz, { parent: sg });
+      cyl(0.026, 0.03, 0.012, P2.rubber('sofalegpad'), sx * 0.68, 0.006, lz, { parent: sg, seg: 8, cast: false });
+    }
   }
+  // throw cushions: one tan (tanM) + one cream, with contrast welt layers
+  rbox(0.37, 0.37, 0.135, 0.06, P2.fabric('cushionwelt', 0x4b4640, { bumpScale: 0.004 }), -0.56, 0.66, 0.04, { parent: sg, ry: 0.28, rx: -0.18 });
+  rbox(0.36, 0.36, 0.125, 0.055, tanM, -0.56, 0.665, 0.045, { parent: sg, ry: 0.28, rx: -0.18 });
+  rbox(0.34, 0.34, 0.125, 0.055, P2.fabric('cushioncream', 0xd9cfbc, { bumpScale: 0.005 }), 0.58, 0.655, 0.05, { parent: sg, ry: -0.3, rx: -0.2 });
   addColS(2.26, 3.92, 3.0, 5.58, 0.82);
-  rbox(1.55, 0.035, 1.05, 0.02, mat({ color: 0xd8c8a8, roughness: 1, map: weaveTex, bumpMap: weaveBump, bumpScale: 0.008, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.5 }), 1.72, 0.02, 4.72, { parent: livingG, cast: false });
+  P2.soft(1.08, 1.92, 2.60, 4.75, 0.62, 0.0044, livingG);
+  // woven cream rug with subtle contact edge
+  rbox(1.55, 0.035, 1.05, 0.02, P2.fabric('livingrug', 0xd8c8a8, { bumpScale: 0.008, aoMapIntensity: 0.5 }), 1.72, 0.02, 4.72, { parent: livingG, cast: false });
+  P2.soft(1.68, 1.18, 1.72, 4.72, 0.46, 0.004, livingG);
 
-  // black geometric wire chandelier near the entry
+  // black geometric wire chandelier near the entry (with a warm emissive bulb inside the cube cluster)
   const wireM = new THREE.LineBasicMaterial({ color: 0x16161b });
   const chand = new THREE.Group(); chand.position.set(1.75, 2.30, 3.05); livingG.add(chand);
   const cubeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.17, 0.17, 0.17));
   [[0, 0, 0, 0.4, 0.2], [0.12, -0.05, 0.06, 0.9, 0.7], [-0.10, 0.06, -0.07, 0.2, 1.1], [0.01, 0.13, -0.03, 0.6, 0.3]].forEach(([x, y, z, rx, ry]) => {
     const ln = new THREE.LineSegments(cubeGeo, wireM); ln.position.set(x, y, z); ln.rotation.set(rx, ry, 0.3); chand.add(ln);
   });
+  sph(0.045, P2.M('chandbulb', { color: 0x2a2015, emissive: 0xffd9a8, emissiveIntensity: 1.35, roughness: 0.3 }), 0.01, 0.02, 0.0, { parent: chand, cast: false, recv: false });
   const rodG = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.17, 0), new THREE.Vector3(0, 0.30, 0)]);
   chand.add(new THREE.LineSegments(rodG, wireM));
+  cyl(0.06, 0.06, 0.02, P2.lam('chandcanopy', 0x17171b, { roughness: 0.5, metalness: 0.3 }), 1.75, 2.59, 3.05, { parent: livingG, cast: false, seg: 14 });
   const entryL = new THREE.PointLight(0xffe9d2, 0.16, 6.0, 2); entryL.position.set(1.2, 2.3, 3.3); livingG.add(entryL);
 })();
 
@@ -625,24 +829,27 @@ function updateLivingDust(t) {
     }
     for (let k = 0; k < 7; k++) { g.strokeStyle = `rgba(20,16,12,${rr(0.08, 0.20)})`; g.lineWidth = rr(1, 3); g.beginPath(); const x = rr(20, w - 60), y = rr(20, h - 20); g.moveTo(x, y); g.quadraticCurveTo(x + rr(20, 50), y + rr(-10, 10), x + rr(50, 90), y + rr(-8, 8)); g.stroke(); }
   });
-  const scuffM = new THREE.MeshBasicMaterial({ map: scuffTex, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const scuffM = new THREE.MeshBasicMaterial({ map: scuffTex, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   for (const [x, z, s, r] of [[0.15, 2.95, 1.1, 0.3], [0.75, 4.05, 1.25, 1.1], [2.05, 4.55, 1.0, 0.5], [-0.35, 6.05, 1.15, 2.0], [-1.9, 3.35, 0.9, 0.9], [1.35, 3.55, 0.85, 1.6]]) {
     const p = mesh(new THREE.PlaneGeometry(0.9 * s, 0.9 * s), scuffM, x, 0.004, z, { rx: -Math.PI / 2, rz: r, parent: livingG, cast: false, recv: false });
     p.renderOrder = 1;
   }
   // TV power cable down behind the cabinet and along the skirting to the wall
-  const cableM = mat({ color: 0x121216, roughness: 0.62 });
+  const cableM = P2.rubber('livcable', 0x121216, { roughness: 0.62 });
   tube([[0.70, 1.09, 2.07], [0.72, 0.92, 2.03], [0.74, 0.58, 2.02], [0.98, 0.52, 2.02], [1.08, 0.30, 2.02], [1.08, 0.07, 2.02], [1.42, 0.03, 2.02], [1.62, 0.03, 2.06]], 0.008, cableM, { parent: livingG, cast: false });
   // light switch on the living side of the shared wall, beside the door
-  const swM = mat({ color: 0xf0eee8, roughness: 0.42 });
+  const swM = P2.plastic('livswitch', 0xf0eee8, { roughness: 0.42 });
   rbox(0.088, 0.088, 0.014, 0.004, swM, 0.06, 1.26, 2.012, { parent: livingG, cast: false });
-  rbox(0.026, 0.042, 0.012, 0.004, mat({ color: 0xf6f4ee, roughness: 0.46 }), 0.06, 1.26, 2.002, { parent: livingG, cast: false });
-  // pair of shoes kicked off by the wardrobe
-  const shoeM = mat({ color: 0x2a2c33, roughness: 0.62 });
+  rbox(0.026, 0.042, 0.012, 0.004, P2.plastic('livswitchkey', 0xf6f4ee, { roughness: 0.46 }), 0.06, 1.26, 2.002, { parent: livingG, cast: false });
+  // pair of shoes kicked off by the wardrobe (matte leather + rubber soles + contact shadow)
+  const shoeM = P2.leather('livshoes', 0x2a2c33, { roughness: 0.62 });
+  const soleM = P2.rubber('shoesole', 0x15161a);
   for (const [sx, sz, ry] of [[-2.28, 3.42, 0.35], [-2.16, 3.50, 0.18]]) {
     const s = new THREE.Group(); s.position.set(sx, 0, sz); s.rotation.y = ry; livingG.add(s);
-    rbox(0.10, 0.075, 0.26, 0.03, shoeM, 0, 0.04, 0, { parent: s });
+    rbox(0.10, 0.018, 0.26, 0.008, soleM, 0, 0.009, 0, { parent: s, cast: false });
+    rbox(0.10, 0.075, 0.26, 0.03, shoeM, 0, 0.045, 0, { parent: s });
     rbox(0.095, 0.09, 0.12, 0.03, shoeM, 0, 0.085, -0.07, { parent: s });
+    P2.soft(0.26, 0.34, sx, sz, 0.5, 0.004, livingG, ry);
   }
   // magazine left on the sofa seat
   const magTex = canvasTex(128, 160, (g, w, h) => {
@@ -650,11 +857,11 @@ function updateLivingDust(t) {
     g.fillStyle = '#f4efe2'; g.font = 'bold 22px Arial'; g.fillText('HOME', 10, 25);
     g.fillStyle = '#3a4a5a'; g.fillRect(12, 46, w - 24, 62); g.fillStyle = '#8a7a66'; g.fillRect(12, 116, w - 24, 6); g.fillRect(12, 128, w - 40, 6);
   });
-  rbox(0.22, 0.012, 0.29, 0.004, mat({ color: 0xe8e2d4, roughness: 0.7 }), 2.52, 0.565, 4.42, { ry: 0.35, parent: livingG, cast: false });
-  plane(0.21, 0.28, mat({ map: magTex, roughness: 0.55 }), 2.52, 0.572, 4.42, { rx: -Math.PI / 2, rz: 0.35, parent: livingG, cast: false });
-  // tea towel hanging over the counter edge by the sink
-  rbox(0.014, 0.26, 0.18, 0.006, mat({ color: 0xc9d2cf, roughness: 0.95, bumpMap: fabricBump, bumpScale: 0.006 }), -2.392, 0.775, 5.98, { parent: livingG, cast: false });
-  rbox(0.03, 0.02, 0.19, 0.008, mat({ color: 0xb8c2bf, roughness: 0.95 }), -2.392, 0.905, 5.98, { parent: livingG, cast: false });
+  rbox(0.22, 0.012, 0.29, 0.004, P2.plastic('magcover', 0xe8e2d4, { roughness: 0.7 }), 2.52, 0.553, 4.42, { ry: 0.35, parent: livingG, cast: false });
+  plane(0.21, 0.28, P2.M('magpage', { map: magTex, roughness: 0.55 }), 2.52, 0.560, 4.42, { rx: -Math.PI / 2, rz: 0.35, parent: livingG, cast: false });
+  // tea towel hanging over the counter edge by the sink (woven cotton)
+  rbox(0.014, 0.26, 0.18, 0.006, P2.fabric('teatowel', 0xc9d2cf), -2.392, 0.775, 5.98, { parent: livingG, cast: false });
+  rbox(0.03, 0.02, 0.19, 0.008, P2.fabric('teatowelband', 0xb8c2bf, { bumpScale: 0.004 }), -2.392, 0.905, 5.98, { parent: livingG, cast: false });
 })();
 
 /* ================= PORTAL BATHROOM =================
@@ -757,28 +964,40 @@ worldRoot.add(bathG);
     const rw = Math.max(0.05, wid / 1.2), rh = Math.max(0.05, hei / 1.2);
     const uo = uPx / 1.2, vo = vPy / 1.2;
     const cl = (t) => { const c = t.clone(); c.needsUpdate = true; c.wrapS = c.wrapT = THREE.RepeatWrapping; c.repeat.set(rw, rh); c.offset.set(uo, vo); return c; };
-    return mat({ map: cl(bathTileTex), roughness: 0.56, metalness: 0.03, bumpMap: cl(bathTileBump), bumpScale: 0.0025, roughnessMap: cl(bathORM), aoMap: cl(bathORM), aoMapIntensity: 0.35 });
+    return mat({ map: cl(bathTileTex), roughness: 0.5, metalness: 0.03, bumpMap: cl(bathTileBump), bumpScale: 0.0028, roughnessMap: cl(bathORM), aoMap: cl(bathORM), aoMapIntensity: 0.35 });
   };
-  const floorM = mat({ map: tileClone(bathFloorTex, 1.6, 1.73), roughness: 0.42, metalness: 0.04, bumpMap: tileClone(bathTileBump, 1.6, 1.73), bumpScale: 0.003, roughnessMap: tileClone(bathORM, 1.6, 1.73), aoMap: tileClone(bathORM, 1.6, 1.73), aoMapIntensity: 0.45 });
-  const ceilM = mat({ color: 0x282a2f, roughness: 0.96, metalness: 0 });
-  const ceramic = mat({ color: 0xf1f0ec, roughness: 0.18, metalness: 0.02 });
-  const cabM = mat({ color: 0xe9e8e4, roughness: 0.34, metalness: 0.02 });
-  const chrome = mat({ color: 0xb8bcc2, roughness: 0.16, metalness: 0.92 });
-  const blackM = mat({ color: 0x161719, roughness: 0.55 });
-  const frameM = mat({ color: 0xf0ede6, roughness: 0.5 });
-  const trimM = mat({ color: 0xb79a74, roughness: 0.6 });
-  const plasticW = mat({ color: 0xeeece6, roughness: 0.42 });
-  const towelW = mat({ color: 0xdedcd6, roughness: 0.95, bumpMap: fabricBump, bumpScale: 0.003 });
-  const towelD = mat({ color: 0x33363c, roughness: 0.95, bumpMap: fabricBump, bumpScale: 0.003 });
-  const darkHardware = mat({ color: 0x352a22, roughness: 0.42, metalness: 0.68 });
-  const doorSlabM = mat({ map: oakDoorTex, roughness: 0.58, emissive: 0xffffff, emissiveMap: oakDoorTex, emissiveIntensity: 0.10 });
-  const mirrorM = mat({ map: mirrorTex, roughness: 0.08, metalness: 0.35, emissive: 0x1c2228, emissiveIntensity: 0.38 });
-  const lampGlass = mat({ color: 0xf2ede4, roughness: 0.3, emissive: 0xfff0dc, emissiveIntensity: 1.15 });
-  const ceilLamp = mat({ color: 0xf4f1ea, roughness: 0.35, emissive: 0xfff2e2, emissiveIntensity: 0.9 });
+  const floorM = mat({ map: tileClone(bathFloorTex, 1.6, 1.73), roughness: 0.38, metalness: 0.04, bumpMap: tileClone(bathTileBump, 1.6, 1.73), bumpScale: 0.003, roughnessMap: tileClone(bathORM, 1.6, 1.73), aoMap: tileClone(bathORM, 1.6, 1.73), aoMapIntensity: 0.45 });
+  const ceilM = P2.M('bathceil', { color: 0x282a2f, roughness: 0.96, metalness: 0 });
+  const ceramic = P2.M('bathceramic', { color: 0xf1f0ec, roughness: 0.2, metalness: 0.02, bumpMap: P2.weaveB, bumpScale: 0.0008 });
+  const cabM = P2.lam('bathcab', 0xe9e8e4, { roughness: 0.38 });
+  const chrome = P2.metal('bathchrome', 0xb8bcc2, { metalness: 0.94 });
+  const blackM = P2.lam('bathblack', 0x161719, { roughness: 0.55, metalness: 0.1 });
+  const frameM = P2.paint('bathframe', 0xf0ede6, { roughness: 0.52 });
+  const trimM = P2.wood('bathtrim', 0xb79a74, { bumpScale: 0.003 });
+  const plasticW = P2.plastic('bathplast', 0xeeece6, { roughness: 0.42 });
+  const towelW = P2.fabric('bathtowelw', 0xdedcd6, { bumpScale: 0.003 });
+  const towelD = P2.fabric('bathtoweld', 0x33363c, { bumpScale: 0.003 });
+  const darkHardware = P2.metal('bathhardware', 0x352a22, { metalness: 0.72 });
+  const doorSlabM = P2.M('bathdoor', { map: oakDoorTex, roughness: 1, metalness: 0, bumpMap: woodBump, bumpScale: 0.003, roughnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.3, emissive: 0xffffff, emissiveMap: oakDoorTex, emissiveIntensity: 0.1 });
+  const mirrorM = P2.M('bathmirror', { map: mirrorTex, roughness: 0.08, metalness: 0.35, emissive: 0x1c2228, emissiveIntensity: 0.38 });
+  const lampGlass = P2.M('bathlampglass', { color: 0xf2ede4, roughness: 0.3, emissive: 0xfff0dc, emissiveIntensity: 1.15 });
+  const ceilLamp = P2.M('bathceillamp', { color: 0xf4f1ea, roughness: 0.35, emissive: 0xfff2e2, emissiveIntensity: 0.9 });
+  const ceramicGloss = P2.M('bathrecess', { color: 0xdde2e4, roughness: 0.14, metalness: 0.05 });
+  const steelDark = P2.metal('bathsteeldark', 0x9a9da4, { metalness: 0.82 });
   /* ---------- room shell (inner faces at local x 8.2/10.6, z -1.3/1.3, y 0/2.4) ---------- */
   const P = { parent: bathG, cast: false };
   plane(2.4, 2.6, floorM, CX, 0.003, 0, { ...P, rx: -Math.PI / 2 });
   plane(2.4, 2.6, ceilM, CX, H, 0, { ...P, rx: Math.PI / 2 });
+  // bathroom wall/floor AO strips + fixture contact shadows (y just above the floor plane at 0.003)
+  P2.soft(2.26, 0.30, CX, 1.14, 0.55, 0.0042, bathG);
+  P2.soft(2.26, 0.30, CX, -1.14, 0.55, 0.0042, bathG);
+  P2.soft(0.30, 2.42, 8.35, 0, 0.55, 0.0042, bathG);
+  P2.soft(0.30, 2.42, 10.45, 0, 0.55, 0.0042, bathG);
+  P2.soft(0.60, 0.66, 8.47, 0.28, 0.6, 0.0048, bathG);      // sink + vanity
+  P2.soft(0.60, 0.72, 8.95, -0.98, 0.6, 0.0048, bathG);     // toilet
+  P2.soft(0.44, 0.62, 8.39, -0.45, 0.55, 0.0048, bathG);    // shelf unit
+  P2.soft(0.48, 0.48, 10.12, -0.82, 0.55, 0.0048, bathG);   // shower stool
+  P2.soft(0.88, 0.22, 9.05, 1.14, 0.58, 0.0046, bathG);     // bathroom door threshold
   plane(2.4, 2.4, wallMat(0, 0, 2.4, 2.4), CX, 1.2, Z2, { ...P, ry: Math.PI });       // south (door wall)
   plane(2.6, 2.4, wallMat(0, 0, 2.6, 2.4), X1, 1.2, 0, { ...P, ry: Math.PI / 2 });    // west (sink wall)
   plane(2.6, 2.4, wallMat(0, 0, 2.6, 2.4), X2, 1.2, 0, { ...P, ry: -Math.PI / 2 });   // east (shower wall)
@@ -808,14 +1027,14 @@ worldRoot.add(bathG);
   rbox(0.115, 0.02, 0.02, 0.006, darkHardware, 8.77, 1.03, 1.215, P);
   // wall light switch by the door + shaver socket by the window
   rbox(0.088, 0.088, 0.014, 0.004, whitePlastic, 9.62, 1.28, 1.288, P);
-  box(0.026, 0.042, 0.012, mat({ color: 0xf2f0ea, roughness: 0.48 }), 9.62, 1.28, 1.279, P);
+  box(0.026, 0.042, 0.012, P2.plastic('bathswitchkey', 0xf2f0ea, { roughness: 0.48 }), 9.62, 1.28, 1.279, P);
   rbox(0.13, 0.085, 0.018, 0.005, whitePlastic, 9.62, 1.30, -1.288, P);
-  for (const ox of [-0.032, 0.032]) box(0.02, 0.028, 0.01, mat({ color: 0x2a2c2f, roughness: 0.6 }), 9.62 + ox, 1.30, -1.278, P);
+  for (const ox of [-0.032, 0.032]) box(0.02, 0.028, 0.01, P2.plastic('bathsocket', 0x2a2c2f, { roughness: 0.6 }), 9.62 + ox, 1.30, -1.278, P);
   /* ---------- sink + vanity + chrome mirror cabinet + wall lamp (west wall) ---------- */
   rbox(0.42, 0.13, 0.44, 0.06, ceramic, 8.44, 0.84, 0.28, P);                 // basin
-  rbox(0.30, 0.016, 0.30, 0.05, mat({ color: 0xdde2e4, roughness: 0.12 }), 8.45, 0.905, 0.28, P); // basin recess look
+  rbox(0.30, 0.016, 0.30, 0.05, ceramicGloss, 8.45, 0.905, 0.28, P); // basin recess look
   rbox(0.36, 0.50, 0.38, 0.012, cabM, 8.40, 0.50, 0.28, P);                    // vanity cabinet
-  rbox(0.006, 0.44, 0.012, 0.002, mat({ color: 0x8d9094, roughness: 0.5 }), 8.578, 0.49, 0.28, P);
+  rbox(0.006, 0.44, 0.012, 0.002, P2.lam('bathcabseam', 0x8d9094, { roughness: 0.5 }), 8.578, 0.49, 0.28, P);
   rbox(0.022, 0.014, 0.16, 0.006, chrome, 8.596, 0.64, 0.28, P);
   cyl(0.018, 0.02, 0.06, chrome, 8.28, 0.925, 0.28, { parent: bathG });       // tap base
   rbox(0.13, 0.024, 0.028, 0.008, chrome, 8.35, 0.965, 0.28, P);              // tap spout
@@ -823,7 +1042,7 @@ worldRoot.add(bathG);
   cyl(0.026, 0.026, 0.13, plasticW, 8.31, 0.972, 0.10, { parent: bathG });    // soap dispenser
   cyl(0.02, 0.02, 0.05, chrome, 8.31, 1.06, 0.10, { parent: bathG });
   // chrome-framed mirror with rounded top + wall lamp above
-  rbox(0.03, 0.72, 0.42, 0.008, mat({ color: 0x50545a, roughness: 0.5, metalness: 0.4 }), 8.222, 1.55, 0.28, P);
+  rbox(0.03, 0.72, 0.42, 0.008, P2.metal('bathmirrorframe', 0x50545a, { metalness: 0.55 }), 8.222, 1.55, 0.28, P);
   plane(0.40, 0.58, mirrorM, 8.243, 1.53, 0.28, { ...P, ry: Math.PI / 2 });
   mesh(new THREE.CircleGeometry(0.20, 24, 0, Math.PI), mirrorM, 8.246, 1.82, 0.28, { parent: bathG, ry: Math.PI / 2, cast: false });
   mesh(new THREE.TorusGeometry(0.21, 0.012, 8, 24, Math.PI), chrome, 8.236, 1.82, 0.28, { parent: bathG, ry: Math.PI / 2, cast: false });
@@ -857,12 +1076,12 @@ worldRoot.add(bathG);
   rbox(0.05, 0.05, 0.03, 0.008, chrome, 9.72, 2.06, 1.28, P);
   const curtainGeo = new THREE.PlaneGeometry(1.25, 1.86, 28, 3);
   { const p = curtainGeo.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); const k = 1 - (y + 0.93) / 1.86; p.setZ(i, (Math.sin(x * 26) * 0.026 + Math.sin(x * 11 + 1.3) * 0.030) * (0.55 + k * 0.6)); } curtainGeo.computeVertexNormals(); }
-  mesh(curtainGeo, mat({ map: curtainTex, roughness: 0.92, side: THREE.DoubleSide, bumpMap: fabricBump, bumpScale: 0.0025 }), 9.70, 1.09, -0.22, { parent: bathG, ry: -Math.PI / 2, cast: false });
+  mesh(curtainGeo, P2.M('bathcurtain', { map: curtainTex, roughness: 0.92, metalness: 0, side: THREE.DoubleSide, bumpMap: P2.weaveB, bumpScale: 0.0025, emissive: 0xffffff, emissiveMap: curtainTex, emissiveIntensity: 0.08 }), 9.70, 1.09, -0.22, { parent: bathG, ry: -Math.PI / 2, cast: false });
   for (let i = 0; i < 10; i++) mesh(new THREE.TorusGeometry(0.026, 0.006, 6, 12), chrome, 9.72, 2.06, -0.80 + i * 0.128, { parent: bathG, cast: false });
   cyl(0.015, 0.015, 1.05, chrome, 10.565, 1.42, 0.45, { parent: bathG });
   tube([[10.59, 2.02, 0.45], [10.50, 2.05, 0.45], [10.40, 2.00, 0.45]], 0.014, chrome, { parent: bathG });
   rbox(0.22, 0.024, 0.22, 0.03, chrome, 10.38, 1.99, 0.45, P);
-  rbox(0.19, 0.012, 0.19, 0.026, mat({ color: 0x9a9da4, roughness: 0.35, metalness: 0.8 }), 10.38, 1.978, 0.45, P);
+  rbox(0.19, 0.012, 0.19, 0.026, steelDark, 10.38, 1.978, 0.45, P);
   rbox(0.05, 0.04, 0.03, 0.008, chrome, 10.56, 1.42, 0.45, P);
   cyl(0.026, 0.016, 0.18, chrome, 10.53, 1.40, 0.45, { parent: bathG, rz: 0.22 });
   rbox(0.07, 0.09, 0.18, 0.02, chrome, 10.565, 0.98, 0.45, P);
@@ -872,9 +1091,9 @@ worldRoot.add(bathG);
   /* ---------- corner shelf with shower bottles, dark towel, white shower stool ---------- */
   rbox(0.26, 0.014, 0.26, 0.006, chrome, 10.45, 1.33, -1.14, P);
   for (const [bx, bz] of [[10.33, -1.26], [10.57, -1.26], [10.57, -1.02]]) rbox(0.012, 0.014, 0.014, 0.003, chrome, bx, 1.33, bz, P);
-  cyl(0.028, 0.028, 0.17, mat({ color: 0xb03024, roughness: 0.35 }), 10.46, 1.422, -1.17, { parent: bathG });
-  cyl(0.03, 0.03, 0.16, mat({ color: 0x2b6ea8, roughness: 0.35 }), 10.38, 1.417, -1.13, { parent: bathG });
-  cyl(0.024, 0.024, 0.2, mat({ color: 0xa8c8e0, roughness: 0.3 }), 10.51, 1.437, -1.07, { parent: bathG });
+  cyl(0.028, 0.028, 0.17, P2.plastic('showerbottleA', 0xb03024, { roughness: 0.35 }), 10.46, 1.422, -1.17, { parent: bathG });
+  cyl(0.03, 0.03, 0.16, P2.plastic('showerbottleB', 0x2b6ea8, { roughness: 0.35 }), 10.38, 1.417, -1.13, { parent: bathG });
+  cyl(0.024, 0.024, 0.2, P2.plastic('showerbottleC', 0xa8c8e0, { roughness: 0.3 }), 10.51, 1.437, -1.07, { parent: bathG });
   cyl(0.012, 0.012, 0.52, chrome, 10.18, 1.38, 1.265, { parent: bathG, rz: Math.PI / 2 });
   rbox(0.05, 0.05, 0.03, 0.008, chrome, 9.92, 1.38, 1.28, P);
   rbox(0.05, 0.05, 0.03, 0.008, chrome, 10.44, 1.38, 1.28, P);
