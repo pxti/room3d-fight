@@ -18,12 +18,15 @@ const SIT = { x: CHAIR.x - Math.sin(CHAIR.ry) * 0.05 * WORLD_SCALE, z: CHAIR.z -
 const STAND_SPOT = { x: CHAIR.x - 0.60 * WORLD_SCALE, z: CHAIR.z + 0.02 * WORLD_SCALE };
 let seated = false, sitBlend = 0, promptText = '';
 
-// world bounds: the bedroom plus the living room / kitchen south of it, joined by the doorway
+// world bounds: the bedroom plus the living room / kitchen south of it (joined by the doorway),
+// plus the hallway east of the living room (joined by the opening in the east wall)
 function inWorld(x, z, m) {
   const bed = x > -ROOM.hw + m && x < ROOM.hw - m && z > -ROOM.hd + m && z < ROOM.hd - m;
   const liv = x > LIVING.x1 + m && x < LIVING.x2 - m && z > LIVING.z1 + m && z < LIVING.z2 - m;
   const tun = x > DOOR_WAY.x1 + m && x < DOOR_WAY.x2 - m && z > ROOM.hd - m - 0.2 && z < LIVING.z1 + m + 0.2;
-  return bed || liv || tun;
+  const hall = x > HALL.x1 + m && x < HALL.x2 - m && z > HALL.z1 + m && z < HALL.z2 - m;
+  const hton = x > LIVING.x2 - m - 0.2 && x < HALL.x1 + m + 0.2 && z > HALL.z1 + m && z < HALL.z2 - m;
+  return bed || liv || tun || hall || hton;
 }
 function cameraBlockedAt(x, y, z) {
   const m = 0.12;
@@ -367,7 +370,7 @@ window.__red = setRed; window.__lamp = setLamp;
 const mm = $('#minimap'), mctx = mm.getContext('2d');
 function drawMinimap() {
   const S = 340, pad = 14;
-  const wx1 = -3.2 * WORLD_SCALE, wx2 = 3.2 * WORLD_SCALE, wz1 = -ROOM.hd, wz2 = 7.25 * WORLD_SCALE;
+  const wx1 = -3.2 * WORLD_SCALE, wx2 = 7.5 * WORLD_SCALE, wz1 = -ROOM.hd, wz2 = 7.25 * WORLD_SCALE;
   const sc = (S - pad * 2) / Math.max(wx2 - wx1, wz2 - wz1);
   const ox = pad + ((S - pad * 2) - (wx2 - wx1) * sc) / 2, oz = pad;
   const X = x => ox + (x - wx1) * sc, Z = z => oz + (z - wz1) * sc;
@@ -376,6 +379,7 @@ function drawMinimap() {
   const drawRoom = (x1, z1, x2, z2) => { mctx.fillStyle = 'rgba(255,255,255,.045)'; mctx.beginPath(); mctx.roundRect(X(x1), Z(z1), (x2 - x1) * sc, (z2 - z1) * sc, 8); mctx.fill(); mctx.strokeStyle = 'rgba(255,255,255,.35)'; mctx.lineWidth = 3; mctx.stroke(); };
   drawRoom(-ROOM.hw, -ROOM.hd, ROOM.hw, ROOM.hd);
   drawRoom(LIVING.x1, LIVING.z1, LIVING.x2, LIVING.z2);
+  drawRoom(HALL.x1, HALL.z1, HALL.x2, HALL.z2);
   // doorway gap on the shared wall
   mctx.strokeStyle = 'rgba(255,255,255,.12)'; mctx.lineWidth = 3; mctx.beginPath(); mctx.moveTo(X(-ROOM.hw), Z(ROOM.hd)); mctx.lineTo(X(DOOR_WAY.x1), Z(ROOM.hd)); mctx.moveTo(X(DOOR_WAY.x2), Z(ROOM.hd)); mctx.lineTo(X(ROOM.hw), Z(ROOM.hd)); mctx.stroke();
   mctx.strokeStyle = '#8fd0ff'; mctx.lineWidth = 7; mctx.beginPath(); mctx.moveTo(X(-1.06 * K), Z(-ROOM.hd)); mctx.lineTo(X(0.36 * K), Z(-ROOM.hd)); mctx.stroke();
@@ -395,6 +399,7 @@ function drawMinimap() {
   mctx.fillStyle = 'rgba(255,255,255,.5)'; mctx.font = '600 14px "Segoe UI",Arial'; mctx.textAlign = 'center';
   mctx.fillText('ROOM', X(-0.35 * K), Z(-ROOM.hd) - 6);
   mctx.fillText('LIVING / KITCHEN', X(0 * K), Z(7.25 * K) + 14);
+  mctx.fillText('HALL', X((HALL.x1 + HALL.x2) / 2), Z(HALL.z1) - 6);
 }
 
 /* ---------- loop ---------- */
