@@ -2650,6 +2650,23 @@ const creamDoorTex = canvasTex(512, 1024, (g, w, h) => {
   const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(0,0,0,.11)'); gr.addColorStop(.38, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.15)');
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
 });
+const oakDoorTex = canvasTex(512, 1024, (g, w, h) => {
+  g.fillStyle = '#a8895f'; g.fillRect(0, 0, w, h);
+  // horizontal light-oak planks (matching the real bathroom door in the photos)
+  for (let y = 0; y < h; y += 64) {
+    const tone = rr(-10, 10);
+    g.fillStyle = `rgb(${171 + tone},${139 + tone},${99 + tone})`; g.fillRect(0, y, w, 64);
+    g.fillStyle = 'rgba(84,62,40,.32)'; g.fillRect(0, y, w, 2);
+    g.fillStyle = 'rgba(255,236,205,.12)'; g.fillRect(0, y + 2, w, 1.5);
+  }
+  for (let k = 0; k < 150; k++) {
+    const y = rr(0, h); g.strokeStyle = `rgba(${rr(96, 132)},${rr(72, 104)},${rr(44, 70)},${rr(0.08, 0.22)})`;
+    g.lineWidth = rr(1, 3); g.beginPath(); g.moveTo(0, y);
+    for (let x = 0; x <= w; x += 36) g.lineTo(x, y + Math.sin(x * 0.014 + k * 1.3) * rr(0.8, 3.4)); g.stroke();
+  }
+  const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,240,214,.10)'); gr.addColorStop(.4, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.20)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+});
 const greyDoorTex = canvasTex(512, 1024, (g, w, h) => {
   g.fillStyle = '#c4beb6'; g.fillRect(0, 0, w, h);
   for (let y = 0; y < h; y += 28) {
@@ -3396,7 +3413,7 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
     box(0.014, 0.014, 0.026, darkHardware, hx, 1.03, hz - 0.008);
   }
   // the cream door under the AC is built with its hinge in part_02b_living.js so it can open into the living room
-  door(1.26, greyDoorTex, -1);     // grey door (east) stays closed
+  door(1.26, oakDoorTex, -1);     // light-oak door = portal to the bathroom (see part_02b_living.js)
   for (const [hx] of [[-1.16], [1.68]]) for (const yy of [0.3, 1.0, 1.72]) box(0.02, 0.09, 0.03, steel, hx, yy, 1.752, { cast: false });
   // split AC above cream door (sculpted front fascia + red LED display + horizontal conduit turning up)
   const acM = mat({ color: 0xeae8e3, roughness: 0.34, metalness: 0.06 });
@@ -4321,8 +4338,314 @@ function updateLivingDust(t) {
   rbox(0.03, 0.02, 0.19, 0.008, mat({ color: 0xb8c2bf, roughness: 0.95 }), -2.392, 0.905, 5.98, { parent: livingG, cast: false });
 })();
 
+/* ================= PORTAL BATHROOM =================
+   A tiled bathroom (inspired by the reference photos) sits in its own clear area east of the hallway
+   (local x 8.2..10.6, z -1.3..1.3, h 2.4), so it never overlaps the bedroom, living room or TV wall.
+   The light-oak door on the bedroom south wall (x 1.26) is the portal IN; the matching door inside the
+   bathroom is the portal OUT. Both rooms live in worldRoot, so multiplayer sync, chat bubbles and combat
+   work the same in both. */
+const BATH = { x1: 8.2 * WORLD_SCALE, x2: 10.6 * WORLD_SCALE, z1: -1.3 * WORLD_SCALE, z2: 1.3 * WORLD_SCALE, h: 2.4 * WORLD_SCALE, cx: 9.4 * WORLD_SCALE, cz: 0 };
+const BATH_DOOR = { bed: { cx: 1.26 * WORLD_SCALE, cz: 1.80 * WORLD_SCALE }, bath: { cx: 9.05 * WORLD_SCALE, cz: 1.30 * WORLD_SCALE } };
+const BATH_SPAWN = { bathIn: { x: 9.35 * WORLD_SCALE, z: 0.50 * WORLD_SCALE, yaw: 0 }, bedOut: { x: 1.26 * WORLD_SCALE, z: 1.14 * WORLD_SCALE, yaw: 0 } };
+const bathG = new THREE.Group();
+worldRoot.add(bathG);
+(() => {
+  const X1 = 8.2, X2 = 10.6, Z1 = -1.3, Z2 = 1.3, H = 2.4, CX = 9.4;
+  const tileClone = (t, rx, ry) => { const c = t.clone(); c.needsUpdate = true; c.wrapS = c.wrapT = THREE.RepeatWrapping; c.repeat.set(rx, ry); return c; };
+  /* ---------- textures: grey stone wall tiles, dark floor tiles, bump + ORM ---------- */
+  const bathTileTex = canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = '#67686a'; g.fillRect(0, 0, w, h); // grout
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+      const tx = i * 256 + 3, ty = j * 256 + 3, tw = 250, th = 250;
+      const base = 148 + Math.round(rr(-8, 8));
+      g.fillStyle = `rgb(${base},${base + 1},${base - 2})`; g.fillRect(tx, ty, tw, th);
+      for (let k = 0; k < 44; k++) {
+        const d = rr(-15, 12);
+        g.fillStyle = `rgba(${base + d},${base + d},${base + d - 2},0.15)`;
+        g.beginPath(); g.arc(tx + rr(8, tw - 8), ty + rr(8, th - 8), rr(6, 36), 0, 7); g.fill();
+      }
+      for (let k = 0; k < 240; k++) { const d = rr(-28, 22); g.fillStyle = `rgba(${base + d},${base + d},${base + d},0.17)`; g.fillRect(tx + rr(0, tw), ty + rr(0, th), rr(1, 2.6), rr(1, 2.6)); }
+      g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(tx, ty, tw, 2);
+      g.fillStyle = 'rgba(0,0,0,.15)'; g.fillRect(tx, ty + th - 2, tw, 2);
+    }
+  });
+  const bathTileBump = canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = '#b6b6b6'; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 160; k++) { const v = Math.floor(rr(160, 200)); const gr = g.createRadialGradient(0, 0, 0, 0, 0, rr(14, 42)); gr.addColorStop(0, `rgba(${v},${v},${v},.5)`); gr.addColorStop(1, `rgba(${v},${v},${v},0)`); g.save(); g.translate(rr(0, w), rr(0, h)); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 44, 0, 7); g.fill(); g.restore(); }
+    g.fillStyle = '#3a3a3a'; for (const p of [0, 256]) { g.fillRect(p, 0, 5, h); g.fillRect(0, p, w, 5); g.fillRect(p + 251, 0, 5, h); g.fillRect(0, p + 251, w, 5); }
+  });
+  const bathORM = makeORM(512, (g, w, h) => {
+    g.fillStyle = 'rgb(240,190,0)'; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 800; k++) { g.fillStyle = `rgb(${Math.floor(rr(200, 250))},${Math.floor(rr(150, 225))},0)`; g.fillRect(rr(0, w), rr(0, h), rr(4, 14), rr(4, 14)); }
+    g.fillStyle = 'rgb(90,235,0)'; for (const p of [0, 256]) { g.fillRect(p, 0, 5, h); g.fillRect(0, p, w, 5); }
+  });
+  const bathFloorTex = canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = '#191b1d'; g.fillRect(0, 0, w, h); // grout
+    const ts = 512 / 3;
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+      const tx = i * ts + 2, ty = j * ts + 2, tw = ts - 4, th = ts - 4;
+      const base = 54 + Math.round(rr(-6, 7));
+      g.fillStyle = `rgb(${base},${base + 2},${base + 5})`; g.fillRect(tx, ty, tw, th);
+      for (let k = 0; k < 22; k++) { const d = rr(-8, 9); g.fillStyle = `rgba(${base + d},${base + d + 2},${base + d + 4},0.35)`; g.beginPath(); g.arc(tx + rr(6, tw - 6), ty + rr(6, th - 6), rr(6, 26), 0, 7); g.fill(); }
+      for (let k = 0; k < 110; k++) { const d = rr(-10, 22); g.fillStyle = `rgba(${base + d},${base + d + 2},${base + d + 3},0.3)`; g.fillRect(tx + rr(0, tw), ty + rr(0, th), rr(1, 2), rr(1, 2)); }
+    }
+  });
+  const bathOutTex = canvasTex(256, 256, (g, w, h) => {
+    const sky = g.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, '#c3d6e6'); sky.addColorStop(1, '#aec4d4');
+    g.fillStyle = sky; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#33291f'; g.lineCap = 'round';
+    const branch = (x, y, len, ang, wd, depth) => {
+      if (depth <= 0 || len < 6) return;
+      const nx = x + Math.cos(ang) * len, ny = y + Math.sin(ang) * len;
+      g.lineWidth = wd; g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke();
+      branch(nx, ny, len * rr(0.58, 0.74), ang + rr(-0.55, 0.55), wd * 0.66, depth - 1);
+      branch(nx, ny, len * rr(0.48, 0.68), ang + rr(-0.6, 0.6), wd * 0.62, depth - 1);
+    };
+    branch(w * 0.10, h * 0.98, 78, -1.22, 7, 5);
+    branch(w * 0.50, h * 1.0, 70, -1.45, 6, 5);
+    branch(w * 0.88, h * 0.94, 58, -1.85, 5.5, 4);
+    branch(w * 0.32, h * 0.86, 46, -0.85, 4, 4);
+  });
+  const curtainTex = canvasTex(256, 512, (g, w, h) => {
+    g.fillStyle = '#e8eef2'; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 32) { const gr = g.createLinearGradient(x, 0, x + 32, 0); gr.addColorStop(0, 'rgba(116,134,148,.18)'); gr.addColorStop(.45, 'rgba(255,255,255,.25)'); gr.addColorStop(1, 'rgba(116,134,148,.18)'); g.fillStyle = gr; g.fillRect(x, 0, 32, h); }
+    const blob = (cx, cy, rx, ry, n) => {
+      g.strokeStyle = 'rgba(22,24,28,.86)'; g.lineCap = 'round';
+      for (let k = 0; k < n; k++) {
+        const a = rr(0, 6.3), r = Math.sqrt(rr(0, 1)), px = cx + Math.cos(a) * rx * r, py = cy + Math.sin(a) * ry * r;
+        g.lineWidth = rr(1.2, 2.6); g.beginPath(); g.moveTo(px, py); g.lineTo(px + rr(6, 30), py + rr(6, 26)); g.stroke();
+      }
+    };
+    blob(w * 0.38, h * 0.26, 84, 90, 140);
+    blob(w * 0.46, h * 0.80, 92, 84, 160);
+    g.fillStyle = '#c8412e'; g.beginPath(); g.arc(w * 0.30, h * 0.265, 7, 0, 7); g.fill();
+    g.beginPath(); g.moveTo(w * 0.30, h * 0.29); g.lineTo(w * 0.25, h * 0.33); g.lineTo(w * 0.34, h * 0.32); g.closePath(); g.fill();
+  });
+  const mirrorTex = canvasTex(256, 512, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, '#434a54'); gr.addColorStop(.5, '#5d656f'); gr.addColorStop(1, '#383e46');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    // soft out-of-focus reflection: dark room edge + maroon wall glow
+    for (let k = 0; k < 16; k++) { g.fillStyle = `rgba(112,44,50,${0.035 + k * 0.006})`; g.beginPath(); g.ellipse(w * 0.64, h * 0.50 + rr(-10, 10), w * (0.26 - k * 0.012), h * (0.34 - k * 0.014), 0, 0, 7); g.fill(); }
+    for (let k = 0; k < 10; k++) { g.fillStyle = `rgba(22,22,28,${0.06})`; g.beginPath(); g.ellipse(w * 0.28, h * 0.62, w * (0.22 - k * 0.014), h * (0.3 - k * 0.018), 0, 0, 7); g.fill(); }
+    g.fillStyle = 'rgba(232,236,240,.42)'; g.beginPath(); g.ellipse(w * 0.60, h * 0.30, w * 0.05, h * 0.024, 0.5, 0, 7); g.fill();
+    const hl = g.createLinearGradient(0, 0, w, h); hl.addColorStop(0, 'rgba(255,255,255,.22)'); hl.addColorStop(.35, 'rgba(255,255,255,0)'); hl.addColorStop(.75, 'rgba(255,255,255,.07)');
+    g.fillStyle = hl; g.fillRect(0, 0, w, h);
+  });
+  /* ---------- materials ---------- */
+  const wallMat = (wid, hei) => {
+    const rx = Math.max(0.2, +(wid / 1.2).toFixed(2)), ry = Math.max(0.2, +(hei / 1.2).toFixed(2));
+    return mat({ map: tileClone(bathTileTex, rx, ry), roughness: 0.56, metalness: 0.03, bumpMap: tileClone(bathTileBump, rx, ry), bumpScale: 0.0025, roughnessMap: tileClone(bathORM, rx, ry), aoMap: tileClone(bathORM, rx, ry), aoMapIntensity: 0.35 });
+  };
+  const floorM = mat({ map: tileClone(bathFloorTex, 1.6, 1.73), roughness: 0.42, metalness: 0.04, bumpMap: tileClone(bathTileBump, 1.6, 1.73), bumpScale: 0.003, roughnessMap: tileClone(bathORM, 1.6, 1.73), aoMap: tileClone(bathORM, 1.6, 1.73), aoMapIntensity: 0.45 });
+  const ceilM = mat({ color: 0x282a2f, roughness: 0.96, metalness: 0 });
+  const ceramic = mat({ color: 0xf1f0ec, roughness: 0.18, metalness: 0.02 });
+  const cabM = mat({ color: 0xe9e8e4, roughness: 0.34, metalness: 0.02 });
+  const chrome = mat({ color: 0xb8bcc2, roughness: 0.16, metalness: 0.92 });
+  const blackM = mat({ color: 0x161719, roughness: 0.55 });
+  const frameM = mat({ color: 0xf0ede6, roughness: 0.5 });
+  const trimM = mat({ color: 0xb79a74, roughness: 0.6 });
+  const plasticW = mat({ color: 0xeeece6, roughness: 0.42 });
+  const towelW = mat({ color: 0xdedcd6, roughness: 0.95, bumpMap: fabricBump, bumpScale: 0.003 });
+  const towelD = mat({ color: 0x33363c, roughness: 0.95, bumpMap: fabricBump, bumpScale: 0.003 });
+  const darkHardware = mat({ color: 0x352a22, roughness: 0.42, metalness: 0.68 });
+  const doorSlabM = mat({ map: oakDoorTex, roughness: 0.58, emissive: 0xffffff, emissiveMap: oakDoorTex, emissiveIntensity: 0.10 });
+  const mirrorM = mat({ map: mirrorTex, roughness: 0.08, metalness: 0.35, emissive: 0x1c2228, emissiveIntensity: 0.38 });
+  const lampGlass = mat({ color: 0xf2ede4, roughness: 0.3, emissive: 0xfff0dc, emissiveIntensity: 1.15 });
+  const ceilLamp = mat({ color: 0xf4f1ea, roughness: 0.35, emissive: 0xfff2e2, emissiveIntensity: 0.9 });
+  /* ---------- room shell (inner faces at local x 8.2/10.6, z -1.3/1.3, y 0/2.4) ---------- */
+  const P = { parent: bathG, cast: false };
+  plane(2.4, 2.6, floorM, CX, 0.003, 0, { ...P, rx: -Math.PI / 2 });
+  plane(2.4, 2.6, ceilM, CX, H, 0, { ...P, rx: Math.PI / 2 });
+  plane(2.4, 2.4, wallMat(2.4, 2.4), CX, 1.2, Z2, { ...P, ry: Math.PI });            // south (door wall)
+  plane(2.6, 2.4, wallMat(2.6, 2.4), X1, 1.2, 0, { ...P, ry: Math.PI / 2 });           // west (sink wall)
+  plane(2.6, 2.4, wallMat(2.6, 2.4), X2, 1.2, 0, { ...P, ry: -Math.PI / 2 });          // east (shower wall)
+  // north wall around the small high window (opening x 9.60..10.20, y 1.60..2.08)
+  plane(1.40, 2.4, wallMat(1.40, 2.4), 8.90, 1.2, Z1, P);
+  plane(0.40, 2.4, wallMat(0.40, 2.4), 10.40, 1.2, Z1, P);
+  plane(0.60, 1.60, wallMat(0.60, 1.60), 9.90, 0.80, Z1, P);
+  plane(0.60, 0.32, wallMat(0.60, 0.32), 9.90, 2.24, Z1, P);
+  // daylight + bare tree branches outside the window
+  plane(1.05, 0.92, new THREE.MeshBasicMaterial({ map: bathOutTex, fog: false, toneMapped: false }), 9.90, 1.84, -1.45, { parent: bathG, cast: false, recv: false });
+  // window frame, white casement + sill + reveal
+  rbox(0.055, 0.56, 0.07, 0.008, frameM, 9.575, 1.84, -1.275, P);
+  rbox(0.055, 0.56, 0.07, 0.008, frameM, 10.225, 1.84, -1.275, P);
+  rbox(0.70, 0.055, 0.07, 0.008, frameM, 9.90, 2.105, -1.275, P);
+  rbox(0.70, 0.055, 0.07, 0.008, frameM, 9.90, 1.575, -1.275, P);
+  rbox(0.032, 0.48, 0.05, 0.006, frameM, 9.90, 1.84, -1.275, P);
+  rbox(0.76, 0.03, 0.12, 0.006, frameM, 9.90, 1.542, -1.25, P);
+  rbox(0.03, 0.48, 0.14, 0.004, frameM, 9.625, 1.84, -1.36, P);
+  rbox(0.03, 0.48, 0.14, 0.004, frameM, 10.175, 1.84, -1.36, P);
+  rbox(0.60, 0.03, 0.14, 0.004, frameM, 9.90, 2.065, -1.36, P);
+  rbox(0.60, 0.03, 0.14, 0.004, frameM, 9.90, 1.615, -1.36, P);
+  /* ---------- door inside the bathroom (portal back to the bedroom) ---------- */
+  rbox(0.80, 1.98, 0.045, 0.008, doorSlabM, 9.05, 1.0, 1.270, P);
+  rbox(0.07, 2.09, 0.035, 0.008, trimM, 8.60, 1.045, 1.283, P);
+  rbox(0.07, 2.09, 0.035, 0.008, trimM, 9.50, 1.045, 1.283, P);
+  rbox(0.97, 0.07, 0.035, 0.008, trimM, 9.05, 2.075, 1.283, P);
+  for (const yy of [1.03, 0.925]) cyl(0.024, 0.024, 0.02, darkHardware, 8.72, yy, 1.235, { parent: bathG, rx: Math.PI / 2, cast: false });
+  rbox(0.115, 0.02, 0.02, 0.006, darkHardware, 8.77, 1.03, 1.215, P);
+  // wall light switch by the door + shaver socket by the window
+  rbox(0.088, 0.088, 0.014, 0.004, whitePlastic, 9.62, 1.28, 1.288, P);
+  box(0.026, 0.042, 0.012, mat({ color: 0xf2f0ea, roughness: 0.48 }), 9.62, 1.28, 1.279, P);
+  rbox(0.13, 0.085, 0.018, 0.005, whitePlastic, 10.30, 1.40, -1.288, P);
+  for (const ox of [-0.032, 0.032]) box(0.02, 0.028, 0.01, mat({ color: 0x2a2c2f, roughness: 0.6 }), 10.30 + ox, 1.40, -1.278, P);
+  /* ---------- sink + vanity + chrome mirror cabinet + wall lamp (west wall) ---------- */
+  rbox(0.42, 0.13, 0.44, 0.06, ceramic, 8.44, 0.84, 0.28, P);                 // basin
+  rbox(0.30, 0.016, 0.30, 0.05, mat({ color: 0xdde2e4, roughness: 0.12 }), 8.45, 0.905, 0.28, P); // basin recess look
+  rbox(0.36, 0.50, 0.38, 0.012, cabM, 8.40, 0.50, 0.28, P);                    // vanity cabinet
+  rbox(0.006, 0.44, 0.012, 0.002, mat({ color: 0x8d9094, roughness: 0.5 }), 8.578, 0.49, 0.28, P);
+  rbox(0.022, 0.014, 0.16, 0.006, chrome, 8.596, 0.64, 0.28, P);
+  cyl(0.018, 0.02, 0.06, chrome, 8.28, 0.925, 0.28, { parent: bathG });       // tap base
+  rbox(0.13, 0.024, 0.028, 0.008, chrome, 8.35, 0.965, 0.28, P);              // tap spout
+  cyl(0.011, 0.011, 0.03, chrome, 8.41, 0.948, 0.28, { parent: bathG });
+  cyl(0.026, 0.026, 0.13, plasticW, 8.31, 0.972, 0.10, { parent: bathG });    // soap dispenser
+  cyl(0.02, 0.02, 0.05, chrome, 8.31, 1.06, 0.10, { parent: bathG });
+  // chrome-framed mirror with rounded top + wall lamp above
+  rbox(0.03, 0.72, 0.42, 0.008, mat({ color: 0x50545a, roughness: 0.5, metalness: 0.4 }), 8.222, 1.55, 0.28, P);
+  plane(0.40, 0.58, mirrorM, 8.243, 1.53, 0.28, { ...P, ry: Math.PI / 2 });
+  mesh(new THREE.CircleGeometry(0.20, 24, 0, Math.PI), mirrorM, 8.246, 1.82, 0.28, { parent: bathG, ry: Math.PI / 2, cast: false });
+  mesh(new THREE.TorusGeometry(0.21, 0.012, 8, 24, Math.PI), chrome, 8.236, 1.82, 0.28, { parent: bathG, ry: Math.PI / 2, cast: false });
+  rbox(0.024, 0.024, 0.424, 0.004, chrome, 8.236, 1.235, 0.28, P);
+  rbox(0.024, 0.58, 0.024, 0.004, chrome, 8.236, 1.53, 0.082, P);
+  rbox(0.024, 0.58, 0.024, 0.004, chrome, 8.236, 1.53, 0.478, P);
+  rbox(0.02, 0.10, 0.06, 0.006, chrome, 8.215, 2.04, 0.28, P);
+  rbox(0.12, 0.018, 0.018, 0.006, chrome, 8.27, 2.06, 0.28, P);
+  cyl(0.038, 0.038, 0.24, lampGlass, 8.33, 2.03, 0.28, { parent: bathG, rx: Math.PI / 2, cast: false });
+  const ml = new THREE.PointLight(0xffe8cf, 0.3, 2.8, 2); ml.position.set(8.46, 2.0, 0.28); bathG.add(ml);
+  /* ---------- toilet (north wall) ---------- */
+  rbox(0.36, 0.34, 0.14, 0.035, ceramic, 8.95, 0.73, -1.21, P);              // cistern
+  rbox(0.37, 0.03, 0.15, 0.012, ceramic, 8.95, 0.915, -1.21, P);
+  rbox(0.055, 0.012, 0.03, 0.004, chrome, 8.95, 0.936, -1.21, P);
+  rbox(0.26, 0.40, 0.34, 0.06, ceramic, 8.95, 0.20, -1.03, P);               // pedestal
+  rbox(0.36, 0.14, 0.46, 0.14, ceramic, 8.95, 0.42, -0.94, P);               // bowl
+  rbox(0.35, 0.03, 0.45, 0.12, ceramic, 8.95, 0.505, -0.94, P);              // seat
+  rbox(0.34, 0.025, 0.44, 0.11, ceramic, 8.95, 0.533, -0.94, P);             // lid (closed)
+  for (const ox of [-0.10, 0.10]) cyl(0.014, 0.014, 0.025, chrome, 8.95 + ox, 0.525, -1.145, { parent: bathG });
+  cyl(0.055, 0.055, 0.10, towelW, 8.62, 0.70, -1.235, { parent: bathG, rz: Math.PI / 2, cast: false }); // toilet roll
+  rbox(0.02, 0.02, 0.07, 0.004, chrome, 8.60, 0.70, -1.27, P);
+  /* ---------- black shelf unit with white towels (between sink and toilet) ---------- */
+  for (const px of [8.275, 8.515]) for (const pz of [-0.63, -0.27]) rbox(0.022, 0.94, 0.022, 0.004, blackM, px, 0.47, pz, P);
+  for (const sy of [0.26, 0.60, 0.93]) rbox(0.28, 0.024, 0.40, 0.006, blackM, 8.39, sy, -0.45, P);
+  cyl(0.05, 0.05, 0.30, towelW, 8.39, 0.685, -0.45, { parent: bathG, rx: Math.PI / 2 });
+  rbox(0.22, 0.075, 0.28, 0.02, towelW, 8.39, 0.985, -0.45, P);
+  rbox(0.20, 0.05, 0.24, 0.015, towelW, 8.39, 0.312, -0.45, P);
+  /* ---------- shower: rod, printed curtain, rain head + rail + mixer + hose on the east wall ---------- */
+  cyl(0.014, 0.014, 2.50, chrome, 9.72, 2.06, 0, { parent: bathG, rx: Math.PI / 2 });
+  rbox(0.05, 0.05, 0.03, 0.008, chrome, 9.72, 2.06, -1.28, P);
+  rbox(0.05, 0.05, 0.03, 0.008, chrome, 9.72, 2.06, 1.28, P);
+  const curtainGeo = new THREE.PlaneGeometry(1.25, 1.86, 28, 3);
+  { const p = curtainGeo.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); const k = 1 - (y + 0.93) / 1.86; p.setZ(i, (Math.sin(x * 26) * 0.026 + Math.sin(x * 11 + 1.3) * 0.030) * (0.55 + k * 0.6)); } curtainGeo.computeVertexNormals(); }
+  mesh(curtainGeo, mat({ map: curtainTex, roughness: 0.92, side: THREE.DoubleSide, bumpMap: fabricBump, bumpScale: 0.0025 }), 9.70, 1.09, -0.22, { parent: bathG, ry: -Math.PI / 2, cast: false });
+  for (let i = 0; i < 10; i++) mesh(new THREE.TorusGeometry(0.026, 0.006, 6, 12), chrome, 9.72, 2.06, -0.80 + i * 0.128, { parent: bathG, cast: false });
+  cyl(0.015, 0.015, 1.05, chrome, 10.565, 1.42, 0.45, { parent: bathG });
+  tube([[10.59, 2.02, 0.45], [10.50, 2.05, 0.45], [10.40, 2.00, 0.45]], 0.014, chrome, { parent: bathG });
+  rbox(0.22, 0.024, 0.22, 0.03, chrome, 10.38, 1.99, 0.45, P);
+  rbox(0.19, 0.012, 0.19, 0.026, mat({ color: 0x9a9da4, roughness: 0.35, metalness: 0.8 }), 10.38, 1.978, 0.45, P);
+  rbox(0.05, 0.04, 0.03, 0.008, chrome, 10.56, 1.42, 0.45, P);
+  cyl(0.026, 0.016, 0.18, chrome, 10.53, 1.40, 0.45, { parent: bathG, rz: 0.22 });
+  rbox(0.07, 0.09, 0.18, 0.02, chrome, 10.565, 0.98, 0.45, P);
+  rbox(0.05, 0.018, 0.06, 0.006, chrome, 10.53, 1.035, 0.45, P);
+  tube([[10.55, 0.93, 0.45], [10.50, 0.70, 0.50], [10.46, 0.85, 0.57], [10.51, 1.12, 0.50], [10.53, 1.30, 0.45]], 0.008, steel, { parent: bathG });
+  cyl(0.055, 0.055, 0.004, steel, 10.12, 0.007, 0.25, { parent: bathG, cast: false }); // floor drain
+  /* ---------- corner shelf with shower bottles, dark towel, white shower stool ---------- */
+  rbox(0.26, 0.014, 0.26, 0.006, chrome, 10.45, 1.33, -1.14, P);
+  for (const [bx, bz] of [[10.33, -1.26], [10.57, -1.26], [10.57, -1.02]]) rbox(0.012, 0.014, 0.014, 0.003, chrome, bx, 1.33, bz, P);
+  cyl(0.028, 0.028, 0.17, mat({ color: 0xb03024, roughness: 0.35 }), 10.46, 1.422, -1.17, { parent: bathG });
+  cyl(0.03, 0.03, 0.16, mat({ color: 0x2b6ea8, roughness: 0.35 }), 10.38, 1.417, -1.13, { parent: bathG });
+  cyl(0.024, 0.024, 0.2, mat({ color: 0xa8c8e0, roughness: 0.3 }), 10.51, 1.437, -1.07, { parent: bathG });
+  cyl(0.012, 0.012, 0.52, chrome, 10.18, 1.38, 1.265, { parent: bathG, rz: Math.PI / 2 });
+  rbox(0.05, 0.05, 0.03, 0.008, chrome, 9.92, 1.38, 1.28, P);
+  rbox(0.05, 0.05, 0.03, 0.008, chrome, 10.44, 1.38, 1.28, P);
+  rbox(0.46, 0.72, 0.035, 0.012, towelD, 10.18, 1.00, 1.245, P);
+  rbox(0.46, 0.04, 0.075, 0.018, towelD, 10.18, 1.375, 1.255, P);
+  rbox(0.30, 0.04, 0.30, 0.06, plasticW, 10.12, 0.42, -0.82, P);
+  for (const [lx, lz] of [[10.01, -0.93], [10.23, -0.93], [10.01, -0.71], [10.23, -0.71]]) cyl(0.014, 0.018, 0.42, plasticW, lx, 0.21, lz, { parent: bathG });
+  /* ---------- ceiling light + lights ---------- */
+  rbox(0.34, 0.03, 0.34, 0.06, ceilLamp, CX, 2.385, 0.15, P);
+  const cl = new THREE.PointLight(0xfff0dd, 0.74, 5.4, 2); cl.position.set(CX, 2.12, 0.05); bathG.add(cl);
+  const wl2 = new THREE.PointLight(0xe8f1ff, 0.45, 3.8, 2); wl2.position.set(9.95, 1.78, -0.86); bathG.add(wl2);
+})();
+/* ---------- bathroom colliders (local units, scaled by addColS) ---------- */
+addColS(8.20, -0.10, 8.72, 0.56, 0.92);   // sink + vanity
+addColS(8.20, -0.68, 8.58, -0.22, 1.05);  // black shelf unit
+addColS(8.74, -1.30, 9.16, -0.64, 0.92);  // toilet
+addColS(9.96, -0.98, 10.28, -0.66, 0.46); // shower stool
+/* ---------- portal transition: fade + clean teleport (yaw, pitch, ground, combat state) ---------- */
+let bathFadeEl = null, bathBusy = false, bathLock = 0;
+function bathFadeNode() {
+  if (bathFadeEl) return bathFadeEl;
+  const d = document.createElement('div'); d.id = 'bath-fade';
+  d.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:70;transition:opacity .16s ease';
+  document.body.appendChild(d); bathFadeEl = d; return d;
+}
+function bathSnap(x, z, yaw) {
+  player.x = x; player.z = z; player.yaw = yaw; player.pitch = -0.02;
+  player.vx = player.vz = 0; player.y = 0; player.vy = 0; player.onGround = true; yVis = 0;
+  seated = false; sitBlend = 0;
+  MOVE.blocking = false; MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.invuln = 0; MOVE.guardBreak = 0;
+  if (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.atk) FIGHT.atk.on = false;
+  camShake = 0;
+  applyPose();
+  if (typeof mpSendState === 'function') { try { mpSendState(); } catch (e) { } }
+}
+function bathTeleport(sp) {
+  if (bathBusy) return;
+  bathBusy = true; bathLock = 1.1;
+  const el = bathFadeNode();
+  el.style.opacity = '1';
+  if (typeof sfx === 'function') sfx('door', 0.85);
+  setTimeout(() => {
+    bathSnap(sp.x, sp.z, sp.yaw);
+    if (typeof sfx === 'function') sfx('step', 0.6);
+    setTimeout(() => { el.style.opacity = '0'; bathBusy = false; }, 60);
+  }, 170);
+}
+function inBath() { return player.x > BATH.x1 && player.x < BATH.x2 && player.z > BATH.z1 && player.z < BATH.z2; }
+function nearBedBathDoor() {
+  if (seated) return false;
+  const K = WORLD_SCALE;
+  return Math.hypot(player.x - BATH_DOOR.bed.cx, player.z - BATH_DOOR.bed.cz) < 0.85 * K && player.z < 1.83 * K;
+}
+function nearBathExit() {
+  if (seated) return false;
+  const K = WORLD_SCALE;
+  return player.x > BATH.x1 && player.x < BATH.x2 && Math.abs(player.x - BATH_DOOR.bath.cx) < 0.46 * K && player.z < BATH.z2 && player.z > (1.3 - 0.50) * K;
+}
+function bathPrompt() {
+  if (bathBusy) return '';
+  const m = IS_MOBILE;
+  if (nearBedBathDoor()) return m ? 'TAP USE — ENTER BATHROOM' : 'E — enter the bathroom';
+  if (nearBathExit()) return m ? 'TAP USE — LEAVE BATHROOM' : 'E — go back to the bedroom';
+  return '';
+}
+function enterBath() {
+  if (!nearBedBathDoor() || bathBusy || bathLock > 0) return false;
+  bathTeleport(BATH_SPAWN.bathIn); return true;
+}
+function exitBath() {
+  if (!nearBathExit() || bathBusy || bathLock > 0) return false;
+  bathTeleport(BATH_SPAWN.bedOut); return true;
+}
+function interactBathroom() { return enterBath() || exitBath(); }
+// stepping through either door also triggers the portal
+function bathFrame(dt) {
+  if (bathLock > 0) bathLock = Math.max(0, bathLock - dt);
+  if (!playing || seated || bathBusy || bathLock > 0) return;
+  const K = WORLD_SCALE;
+  if (inBath()) {
+    if (Math.abs(player.x - BATH_DOOR.bath.cx) < 0.40 * K && player.z > 0.80 * K) bathTeleport(BATH_SPAWN.bedOut);
+  } else if (Math.abs(player.x - BATH_DOOR.bed.cx) < 0.40 * K && player.z > 1.38 * K && player.z < 1.85 * K) {
+    bathTeleport(BATH_SPAWN.bathIn);
+  }
+}
+
+window.__bath = {
+  BATH, BATH_DOOR, BATH_SPAWN, inBath, nearBedBathDoor, nearBathExit, bathPrompt, enterBath, exitBath, interactBathroom,
+  state: () => ({ inBath: inBath(), busy: bathBusy, lock: +bathLock.toFixed(2), x: +player.x.toFixed(2), z: +player.z.toFixed(2), yaw: +player.yaw.toFixed(2) }),
+  teleport: (x, z, yaw) => bathSnap(x, z, yaw)
+};
 window.__living = {
-  LIVING, DOOR, doorOpen: () => DOOR.open, toggleDoor: interactDoor, doorPrompt, nearDoor,
+  LIVING, DOOR, BATH, doorOpen: () => DOOR.open, toggleDoor: interactDoor, doorPrompt, nearDoor,
   state: () => ({ open: DOOR.open, k: +DOOR.k.toFixed(2), closed: DOOR.collider ? !DOOR.collider.off : null })
 };
 
@@ -4355,7 +4678,8 @@ function inWorld(x, z, m) {
   const tun = x > DOOR_WAY.x1 + m && x < DOOR_WAY.x2 - m && z > ROOM.hd - m - 0.2 && z < LIVING.z1 + m + 0.2;
   const hall = x > HALL.x1 + m && x < HALL.x2 - m && z > HALL.z1 + m && z < HALL.z2 - m;
   const hton = x > LIVING.x2 - m - 0.2 && x < HALL.x1 + m + 0.2 && z > HALL.z1 + m && z < HALL.z2 - m;
-  return bed || liv || tun || hall || hton;
+  const bath = x > BATH.x1 + m && x < BATH.x2 - m && z > BATH.z1 + m && z < BATH.z2 - m;
+  return bed || liv || tun || hall || hton || bath;
 }
 function cameraBlockedAt(x, y, z) {
   const m = 0.12;
@@ -4646,6 +4970,7 @@ if (IS_MOBILE) {
       else if (act === 'view') setThirdPerson(!thirdPerson);
       else if (act === 'sit') {
         if (typeof interactBoombox === 'function' && interactBoombox()) { }
+        else if (typeof interactBathroom === 'function' && interactBathroom()) { }
         else if (typeof interactDoor === 'function' && interactDoor()) { }
         else if (seated) standUp(); else if (canSit()) sitDown();
       }
@@ -4678,6 +5003,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyP' && document.pointerLockElement) document.exitPointerLock();
   if (e.code === 'KeyE' && playing) {
     if (typeof interactBoombox === 'function' && interactBoombox()) { e.preventDefault(); return; }
+    if (typeof interactBathroom === 'function' && interactBathroom()) { e.preventDefault(); return; }
     if (typeof interactDoor === 'function' && interactDoor()) { e.preventDefault(); return; }
     if (seated) standUp(); else if (canSit()) sitDown();
   }
@@ -4701,7 +5027,7 @@ window.__red = setRed; window.__lamp = setLamp;
 const mm = $('#minimap'), mctx = mm.getContext('2d');
 function drawMinimap() {
   const S = 340, pad = 14;
-  const wx1 = -3.2 * WORLD_SCALE, wx2 = 7.5 * WORLD_SCALE, wz1 = -ROOM.hd, wz2 = 7.25 * WORLD_SCALE;
+  const wx1 = -3.2 * WORLD_SCALE, wx2 = 10.9 * WORLD_SCALE, wz1 = -ROOM.hd, wz2 = 7.25 * WORLD_SCALE;
   const sc = (S - pad * 2) / Math.max(wx2 - wx1, wz2 - wz1);
   const ox = pad + ((S - pad * 2) - (wx2 - wx1) * sc) / 2, oz = pad;
   const X = x => ox + (x - wx1) * sc, Z = z => oz + (z - wz1) * sc;
@@ -4711,6 +5037,9 @@ function drawMinimap() {
   drawRoom(-ROOM.hw, -ROOM.hd, ROOM.hw, ROOM.hd);
   drawRoom(LIVING.x1, LIVING.z1, LIVING.x2, LIVING.z2);
   drawRoom(HALL.x1, HALL.z1, HALL.x2, HALL.z2);
+  drawRoom(BATH.x1, BATH.z1, BATH.x2, BATH.z2);
+  // portal doors: bedroom bathroom door + bathroom return door (amber marks)
+  mctx.strokeStyle = '#d9a56a'; mctx.lineWidth = 6; mctx.beginPath(); mctx.moveTo(X(0.84 * K), Z(ROOM.hd)); mctx.lineTo(X(1.68 * K), Z(ROOM.hd)); mctx.moveTo(X(8.66 * K), Z(BATH.z2)); mctx.lineTo(X(9.44 * K), Z(BATH.z2)); mctx.stroke();
   // doorway gap on the shared wall
   mctx.strokeStyle = 'rgba(255,255,255,.12)'; mctx.lineWidth = 3; mctx.beginPath(); mctx.moveTo(X(-ROOM.hw), Z(ROOM.hd)); mctx.lineTo(X(DOOR_WAY.x1), Z(ROOM.hd)); mctx.moveTo(X(DOOR_WAY.x2), Z(ROOM.hd)); mctx.lineTo(X(ROOM.hw), Z(ROOM.hd)); mctx.stroke();
   mctx.strokeStyle = '#8fd0ff'; mctx.lineWidth = 7; mctx.beginPath(); mctx.moveTo(X(-1.06 * K), Z(-ROOM.hd)); mctx.lineTo(X(0.36 * K), Z(-ROOM.hd)); mctx.stroke();
@@ -4731,6 +5060,7 @@ function drawMinimap() {
   mctx.fillText('ROOM', X(-0.35 * K), Z(-ROOM.hd) - 6);
   mctx.fillText('LIVING / KITCHEN', X(0 * K), Z(7.25 * K) + 14);
   mctx.fillText('HALL', X((HALL.x1 + HALL.x2) / 2), Z(HALL.z1) - 6);
+  mctx.fillText('BATH', X(BATH.cx), Z(BATH.z1) - 6);
 }
 
 /* ---------- loop ---------- */
@@ -4805,6 +5135,7 @@ function frame(now) {
   let wantPrompt = '';
   if (playing) {
     if (typeof doorPrompt === 'function') wantPrompt = doorPrompt();
+    if (!wantPrompt && typeof bathPrompt === 'function') wantPrompt = bathPrompt();
     if (!wantPrompt && typeof boomboxPrompt === 'function') wantPrompt = boomboxPrompt();
     if (!wantPrompt) wantPrompt = seated ? (IS_MOBILE ? 'TAP STAND — STAND UP' : 'E — stand up') : (canSit() ? (IS_MOBILE ? 'TAP SIT — SIT' : 'E — sit in the chair') : '');
   }
@@ -4814,6 +5145,7 @@ function frame(now) {
   }
 
   if (typeof doorTick === 'function') doorTick(dt);
+  if (typeof bathFrame === 'function') bathFrame(dt);
   for (let hi = 0; hi < frameHooks.length; hi++) frameHooks[hi](dt);
 
   // --- ambient animation ---

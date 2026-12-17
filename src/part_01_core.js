@@ -208,6 +208,23 @@ const creamDoorTex = canvasTex(512, 1024, (g, w, h) => {
   const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(0,0,0,.11)'); gr.addColorStop(.38, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.15)');
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
 });
+const oakDoorTex = canvasTex(512, 1024, (g, w, h) => {
+  g.fillStyle = '#a8895f'; g.fillRect(0, 0, w, h);
+  // horizontal light-oak planks (matching the real bathroom door in the photos)
+  for (let y = 0; y < h; y += 64) {
+    const tone = rr(-10, 10);
+    g.fillStyle = `rgb(${171 + tone},${139 + tone},${99 + tone})`; g.fillRect(0, y, w, 64);
+    g.fillStyle = 'rgba(84,62,40,.32)'; g.fillRect(0, y, w, 2);
+    g.fillStyle = 'rgba(255,236,205,.12)'; g.fillRect(0, y + 2, w, 1.5);
+  }
+  for (let k = 0; k < 150; k++) {
+    const y = rr(0, h); g.strokeStyle = `rgba(${rr(96, 132)},${rr(72, 104)},${rr(44, 70)},${rr(0.08, 0.22)})`;
+    g.lineWidth = rr(1, 3); g.beginPath(); g.moveTo(0, y);
+    for (let x = 0; x <= w; x += 36) g.lineTo(x, y + Math.sin(x * 0.014 + k * 1.3) * rr(0.8, 3.4)); g.stroke();
+  }
+  const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,240,214,.10)'); gr.addColorStop(.4, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.20)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+});
 const greyDoorTex = canvasTex(512, 1024, (g, w, h) => {
   g.fillStyle = '#c4beb6'; g.fillRect(0, 0, w, h);
   for (let y = 0; y < h; y += 28) {

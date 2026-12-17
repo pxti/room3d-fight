@@ -26,7 +26,8 @@ function inWorld(x, z, m) {
   const tun = x > DOOR_WAY.x1 + m && x < DOOR_WAY.x2 - m && z > ROOM.hd - m - 0.2 && z < LIVING.z1 + m + 0.2;
   const hall = x > HALL.x1 + m && x < HALL.x2 - m && z > HALL.z1 + m && z < HALL.z2 - m;
   const hton = x > LIVING.x2 - m - 0.2 && x < HALL.x1 + m + 0.2 && z > HALL.z1 + m && z < HALL.z2 - m;
-  return bed || liv || tun || hall || hton;
+  const bath = x > BATH.x1 + m && x < BATH.x2 - m && z > BATH.z1 + m && z < BATH.z2 - m;
+  return bed || liv || tun || hall || hton || bath;
 }
 function cameraBlockedAt(x, y, z) {
   const m = 0.12;
@@ -317,6 +318,7 @@ if (IS_MOBILE) {
       else if (act === 'view') setThirdPerson(!thirdPerson);
       else if (act === 'sit') {
         if (typeof interactBoombox === 'function' && interactBoombox()) { }
+        else if (typeof interactBathroom === 'function' && interactBathroom()) { }
         else if (typeof interactDoor === 'function' && interactDoor()) { }
         else if (seated) standUp(); else if (canSit()) sitDown();
       }
@@ -349,6 +351,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyP' && document.pointerLockElement) document.exitPointerLock();
   if (e.code === 'KeyE' && playing) {
     if (typeof interactBoombox === 'function' && interactBoombox()) { e.preventDefault(); return; }
+    if (typeof interactBathroom === 'function' && interactBathroom()) { e.preventDefault(); return; }
     if (typeof interactDoor === 'function' && interactDoor()) { e.preventDefault(); return; }
     if (seated) standUp(); else if (canSit()) sitDown();
   }
@@ -372,7 +375,7 @@ window.__red = setRed; window.__lamp = setLamp;
 const mm = $('#minimap'), mctx = mm.getContext('2d');
 function drawMinimap() {
   const S = 340, pad = 14;
-  const wx1 = -3.2 * WORLD_SCALE, wx2 = 7.5 * WORLD_SCALE, wz1 = -ROOM.hd, wz2 = 7.25 * WORLD_SCALE;
+  const wx1 = -3.2 * WORLD_SCALE, wx2 = 10.9 * WORLD_SCALE, wz1 = -ROOM.hd, wz2 = 7.25 * WORLD_SCALE;
   const sc = (S - pad * 2) / Math.max(wx2 - wx1, wz2 - wz1);
   const ox = pad + ((S - pad * 2) - (wx2 - wx1) * sc) / 2, oz = pad;
   const X = x => ox + (x - wx1) * sc, Z = z => oz + (z - wz1) * sc;
@@ -382,6 +385,9 @@ function drawMinimap() {
   drawRoom(-ROOM.hw, -ROOM.hd, ROOM.hw, ROOM.hd);
   drawRoom(LIVING.x1, LIVING.z1, LIVING.x2, LIVING.z2);
   drawRoom(HALL.x1, HALL.z1, HALL.x2, HALL.z2);
+  drawRoom(BATH.x1, BATH.z1, BATH.x2, BATH.z2);
+  // portal doors: bedroom bathroom door + bathroom return door (amber marks)
+  mctx.strokeStyle = '#d9a56a'; mctx.lineWidth = 6; mctx.beginPath(); mctx.moveTo(X(0.84 * K), Z(ROOM.hd)); mctx.lineTo(X(1.68 * K), Z(ROOM.hd)); mctx.moveTo(X(8.66 * K), Z(BATH.z2)); mctx.lineTo(X(9.44 * K), Z(BATH.z2)); mctx.stroke();
   // doorway gap on the shared wall
   mctx.strokeStyle = 'rgba(255,255,255,.12)'; mctx.lineWidth = 3; mctx.beginPath(); mctx.moveTo(X(-ROOM.hw), Z(ROOM.hd)); mctx.lineTo(X(DOOR_WAY.x1), Z(ROOM.hd)); mctx.moveTo(X(DOOR_WAY.x2), Z(ROOM.hd)); mctx.lineTo(X(ROOM.hw), Z(ROOM.hd)); mctx.stroke();
   mctx.strokeStyle = '#8fd0ff'; mctx.lineWidth = 7; mctx.beginPath(); mctx.moveTo(X(-1.06 * K), Z(-ROOM.hd)); mctx.lineTo(X(0.36 * K), Z(-ROOM.hd)); mctx.stroke();
@@ -402,6 +408,7 @@ function drawMinimap() {
   mctx.fillText('ROOM', X(-0.35 * K), Z(-ROOM.hd) - 6);
   mctx.fillText('LIVING / KITCHEN', X(0 * K), Z(7.25 * K) + 14);
   mctx.fillText('HALL', X((HALL.x1 + HALL.x2) / 2), Z(HALL.z1) - 6);
+  mctx.fillText('BATH', X(BATH.cx), Z(BATH.z1) - 6);
 }
 
 /* ---------- loop ---------- */
@@ -476,6 +483,7 @@ function frame(now) {
   let wantPrompt = '';
   if (playing) {
     if (typeof doorPrompt === 'function') wantPrompt = doorPrompt();
+    if (!wantPrompt && typeof bathPrompt === 'function') wantPrompt = bathPrompt();
     if (!wantPrompt && typeof boomboxPrompt === 'function') wantPrompt = boomboxPrompt();
     if (!wantPrompt) wantPrompt = seated ? (IS_MOBILE ? 'TAP STAND — STAND UP' : 'E — stand up') : (canSit() ? (IS_MOBILE ? 'TAP SIT — SIT' : 'E — sit in the chair') : '');
   }
@@ -485,6 +493,7 @@ function frame(now) {
   }
 
   if (typeof doorTick === 'function') doorTick(dt);
+  if (typeof bathFrame === 'function') bathFrame(dt);
   for (let hi = 0; hi < frameHooks.length; hi++) frameHooks[hi](dt);
 
   // --- ambient animation ---

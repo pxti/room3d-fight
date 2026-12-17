@@ -385,7 +385,7 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
     box(0.014, 0.014, 0.026, darkHardware, hx, 1.03, hz - 0.008);
   }
   // the cream door under the AC is built with its hinge in part_02b_living.js so it can open into the living room
-  door(1.26, greyDoorTex, -1);     // grey door (east) stays closed
+  door(1.26, oakDoorTex, -1);     // light-oak door = portal to the bathroom (see part_02b_living.js)
   for (const [hx] of [[-1.16], [1.68]]) for (const yy of [0.3, 1.0, 1.72]) box(0.02, 0.09, 0.03, steel, hx, yy, 1.752, { cast: false });
   // split AC above cream door (sculpted front fascia + red LED display + horizontal conduit turning up)
   const acM = mat({ color: 0xeae8e3, roughness: 0.34, metalness: 0.06 });
