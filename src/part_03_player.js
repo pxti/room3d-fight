@@ -451,6 +451,7 @@ if (IS_MOBILE) {
   document.querySelectorAll('#m-actions button').forEach(btn => {
     const act = btn.dataset.act;
     const release = () => {
+      if (act === 'crouch') return;              // crouch is a sticky toggle on touch
       btn.classList.remove('active');
       if (act === 'block') keys.KeyQ = false;
       if (act === 'run') TOUCH.run = false;
@@ -459,6 +460,7 @@ if (IS_MOBILE) {
     btn.addEventListener('pointerdown', e => {
       e.preventDefault(); e.stopPropagation();
       if (!playing) return;
+      if (act === 'crouch') { keys.KeyC = !keys.KeyC; btn.classList.toggle('active', keys.KeyC); if (typeof haptic === 'function') haptic('tap'); return; }
       btn.classList.add('active');
       if (typeof haptic === 'function') haptic('tap');
       try { btn.setPointerCapture(e.pointerId); } catch (err) { }

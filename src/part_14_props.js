@@ -393,7 +393,7 @@
     // vertical integration + surface contact
     p.y += p.vy * dt;
     const sup = supportAt(p.x, p.z);
-    const floorY = sup + (p.toppled ? p.lift : 0) + 0.012;
+    const floorY = sup + (p.toppled ? p.lift : 0) + 0.002;
     let onGround = false;
     if (p.y <= floorY) {
       const iv = -p.vy;
@@ -455,7 +455,7 @@
         p.rest = true; p.needFinal = true;
         p.vx = p.vy = p.vz = 0; p.rvx = p.rvz = 0; p.ay = 0;
         p.rx = tRx; p.rz = tRz;
-        p.y = sup + (p.toppled ? p.lift : 0) + 0.012;
+        p.y = sup + (p.toppled ? p.lift : 0) + 0.002;
         p.g.position.set(p.x, p.y, p.z); p.g.rotation.set(p.rx, p.yaw, p.rz);
         return;
       }

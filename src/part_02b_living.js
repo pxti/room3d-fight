@@ -594,9 +594,9 @@ function updateLivingDust(t) {
   // soft contact shadow under the whole set (world space, after rotation)
   P2.soft(1.06, 1.92, TX, TZ, 0.6, 0.0046, livingG);
   for (const sx of [-1, 1]) {
-    const fx = sx * 0.62;
-    rbox(0.05, 0.86, 0.075, 0.008, legM, fx, 0.39, 0, { parent: setG, rz: 0.80 });
-    rbox(0.05, 0.86, 0.075, 0.008, legM, fx, 0.39, 0, { parent: setG, rz: -0.80 });
+    const fx = sx * 0.54;
+    rbox(0.05, 0.84, 0.075, 0.008, legM, fx, 0.355, 0, { parent: setG, rz: 0.55 });
+    rbox(0.05, 0.84, 0.075, 0.008, legM, fx, 0.355, 0, { parent: setG, rz: -0.55 });
     rbox(0.05, 0.05, 0.78, 0.008, legM, fx, 0.05, 0, { parent: setG });
     for (const gz of [-0.38, 0, 0.38]) cyl(0.022, 0.024, 0.026, footR, fx, 0.013, gz, { parent: setG, seg: 8, cast: false });
   }
@@ -624,12 +624,12 @@ function updateLivingDust(t) {
   P2.soft(0.60, 0.60, TX + 0.51, TZ - 0.40, 0.55, 0.0046, livingG);
   P2.soft(0.60, 0.60, TX + 0.51, TZ + 0.40, 0.55, 0.0046, livingG);
   // table-top clutter (all local to setG so it rotates with the table)
-  for (const [dx, dz, r] of [[-0.42, -0.20, 0.12], [0.10, -0.12, 0.11], [-0.15, 0.16, 0.13], [0.42, 0.14, 0.10]]) cyl(r, r * 0.9, 0.022, plateM, dx, TY + 0.04, dz, { parent: setG, cast: false });
+  for (const [dx, dz, r] of [[-0.42, -0.20, 0.12], [0.10, -0.12, 0.11], [-0.15, 0.16, 0.13], [0.42, 0.14, 0.10]]) cyl(r, r * 0.9, 0.022, plateM, dx, TY + 0.0385, dz, { parent: setG, cast: false });
   for (const [dx, dz, s] of [[-0.15, 0.16, 1], [0.09, -0.11, 0.9], [-0.45, -0.18, 0.85]]) {
-    cyl(0.085 * s, 0.06 * s, 0.07 * s, bowlM, dx, TY + 0.085, dz, { parent: setG, cast: false });
+    cyl(0.085 * s, 0.06 * s, 0.07 * s, bowlM, dx, TY + 0.0495 + 0.035 * s, dz, { parent: setG, cast: false });
   }
-  rbox(0.5, 0.025, 0.3, 0.015, bookM, 0.28, TY + 0.06, -0.12, { ry: 0.2, parent: setG, cast: false });
-  plane(0.44, 0.25, P2.M('dininglaptopscreen', { color: 0x111319, roughness: 0.12, metalness: 0.3, emissive: 0x1a2030, emissiveIntensity: 0.25 }), 0.28, TY + 0.074, -0.12, { rx: -Math.PI / 2, rz: 0.2, parent: setG, cast: false });
+  rbox(0.5, 0.025, 0.3, 0.015, bookM, 0.28, TY + 0.0402, -0.12, { ry: 0.2, parent: setG, cast: false });
+  plane(0.44, 0.25, P2.M('dininglaptopscreen', { color: 0x111319, roughness: 0.12, metalness: 0.3, emissive: 0x1a2030, emissiveIntensity: 0.25 }), 0.28, TY + 0.054, -0.12, { rx: -Math.PI / 2, rz: 0.2, parent: setG, cast: false });
   cyl(0.04, 0.045, 0.24, P2.plastic('diningbottle', 0x15161a, { roughness: 0.4 }), -0.2, TY + 0.15, 0.0, { parent: setG, cast: false });
   cyl(0.032, 0.035, 0.2, P2.plastic('diningbottle2', 0xe0c040, { roughness: 0.25 }), 0.14, TY + 0.13, 0.18, { parent: setG, cast: false });
   cyl(0.03, 0.03, 0.09, glassM2, -0.55, TY + 0.08, 0.18, { parent: setG, cast: false });

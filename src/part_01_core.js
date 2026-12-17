@@ -25,6 +25,7 @@ ui.innerHTML = `
       <button data-act="view">VIEW</button>
       <button data-act="use">USE</button>
       <button data-act="run">RUN</button>
+      <button data-act="crouch">CROUCH</button>
       <button data-act="talk">TALK</button>
     </div>
     <div id="m-grid">
