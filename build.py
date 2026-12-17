@@ -15,7 +15,8 @@ css = open(os.path.join(SRC, "style.css"), encoding="utf-8").read()
 three = open(os.path.join(ROOT, "vendor", "three.min.js"), encoding="utf-8").read()
 # r147 examples/js post-processing passes (UMD-style, attach to THREE.*) — order matters
 for name in ("CopyShader.js", "LuminosityHighPassShader.js", "EffectComposer.js", "MaskPass.js",
-             "RenderPass.js", "ShaderPass.js", "UnrealBloomPass.js"):
+             "RenderPass.js", "ShaderPass.js", "UnrealBloomPass.js",
+             "SSAOShader.js", "SimplexNoise.js", "SSAOPass.js"):
     p = os.path.join(POST, name)
     if os.path.exists(p):
         three += "\n;\n" + open(p, encoding="utf-8").read()

@@ -20,8 +20,8 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
 (() => {
   const frameM = mat({ color: 0x161518, roughness: 0.72 });
   const mattressM = mat({ color: 0xd8d3c9, roughness: 0.92, bumpMap: fabricBump, bumpScale: 0.01 });
-  const sheetM = mat({ color: 0x485c6b, roughness: 0.94, bumpMap: fabricBump, bumpScale: 0.014 });
-  const duvetM = mat({ color: 0x838d7e, roughness: 0.98, side: THREE.DoubleSide, bumpMap: fabricBump, bumpScale: 0.024 });
+  const sheetM = mat({ color: 0x485c6b, roughness: 0.94, bumpMap: fabricBump, bumpScale: 0.008 });
+  const duvetM = mat({ color: 0x838d7e, roughness: 0.98, side: THREE.DoubleSide, bumpMap: fabricBump, bumpScale: 0.010 });
   // bed base + visible mattress trim
   rbox(1.42, 0.24, 2.02, 0.03, frameM, 1.08, 0.14, -0.74);
   rbox(1.40, 0.15, 1.98, 0.04, mattressM, 1.07, 0.32, -0.74);
@@ -153,7 +153,7 @@ let fanBlades = null;
   cyl(0.048, 0.054, 0.022, fm, 0, 0, 0.096, { rx: Math.PI / 2, parent: head });
   // 5 translucent curved blades
   fanBlades = new THREE.Group(); fanBlades.position.set(0, 0, 0.032); head.add(fanBlades);
-  const bm = mat({ color: 0xe6eef4, roughness: 0.26, transparent: true, opacity: 0.76, side: THREE.DoubleSide });
+  const bm = mat({ color: 0xe6eef4, roughness: 0.18, transparent: true, opacity: 0.76, side: THREE.DoubleSide });
   for (let i = 0; i < 5; i++) {
     const b = mesh(new THREE.CircleGeometry(0.086, 16), bm, 0, 0, 0, { parent: fanBlades, cast: false });
     b.scale.set(0.56, 1.08, 1); b.geometry.translate(0, 0.112, 0);
@@ -194,7 +194,7 @@ let fanBlades = null;
     for (let i = 0; i < 7; i++) { g.beginPath(); g.ellipse(w / 2, h * 0.78, 30 + i * 14, 14 + i * 7, 0, Math.PI, Math.PI * 2); g.stroke(); }
     g.fillStyle = 'rgba(240,235,225,.6)'; g.fillRect(0, h * 0.55, w, 3);
   });
-  plane(0.40, 0.56, new THREE.MeshStandardMaterial({ map: pt, roughness: 0.3 }), 0.02, 0, 0, { ry: Math.PI / 2, parent: pg, cast: false });
+  plane(0.40, 0.56, new THREE.MeshStandardMaterial({ map: pt, roughness: 0.18 }), 0.02, 0, 0, { ry: Math.PI / 2, parent: pg, cast: false });
   addCol(-1.78, -1.76, -1.14, -1.10, 0.90);
 })();
 
@@ -346,7 +346,7 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
     cyl(0.019, 0.019, 0.11, padM, 0, -0.085, s * 0.42, { rx: Math.PI / 2 - s * 0.50, parent: bar });
   }
   // cream/beige towel + black garment draped over the seat
-  const towelM = mat({ color: 0xdccbb8, roughness: 0.96, bumpMap: fabricBump, bumpScale: 0.02 });
+  const towelM = mat({ color: 0xdccbb8, roughness: 0.96, bumpMap: fabricBump, bumpScale: 0.010 });
   rbox(0.34, 0.04, 0.44, 0.02, towelM, -1.14, 0.585, P.z, { parent: g });
   cyl(0.05, 0.05, 0.42, towelM, -1.075, 0.575, P.z, { rx: Math.PI / 2, parent: g });
   box(0.035, 0.34, 0.40, towelM, -1.06, 0.42, P.z, { parent: g, rz: 0.04 });
@@ -538,7 +538,7 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
   const g = new THREE.Group(); g.position.set(0.10, 0, 0.80); g.rotation.y = 0.14; scene.add(g);
   const leather = mat({ color: 0x201a18, roughness: 0.48, metalness: 0.04, bumpMap: fabricBump, bumpScale: 0.011 });
   const leatherDk = mat({ color: 0x161211, roughness: 0.54 });
-  const sideFabric = mat({ color: 0x4b352d, roughness: 0.88, bumpMap: fabricBump, bumpScale: 0.014 });
+  const sideFabric = mat({ color: 0x4b352d, roughness: 0.88, bumpMap: fabricBump, bumpScale: 0.008 });
   const plast = mat({ color: 0x141417, roughness: 0.46 });
   // 5-star polished chrome base + twin-wheel casters
   for (let i = 0; i < 5; i++) {

@@ -665,7 +665,7 @@ function updateFightUI(dt) {
 }
 
 /* ---------- per-frame combat tick ---------- */
-let viewBlockBlend = 0;
+let viewBlockBlend = 0, viewLeftShow = 0;
 frameHooks.push((dt) => {
   const R = FIGHT.round, net = mpNetActive();
   FIGHT.cd = Math.max(0, FIGHT.cd - dt);
@@ -719,7 +719,12 @@ frameHooks.push((dt) => {
   const holdingGun = FIGHT.wpn === 'gun';
   const wpnShown = showVM && !!FIGHT.wpn;
   const bareShown = showVM && !FIGHT.wpn;
-  fistR.visible = bareShown; fistL.visible = bareShown; wpnHand.visible = wpnShown;
+  // unarmed: only the right arm is visible at rest; the left arm rises into view only while punching (light) or blocking
+  const bareAtkNow = atk.on && !FIGHT.wpn && !kickAction && !gunAction;
+  const lightPunchNow = bareAtkNow && atk.action === 'light';
+  if (lightPunchNow || viewBlockBlend > 0.02) viewLeftShow = Math.min(1, viewLeftShow + dt * 16);
+  else viewLeftShow = Math.max(0, viewLeftShow - dt * 11);
+  fistR.visible = bareShown; fistL.visible = bareShown && viewLeftShow > 0.01; wpnHand.visible = wpnShown;
   wpnArmG.visible = !holdingGun;
   kickLeg.visible = showVM && kickAction;
   if (bodyWeaponMesh) bodyWeaponMesh.visible = thirdPerson;
@@ -750,9 +755,10 @@ frameHooks.push((dt) => {
     const bareAtk = atk.on && !FIGHT.wpn && !kickAction && !gunAction;
     const sL = bareAtk && atk.action === 'light' ? s : 0;
     const sR = bareAtk && atk.action === 'heavy' ? s : 0;
-    const lpx = FIST_REST_L.p.x + 0.185 * sL, lpy = FIST_REST_L.p.y + 0.105 * sL, lpz = FIST_REST_L.p.z - 0.30 * sL;
+    const lrise = 1 - viewLeftShow;
+    const lpx = FIST_REST_L.p.x + 0.185 * sL, lpy = FIST_REST_L.p.y + 0.105 * sL - lrise * 0.42, lpz = FIST_REST_L.p.z - 0.30 * sL + lrise * 0.16;
     fistL.position.set(lpx + (-0.06 - lpx) * bb + bx, lpy + (-0.085 - lpy) * bb, lpz + (-0.32 - lpz) * bb);
-    fistL.rotation.set(FIST_REST_L.r.x + 0.42 * sL + 0.50 * bb, FIST_REST_L.r.y - 0.22 * sL - 0.15 * bb, FIST_REST_L.r.z + 0.30 * sL + 0.35 * bb);
+    fistL.rotation.set(FIST_REST_L.r.x + 0.42 * sL + 0.50 * bb + lrise * 0.5, FIST_REST_L.r.y - 0.22 * sL - 0.15 * bb, FIST_REST_L.r.z + 0.30 * sL + 0.35 * bb);
     const rpx = FIST_REST.p.x - 0.185 * sR, rpy = FIST_REST.p.y + 0.105 * sR, rpz = FIST_REST.p.z - 0.30 * sR;
     fistR.position.set(rpx + (0.06 - rpx) * bb + bx, rpy + (-0.085 - rpy) * bb, rpz + (-0.32 - rpz) * bb);
     fistR.rotation.set(FIST_REST.r.x + 0.42 * sR + 0.50 * bb, FIST_REST.r.y + 0.22 * sR + 0.15 * bb, FIST_REST.r.z - 0.30 * sR - 0.35 * bb);

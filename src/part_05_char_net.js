@@ -74,7 +74,7 @@ function makeCharacter(opt = {}) {
   const mHair = mat({ color: hairC, roughness: 0.52 });
   const mHairHi = mat({ color: new THREE.Color(hairC).offsetHSL(0.01, 0.05, 0.075).getHex(), roughness: 0.44 });
   const mDark = mat({ color: 0x14131a, roughness: 0.42 });
-  const mIris = mat({ color: 0x4a3221, roughness: 0.16 });
+  const mIris = mat({ color: opt.eye ?? 0x4a3221, roughness: 0.16 });
   const mWhite = mat({ color: 0xf6f2ec, roughness: 0.24 });
   const mLip = mat({ color: 0xb56a5f, roughness: 0.58 });
   const mLipDk = mat({ color: 0x8a4a44, roughness: 0.62 });
@@ -137,7 +137,7 @@ function makeCharacter(opt = {}) {
   const L = mkLeg(1), R = mkLeg(-1);
 
   /* ---------- pelvis + belt ---------- */
-  loftMesh([
+  const pelvisMesh = loftMesh([
     [-0.09, 0.001, 0.001, 0, 0],
     [-0.06, 0.166, 0.108, 0.006, 0],
     [0.01, 0.174, 0.116, 0.006, 0],
@@ -282,10 +282,16 @@ function makeCharacter(opt = {}) {
   // chin + jaw accent
   sph(0.019, mSkin, 0, -0.088, -0.0752, { parent: head, sc: [1, 0.72, 0.62], cast: false });
 
-  // hair: fitted cap, nape, sideburns, swept locks
-  mesh(new THREE.SphereGeometry(0.110, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.46), mHair, 0, 0.030, 0.004, { parent: head, sc: [0.96, 1.06, 1.03], cast: false });
-  mesh(new THREE.SphereGeometry(0.103, 22, 14), mHair, 0, 0.014, 0.032, { parent: head, sc: [0.90, 0.98, 0.86], cast: false });
-  for (const sx of [-1, 1]) rbox(0.015, 0.066, 0.042, 0.006, mHair, sx * 0.0915, 0.010, 0.010, { parent: head, cast: false });
+  // hair styles: short (swept locks), buzz, long, bun — all share the hair colour
+  const hairShortG = new THREE.Group(); head.add(hairShortG);
+  const hairBuzzG = new THREE.Group(); head.add(hairBuzzG);
+  const hairLongG = new THREE.Group(); head.add(hairLongG);
+  const hairBunG = new THREE.Group(); head.add(hairBunG);
+  const hairCap = (parent, geoR, theta, y, sc) => mesh(new THREE.SphereGeometry(geoR, 28, 16, 0, Math.PI * 2, 0, Math.PI * theta), mHair, 0, y, 0.004, { parent, sc, cast: false });
+  const hairNape = (parent) => mesh(new THREE.SphereGeometry(0.103, 22, 14), mHair, 0, 0.014, 0.032, { parent, sc: [0.90, 0.98, 0.86], cast: false });
+  const sideburns = (parent, w = 0.015, h = 0.066) => { for (const sx of [-1, 1]) rbox(w, h, 0.042, 0.006, mHair, sx * 0.0915, 0.010, 0.010, { parent, cast: false }); };
+  // short: fitted cap, nape, sideburns, swept locks
+  hairCap(hairShortG, 0.110, 0.46, 0.030, [0.96, 1.06, 1.03]); hairNape(hairShortG); sideburns(hairShortG);
   const locks = [
     // front fringe
     [-0.064, 0.092, -0.046, 0.040, 0.022, 0.052, 0.26, 0.34, -0.24, 0],
@@ -304,8 +310,31 @@ function makeCharacter(opt = {}) {
     [0.050, 0.108, 0.050, 0.050, 0.026, 0.056, -0.20, -0.30, 0.15, 0]
   ];
   for (const [lx, ly, lz, sx, sy, sz, rx, ry, rz, hi] of locks) {
-    sph(1, hi ? mHairHi : mHair, lx, ly, lz, { parent: head, sc: [sx, sy, sz], rx, ry, rz, ws: 14, hs: 10, cast: false });
+    sph(1, hi ? mHairHi : mHair, lx, ly, lz, { parent: hairShortG, sc: [sx, sy, sz], rx, ry, rz, ws: 14, hs: 10, cast: false });
   }
+  // buzz: tight cap + short sideburns
+  hairCap(hairBuzzG, 0.108, 0.42, 0.028, [0.955, 1.04, 1.02]); hairNape(hairBuzzG); sideburns(hairBuzzG, 0.012, 0.036);
+  // long: cap + nape + hair falling behind the shoulders and framing the face
+  hairCap(hairLongG, 0.112, 0.50, 0.030, [0.97, 1.07, 1.04]); hairNape(hairLongG); sideburns(hairLongG, 0.018, 0.085);
+  rbox(0.20, 0.36, 0.075, 0.032, mHair, 0, -0.115, 0.088, { parent: hairLongG, cast: false });
+  rbox(0.17, 0.16, 0.06, 0.028, mHairHi, 0, -0.265, 0.082, { parent: hairLongG, cast: false });
+  for (const sx of [-1, 1]) rbox(0.05, 0.24, 0.07, 0.024, mHair, sx * 0.092, -0.075, 0.028, { parent: hairLongG, cast: false });
+  // bun: cap + nape + top bun with a tie
+  hairCap(hairBunG, 0.110, 0.46, 0.030, [0.96, 1.06, 1.03]); hairNape(hairBunG); sideburns(hairBunG);
+  sph(0.052, mHair, 0, 0.142, 0.072, { parent: hairBunG, sc: [1.0, 0.92, 0.95], cast: false });
+  mesh(new THREE.TorusGeometry(0.036, 0.008, 6, 18), mCuff, 0, 0.108, 0.066, { parent: hairBunG, rx: 1.1, cast: false });
+  // beard: chin patch, jawline strips, moustache
+  const beardG = new THREE.Group(); head.add(beardG);
+  sph(0.034, mHair, 0, -0.079, -0.068, { parent: beardG, sc: [1.12, 0.72, 0.72], cast: false });
+  for (const sx of [-1, 1]) {
+    rbox(0.024, 0.075, 0.062, 0.012, mHair, sx * 0.060, -0.056, -0.044, { parent: beardG, rz: sx * 0.34, cast: false });
+    rbox(0.030, 0.012, 0.018, 0.006, mHair, sx * 0.024, -0.043, -0.093, { parent: beardG, rz: sx * -0.22, cast: false });
+  }
+  rbox(0.036, 0.010, 0.016, 0.005, mHair, 0, -0.042, -0.095, { parent: beardG, cast: false });
+  const hairStyles = { short: hairShortG, buzz: hairBuzzG, long: hairLongG, bun: hairBunG };
+  const hairStyle = hairStyles[opt.hairStyle] ? opt.hairStyle : 'short';
+  for (const k in hairStyles) hairStyles[k].visible = k === hairStyle;
+  beardG.visible = !!opt.beard;
 
   // headphones
   const headphoneG = new THREE.Group(); head.add(headphoneG);
@@ -353,7 +382,7 @@ function makeCharacter(opt = {}) {
 
   g.rotation.order = 'YXZ';
   g.userData.parts = { legL: L.thigh, legR: R.thigh, kneeL: L.knee, kneeR: R.knee, armL: AL.arm, armR: AR.arm, forearmL: AL.elbow, forearmR: AR.elbow, handL: AL.hand, handR: AR.hand, torso, head, neck };
-  g.userData.lookKit = { mSkin, mSkinDk, mSkinHi, mShirt, mShirtDk, mCuff, mPants, mPantsDk, mShoes, mHair, mHairHi, mLip, mLipDk, headphones: headphoneG, glasses: glassesG, cap: capG };
+  g.userData.lookKit = { mSkin, mSkinDk, mSkinHi, mShirt, mShirtDk, mCuff, mPants, mPantsDk, mShoes, mHair, mHairHi, mLip, mLipDk, mIris, headphones: headphoneG, glasses: glassesG, cap: capG, beard: beardG, hairStyles, body: { torso, pelvis: pelvisMesh, armL: AL.arm, armR: AR.arm, legL: L.thigh, legR: R.thigh, head } };
   g.userData.hideHead = () => { head.visible = false; neck.visible = false; };
   g.userData.setHeadVisible = (v) => { head.visible = !!v; neck.visible = !!v; };
   g.castShadow = true;
@@ -361,6 +390,13 @@ function makeCharacter(opt = {}) {
   return g;
 }
 
+const BODY_TYPES = {
+  slim:     { w: 0.86, d: 0.88, arm: 0.84, leg: 0.86, sh: 0.95 },
+  average:  { w: 1.00, d: 1.00, arm: 1.00, leg: 1.00, sh: 1.00 },
+  athletic: { w: 1.10, d: 1.05, arm: 1.16, leg: 1.05, sh: 1.05 },
+  heavy:    { w: 1.22, d: 1.22, arm: 1.26, leg: 1.17, sh: 1.02 }
+};
+const HAIR_STYLES = ['short', 'buzz', 'long', 'bun'];
 function applyCharacterLook(g, look) {
   const K = g.userData.lookKit; if (!K) return;
   const L = look || {};
@@ -376,9 +412,27 @@ function applyCharacterLook(g, look) {
   K.mShoes.color.setHex(shoes);
   K.mHair.color.setHex(hair);
   K.mHairHi.color.setHex(new THREE.Color(hair).offsetHSL(0.01, 0.05, 0.075).getHex());
+  if (K.mIris) K.mIris.color.setHex(L.eye ?? 0x4a3221);
   K.headphones.visible = !!L.headphones;
   K.glasses.visible = !!L.glasses;
   K.cap.visible = !!L.cap;
+  const hs = K.hairStyles || {};
+  const style = hs[L.hairStyle] ? L.hairStyle : 'short';
+  for (const k in hs) hs[k].visible = k === style;
+  if (K.beard) K.beard.visible = !!L.beard;
+  // body type + height: torso and pelvis widen, arms/legs thicken, head keeps its proportions
+  const bt = BODY_TYPES[L.body] || BODY_TYPES.average;
+  const B = K.body;
+  if (B) {
+    B.torso.scale.set(bt.w, 1, bt.d);
+    B.pelvis.scale.set(bt.w, 1, bt.d);
+    B.armL.scale.set(bt.arm / bt.w, 1, bt.arm / bt.d); B.armR.scale.set(bt.arm / bt.w, 1, bt.arm / bt.d);
+    B.legL.scale.set(bt.leg, 1, bt.leg); B.legR.scale.set(bt.leg, 1, bt.leg);
+    B.legL.position.x = 0.098 * bt.w; B.legR.position.x = -0.098 * bt.w;
+    B.head.scale.set(bt.sh / bt.w, bt.sh, bt.sh / bt.d);
+  }
+  const hgt = Math.max(0.9, Math.min(1.1, Number(L.height) || 1));
+  g.scale.set(1, hgt, 1);
 }
 
 /* sets limb rotations for a pose; returns the vertical offset (to add to the character's floor y) */
@@ -411,13 +465,16 @@ function poseCharacter(g, s) {
 }
 
 /* ---------- player look: saved locally and synced with the room ---------- */
-const LOOK_COLOR_KEYS = ['skin', 'shirt', 'pants', 'shoes', 'hair'];
-const DEFAULT_LOOK = { skin: 0xd7a07e, shirt: 0x3b6ea8, pants: 0x23252e, shoes: 0x14151a, hair: 0x2a1c14, headphones: false, glasses: false, cap: false };
+const LOOK_COLOR_KEYS = ['skin', 'shirt', 'pants', 'shoes', 'hair', 'eye'];
+const DEFAULT_LOOK = { skin: 0xd7a07e, shirt: 0x3b6ea8, pants: 0x23252e, shoes: 0x14151a, hair: 0x2a1c14, eye: 0x4a3221, body: 'average', height: 1.0, hairStyle: 'short', headphones: false, glasses: false, cap: false, beard: false };
 function sanitizeLook(l) {
   const out = { ...DEFAULT_LOOK };
   if (!l || typeof l !== 'object') return out;
   for (const k of LOOK_COLOR_KEYS) if (typeof l[k] === 'number') out[k] = (l[k] >>> 0) & 0xffffff;
-  for (const k of ['headphones', 'glasses', 'cap']) out[k] = !!l[k];
+  for (const k of ['headphones', 'glasses', 'cap', 'beard']) out[k] = !!l[k];
+  if (typeof l.body === 'string' && BODY_TYPES[l.body]) out.body = l.body;
+  if (typeof l.hairStyle === 'string' && HAIR_STYLES.includes(l.hairStyle)) out.hairStyle = l.hairStyle;
+  if (typeof l.height === 'number' && Number.isFinite(l.height)) out.height = Math.max(0.9, Math.min(1.1, l.height));
   return out;
 }
 function loadPlayerLook() {

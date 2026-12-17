@@ -68,7 +68,7 @@ function doorTick(dt) {
 
 /* ---------- living room shell ---------- */
 (() => {
-  const wallM = mat({ color: 0xd7d1c4, roughness: 0.93, bumpMap: plasterBump, bumpScale: 0.02 });
+  const wallM = mat({ color: 0xd7d1c4, roughness: 0.93, bumpMap: plasterBump, bumpScale: 0.008 });
   const ceilM = mat({ color: 0xe9e6df, roughness: 0.95 });
   // wood-look tile floor
   const livFloorTex = canvasTex(1024, 1024, (g, w, h) => {
@@ -129,7 +129,7 @@ function doorTick(dt) {
   box(0.05, 2.02, 0.08, frM, 2.05, 1.23, wz, { parent: livingG, cast: false });
   box(1.36, 0.04, 0.08, frM, 2.05, 1.2, wz, { parent: livingG, cast: false });
   const sheerM = mat({ color: 0xf4f2ee, roughness: 0.9, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
-  const tealM = mat({ color: 0x1e4c49, roughness: 0.92, bumpMap: fabricBump, bumpScale: 0.014, side: THREE.DoubleSide });
+  const tealM = mat({ color: 0x245754, roughness: 0.92, map: weaveTex, bumpMap: weaveBump, bumpScale: 0.008, side: THREE.DoubleSide });
   const drape = (x, w, matM, z = 7.13, amp = 0.035) => {
     const g = new THREE.PlaneGeometry(w, 2.3, 16, 2); const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const px = p.getX(i), py = p.getY(i); p.setZ(i, Math.sin(px * 34) * amp + Math.sin(px * 13 + py) * amp * 0.6); }
@@ -139,11 +139,39 @@ function doorTick(dt) {
   drape(1.58, 0.42, tealM, 7.13); drape(2.52, 0.36, tealM, 7.13);
   drape(1.82, 0.5, sheerM, 7.10, 0.02); drape(2.28, 0.46, sheerM, 7.10, 0.02);
   cyl(0.012, 0.012, 1.9, blackM, 2.05, 2.4, 7.12, { rz: Math.PI / 2, parent: livingG, cast: false });
-  const wl = new THREE.PointLight(0xfff3df, 1.25, 7.0, 2); wl.position.set(2.05, 1.5, 6.55); livingG.add(wl);
+  const wl = new THREE.PointLight(0xfff3df, 0.26, 7.0, 2); wl.position.set(2.05, 1.5, 6.55); livingG.add(wl);
+  // shadow-casting daylight shaft from the living room window
+  const lws = new THREE.SpotLight(0xfff1dc, 1.5, 10.5, 0.92, 0.6, 1.5);
+  lws.position.set(2.05, 1.95, 7.05); lws.target.position.set(0.6, 0.1, 3.6); livingG.add(lws); livingG.add(lws.target);
+  lws.castShadow = true; lws.shadow.mapSize.set(1024, 1024); lws.shadow.camera.near = 0.3; lws.shadow.camera.far = 12; lws.shadow.bias = -0.0005; lws.shadow.normalBias = 0.03; lws.shadow.radius = 2.5;
   // dark glass balcony door back on the wall between fridge and window
   box(0.74, 2.12, 0.05, mat({ color: 0x6a655e, roughness: 0.6 }), 0.85, 1.08, 7.17, { parent: livingG, cast: false });
   plane(0.64, 2.0, mat({ color: 0x15181c, roughness: 0.1, metalness: 0.5 }), 0.85, 1.07, 7.14, { ry: Math.PI, parent: livingG, cast: false });
   box(0.54, 0.04, 0.02, mat({ color: 0x5a554e, roughness: 0.5 }), 0.85, 1.02, 7.13, { parent: livingG, cast: false });
+})();
+
+/* ---------- living room light shafts (volumetric beams) + floating dust ---------- */
+const livingBeams = new THREE.Group(); livingG.add(livingBeams);
+(() => {
+  const beamTex2 = canvasTex(64, 128, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, 'rgba(255,244,220,.26)'); gr.addColorStop(0.5, 'rgba(255,240,214,.09)'); gr.addColorStop(1, 'rgba(255,240,214,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  });
+  const bm = new THREE.MeshBasicMaterial({ map: beamTex2, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  // slanted shafts from the far-wall window down into the room
+  for (const [bx, w, len, ry, rz] of [[1.72, 0.46, 2.5, 0.10, 0.10], [2.08, 0.60, 2.9, 0.0, 0.0], [2.44, 0.44, 2.4, -0.12, -0.10]]) {
+    mesh(new THREE.PlaneGeometry(w, len), bm, bx, 1.12, 6.15, { rx: 0.95, ry, rz, parent: livingBeams, cast: false, recv: false });
+  }
+  // one from the small sink window on the west wall
+  mesh(new THREE.PlaneGeometry(0.5, 1.9), bm, -2.42, 1.2, 6.35, { rx: 0.95, ry: -Math.PI / 2 + 0.12, parent: livingBeams, cast: false, recv: false });
+})();
+const livingDust = (() => {
+  const N = 260, pos = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) { pos[i * 3] = rr(-2.8, 2.8); pos[i * 3 + 1] = rr(0.3, 2.4); pos[i * 3 + 2] = rr(2.3, 6.9); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.016, map: dustTex, transparent: true, opacity: 0.30, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xfff0d8, sizeAttenuation: true, fog: false }));
+  livingG.add(pts); return pts;
 })();
 
 /* ---------- kitchen: far-wall run (west half), sink run on the west wall, fridge, clock, shelf ---------- */
@@ -151,7 +179,7 @@ function doorTick(dt) {
   const creamM = mat({ color: 0xe9e2d4, roughness: 0.62 });
   const creamDk = mat({ color: 0xd6cebd, roughness: 0.68 });
   const darkWood = mat({ color: 0x3a2a20, roughness: 0.58 });
-  const woodCounter = mat({ color: 0x4a3323, roughness: 0.42, metalness: 0.06 });
+  const woodCounter = mat({ color: 0x6a4a34, roughness: 0.40, metalness: 0.06, map: woodGrainTex, bumpMap: woodBump, bumpScale: 0.006 });
   const blackMetal = mat({ color: 0x1a1b1f, roughness: 0.38, metalness: 0.7 });
   const blackM = mat({ color: 0x17181c, roughness: 0.5 });
   const whiteM = mat({ color: 0xf1eee8, roughness: 0.42 });
@@ -258,7 +286,7 @@ function doorTick(dt) {
     g.computeVertexNormals();
     mesh(g, sheerGrey, -2.93, 1.55, 6.35, { ry: Math.PI / 2, parent: livingG, cast: false });
   }
-  const skl = new THREE.PointLight(0xeaf2ff, 0.55, 4.0, 2); skl.position.set(-2.55, 1.55, 6.35); livingG.add(skl);
+  const skl = new THREE.PointLight(0xeaf2ff, 0.20, 4.0, 2); skl.position.set(-2.55, 1.55, 6.35); livingG.add(skl);
 
   // vintage white fridge with gold mandala wrap + basket of pumpkins on top (far wall, centre)
   const fridgeTex = canvasTex(512, 1024, (g, w, h) => {
@@ -305,15 +333,19 @@ function doorTick(dt) {
     cyl(0.034, 0.085, 0.16, shadeM, sx, 1.94, TZ, { parent: livingG, cast: false, seg: 16 });
     cyl(0.036, 0.036, 0.035, blackM, sx, 2.03, TZ, { parent: livingG, cast: false, seg: 12 });
   }
-  const pl = new THREE.PointLight(0xffe6c8, 0.7, 6.5, 2); pl.position.set(TX, 1.82, TZ); livingG.add(pl);
+  const pl = new THREE.PointLight(0xffe6c8, 0.10, 6.5, 2); pl.position.set(TX, 1.82, TZ); livingG.add(pl);
+  // pendant as a shadow-casting spot over the dining table
+  const psp = new THREE.SpotLight(0xffe2c4, 1.15, 7.5, 0.98, 0.65, 1.6);
+  psp.position.set(TX, 2.0, TZ); psp.target.position.set(TX, 0, TZ); livingG.add(psp); livingG.add(psp.target);
+  psp.castShadow = true; psp.shadow.mapSize.set(1024, 1024); psp.shadow.camera.near = 0.25; psp.shadow.camera.far = 9; psp.shadow.bias = -0.0005; psp.shadow.normalBias = 0.03; psp.shadow.radius = 2.5;
 })();
 
 /* ---------- dining table + 4 leather chairs + clutter (centre-left, east of the entry corridor) ---------- */
 (() => {
-  const tableM = mat({ color: 0x7a5636, roughness: 0.46, bumpMap: woodTex, bumpScale: 0.01 });
+  const tableM = mat({ color: 0x9a6f48, roughness: 0.44, map: woodGrainTex, bumpMap: woodBump, bumpScale: 0.008 });
   const legM = mat({ color: 0x1b1c20, roughness: 0.4, metalness: 0.6 });
-  const leather = mat({ color: 0x5a3a2a, roughness: 0.56, bumpMap: fabricBump, bumpScale: 0.01 });
-  const leatherDk = mat({ color: 0x432a1e, roughness: 0.62 });
+  const leather = mat({ color: 0x5a3a2a, roughness: 0.62, bumpMap: fabricBump, bumpScale: 0.006 });
+  const leatherDk = mat({ color: 0x432a1e, roughness: 0.68 });
   const TX = 0.75, TZ = 4.55, TY = 0.75;
   rbox(1.62, 0.055, 0.92, 0.02, tableM, TX, TY, TZ, { parent: livingG });
   for (const sx of [-1, 1]) {
@@ -371,9 +403,9 @@ function doorTick(dt) {
 /* ---------- TV wall (shared wall, LEFT of the door when entering): TV, AC, TV cabinet, tan armchairs ---------- */
 (() => {
   const darkWood = mat({ color: 0x33261e, roughness: 0.56 });
-  const woodMid = mat({ color: 0x5a3d2b, roughness: 0.62 });
-  const tanM = mat({ color: 0x9c6f4a, roughness: 0.52, bumpMap: fabricBump, bumpScale: 0.01 });
-  const tanDk = mat({ color: 0x7a5233, roughness: 0.58 });
+  const woodMid = mat({ color: 0x7a563c, roughness: 0.6, map: woodGrainTex, bumpMap: woodBump, bumpScale: 0.006 });
+  const tanM = mat({ color: 0xb07e56, roughness: 0.86, map: weaveTex, bumpMap: weaveBump, bumpScale: 0.008 });
+  const tanDk = mat({ color: 0x8a5e3c, roughness: 0.88, map: weaveTex });
   const armWood = mat({ color: 0x8a5a34, roughness: 0.48 });
   const blackM = mat({ color: 0x141518, roughness: 0.42 });
   // TV + AC above it
@@ -422,7 +454,7 @@ function doorTick(dt) {
   addColS(0.90, 2.69, 1.78, 3.41, 0.86);
 
   // tall wooden wardrobe with glass-panel doors on the west wall near the entry (right side when entering)
-  const wr = mat({ color: 0x4a2f22, roughness: 0.56 });
+  const wr = mat({ color: 0x6a4632, roughness: 0.54, map: woodGrainTex, bumpMap: woodBump, bumpScale: 0.006 });
   const wg = new THREE.Group(); wg.position.set(-2.72, 0, 2.72); wg.rotation.y = Math.PI / 2; livingG.add(wg);
   rbox(1.12, 2.16, 0.5, 0.02, wr, 0, 1.08, 0, { parent: wg });
   box(1.2, 0.08, 0.58, mat({ color: 0x3c2519, roughness: 0.58 }), 0, 2.19, 0, { parent: wg });
@@ -436,7 +468,7 @@ function doorTick(dt) {
   addColS(-3.0, 2.14, -2.42, 3.3, 2.2);
 
   // black leather armchair near the wardrobe (west side)
-  const bl = mat({ color: 0x1b1b1f, roughness: 0.42, bumpMap: fabricBump, bumpScale: 0.01 });
+  const bl = mat({ color: 0x1b1b1f, roughness: 0.55, bumpMap: fabricBump, bumpScale: 0.006 });
   const bg = new THREE.Group(); bg.position.set(-2.05, 0, 3.75); bg.rotation.y = 1.35; livingG.add(bg);
   rbox(0.58, 0.17, 0.56, 0.07, bl, 0, 0.44, 0.02, { parent: bg });
   const bb = new THREE.Group(); bb.position.set(0, 0.5, -0.25); bb.rotation.x = -0.17; bg.add(bb);
@@ -450,8 +482,8 @@ function doorTick(dt) {
   addColS(-2.45, 3.35, -1.65, 4.15, 0.95);
 
   // grey sofa along the east wall (left side when entering) + cream rug
-  const sofaM = mat({ color: 0x6f727b, roughness: 0.9, bumpMap: fabricBump, bumpScale: 0.015 });
-  const sofaDk = mat({ color: 0x5c5f68, roughness: 0.92, bumpMap: fabricBump, bumpScale: 0.015 });
+  const sofaM = mat({ color: 0x7e828c, roughness: 0.9, map: weaveTex, bumpMap: weaveBump, bumpScale: 0.008 });
+  const sofaDk = mat({ color: 0x696d77, roughness: 0.92, map: weaveTex, bumpMap: weaveBump, bumpScale: 0.008 });
   const sg = new THREE.Group(); sg.position.set(2.62, 0, 4.75); sg.rotation.y = -Math.PI / 2; livingG.add(sg);
   rbox(1.6, 0.36, 0.78, 0.05, sofaDk, 0, 0.22, 0, { parent: sg });
   rbox(1.6, 0.66, 0.2, 0.06, sofaM, 0, 0.66, -0.32, { parent: sg });
@@ -462,7 +494,7 @@ function doorTick(dt) {
     for (const lz of [-0.28, 0.28]) box(0.06, 0.08, 0.06, blackM, sx * 0.7, 0.04, lz, { parent: sg, cast: false });
   }
   addColS(2.26, 3.92, 3.0, 5.58, 0.82);
-  rbox(1.55, 0.035, 1.05, 0.02, mat({ color: 0xc9b898, roughness: 0.95, bumpMap: fabricBump, bumpScale: 0.02 }), 1.72, 0.02, 4.72, { parent: livingG, cast: false });
+  rbox(1.55, 0.035, 1.05, 0.02, mat({ color: 0xd8c8a8, roughness: 0.95, map: weaveTex, bumpMap: weaveBump, bumpScale: 0.008 }), 1.72, 0.02, 4.72, { parent: livingG, cast: false });
 
   // black geometric wire chandelier near the entry
   const wireM = new THREE.LineBasicMaterial({ color: 0x16161b });
@@ -473,7 +505,7 @@ function doorTick(dt) {
   });
   const rodG = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.17, 0), new THREE.Vector3(0, 0.30, 0)]);
   chand.add(new THREE.LineSegments(rodG, wireM));
-  const entryL = new THREE.PointLight(0xffe9d2, 0.5, 6.0, 2); entryL.position.set(1.2, 2.3, 3.3); livingG.add(entryL);
+  const entryL = new THREE.PointLight(0xffe9d2, 0.16, 6.0, 2); entryL.position.set(1.2, 2.3, 3.3); livingG.add(entryL);
 })();
 
 window.__living = {

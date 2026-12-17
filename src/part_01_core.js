@@ -63,7 +63,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio || 1, IS_MOBILE ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.insertBefore(renderer.domElement, document.body.firstChild);
@@ -74,7 +74,7 @@ scene.fog = new THREE.FogExp2(0x0b0a10, 0.028);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.03, 60);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
-camera.add(new THREE.PointLight(0xfff0e0, 0.18, 2.4, 2)); // subtle "you are here" fill
+camera.add(new THREE.PointLight(0xfff0e0, 0.07, 2.2, 2)); // subtle "you are here" fill
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
@@ -89,15 +89,21 @@ function canvasTex(w, h, draw, opts = {}) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const g = c.getContext('2d'); draw(g, w, h);
   const t = new THREE.CanvasTexture(c);
-  t.encoding = THREE.sRGBEncoding; t.anisotropy = 8;
+  t.encoding = THREE.sRGBEncoding; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
   if (opts.repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(opts.repeat[0], opts.repeat[1]); }
   return t;
 }
+function linearTex(t) { const c = t.clone(); c.encoding = THREE.LinearEncoding; c.needsUpdate = true; return c; }
 function imgTex(name) {
   const t = new THREE.TextureLoader().load(window.TEX[name]);
   t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t;
 }
-function mat(o) { return new THREE.MeshStandardMaterial(o); }
+function mat(o) {
+  // clamp high-frequency bump strength so plaster/fabric do not sparkle at grazing angles
+  if (o && o.bumpScale !== undefined) o.bumpScale = Math.min(o.bumpScale, 0.012);
+  return new THREE.MeshStandardMaterial(o);
+}
 function mesh(geo, m, x, y, z, o = {}) {
   const ms = new THREE.Mesh(geo, m); ms.position.set(x, y, z);
   if (o.rx) ms.rotation.x = o.rx; if (o.ry) ms.rotation.y = o.ry; if (o.rz) ms.rotation.z = o.rz;
@@ -172,7 +178,7 @@ const floorRoughTex = (() => {
       g.fillStyle = 'rgb(240,240,240)'; g.fillRect(x0 - 1, 0, 2, h);
     }
   }, { repeat: [2.2, 2.2] });
-  t.encoding = THREE.LinearEncoding;
+  t.encoding = THREE.LinearEncoding; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
   return t;
 })();
 
@@ -242,8 +248,33 @@ const fabricBump = (() => {
   g.putImageData(img, 0, 0);
   g.strokeStyle = 'rgba(40,40,40,.35)'; g.lineWidth = 1;
   for (let k = 0; k < 24; k++) { g.beginPath(); const x = rr(0, 128), y = rr(0, 128); g.moveTo(x, y); g.lineTo(x + rr(-30, 30), y + rr(-6, 6)); g.stroke(); }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); t.anisotropy = 4; return t;
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
 })();
+
+// woven fabric texture (colour-neutral, used as map + bump on sofas, armchairs, rugs, curtains)
+const weaveTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = '#d6d6d6'; g.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 4) for (let x = 0; x < 128; x += 4) {
+    const on = ((x + y) / 4) % 2 === 0;
+    g.fillStyle = on ? `rgba(255,255,255,${0.12 + 0.08 * rng()})` : `rgba(0,0,0,${0.10 + 0.10 * rng()})`;
+    g.fillRect(x, y, 3, 3);
+  }
+  for (let k = 0; k < 400; k++) { g.fillStyle = `rgba(${rng() > 0.5 ? 255 : 0},${rng() > 0.5 ? 255 : 0},${rng() > 0.5 ? 255 : 0},.05)`; g.fillRect(rr(0, 128), rr(0, 128), 2, 2); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5, 5); t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.encoding = THREE.sRGBEncoding; return t;
+})();
+const weaveBump = linearTex(weaveTex);
+// neutral wood-grain map (tinted by material colour) for tables, wardrobes, cabinets
+const woodGrainTex = canvasTex(512, 512, (g, w, h) => {
+  g.fillStyle = '#c9b8a4'; g.fillRect(0, 0, w, h);
+  for (let k = 0; k < 170; k++) {
+    const y = rr(0, h); g.strokeStyle = `rgba(${rr(60, 120)},${rr(40, 86)},${rr(24, 60)},${rr(0.06, 0.26)})`;
+    g.lineWidth = rr(0.6, 2.8); g.beginPath(); g.moveTo(0, y);
+    for (let x = 0; x <= w; x += 40) g.lineTo(x, y + Math.sin(x * 0.018 + k * 0.7) * rr(1.5, 7)); g.stroke();
+  }
+  for (let k = 0; k < 5; k++) { g.fillStyle = 'rgba(50,32,18,.22)'; g.beginPath(); g.ellipse(rr(40, w - 40), rr(40, h - 40), rr(8, 18), rr(3, 7), rr(0, 3), 0, 7); g.fill(); }
+}, { repeat: [1, 1] });
+const woodBump = linearTex(woodGrainTex);
 
 const leafTex = (() => {
   const t = canvasTex(128, 128, (g, w, h) => {
@@ -268,10 +299,10 @@ const plasterBump = (() => {
   for (let i = 0; i < 256 * 256; i++) { const v = 128 + Math.floor(rr(-34, 34)); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
   g.putImageData(img, 0, 0);
   g.globalAlpha = 0.16; g.fillStyle = '#fff'; for (let k = 0; k < 120; k++) { g.beginPath(); g.arc(rr(0, 256), rr(0, 256), rr(2, 9), 0, 7); g.fill(); }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 2); t.anisotropy = 4; return t;
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 2); t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
 })();
-const wallMat = mat({ color: 0x4a4753, roughness: 0.95, metalness: 0, bumpMap: plasterBump, bumpScale: 0.02 });
-const ceilMat = mat({ color: 0x2c2933, roughness: 1, bumpMap: plasterBump, bumpScale: 0.015 });
+const wallMat = mat({ color: 0x4a4753, roughness: 0.95, metalness: 0, bumpMap: plasterBump, bumpScale: 0.008 });
+const ceilMat = mat({ color: 0x2c2933, roughness: 1, bumpMap: plasterBump, bumpScale: 0.006 });
 const floorMat = new THREE.MeshPhysicalMaterial({ map: floorTex, roughnessMap: floorRoughTex, bumpMap: floorRoughTex, bumpScale: 0.004, color: 0xafa79c, roughness: 0.62, metalness: 0.02, clearcoat: 0.34, clearcoatRoughness: 0.28 });
 const whitePlastic = mat({ color: 0xe8e6e0, roughness: 0.50 });
 const whiteMatte = mat({ color: 0xdcdad4, roughness: 0.85 });
@@ -280,10 +311,12 @@ const blackSoft = mat({ color: 0x19181c, roughness: 0.92 });
 const steel = mat({ color: 0x9a9da4, roughness: 0.28, metalness: 0.88 });
 const darkSteel = mat({ color: 0x2c2d31, roughness: 0.42, metalness: 0.68 });
 const chrome = mat({ color: 0xd8dce4, roughness: 0.14, metalness: 0.96 });
-const glassM = new THREE.MeshPhysicalMaterial({ color: 0xaac0d6, roughness: 0.04, metalness: 0.1, clearcoat: 1.0, clearcoatRoughness: 0.05, transparent: true, opacity: 0.18 });
+const glassM = new THREE.MeshPhysicalMaterial({ color: 0xaac0d6, roughness: 0.08, metalness: 0.1, clearcoat: 1.0, clearcoatRoughness: 0.05, transparent: true, opacity: 0.18 });
 const redGlow = new THREE.MeshBasicMaterial({ color: 0xff3014 });
-const ledStripMat = new THREE.MeshBasicMaterial({ map: ledTex });
-const ledStripMat2 = new THREE.MeshBasicMaterial({ map: ledTex, color: 0xffffff });
+// HDR boost on the LED strip so only it crosses the bloom threshold (> 1.0)
+const LED_HDR = new THREE.Color(3.4, 3.4, 3.4);
+const ledStripMat = new THREE.MeshBasicMaterial({ map: ledTex, color: LED_HDR });
+const ledStripMat2 = new THREE.MeshBasicMaterial({ map: ledTex, color: LED_HDR });
 
 /* ================= SHELL ================= */
 const shell = new THREE.Group(); scene.add(shell);
@@ -416,7 +449,7 @@ const curtainMat = mat({ color: 0x2c302c, roughness: 0.94, bumpMap: fabricBump, 
 const ledGroup = new THREE.Group(); scene.add(ledGroup);
 function ledEdge(x1, z1, x2, z2) {
   const len = Math.hypot(x2 - x1, z2 - z1);
-  const m = new THREE.Mesh(new THREE.BoxGeometry(len, 0.016, 0.02), new THREE.MeshBasicMaterial({ map: ledTex.clone(), fog: false }));
+  const m = new THREE.Mesh(new THREE.BoxGeometry(len, 0.016, 0.02), new THREE.MeshBasicMaterial({ map: ledTex.clone(), color: LED_HDR, fog: false }));
   m.material.map.wrapS = THREE.RepeatWrapping; m.material.map.repeat.set(len * 5, 1); m.material.map.needsUpdate = true;
   m.position.set((x1 + x2) / 2, R.h - 0.035, (z1 + z2) / 2); m.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
   ledGroup.add(m);
@@ -441,23 +474,31 @@ const lampMat = new THREE.MeshBasicMaterial({ color: 0xffd8c8, fog: false });
 const lamp = mesh(new THREE.BoxGeometry(0.44, 0.03, 0.44), lampMat, 0, R.h - 0.02, 0.1, { parent: scene, cast: false, recv: false });
 box(0.5, 0.012, 0.5, mat({ color: 0xcfc9c4, roughness: 0.6 }), 0, R.h - 0.04, 0.1, { cast: false });
 
-/* ---------- lights ---------- */
-scene.add(new THREE.HemisphereLight(0x7b82a6, 0x1c1918, 0.21));
-scene.add(new THREE.AmbientLight(0x24262f, 0.19));
+/* ---------- lights: darker, moodier, with more shadow-casting sources ---------- */
+scene.add(new THREE.HemisphereLight(0x8a90b4, 0x241f1c, 0.12));
+scene.add(new THREE.AmbientLight(0x262830, 0.07));
 
-const sun = new THREE.DirectionalLight(0xe4efff, 0.94);
+const sun = new THREE.DirectionalLight(0xe4efff, 0.88);
 sun.position.set(-0.45, 4.4, -5.0); sun.target.position.set(-0.28, 0.05, 0.42); scene.add(sun); scene.add(sun.target);
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.radius = 3.0;
 // warm bounce fill from the ceiling lamp / desk side to model faces and furniture fronts
-const bounce = new THREE.DirectionalLight(0xffe4d2, 0.18);
+const bounce = new THREE.DirectionalLight(0xffe4d2, 0.06);
 bounce.position.set(0.7, 1.9, 1.9); bounce.target.position.set(0, 1.0, -0.5); scene.add(bounce); scene.add(bounce.target);
 sun.shadow.camera.left = -3.6; sun.shadow.camera.right = 3.6; sun.shadow.camera.top = 9.4; sun.shadow.camera.bottom = -3.0;
-sun.shadow.camera.near = 1.5; sun.shadow.camera.far = 22; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
+sun.shadow.camera.near = 1.5; sun.shadow.camera.far = 22; sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.035;
 
-const winFill = new THREE.PointLight(0xd6e6ff, 0.44, 4.6, 2); winFill.position.set(-0.35, 1.62, -1.28); scene.add(winFill);
+const winFill = new THREE.PointLight(0xd6e6ff, 0.18, 4.2, 2); winFill.position.set(-0.35, 1.62, -1.28); scene.add(winFill);
+// shadow-casting daylight shaft from the bedroom window
+const winSpot = new THREE.SpotLight(0xd6e6ff, 0.95, 9.5, 0.86, 0.6, 1.5);
+winSpot.position.set(-0.35, 1.85, -1.72); winSpot.target.position.set(-0.05, 0.15, 1.0); scene.add(winSpot); scene.add(winSpot.target);
+winSpot.castShadow = true; winSpot.shadow.mapSize.set(1024, 1024); winSpot.shadow.camera.near = 0.25; winSpot.shadow.camera.far = 11; winSpot.shadow.bias = -0.0005; winSpot.shadow.normalBias = 0.03; winSpot.shadow.radius = 2.5;
 
 const redLights = [];
 [[-1.1, -1.5], [0.7, -1.5], [1.5, -0.8], [1.5, 0.6], [0.75, 1.5], [-0.5, 1.5], [-1.5, 1.05], [-1.5, -0.35]].forEach(([x, z]) => {
-  const l = new THREE.PointLight(0xff2208, 0.95, 1.75, 2); l.position.set(x * 0.93, 2.5, z * 0.93); scene.add(l); redLights.push(l);
+  const l = new THREE.PointLight(0xff2208, 0.85, 1.75, 2); l.position.set(x * 0.93, 2.5, z * 0.93); scene.add(l); redLights.push(l);
 });
-const lampLight = new THREE.PointLight(0xffe6d8, 0.32, 4.2, 2); lampLight.position.set(0, 2.2, 0.1); scene.add(lampLight);
+const lampLight = new THREE.PointLight(0xffe6d8, 0.10, 4.2, 2); lampLight.position.set(0, 2.2, 0.1); scene.add(lampLight);
+// ceiling lamp as a shadow-casting spot (casts furniture + character shadows on the floor)
+const lampSpot = new THREE.SpotLight(0xffe2cc, 1.05, 7.5, 1.08, 0.7, 1.6);
+lampSpot.position.set(0, 2.52, 0.1); lampSpot.target.position.set(0, 0, 0.1); scene.add(lampSpot); scene.add(lampSpot.target);
+lampSpot.castShadow = true; lampSpot.shadow.mapSize.set(1024, 1024); lampSpot.shadow.camera.near = 0.25; lampSpot.shadow.camera.far = 9; lampSpot.shadow.bias = -0.0005; lampSpot.shadow.normalBias = 0.03; lampSpot.shadow.radius = 2.5;
