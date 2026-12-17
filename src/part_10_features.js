@@ -840,7 +840,7 @@ frameHooks.push((dt) => {
   if (playing && !FIGHT.dead && FIGHT.hp > 0 && R.st !== 'countdown' && R.st !== 'ended') {
     if (petActive('regen') && FIGHT.hp < maxHpVal()) FIGHT.hp = Math.min(maxHpVal(), FIGHT.hp + 5 * BUF.pet.str * dt);
     const th = hasReward(8) ? 0.65 : 0.75;
-    const canHeal = R.st === 'live' || (!mpNetActive() && !botHostActive());
+    const canHeal = R.st === 'live' || R.st === 'free' || (!mpNetActive() && !botHostActive());
     if (canHeal && FIGHT.en >= ENERGY.max * th && FIGHT.hp < maxHpVal()) {
       regenT += dt;
       if (regenT >= 3) {

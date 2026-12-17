@@ -415,7 +415,49 @@ function drawMinimap() {
 }
 
 /* ---------- loop ---------- */
-let last = performance.now(), fpsAcc = 0, fpsN = 0, fpsT = 0, totalT = 0;
+const FIXED_DT = 1 / 120, FIXED_MAX_STEPS = 8;
+let last = performance.now(), fpsAcc = 0, fpsN = 0, fpsT = 0, totalT = 0, fixedAcc = 0, physLastSteps = 0;
+function nudgeFree(x, z, feet) {
+  // push the player out of a collider they are overlapping (stuck safety) — returns [x,z] or null
+  for (let rad = 0.06; rad <= 0.42; rad += 0.06) {
+    for (let a = 0; a < 12; a++) {
+      const ang = a * Math.PI / 6, nx = x + Math.cos(ang) * rad, nz = z + Math.sin(ang) * rad;
+      if (!hits(nx, nz, feet)) return [nx, nz];
+    }
+  }
+  return null;
+}
+function stepMovement(h, tvx, tvz) {
+  // momentum: ground traction vs reduced air control; dodging overrides with a fast burst
+  const traction = MOVE.rollT > 0 ? 26 : (player.onGround ? 12 : 3.2);
+  const k = 1 - Math.exp(-h * traction);
+  player.vx += (tvx - player.vx) * k; player.vz += (tvz - player.vz) * k;
+  const sp = Math.hypot(player.vx, player.vz);
+  const steps = Math.max(1, Math.ceil(sp * h / 0.05));
+  for (let s = 0; s < steps; s++) {
+    const nx = player.x + player.vx * h / steps; if (!hits(nx, player.z)) player.x = nx; else player.vx *= 0.5;
+    const nz = player.z + player.vz * h / steps; if (!hits(player.x, nz)) player.z = nz; else player.vz *= 0.5;
+  }
+  // slide off collider corners: if pushed into geometry, ease out to the nearest free cell
+  if (hits(player.x, player.z)) {
+    const free = nudgeFree(player.x, player.z, player.y);
+    if (free) { player.x = free[0]; player.z = free[1]; }
+  }
+  // vertical: gravity, landing on furniture tops, stepping up low ledges, walking off edges
+  const support = supportAt(player.x, player.z);
+  if (player.onGround) {
+    if (support > player.y + 0.01) { player.y += (support - player.y) * Math.min(1, h * 30); if (support - player.y < 0.004) player.y = support; }
+    else if (support < player.y - 0.035) { player.onGround = false; player.vy = 0; }
+  } else {
+    player.vy -= GRAV * h; player.y += player.vy * h;
+    if (player.vy <= 0 && player.y <= support + 0.0005) {
+      landSquash = Math.min(1, Math.max(0.25, -player.vy / 5));
+      player.y = support; player.vy = 0; player.onGround = true;
+      if (typeof sfx === 'function' && landSquash > 0.25) { /* land sound handled by part_09 ground detector */ }
+    }
+  }
+  if (player.y + eyeH > CEIL) { player.y = CEIL - eyeH; player.vy = Math.min(player.vy, 0); }
+}
 function frame(now) {
   requestAnimationFrame(frame);
   let dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
@@ -449,27 +491,15 @@ function frame(now) {
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
   let tvx = (fx * mf + rx * ms) / len * sp * (playing ? 1 : 0), tvz = (fz * mf + rz * ms) / len * sp * (playing ? 1 : 0);
   if (MOVE.rollT > 0) { tvx = MOVE.rollDirX * 5.6; tvz = MOVE.rollDirZ * 5.6; }
-  const k = 1 - Math.exp(-dt * (MOVE.rollT > 0 ? 28 : 11));
-  player.vx += (tvx - player.vx) * k; player.vz += (tvz - player.vz) * k;
-  const steps = Math.max(1, Math.ceil(Math.hypot(player.vx, player.vz) * dt / 0.05));
-  for (let s = 0; s < steps; s++) {
-    const nx = player.x + player.vx * dt / steps; if (!hits(nx, player.z)) player.x = nx; else player.vx *= 0.4;
-    const nz = player.z + player.vz * dt / steps; if (!hits(player.x, nz)) player.z = nz; else player.vz *= 0.4;
+  // --- fixed-timestep movement: consistent across refresh rates, with ground traction vs air control ---
+  fixedAcc += dt;
+  let physSteps = 0;
+  while (fixedAcc >= FIXED_DT && physSteps < FIXED_MAX_STEPS) {
+    stepMovement(FIXED_DT, tvx, tvz);
+    fixedAcc -= FIXED_DT; physSteps++;
   }
-
-  // --- vertical: gravity, landing on furniture tops, stepping up low ledges, walking off edges ---
-  const support = supportAt(player.x, player.z);
-  if (player.onGround) {
-    if (support > player.y + 0.01) { player.y = support; }            // stepped up (hits() only allows this when top <= feet + STEP)
-    else if (support < player.y - 0.035) { player.onGround = false; player.vy = 0; }   // walked off an edge
-  } else {
-    player.vy -= GRAV * dt; player.y += player.vy * dt;
-    if (player.vy <= 0 && player.y <= support + 0.0005) {
-      landSquash = Math.min(1, Math.max(0.25, -player.vy / 5));       // landing squash amount
-      player.y = support; player.vy = 0; player.onGround = true;
-    }
-  }
-  if (player.y + eyeH > CEIL) { player.y = CEIL - eyeH; player.vy = Math.min(player.vy, 0); }
+  if (physSteps >= FIXED_MAX_STEPS) fixedAcc = 0;
+  physLastSteps = physSteps;
 
   // --- sitting blend ---
   sitBlend += ((seated ? 1 : 0) - sitBlend) * (1 - Math.exp(-dt * 11));
@@ -526,6 +556,7 @@ window.__room = {
   setRed, setLamp, scene, camera, renderer, colliders, player, resetPlayer, sit: sitDown, stand: standUp,
   jump: doJump, roll: startRoll, supportAt, hits, frame, frameHooks, keys, TOUCH, MOVE, isMobile: IS_MOBILE, thirdPerson: () => thirdPerson, toggleThird: () => setThirdPerson(!thirdPerson),
   pump(seconds, dt = 1 / 60) { const prev = skipRender; skipRender = true; let t = last; const n = Math.round(seconds / dt); for (let i = 0; i < n; i++) { t += dt * 1000; frame(t); } skipRender = prev; },
+  fixedDt: FIXED_DT, phys: () => ({ steps: physLastSteps, acc: +fixedAcc.toFixed(4) }), nudgeFree,
   setSkip(v) { skipRender = !!v; }
 };
 if (QS.get('pose')) {

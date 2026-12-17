@@ -824,7 +824,7 @@ function mpHost() {
     mpStatus('HOST · room ' + MP.code + ' · share the link or code');
   });
   MP.peer.on('connection', c => mpAddConn(c));
-  MP.peer.on('call', mpVoiceIncoming);
+  MP.peer.on('call', c => { if (typeof pc16RouteIncomingCall === 'function' && pc16RouteIncomingCall(c)) return; mpVoiceIncoming(c); });
   MP.peer.on('disconnected', () => { try { MP.peer.reconnect(); } catch (e) { } });
   MP.peer.on('error', e => {
     if (e.type === 'unavailable-id') { mpStatus('code taken — press Host again'); }
@@ -850,7 +850,7 @@ function mpJoin() {
       if (MP.autoJoinCode === code) { MP.autoJoinCode = ''; MP.autoJoinTries = 0; }
     });
   });
-  MP.peer.on('call', mpVoiceIncoming);
+  MP.peer.on('call', c => { if (typeof pc16RouteIncomingCall === 'function' && pc16RouteIncomingCall(c)) return; mpVoiceIncoming(c); });
   MP.peer.on('error', e => {
     if (e.type === 'peer-unavailable') {
       mpStatus('no room "' + code + '" — check the code');

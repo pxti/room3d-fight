@@ -34,11 +34,30 @@ function attackSpec(wpn, action = 'light') {
 function attackDur(action, wpn) { return attackSpec(wpn || '', action).dur; }
 const SPAWNS = [[-0.55, -0.25, -2.18], [0.85, 0.72, 0.965], [-0.95, 0.75, -1.124], [0.05, -0.70, 2.678]].map(([x, z, y]) => [x * WORLD_SCALE, z * WORLD_SCALE, y]);
 const WSPOTS = [[-0.45, -0.70], [0.05, -1.02], [0.02, 0.20], [-0.62, 0.72], [0.90, 0.62], [1.05, 0.80]].map(([x, z]) => [x * WORLD_SCALE, z * WORLD_SCALE]);
+/* ---- multi-room arena: every round randomly picks ONE room, all players spawn inside it ---- */
+const KMP = WORLD_SCALE;
+const SPAWN_ROOMS = {
+  bedroom: SPAWNS,
+  living: [[-2.15, 4.55, -1.6], [2.45, 2.95, 1.1], [0.55, 5.85, 0.2], [2.55, 6.05, 2.2], [-0.85, 4.55, 1.6]].map(([x, z, yaw]) => [x * KMP, z * KMP, yaw]),
+  hall: [[4.10, 3.10, -Math.PI / 2], [5.40, 3.10, -Math.PI / 2], [6.20, 3.10, -Math.PI / 2], [4.75, 3.10, Math.PI / 2]].map(([x, z, yaw]) => [x * KMP, z * KMP, yaw]),
+  bath: [[9.62, 0.25, -0.5], [10.15, 0.05, 0.2], [9.05, -0.12, 0.8], [9.78, -0.32, 0.4]].map(([x, z, yaw]) => [x * KMP, z * KMP, yaw])
+};
+const ROOM_NAMES = ['bedroom', 'living', 'hall', 'bath'];
+const ROOM_WSPOTS = {
+  bedroom: WSPOTS,
+  living: [[-2.15, 4.55], [2.55, 6.05], [0.55, 5.85], [2.45, 2.95], [-0.85, 4.55]].map(([x, z]) => [x * KMP, z * KMP]),
+  hall: [[4.25, 3.10], [5.15, 3.10], [6.05, 3.10]].map(([x, z]) => [x * KMP, z * KMP]),
+  bath: [[9.62, 0.25], [9.78, -0.32], [9.05, -0.12]].map(([x, z]) => [x * KMP, z * KMP])
+};
+const FREE_SPOTS = [...ROOM_WSPOTS.bedroom, ...ROOM_WSPOTS.living, ...ROOM_WSPOTS.hall, ...ROOM_WSPOTS.bath];
+const MATCH = { started: false, freeDeadT: 0 };
+function randomRoom() { return ROOM_NAMES[Math.floor(Math.random() * ROOM_NAMES.length)]; }
+function hostLike() { return MP.isHost || !mpNetActive(); }   // offline host / solo also owns free-roam weapons
 
 var FIGHT = {
   hp: 300, dead: false, deadAt: -99, deathK: 0, wpn: '', ammo: 0, en: 100, noEnT: 0, cd: 0, hitFlash: 0, hitMark: 0, hitCount: 0,
   atk: { on: false, t: 0, def: attackSpec('', 'light'), ac: 0, hitDone: false, kind: 'light', action: 'light' },
-  weapons: new Map(), round: { st: 'idle', t: 0, seq: 0, order: [], winner: null, wpnSpawned: false }
+  weapons: new Map(), round: { st: 'idle', t: 0, seq: 0, order: [], winner: null, wpnSpawned: false, room: 'bedroom' }
 };
 
 /* ---------- weapon models (handle at origin, business end along +y) ---------- */
@@ -301,6 +320,50 @@ function removeWeaponModel(k) {
 function clearWeapons() { [...FIGHT.weapons.keys()].forEach(removeWeaponModel); FIGHT.wpnSpawned = false; }
 function setWeapons(list) { clearWeapons(); (list || []).forEach(w => addWeaponModel(w.k, w.x, w.z)); FIGHT.wpnSpawned = true; }
 
+/* ---------- free roam: 5 spread-out weapons across all rooms, auto respawn on death ---------- */
+const FREE = { spawnT: 0, snapT: 0, MAX: 5 };
+function addFreeWeapon() {
+  if (FIGHT.weapons.size >= FREE.MAX) return false;
+  const usedKeys = new Set([...FIGHT.weapons.keys()]);
+  const avoid = [player.x, player.z];
+  let best = null, bestD = -1;
+  for (const s of FREE_SPOTS) {
+    let d = Math.hypot(s[0] - player.x, s[1] - player.z);
+    MP.remotes.forEach(r => { d = Math.min(d, Math.hypot(s[0] - r.cur.x, s[1] - r.cur.z)); });
+    for (const w of FIGHT.weapons.values()) d = Math.min(d, Math.hypot(s[0] - w.x, s[1] - w.z) + 0.8);
+    if (d > bestD) { bestD = d; best = s; }
+  }
+  if (!best) return false;
+  let key = pickDropKey(usedKeys.has('gun'), '');
+  let tries = 0;
+  while (usedKeys.has(key) && tries++ < 16) key = pickDropKey(true, '');
+  if (usedKeys.has(key)) key = pickDropKey(true, '');
+  if (usedKeys.has(key)) return false;
+  addWeaponModel(key, best[0], best[1]);
+  if (mpNetActive() && MP.isHost) mpRelay({ t: 'wpnAdd', k: key, x: best[0], z: best[1] }, null);
+  return true;
+}
+function hostFreeInitial() {
+  clearWeapons();
+  let guard = 0;
+  while (FIGHT.weapons.size < FREE.MAX && guard++ < 10) { if (!addFreeWeapon()) break; }
+  FIGHT.round.wpnSpawned = true;
+}
+function hostFreeTick(dt) {
+  FREE.snapT -= dt;
+  if (FREE.snapT <= 0) {
+    FREE.snapT = 1.6;
+    if (mpNetActive() && MP.isHost) {
+      const list = [];
+      FIGHT.weapons.forEach((w, k) => list.push({ k, x: w.x, z: w.z }));
+      mpRelay({ t: 'wpn', list }, null);
+    }
+  }
+  if (FIGHT.weapons.size < FREE.MAX) {
+    FREE.spawnT -= dt;
+    if (FREE.spawnT <= 0) { FREE.spawnT = 2.4; addFreeWeapon(); }
+  }
+}
 /* ---------- round state ---------- */
 function teleportPlayer(x, z, yaw) {
   player.x = x; player.z = z; player.yaw = yaw; player.pitch = -0.02; player.vx = player.vz = 0; player.y = 0; player.vy = 0; player.onGround = true; yVis = 0;
@@ -318,13 +381,18 @@ function applyRound(msg) {
   const R = FIGHT.round;
   if (msg.st === 'countdown') {
     R.st = 'countdown'; R.t = 3.0; R.seq = msg.seq || R.seq + 1; R.order = msg.order || R.order; R.winner = null; R.wpnSpawned = false;
+    R.room = msg.room || R.room || 'bedroom';
     clearWeapons(); resetSelf();
-    const idx = Math.max(0, R.order.indexOf(MP.myId)); const sp = SPAWNS[idx % SPAWNS.length]; teleportPlayer(sp[0], sp[1], sp[2]);
+    const idx = Math.max(0, R.order.indexOf(MP.myId)); const set = SPAWN_ROOMS[R.room] || SPAWN_ROOMS.bedroom; const sp = set[idx % set.length]; teleportPlayer(sp[0], sp[1], sp[2]);
+    if (typeof sfx === 'function') sfx('door', 0.5);
   } else if (msg.st === 'live') {
     R.st = 'live'; R.t = 0; R.seq = msg.seq || R.seq;
   } else if (msg.st === 'ended') {
     R.st = 'ended'; R.t = 4.2; R.seq = msg.seq || R.seq; R.winner = msg.winner || null;
     FIGHT.atk.on = false;
+  } else if (msg.st === 'free') {
+    R.st = 'free'; R.t = 0; R.seq = msg.seq || R.seq; R.order = msg.order || []; R.winner = null; R.wpnSpawned = false;
+    FIGHT.atk.on = false; resetSelf();
   } else {
     R.st = 'idle'; R.t = 0; R.seq = msg.seq || R.seq; R.order = []; R.winner = null;
     clearWeapons(); resetSelf();
@@ -334,14 +402,32 @@ function hostSetRound(st, extra = {}) {
   const R = FIGHT.round;
   Object.assign(R, extra);
   R.st = st; R.seq = (R.seq || 0) + 1; R.t = st === 'countdown' ? 3.0 : st === 'ended' ? 4.2 : 0;
-  const msg = { t: 'round', st, seq: R.seq, order: R.order, winner: R.winner || null };
+  const msg = { t: 'round', st, seq: R.seq, order: R.order, winner: R.winner || null, room: R.room, free: st === 'free' ? 1 : 0 };
   mpRelay(msg, null);
   applyRound(msg);
 }
-function hostStartCountdown() {
+function hostStartCountdown(room) {
   const order = [MP.myId, ...[...MP.conns.entries()].filter(([, c]) => c.open).map(([id]) => id), ...(typeof botIds === 'function' ? botIds() : [])];
-  if (order.length < 2) return;
-  hostSetRound('countdown', { order, winner: null, wpnSpawned: false });
+  if (order.length < 2) return false;
+  hostSetRound('countdown', { order, winner: null, wpnSpawned: false, room: room || randomRoom() });
+  return true;
+}
+function startMatch() {
+  if (!(MP.isHost || (typeof botHostActive === 'function' && botHostActive()))) { showToast('ONLY THE HOST CAN START THE MATCH', false); return; }
+  const n = 1 + [...MP.conns.values()].filter(c => c.open).length + (typeof botCount === 'function' ? botCount() : 0);
+  if (n < 2) { showToast('NEED AN OPPONENT — ADD A BOT OR INVITE A FRIEND', false); return; }
+  MATCH.started = true;
+  if (FIGHT.round.st === 'live' || FIGHT.round.st === 'countdown') return;
+  hostStartCountdown();
+  if (typeof sfx === 'function') sfx('round', 0.8);
+}
+function endMatch() {
+  if (!(MP.isHost || (typeof botHostActive === 'function' && botHostActive()))) { showToast('ONLY THE HOST CAN CHANGE THE MATCH', false); return; }
+  MATCH.started = false;
+  const n = 1 + [...MP.conns.values()].filter(c => c.open).length + (typeof botCount === 'function' ? botCount() : 0);
+  if (n >= 2) { hostSetRound('free', { room: FIGHT.round.room || 'bedroom' }); hostFreeInitial(); }
+  else hostSetRound('idle');
+  showToast('FREE ROAM · PRESS START MATCH WHEN READY', false);
 }
 function pickDropKey(noGun, exclude) {
   // The golden revolver is the rare drop: 7% per weapon slot, at most one per round.
@@ -354,9 +440,10 @@ function hostSpawnWeapons() {
   // prefer spots that are NOT right on top of a player (players sit on the spawn points at the 8 s mark)
   const players = [{ x: player.x, z: player.z }];
   MP.remotes.forEach(r => players.push({ x: r.cur.x, z: r.cur.z }));
-  const scored = WSPOTS.map(s => ({ s, d: Math.min(...players.map(p => Math.hypot(p.x - s[0], p.z - s[1]))) + Math.random() * 0.25 }));
+  const roomSpots = ROOM_WSPOTS[FIGHT.round.room] || WSPOTS;
+  const scored = roomSpots.map(s => ({ s, d: Math.min(...players.map(p => Math.hypot(p.x - s[0], p.z - s[1]))) + Math.random() * 0.25 }));
   scored.sort((a, b) => a.d - b.d);           // nearest player first → take the two farthest
-  const pick = [scored[scored.length - 1].s, scored[scored.length - 2].s];
+  const pick = [scored[scored.length - 1].s, scored[Math.max(0, scored.length - 2)].s];
   const list = [{ k: k1, x: pick[0][0], z: pick[0][1] }, { k: k2, x: pick[1][0], z: pick[1][1] }];
   setWeapons(list);
   FIGHT.round.wpnSpawned = true;
@@ -377,6 +464,7 @@ function sendFight(msg) {
 function onFightMsg(d) {
   if (d.t === 'hit') { if (d.to === MP.myId) applyHit(d); else if (typeof botRecvFight === 'function') botRecvFight(d); }
   else if (d.t === 'wpn') { if (!MP.isHost) setWeapons(d.list); }
+  else if (d.t === 'wpnAdd') { if (!MP.isHost && !FIGHT.weapons.has(d.k)) addWeaponModel(d.k, d.x, d.z); }
   else if (d.t === 'take') { removeWeaponModel(d.k); }
   else if (d.t === 'round') { if (!MP.isHost) applyRound(d); }
   else if (d.t === 'toast') { showToast(d.text || '', !!d.rare); }
@@ -396,7 +484,7 @@ function showToast(text, rare) {
 }
 function roundAllowsFight() {
   if (!mpNetActive() && !(typeof botHostActive === 'function' && botHostActive())) return true;   // solo sandbox: always allowed
-  return FIGHT.round.st === 'live';
+  return FIGHT.round.st === 'live' || FIGHT.round.st === 'free';
 }
 
 /* ---------- attack / damage ---------- */
@@ -655,7 +743,7 @@ function updateFightUI(dt) {
   // banner
   let main = '', sub = '';
   if (net) {
-    if (R.st === 'countdown') { main = String(Math.max(1, Math.ceil(R.t))); sub = 'GET READY'; }
+    if (R.st === 'countdown') { main = String(Math.max(1, Math.ceil(R.t))); sub = 'GET READY · ' + String(R.room || 'BEDROOM').toUpperCase(); }
     else if (R.st === 'live') {
       if (FIGHT.dead) { main = 'ELIMINATED'; sub = 'WAITING FOR NEXT ROUND'; }
       else if (!R.wpnSpawned) { sub = 'FISTS ONLY · WEAPONS IN ' + Math.max(0, Math.ceil(8 - R.t)) + 's'; }
@@ -664,6 +752,10 @@ function updateFightUI(dt) {
       const w = R.winner;
       main = w ? (w.i === MP.myId ? 'YOU WIN!' : String(w.n || 'PLAYER').toUpperCase() + ' WINS') : 'DRAW';
       sub = 'NEXT ROUND IN ' + Math.max(0, Math.ceil(R.t));
+    } else if (R.st === 'free') {
+      const hostNow = MP.isHost || (typeof botHostActive === 'function' && botHostActive());
+      if (FIGHT.dead) { main = 'KNOCKED OUT'; sub = 'RESPAWNING…'; }
+      else { main = ''; sub = MATCH.started ? 'NEXT ROUND SOON…' : (hostNow ? 'FREE ROAM · PRESS START MATCH' : 'FREE ROAM · WAITING FOR HOST TO START'); }
     } else { sub = 'WAITING FOR A SECOND PLAYER…'; }
   } else {
     if (FIGHT.dead) { main = 'KNOCKED OUT'; sub = 'PRESS R TO RESET'; }
@@ -832,12 +924,30 @@ frameHooks.push((dt) => {
       BP.torso.rotation.y = -0.10; BP.head.rotation.x = -0.05;
     }
   }
+  // free-roam respawn: no round end, just get back up at a spread floor spot
+  if (R.st === 'free') {
+    if (FIGHT.dead) {
+      MATCH.freeDeadT += dt;
+      if (MATCH.freeDeadT > 2.2) {
+        MATCH.freeDeadT = 0;
+        resetSelf();
+        const sp = FREE_SPOTS[Math.floor(Math.random() * FREE_SPOTS.length)];
+        teleportPlayer(sp[0], sp[1], Math.random() * Math.PI * 2);
+        if (mpNetActive()) mpSendState();
+      }
+    } else MATCH.freeDeadT = 0;
+  } else MATCH.freeDeadT = 0;
   // round manager (host authoritative)
   if (MP.isHost || (typeof botHostActive === 'function' && botHostActive())) {
     const n = 1 + [...MP.conns.values()].filter(c => c.open).length + (typeof botCount === 'function' ? botCount() : 0);
     const changed = R.nPlayers !== n; R.nPlayers = n;
     if (n < 2) { if (R.st !== 'idle') hostSetRound('idle'); }
-    else if (changed || R.st === 'idle') hostStartCountdown();
+    else if (!MATCH.started) {
+      // manual start: everyone hangs out in free roam until the host presses START MATCH
+      if (R.st !== 'free') { hostSetRound('free', { room: R.room || 'bedroom' }); hostFreeInitial(); }
+      else { hostFreeTick(dt); if (changed && mpNetActive() && MP.isHost) { const list = []; FIGHT.weapons.forEach((w, k) => list.push({ k, x: w.x, z: w.z })); mpRelay({ t: 'wpn', list }, null); } }
+    }
+    else if (R.st === 'idle' || R.st === 'free') { hostStartCountdown(); }
     else if (R.st === 'countdown') { R.t -= dt; if (R.t <= 0) hostSetRound('live'); }
     else if (R.st === 'live') {
       R.t += dt;
@@ -858,7 +968,18 @@ frameHooks.push((dt) => {
   updateFightUI(dt);
 });
 
+/* ---------- ROOM panel: START MATCH / FREE ROAM buttons ---------- */
+(function initMatchButtons() {
+  const anchor = document.getElementById('mp-customize');
+  if (!anchor) return;
+  const row = anchor.closest('.mp-row');
+  if (row) row.insertAdjacentHTML('afterend', '<div class="mp-row"><button id="mp-startmatch" class="mp-half">START MATCH</button><button id="mp-endmatch" class="mp-half">FREE ROAM</button></div>');
+  const sb = document.getElementById('mp-startmatch'), eb = document.getElementById('mp-endmatch');
+  if (sb) sb.addEventListener('click', e => { e.stopPropagation(); startMatch(); });
+  if (eb) eb.addEventListener('click', e => { e.stopPropagation(); endMatch(); });
+})();
+
 window.__fight = {
-  WEAPONS, PUNCH, ACTIONS, FIGHT, attack: triggerAttack, roll: startRoll, applyHit, killSelf, resetSelf, hostSpawnWeapons, setWeapons, attackSpec, pickDropKey, showToast,
+  WEAPONS, PUNCH, ACTIONS, FIGHT, MATCH, SPAWN_ROOMS, ROOM_WSPOTS, FREE_SPOTS, attack: triggerAttack, roll: startRoll, applyHit, killSelf, resetSelf, hostSpawnWeapons, setWeapons, attackSpec, pickDropKey, showToast, startMatch, endMatch, hostStartCountdown, hostFreeInitial,
   state: () => ({ hp: FIGHT.hp, dead: FIGHT.dead, wpn: FIGHT.wpn, ammo: FIGHT.ammo, en: +FIGHT.en.toFixed(1), noEnT: +FIGHT.noEnT.toFixed(2), round: { ...FIGHT.round }, weapons: [...FIGHT.weapons.keys()], atk: { on: FIGHT.atk.on, t: +FIGHT.atk.t.toFixed(2), kind: FIGHT.atk.kind, action: FIGHT.atk.action }, block: MOVE.blocking, rollT: +MOVE.rollT.toFixed(2), rollCd: +MOVE.rollCd.toFixed(2), invuln: +MOVE.invuln.toFixed(2), hitMark: FIGHT.hitMark, gunFx: gunFx.length, doHit })
 };
