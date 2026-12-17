@@ -40,7 +40,9 @@ texjs = "window.TEX={" + ",".join(tex_items) + "};"
 
 # approved Blender dog model (analysis/dog-model/jazzy_dog.glb, gitignored) -> one base64 script slot.
 # Missing file => empty string => part_10 keeps its procedural dog (the build never breaks).
-glb_p = os.path.join(ROOT, "analysis", "dog-model", "jazzy_dog.glb")
+glb_p = os.path.join(ROOT, "vendor", "jazzy_dog.glb")
+if not os.path.exists(glb_p):
+    glb_p = os.path.join(ROOT, "analysis", "dog-model", "jazzy_dog.glb")   # fallback: gitignored Blender work folder
 glb_b64 = ""
 if os.path.exists(glb_p):
     glb_b64 = base64.b64encode(open(glb_p, "rb").read()).decode("ascii")
