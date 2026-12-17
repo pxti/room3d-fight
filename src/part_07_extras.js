@@ -189,17 +189,19 @@ boomWrap.innerHTML = `
       <div class="boom-icon">♫</div>
       <label class="boom-label" for="boom-url">VIDEO / AUDIO LINK</label>
       <div class="boom-inputrow"><input id="boom-url" type="url" placeholder="YouTube, Vimeo or a direct video/audio link" autocomplete="off" spellcheck="false"><button class="primary-btn" id="boom-play">PLAY 60s</button></div>
-      <div class="boom-hint">Paste a YouTube, Vimeo, or direct video/audio link (mp4, webm, mp3, ogg, wav, m4a). The room hears it for 60 seconds.</div>
+      <div class="boom-hint">Leave the link empty and press PLAY 60s for the built-in ROOM FM beat, or press RADIO 60s. You can also paste a YouTube, Vimeo, or direct video/audio link (mp4, webm, mp3, ogg, wav, m4a). The room hears it for 60 seconds.</div>
       <div id="boom-status" class="boom-status">No music playing.</div>
     </div>
     <div class="modal-foot">
+      <button class="primary-btn" id="boom-radio">♫ RADIO 60s</button>
       <button class="ghost-btn" id="boom-stop">STOP</button>
       <button class="primary-btn" id="boom-done">CLOSE</button>
     </div>
   </div>`;
 document.body.appendChild(boomWrap);
 
-const MUSIC = { audio: null, node: null, kind: '', timer: 0, playing: false, loading: false, url: '', by: '', byMe: false, endAt: 0 };
+const MUSIC = { audio: null, node: null, kind: '', timer: 0, playing: false, loading: false, url: '', by: '', byMe: false, endAt: 0, radio: false };
+const RADIO_URL = 'radio://room-fm';
 function parseMediaSource(raw) {
   const clean = sanitizeAudioUrl(raw);
   if (!clean) return null;
@@ -241,6 +243,7 @@ function sanitizeAudioUrl(raw) {
   } catch (e) { return ''; }
 }
 function trackLabel(url) {
+  if (url === RADIO_URL) return 'ROOM FM';
   try {
     const u = new URL(url);
     const p = decodeURIComponent((u.pathname.split('/').filter(Boolean).pop() || '')).replace(/\.[a-z0-9]{2,5}$/i, '');
@@ -270,6 +273,7 @@ function stopMusic(announce) {
   clearTimeout(MUSIC.timer); MUSIC.timer = 0;
   const audio = MUSIC.audio, node = MUSIC.node;
   MUSIC.audio = null; MUSIC.node = null; MUSIC.kind = ''; MUSIC.playing = false; MUSIC.loading = false; MUSIC.url = ''; MUSIC.byMe = false; MUSIC.endAt = 0;
+  if (typeof radioStop === 'function') radioStop(); MUSIC.radio = false;
   if (audio) {
     audio.onended = null; audio.onerror = null;
     try { audio.pause(); } catch (e) { }
@@ -279,16 +283,30 @@ function stopMusic(announce) {
   boomNotice = ''; setLedMode(false); updateBoomUI();
   if (announce && was) extraSend({ t: 'music', act: 'stop' });
 }
+function playerBy() { return (($('#mp-name') && $('#mp-name').value.trim()) || MP.name || 'Player').slice(0, 12); }
 function startMusicFromInput() {
-  const clean = sanitizeAudioUrl(boomInput.value);
-  if (!clean) { setBoomNotice('Paste a video or audio link first (YouTube, Vimeo, mp4, webm, mp3…).'); return; }
+  const raw = (boomInput.value || '').trim();
+  boomNotice = '';
+  if (!raw) { startMusicLocal(RADIO_URL, playerBy(), true); return; }
+  const clean = sanitizeAudioUrl(raw);
+  if (!clean) { setBoomNotice('That link was not valid. Clear the field to play the built-in ROOM FM radio.'); return; }
   try { localStorage.setItem('room3d-music-url', clean); } catch (e) { }
   boomInput.value = clean;
-  boomNotice = '';
-  const by = (($('#mp-name') && $('#mp-name').value.trim()) || MP.name || 'Player').slice(0, 12);
-  startMusicLocal(clean, by, true);
+  startMusicLocal(clean, playerBy(), true);
 }
+function startRadioFromButton() { boomNotice = ''; startMusicLocal(RADIO_URL, playerBy(), true); }
 async function startMusicLocal(url, by, announce) {
+  if (url === RADIO_URL) {
+    stopMusic(false);
+    MUSIC.url = RADIO_URL; MUSIC.by = by || 'Someone'; MUSIC.byMe = !!announce; MUSIC.loading = false; MUSIC.playing = true; MUSIC.kind = 'radio'; MUSIC.radio = true; MUSIC.endAt = performance.now() + 60000;
+    const rtok = MUSIC.token = (MUSIC.token || 0) + 1;
+    clearTimeout(MUSIC.timer);
+    MUSIC.timer = setTimeout(() => { if (MUSIC.token === rtok) stopMusic(false); }, 60000);
+    if (typeof radioStart === 'function') radioStart();
+    setLedMode(true); updateBoomUI();
+    if (announce) extraSend({ t: 'music', act: 'play', url: RADIO_URL, by: MUSIC.by });
+    return true;
+  }
   const clean = sanitizeAudioUrl(url);
   const src = parseMediaSource(clean);
   if (!src) {
@@ -372,6 +390,7 @@ function closeBoombox() { boomWrap.classList.add('hidden'); updateModalClass(); 
 $('#boom-close').addEventListener('click', closeBoombox);
 $('#boom-done').addEventListener('click', closeBoombox);
 $('#boom-play').addEventListener('click', startMusicFromInput);
+$('#boom-radio').addEventListener('click', startRadioFromButton);
 $('#boom-stop').addEventListener('click', () => { stopMusic(true); setBoomNotice('No music playing.'); });
 boomInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); startMusicFromInput(); } });
 boomWrap.addEventListener('pointerdown', e => { if (e.target === boomWrap) closeBoombox(); });
@@ -452,6 +471,7 @@ function applyHealMsg(d) {
       if (!FIGHT.dead) {
         const before = FIGHT.hp;
         FIGHT.hp = Math.min(100, FIGHT.hp + 50);
+        if (typeof sfx === 'function') sfx('heal');
         showToast(FIGHT.hp > before ? 'HEALTH BOTTLE · +50 HP' : 'HEALTH BOTTLE · ALREADY FULL', 'heal');
         if (FIGHT.hp > before && mpNetActive()) mpSendState();
       }

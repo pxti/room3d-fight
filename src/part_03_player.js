@@ -179,11 +179,13 @@ function resetPlayer() {
 function sitDown() {
   if (seated) return;
   seated = true; player.vx = player.vz = 0; player.vy = 0;
+  if (typeof sfx === 'function') sfx('sit', 0.9);
   player.yaw = SIT.yaw; player.pitch = -0.22;
 }
 function standUp() {
   if (!seated) return;
   seated = false;
+  if (typeof sfx === 'function') sfx('sit', 0.7);
   if (!hits(STAND_SPOT.x, STAND_SPOT.z, 0)) { player.x = STAND_SPOT.x; player.z = STAND_SPOT.z; }
   player.y = 0; player.vy = 0; player.onGround = true;
 }
@@ -359,8 +361,8 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyB') voiceTalk(false); });
 
-function toggleRed() { redOn = !redOn; setRed(redOn); }
-function toggleLamp() { lampOn = !lampOn; setLamp(lampOn); }
+function toggleRed() { redOn = !redOn; setRed(redOn); if (typeof sfx === 'function') sfx('switch'); }
+function toggleLamp() { lampOn = !lampOn; setLamp(lampOn); if (typeof sfx === 'function') sfx('switch'); }
 const redSet = [ledGroup];
 function setRed(on) { redSet.forEach(o => o.visible = on); redLights.forEach(l => l.visible = on); }
 function setLamp(on) { lamp.visible = on; lampMat.color.set(on ? 0xffe6d8 : 0x2a2626); lampLight.visible = on; }

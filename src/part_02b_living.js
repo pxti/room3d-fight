@@ -57,6 +57,7 @@ function doorPrompt() {
 function interactDoor() {
   if (!nearDoor()) return false;
   DOOR.open = !DOOR.open;
+  if (typeof sfx === 'function') sfx('door');
   return true;
 }
 function doorTick(dt) {
