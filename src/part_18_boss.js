@@ -1,9 +1,14 @@
-/* ================= BOSS STAGE: THE GREAT OSTRICH (tv-combo easter egg, part 18) =================
+/* ================= BOSS STAGE: THE PROPHET (tv-combo easter egg, part 18) =================
    A far-away volcanic graveyard plateau (origin 260, 0, 0) with its own lighting, colliders, HUD and a
-   ~7 m procedural ostrich boss that attacks with telegraphed explosions. Multiplayer: the host/solo
-   client runs the AI + HP and relays small `{t:'boss', a:...}` packets; every client replays VFX and
-   tests blast damage on its own local player. part_19 owns the trigger cutscene, audio and end flow,
-   and routes every `t:'boss'` packet into window.__bossStage.handleMsg(d).
+   ~7 m procedural ostrich-bodied boss ("THE PROPHET") that attacks with telegraphed explosions, a
+   phase-2 sky-beam + expanding ground ring wave (up to 3 uses) and a golden HOLY BLADE pickup.
+   Multiplayer: the host/solo client runs the AI + HP and relays small `{t:'boss', a:...}` packets; every
+   client replays VFX and tests blast/wave damage on its own local player. part_19 owns the trigger
+   cutscene, audio and end flow, and routes every `t:'boss'` packet into window.__bossStage.handleMsg(d).
+
+   Sky-beam special packets: { t:'boss', a:'atk', k:'wave', x, z (ring centre), dmg, r (max radius), dur
+   (expansion seconds), bx, bz (boss pos) } — every client replays the same roar → leap → beak beam →
+   ground ring wave timeline locally and tests its OWN player jump at the wavefront crossing.
 
    Public API (window.__bossStage):
      { active, HPMax, start(opts), stop(), handleMsg(d), state(), cameraBounds() }
@@ -29,6 +34,28 @@
   const BOSS_HP_MAX = 1200;
   const PHASE2_AT = 0.5;
   const BODY_R = 1.7;          // boss body hit radius for melee reach
+  const BOSS_NAME = 'THE PROPHET';
+  /* escape windows: long fuse + compact radius so a running/sprinting player can clear the ring */
+  const BOMB_R1 = 2.3, BOMB_R2 = 2.25;      // telegraphed explosion radius (phase 1 / phase 2)
+  const BOMB_DUR1_MIN = 1.9, BOMB_DUR1_MAX = 2.1;
+  const BOMB_DUR2_MIN = 1.55, BOMB_DUR2_MAX = 1.7;
+  const STOMP_R = 2.7, STOMP_DUR = 1.05;
+  /* golden HOLY BLADE pickup (spawned at the phase-2 transition) */
+  const HOLY_X = STAGE_X, HOLY_Z = STAGE_Z - 5.0;
+  const HOLY_DMG = 160, HOLY_DMG_HEAVY = 170;
+  /* phase-2 SKY BEAM special timeline (seconds from the wave packet / local start) */
+  const SPECIAL_USES = 3;
+  const SKY_H = 14;                                   // leap height (m)
+  const SKY_ROAR = 1.0;                               // scream telegraph before the leap
+  const SKY_LEAP_T0 = 1.0, SKY_HANG_T0 = 2.1;         // 1.1 s up, then 0.6 s hang
+  const SKY_BEAM_T0 = 2.7, SKY_BEAM_T1 = 3.2;         // 0.5 s beak beam
+  const SKY_WAVE_T0 = 2.85;                           // impact → ring wave starts
+  const SKY_FALL_T0 = 3.2, SKY_LAND_T0 = 4.05;        // boss drops back down while the wave rolls out
+  const WAVE_R = 27.5;                                // covers arena corners; 0→27.5 m in 2.15 s ≈ 12.8 m/s
+  const WAVE_DUR = 2.15;
+  const WAVE_BAND = 1.3;                              // band thickness (m)
+  const WAVE_HIT_Y = 0.48;                            // feet above floor must be ≥ this when the front arrives
+  const SKY_END = SKY_WAVE_T0 + WAVE_DUR + 0.15;
   const NECK_LEN = 0.32;
   const NECK_REST = [0.60, -1.00, -0.50, 0.50, 0.45, 0.15];
   const NECK_CURL = [-0.45, -0.55, -0.25, 0.35, 0.55, 0.60];
@@ -48,18 +75,28 @@
     anim: 'idle', animT: 0, animDur: 1e9, animLock: 0, flinchT: 0, hitFlashT: 0,
     x: STAGE_X, z: STAGE_Z - 12, yaw: Math.PI, netX: STAGE_X, netZ: STAGE_Z - 12, walkPhase: 0,
     atkCd: 2.6, lockMove: 0, comboLeft: 0, comboT: 0,
+    specialLeft: 0, specialCd: 0, holySpawned: false, holyHeld: false,
     respawnT: 0, respawnN: 0,
     saved: null, savedFar: 0, savedFogD: 0, savedFogC: 0, savedBgC: 0, savedWorldVis: true, envSet: false,
     botSaved: null, hudSig: '', colRefs: []
   };
   const TGT = { has: false, x: STAGE_X, z: 12, d: 0 };
+  /* phase-2 sky beam + ground ring wave event (replayed identically on every client) */
+  const SPEC = {
+    on: false, t: 0, x: STAGE_X, z: STAGE_Z, dmg: 0, r: WAVE_R, dur: WAVE_DUR,
+    tested: false, impacted: false, landed: false, jumpY: 0, aimAng: 0
+  };
 
   let stageG = null, bossRig = null, explLight = null, explLightT = 0, hudEls = null, hudStyle = null;
-  let glowTex = null, teleTex = null;
+  let glowTex = null, teleTex = null, fireTex = null, smokeTex = null, beamTexV = null, ringBandTex = null;
   const SLOTS = [];    // telegraph decals (authority & visual-only)
-  const BOOMS = [];    // pooled explosion VFX
+  const BOOMS = [];    // pooled explosion sparks/rings
+  const CLOUDS = [];   // pooled mushroom-cloud explosions (fire + smoke + flash + shock ring)
+  const GOLDS = [];    // pooled golden holy-blade hit bursts
   const FLOATS = [];   // pooled floating damage numbers
   let floatIdx = 0;
+  let beacon = null;   // golden holy-blade pickup beacon
+  let skyFx = null;    // pooled sky beam + ring wave visuals
   const stageAnim = { flames: [], lights: [], embers: [], floorMat: null };
 
   /* ---------- tiny helpers ---------- */
@@ -105,15 +142,62 @@
       g.clearRect(0, 0, w, h);
       const cx = 128, cy = 128;
       const gr = g.createRadialGradient(cx, cy, 8, cx, cy, 124);
-      gr.addColorStop(0, 'rgba(255,255,255,.08)'); gr.addColorStop(0.68, 'rgba(255,255,255,.20)');
-      gr.addColorStop(0.9, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      gr.addColorStop(0, 'rgba(255,255,255,.10)'); gr.addColorStop(0.66, 'rgba(255,255,255,.24)');
+      gr.addColorStop(0.88, 'rgba(255,255,255,.62)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, 124, 0, 6.3); g.fill();
-      g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 11; g.beginPath(); g.arc(cx, cy, 111, 0, 6.3); g.stroke();
-      g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, 96, 0, 6.3); g.stroke();
-      g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 6;
-      g.beginPath(); g.moveTo(cx, 8); g.lineTo(cx, 42); g.moveTo(cx, 214); g.lineTo(cx, 248);
-      g.moveTo(8, cy); g.lineTo(42, cy); g.moveTo(214, cy); g.lineTo(248, cy); g.stroke();
-      g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.arc(cx, cy, 7, 0, 6.3); g.fill();
+      g.strokeStyle = 'rgba(255,255,255,.98)'; g.lineWidth = 15; g.beginPath(); g.arc(cx, cy, 108, 0, 6.3); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.62)'; g.lineWidth = 4; g.beginPath(); g.arc(cx, cy, 93, 0, 6.3); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.92)'; g.lineWidth = 8;
+      g.beginPath(); g.moveTo(cx, 6); g.lineTo(cx, 44); g.moveTo(cx, 212); g.lineTo(cx, 250);
+      g.moveTo(6, cy); g.lineTo(44, cy); g.moveTo(212, cy); g.lineTo(250, cy); g.stroke();
+      g.fillStyle = 'rgba(255,255,255,.94)'; g.beginPath(); g.arc(cx, cy, 9, 0, 6.3); g.fill();
+    });
+    /* --- explosion / special textures (generated once) --- */
+    fireTex = canvasTex(128, 128, (g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      const c = 64;
+      const gr = g.createRadialGradient(c, c, 0, c, c, 64);
+      gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.18, 'rgba(255,250,214,1)');
+      gr.addColorStop(0.4, 'rgba(255,214,120,.96)'); gr.addColorStop(0.62, 'rgba(255,140,40,.82)');
+      gr.addColorStop(0.82, 'rgba(190,55,10,.42)'); gr.addColorStop(1, 'rgba(60,12,0,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(c, c, 64, 0, 6.3); g.fill();
+      for (let i = 0; i < 26; i++) {
+        const a = i * 2.399, rr = 8 + (i % 5) * 9;
+        const x = c + Math.cos(a) * rr, y = c + Math.sin(a) * rr, r = 6 + (i % 4) * 5;
+        const b = g.createRadialGradient(x, y, 0, x, y, r);
+        b.addColorStop(0, i % 2 ? 'rgba(255,240,190,.5)' : 'rgba(255,120,30,.45)'); b.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = b; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill();
+      }
+    });
+    smokeTex = canvasTex(128, 128, (g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      const c = 64;
+      const gr = g.createRadialGradient(c, c, 4, c, c, 64);
+      gr.addColorStop(0, 'rgba(255,255,255,.92)'); gr.addColorStop(0.45, 'rgba(230,224,216,.72)');
+      gr.addColorStop(0.78, 'rgba(160,152,144,.32)'); gr.addColorStop(1, 'rgba(90,84,78,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(c, c, 64, 0, 6.3); g.fill();
+      for (let i = 0; i < 22; i++) {
+        const a = i * 2.399 + 0.7, rr = 6 + (i % 6) * 7;
+        const x = c + Math.cos(a) * rr, y = c + Math.sin(a) * rr, r = 9 + (i % 4) * 6;
+        const b = g.createRadialGradient(x, y, 0, x, y, r);
+        b.addColorStop(0, i % 3 === 0 ? 'rgba(120,110,100,.42)' : 'rgba(255,250,244,.34)'); b.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = b; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill();
+      }
+    });
+    // vertical fade for cylinder beams / beacon column: opaque at the bottom (uv v=0) → transparent at the top
+    beamTexV = canvasTex(32, 128, (g, w, h) => {
+      const gr = g.createLinearGradient(0, h, 0, 0);
+      gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(0.30, 'rgba(255,226,150,.62)');
+      gr.addColorStop(0.72, 'rgba(255,186,86,.18)'); gr.addColorStop(1, 'rgba(255,160,60,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    });
+    // soft profile across the ring-wave band width (u = 0 inner edge → 1 outer edge)
+    ringBandTex = canvasTex(32, 8, (g, w, h) => {
+      const gr = g.createLinearGradient(0, 0, w, 0);
+      gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.26, 'rgba(255,255,255,.82)');
+      gr.addColorStop(0.5, 'rgba(255,255,255,1)'); gr.addColorStop(0.74, 'rgba(255,255,255,.82)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
     });
   }
 
@@ -316,147 +400,302 @@
     root.visible = false;
     scene.add(root);
 
+    /* ----- materials: near-black shaggy feather coat (vertex-coloured cards), bare blue-black neck,
+       pale horn bill, pale blue-grey legs ----- */
     const mkStd = (o) => new THREE.MeshStandardMaterial(Object.assign({ envMapIntensity: 0.2 }, o));
-    const featMat = mkStd({ color: 0x2c2622, roughness: 0.72, metalness: 0.08, flatShading: true });
-    const feat2 = mkStd({ color: 0x4a3f36, roughness: 0.78, metalness: 0.04, flatShading: true });
-    const feat3 = mkStd({ color: 0x191513, roughness: 0.7, metalness: 0.1, flatShading: true });
-    const skinMat = mkStd({ color: 0x9a8a7c, roughness: 0.85, metalness: 0.02 });
-    const beakMat = mkStd({ color: 0xc9a15e, roughness: 0.45, metalness: 0.15, flatShading: true });
-    const clawMat = mkStd({ color: 0x171412, roughness: 0.5, metalness: 0.2 });
+    const featMat = mkStd({ color: 0xffffff, vertexColors: true, roughness: 0.8, metalness: 0.0, side: THREE.DoubleSide, envMapIntensity: 0.55 });
+    const coatMat = mkStd({ color: 0x0b0c10, roughness: 0.82, metalness: 0.0, envMapIntensity: 0.45 });
+    const neckMat = mkStd({ color: 0x14161d, roughness: 0.6, metalness: 0.0, envMapIntensity: 0.4 });
+    const skinMat = mkStd({ color: 0x7b8794, roughness: 0.62, metalness: 0.0, envMapIntensity: 0.3 });
+    const thighMat = mkStd({ color: 0x4a515c, roughness: 0.72, metalness: 0.0, envMapIntensity: 0.3 });
+    const beakMat = mkStd({ color: 0xd8cfc0, roughness: 0.52, metalness: 0.02, envMapIntensity: 0.45 });
+    const beakDark = mkStd({ color: 0x9a8f7f, roughness: 0.58, metalness: 0.02, envMapIntensity: 0.35 });
+    const beakLowMat = mkStd({ color: 0xbdb3a2, roughness: 0.56, metalness: 0.02, envMapIntensity: 0.35 });
+    const clawMat = mkStd({ color: 0x2a2622, roughness: 0.5, metalness: 0.15, envMapIntensity: 0.4 });
+    const darkMat = mkStd({ color: 0x1a1614, roughness: 0.85, metalness: 0.0, envMapIntensity: 0.2 });
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false });
 
-    const featherGeo = new THREE.ConeGeometry(0.3, 1.35, 6, 1);
-    featherGeo.rotateX(Math.PI);            // tip points down (-y)
-    featherGeo.scale(1, 1, 0.4);            // flatten front-to-back
+    /* feather palette: near-black roots -> cool blue-grey tips */
+    const _lin = (h) => new THREE.Color(h).convertSRGBToLinear();   // palette hexes are sRGB (Blender-style) -> linear vertex colours
+    const F_ROOT = _lin(0x0b0c10);
+    const F_ROOT_ALT = [_lin(0x10131a), _lin(0x14171f)];
+    const F_TIPS = [_lin(0x232b3e), _lin(0x2e3850), _lin(0x1a2130)];
 
-    /* ----- body ----- */
+    /* small deterministic rng local to the model builder (keeps the stage layout stream untouched) */
+    let _fs = 0x1b0bb1;
+    function fr() { _fs = (_fs * 1664525 + 1013904223) >>> 0; return _fs / 4294967296; }
+    function frr(a, b) { return a + (b - a) * fr(); }
+
+    /* ----- feather card: tapered curved blade (root at y=0, tip at -y, bulge +z), merged per group into
+       one vertex-coloured geometry so the coat costs a handful of draw calls ----- */
+    const BR = 7;
+    const bladeV = [], bladeT = [], bladeI = [];
+    for (let r = 0; r < BR; r++) {
+      const t = r / (BR - 1);
+      const hw = 0.5 * (0.42 + 0.58 * Math.sin(Math.min(1, t * 3) * Math.PI * 0.5)) * Math.pow(1 - t, 0.82);
+      const bend = 0.14 * t * t, ridge = 0.075 * (1 - t) * (hw * 2);
+      bladeV.push(-hw, -t, bend - hw * 0.22, 0, -t, bend + ridge, hw, -t, bend - hw * 0.22);
+      bladeT.push(t, t, t);
+      if (r < BR - 1) {
+        const a = r * 3, b = a + 3;
+        bladeI.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b, a + 2, a + 2, b, b + 1);
+      }
+    }
+    const _bGeo = new THREE.BufferGeometry();
+    _bGeo.setAttribute('position', new THREE.Float32BufferAttribute(bladeV, 3));
+    _bGeo.setIndex(bladeI);
+    _bGeo.computeVertexNormals();
+    const bladeN = _bGeo.getAttribute('normal').array;
+
+    function featherBatch() { return { p: [], n: [], c: [], i: [], nv: 0 }; }
+    const _fm = new THREE.Matrix4(), _fq = new THREE.Quaternion(), _fe = new THREE.Euler(0, 0, 0, 'YXZ');
+    const _fp = new THREE.Vector3(), _fsv = new THREE.Vector3(), _fnm = new THREE.Matrix3(), _fv = new THREE.Vector3();
+    function addFeather(batch, x, y, z, yaw, pitch, roll, w, len, tone) {
+      // tone: 0 = coat, 1 = blue-grey sheen tip, 2 = darker emarginated card
+      const rt = fr(), rs = 0.8 + 0.4 * fr();
+      const tip = tone === 2 ? F_TIPS[2] : tone === 1 ? (rt < 0.6 ? F_TIPS[1] : F_TIPS[0]) : (rt < 0.5 ? F_TIPS[0] : rt < 0.78 ? F_TIPS[2] : F_TIPS[1]);
+      const rootC = fr() < 0.3 ? F_ROOT_ALT[fr() < 0.5 ? 0 : 1] : F_ROOT;
+      _fe.set(pitch, yaw, roll);
+      _fq.setFromEuler(_fe);
+      _fp.set(x, y, z); _fsv.set(w, len, len);
+      _fm.compose(_fp, _fq, _fsv);
+      _fnm.getNormalMatrix(_fm);
+      const base = batch.nv, P = batch.p, N = batch.n, C = batch.c, I = batch.i;
+      for (let v = 0; v < bladeV.length; v += 3) {
+        _fv.set(bladeV[v], bladeV[v + 1], bladeV[v + 2]).applyMatrix4(_fm);
+        P.push(_fv.x, _fv.y, _fv.z);
+        _fv.set(bladeN[v], bladeN[v + 1], bladeN[v + 2]).applyMatrix3(_fnm).normalize();
+        N.push(_fv.x, _fv.y, _fv.z);
+        const t = bladeT[v / 3], m = t * t * (3 - 2 * t);
+        C.push(rootC.r + (tip.r * rs - rootC.r) * m, rootC.g + (tip.g * rs - rootC.g) * m, rootC.b + (tip.b * rs - rootC.b) * m);
+      }
+      for (let k = 0; k < bladeI.length; k++) I.push(base + bladeI[k]);
+      batch.nv = base + bladeV.length / 3;
+    }
+    function finishFeathers(batch, parent) {
+      if (!batch.nv) return null;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(batch.p, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(batch.n, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(batch.c, 3));
+      g.setIndex(batch.i);
+      g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, featMat);
+      m.castShadow = false; m.receiveShadow = false;
+      parent.add(m);
+      return m;
+    }
+
+    /* ----- body solids: compact egg torso, slightly humped back, bulky lower chest ----- */
     const BODY_Y = 4.15;
     const body = new THREE.Group(); body.position.set(0, BODY_Y, 0.25); root.add(body);
-    const torso = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 16), featMat); torso.scale.set(1.35, 1.25, 2.05); body.add(torso);
-    const chest = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), feat2); chest.scale.set(1.02, 0.9, 1.15); chest.position.set(0, -0.28, -1.12); body.add(chest);
+    const torso = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 18), coatMat);
+    torso.scale.set(1.24, 1.30, 1.55); body.add(torso);
+    const hump = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), coatMat);
+    hump.scale.set(0.95, 0.82, 1.15); hump.position.set(0, 0.55, 0.45); body.add(hump);
+    const chest = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 14), coatMat);
+    chest.scale.set(1.08, 1.14, 1.08); chest.position.set(0, -0.18, -0.58); body.add(chest);
 
-    // layered feather skirt around the lower body
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + 0.13;
-      const g = new THREE.Group(); g.position.set(Math.sin(a) * 1.12, -0.38, Math.cos(a) * 1.68); g.rotation.y = a;
-      const f = new THREE.Mesh(featherGeo, i % 2 ? featMat : feat2);
-      f.scale.set(0.95 + (i % 3) * 0.14, 0.86 + (i % 4) * 0.1, 0.9);
-      f.rotation.x = -0.5 - (i % 3) * 0.12;
-      g.add(f); body.add(g);
+    /* radial root point on the outer shell (torso + hump + chest) at height y; a=0 back, a=PI front */
+    const _rp = { x: 0, z: 0 };
+    function rayEll(sn, cs, ax, az, cz) {
+      const A = sn * sn / (ax * ax) + cs * cs / (az * az);
+      if (A < 1e-9) return 0;
+      const Bq = -2 * cs * cz / (az * az), C = cz * cz / (az * az) - 1, D = Bq * Bq - 4 * A * C;
+      return D < 0 ? 0 : (-Bq + Math.sqrt(D)) / (2 * A);
     }
-    // a second, shorter inner layer for depth
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + 0.45;
-      const g = new THREE.Group(); g.position.set(Math.sin(a) * 1.0, -0.78, Math.cos(a) * 1.45); g.rotation.y = a;
-      const f = new THREE.Mesh(featherGeo, i % 2 ? feat2 : featMat); f.scale.set(0.8, 0.72, 0.8); f.rotation.x = -0.32;
-      g.add(f); body.add(g);
+    function shellPoint(a, y) {
+      const sn = Math.sin(a), cs = Math.cos(a);
+      let t = 0, ky, k, v;
+      ky = 1 - (y / 1.30) * (y / 1.30);
+      if (ky > 0.0004) { k = Math.sqrt(ky); v = rayEll(sn, cs, 1.24 * k, 1.55 * k, 0); if (v > t) t = v; }
+      ky = 1 - ((y - 0.55) / 0.82) * ((y - 0.55) / 0.82);
+      if (ky > 0.0004) { k = Math.sqrt(ky); v = rayEll(sn, cs, 0.95 * k, 1.15 * k, 0.45); if (v > t) t = v; }
+      ky = 1 - ((y + 0.18) / 1.14) * ((y + 0.18) / 1.14);
+      if (ky > 0.0004) { k = Math.sqrt(ky); v = rayEll(sn, cs, 1.08 * k, 1.08 * k, -0.58); if (v > t) t = v; }
+      _rp.x = sn * t * 0.97; _rp.z = cs * t * 0.97;
+      return t;
     }
-    // tail plumes fanning back & up
-    for (let i = 0; i < 7; i++) {
-      const k = (i - 3) / 3, c = 1 - Math.abs(k);
-      const f = new THREE.Mesh(featherGeo, i % 2 ? feat2 : featMat);
-      f.position.set(k * 0.46, 0.36 + c * 0.18, 1.82 + c * 0.22);
-      f.scale.set(0.85, 1.28 + c * 0.3, 0.8);
-      f.rotation.set(-1.95 - c * 0.22, 0, -k * 0.5);
-      body.add(f);
-    }
-    // vestigial wings
-    function makeWing(side) {
-      const w = new THREE.Group(); w.position.set(side * 1.18, 0.2, 0.1); body.add(w);
-      for (let i = 0; i < 3; i++) {
-        const f = new THREE.Mesh(featherGeo, i === 1 ? feat2 : featMat);
-        f.position.set(side * (0.04 + i * 0.05), 0.06 - i * 0.07, 0.28 + i * 0.42);
-        f.scale.set(0.72 - i * 0.08, 1.05 - i * 0.18, 0.85);
-        f.rotation.set(-0.85 - i * 0.12, 0, side * (0.25 + i * 0.15));
-        w.add(f);
+
+    /* ----- thick shaggy feather coat: overlapping rings of drooping cards, ragged tips down the flanks/hips ----- */
+    const coat = featherBatch();
+    function coatRing(y, count, a0, a1, lenA, lenB, wA, wB, pA, pB) {
+      for (let i = 0; i < count; i++) {
+        const a = a0 + (a1 - a0) * ((i + 0.5 + (fr() - 0.5) * 0.6) / count);
+        const yy = y + (fr() - 0.5) * 0.12;
+        shellPoint(a, yy);
+        addFeather(coat, _rp.x, yy, _rp.z, a + frr(-0.22, 0.22), frr(pA, pB), frr(-0.13, 0.13), frr(wA, wB), frr(lenA, lenB), fr() < 0.24 ? 1 : fr() < 0.14 ? 2 : 0);
       }
+    }
+    coatRing(1.08, 12, -1.5, 1.5, 0.95, 1.35, 0.36, 0.48, -0.66, -0.34);              // cape over the humped back
+    coatRing(1.02, 8, Math.PI - 0.8, Math.PI + 0.8, 0.85, 1.15, 0.32, 0.42, -0.55, -0.28); // saddle around the neck root
+    coatRing(0.72, 24, -Math.PI, Math.PI, 1.20, 1.60, 0.36, 0.50, -0.34, -0.10);       // upper coat
+    coatRing(0.22, 26, -Math.PI, Math.PI, 1.50, 1.95, 0.38, 0.52, -0.28, -0.08);       // mid coat
+    coatRing(-0.34, 28, -Math.PI, Math.PI, 1.75, 2.25, 0.38, 0.54, -0.24, -0.06);      // long shaggy skirt over flanks/hips
+    coatRing(-0.82, 20, -Math.PI, Math.PI, 1.05, 1.50, 0.34, 0.46, -0.16, 0.04);       // lower belly fringe
+    // short drooping shaggy tail plume
+    for (let i = 0; i < 16; i++) {
+      const a = frr(-0.72, 0.72), yy = frr(0.08, 0.64);
+      shellPoint(a, yy);
+      addFeather(coat, _rp.x, yy, _rp.z + 0.01, a + frr(-0.16, 0.16), frr(-0.66, -0.28), frr(-0.16, 0.16), frr(0.34, 0.5), frr(1.0, 1.55), fr() < 0.4 ? 1 : 0);
+    }
+    // ragged dark feather collar at the base of the neck / top of the chest
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + 0.26;
+      addFeather(coat, Math.sin(a) * 0.155, 0.885 + Math.cos(a) * 0.07, -1.175 + Math.cos(a) * 0.115, a + frr(-0.25, 0.25), frr(-0.9, -0.45), frr(-0.2, 0.2), frr(0.22, 0.3), frr(0.45, 0.75), fr() < 0.35 ? 1 : 0);
+    }
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + 0.7;
+      addFeather(coat, Math.sin(a) * 0.125, 0.97 + Math.cos(a) * 0.05, -1.14 + Math.cos(a) * 0.095, a + frr(-0.25, 0.25), frr(-0.8, -0.4), frr(-0.2, 0.2), frr(0.18, 0.25), frr(0.3, 0.48), 2);
+    }
+
+    finishFeathers(coat, body);
+
+    /* ----- long drooping wing-plume bundles hanging down each flank (pivot groups match the wing sway code) ----- */
+    function makeWing(side) {
+      const w = new THREE.Group(); w.position.set(side * 1.1, 0.44, 0.1); body.add(w);
+      const b = featherBatch();
+      const yawC = side * 1.26;
+      for (let i = 0; i < 4; i++) {   // shoulder coverts
+        addFeather(b, side * (0.02 + fr() * 0.12), 0.1 - i * 0.02 + frr(-0.03, 0.03), -0.42 + i * 0.34 + frr(-0.06, 0.06), yawC + frr(-0.45, 0.45), frr(-0.84, -0.64), frr(-0.2, 0.2), frr(0.3, 0.4), frr(1.15, 1.5), 0);
+      }
+      for (let i = 0; i < 4; i++) {   // secondaries
+        addFeather(b, side * (0.04 + fr() * 0.14), 0.02 - fr() * 0.06, -0.36 + i * 0.3 + frr(-0.08, 0.08), yawC + frr(-0.42, 0.42), frr(-0.82, -0.62), frr(-0.18, 0.18), frr(0.36, 0.46), frr(1.85, 2.25), 1);
+      }
+      for (let i = 0; i < 3; i++) {   // long primaries hanging almost to the knees
+        addFeather(b, side * (0.02 + fr() * 0.1), -0.05 - fr() * 0.05, -0.14 + i * 0.28 + frr(-0.06, 0.06), yawC + frr(-0.35, 0.35), frr(-0.84, -0.66), frr(-0.16, 0.16), frr(0.38, 0.5), frr(2.7, 3.15), 1);
+      }
+      finishFeathers(b, w);
       return w;
     }
     const wingL = makeWing(-1), wingR = makeWing(1);
 
-    /* ----- S-curved neck chain ----- */
+    /* ----- long slender S-curved neck: bare dark blue-black skin on the same 6 animated joints ----- */
     const neck = [];
     const neckBase = new THREE.Group(); neckBase.position.set(0, 0.85, -1.2); body.add(neckBase);
-    const segGeoA = new THREE.CylinderGeometry(0.21, 0.31, NECK_LEN, 10);
-    const segGeoB = new THREE.CylinderGeometry(0.165, 0.205, NECK_LEN, 10);
+    const neckR = [0.16, 0.125, 0.103, 0.088, 0.079, 0.073, 0.068];
     let prev = null;
     for (let i = 0; i < 6; i++) {
       const j = i === 0 ? neckBase : new THREE.Group();
       if (i > 0) { j.position.y = NECK_LEN; prev.add(j); }
       j.rotation.x = NECK_REST[i];
-      const seg = new THREE.Mesh(i === 0 ? segGeoA : segGeoB, i === 0 ? featMat : skinMat);
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(neckR[i + 1], neckR[i], NECK_LEN, 10), neckMat);
       seg.position.y = NECK_LEN / 2; j.add(seg);
+      if (i > 0) j.add(new THREE.Mesh(new THREE.SphereGeometry(neckR[i] * 1.04, 10, 8), neckMat));
       neck.push(j); prev = j;
     }
-    // feather ruff hiding the neck/body join
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2;
-      const g = new THREE.Group(); g.position.y = 0.04; g.rotation.y = a; neckBase.add(g);
-      const f = new THREE.Mesh(featherGeo, i % 2 ? feat2 : featMat); f.scale.set(0.55, 0.5, 0.75); f.rotation.x = -0.72; g.add(f);
-    }
 
-    /* ----- head ----- */
+    /* ----- small tapered head with a big pale horn bill ----- */
     const head = new THREE.Group(); head.position.y = NECK_LEN; prev.add(head);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 12), featMat); skull.scale.set(1.0, 0.95, 1.12); skull.position.set(0, 0.16, 0.02); head.add(skull);
+    const cranium = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), coatMat);
+    cranium.scale.set(0.105, 0.098, 0.125); cranium.position.set(0, 0.08, 0.025); head.add(cranium);
+    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), coatMat);
+    muzzle.scale.set(0.082, 0.068, 0.105); muzzle.position.set(0, 0.062, -0.075); head.add(muzzle);
 
-    const beakGeo = new THREE.ConeGeometry(0.27, 0.98, 8); beakGeo.rotateX(-Math.PI / 2);   // tip toward -z (forward)
-    const beakU = new THREE.Mesh(beakGeo, beakMat); beakU.position.set(0, 0.11, -0.79); beakU.rotation.x = -0.10; head.add(beakU);
-    const hookGeo = new THREE.ConeGeometry(0.09, 0.34, 6); hookGeo.rotateX(Math.PI);        // tip down
-    const hook = new THREE.Mesh(hookGeo, clawMat); hook.position.set(0, -0.10, -1.17); hook.rotation.x = 0.25; head.add(hook);
-    const jaw = new THREE.Group(); jaw.position.set(0, -0.07, -0.22); head.add(jaw);
-    const beakLGeo = new THREE.ConeGeometry(0.19, 0.84, 8); beakLGeo.rotateX(-Math.PI / 2);
-    const beakL = new THREE.Mesh(beakLGeo, beakMat); beakL.position.set(0, -0.02, -0.44); beakL.rotation.x = 0.05; jaw.add(beakL);
+    // broad flat spatula bill plate: shape in XZ, thickness in Y, tapered + drooped toward the tip
+    function billGeo(len, wBase, wMid, wTip, thick, bevel, droop) {
+      const s = new THREE.Shape();
+      s.moveTo(-wBase, 0);
+      s.quadraticCurveTo(-wMid * 1.05, -len * 0.5, -wTip, -len * 0.8);
+      s.quadraticCurveTo(-wTip * 1.07, -len, 0, -len);
+      s.quadraticCurveTo(wTip * 1.07, -len, wTip, -len * 0.8);
+      s.quadraticCurveTo(wMid * 1.05, -len * 0.5, wBase, 0);
+      s.quadraticCurveTo(0, -len * 0.05, -wBase, 0);
+      const g = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.8, bevelSegments: 2, curveSegments: 7, steps: 1 });
+      g.rotateX(Math.PI / 2);                // forward (-y) -> -z, plate thickness -> y
+      g.translate(0, thick * 0.5, 0);        // mid-plane at y = 0
+      const pa = g.attributes.position;
+      for (let i = 0; i < pa.count; i++) {
+        const t = Math.min(1, Math.max(0, -pa.getZ(i) / len));
+        pa.setY(i, pa.getY(i) * (1.28 - 0.86 * t) - droop * t * t);
+      }
+      pa.needsUpdate = true;
+      g.computeVertexNormals();
+      return g;
+    }
+    // pale horn upper mandible (wide at the base, rounded spatula tip) + darker tip cap
+    const billU = new THREE.Mesh(billGeo(0.33, 0.062, 0.046, 0.054, 0.022, 0.008, 0.034), beakMat);
+    billU.position.set(0, 0.068, -0.115); head.add(billU);
+    const billTip = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 7), beakDark);
+    billTip.scale.set(0.03, 0.009, 0.03); billTip.position.set(0, 0.038, -0.427); billTip.rotation.x = -0.12; head.add(billTip);
+    // dark nostril slits
+    const nostrilGeo = new THREE.BoxGeometry(0.012, 0.008, 0.06);
+    const nosL = new THREE.Mesh(nostrilGeo, darkMat); nosL.position.set(-0.022, 0.0885, -0.185); nosL.rotation.set(0.1, 0.1, 0); head.add(nosL);
+    const nosR = new THREE.Mesh(nostrilGeo, darkMat); nosR.position.set(0.022, 0.0885, -0.185); nosR.rotation.set(0.1, -0.1, 0); head.add(nosR);
+    // dark mouth cavity behind the gape
+    const mouth = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), darkMat);
+    mouth.scale.set(0.048, 0.034, 0.12); mouth.position.set(0, 0.046, -0.16); head.add(mouth);
+    // lower mandible on the animated jaw pivot (rotation.x = -beak opens the bill)
+    const jaw = new THREE.Group(); jaw.position.set(0, 0.060, -0.105); head.add(jaw);
+    const billL = new THREE.Mesh(billGeo(0.285, 0.054, 0.042, 0.047, 0.013, 0.006, 0.02), beakLowMat);
+    billL.position.set(0, -0.024, 0); jaw.add(billL);
 
-    // huge cartoon eyes: white emissive-look spheres + additive glow sprites + a point light
-    const eyeGeo = new THREE.SphereGeometry(0.155, 14, 10);
-    const eyeL = new THREE.Mesh(eyeGeo, eyeMat); eyeL.position.set(-0.33, 0.26, -0.33); head.add(eyeL);
-    const eyeR = new THREE.Mesh(eyeGeo, eyeMat); eyeR.position.set(0.33, 0.26, -0.33); head.add(eyeR);
+    // large glowing white eyes on the sides of the head
+    const eyeGeo = new THREE.SphereGeometry(0.05, 14, 10);
+    const eyeL = new THREE.Mesh(eyeGeo, eyeMat); eyeL.position.set(-0.086, 0.104, -0.062); head.add(eyeL);
+    const eyeR = new THREE.Mesh(eyeGeo, eyeMat); eyeR.position.set(0.086, 0.104, -0.062); head.add(eyeR);
     const glowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xffffff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false, toneMapped: false });
-    const glowL = new THREE.Sprite(glowMat); glowL.position.set(-0.4, 0.27, -0.44); glowL.scale.set(1.25, 1.25, 1); glowL.renderOrder = 6; head.add(glowL);
-    const glowR = new THREE.Sprite(glowMat); glowR.position.set(0.4, 0.27, -0.44); glowR.scale.set(1.25, 1.25, 1); glowR.renderOrder = 6; head.add(glowR);
-    const eyeLight = new THREE.PointLight(0xfff8ee, 1.3, 16, 2); eyeLight.position.set(0, 0.35, -0.85); head.add(eyeLight);
-
-    // angry brow ridges
-    const browGeo = new THREE.BoxGeometry(0.42, 0.1, 0.2);
-    const browL = new THREE.Mesh(browGeo, feat3); browL.position.set(-0.32, 0.47, -0.33); browL.rotation.set(0.3, 0.25, -0.5); head.add(browL);
-    const browR = new THREE.Mesh(browGeo, feat3); browR.position.set(0.32, 0.47, -0.33); browR.rotation.set(0.3, -0.25, 0.5); head.add(browR);
-    // crest
+    // poseBoss/resetBossRig drive the sprites at a 1.25 base scale; the parent group scales them to the smaller head
+    const glowG = new THREE.Group(); glowG.scale.setScalar(0.32); head.add(glowG);
+    const glowL = new THREE.Sprite(glowMat); glowL.position.set(-0.34, 0.33, -0.28); glowL.scale.set(1.25, 1.25, 1); glowL.renderOrder = 6; glowG.add(glowL);
+    const glowR = new THREE.Sprite(glowMat); glowR.position.set(0.34, 0.33, -0.28); glowR.scale.set(1.25, 1.25, 1); glowR.renderOrder = 6; glowG.add(glowR);
+    const eyeLight = new THREE.PointLight(0xfff8ee, 1.3, 16, 2); eyeLight.position.set(0, 0.12, -0.3); head.add(eyeLight);
+    // subtle angry brow ridges
+    const browGeo = new THREE.BoxGeometry(0.13, 0.026, 0.085);
+    const browL = new THREE.Mesh(browGeo, coatMat); browL.position.set(-0.076, 0.152, -0.058); browL.rotation.set(0.15, 0.35, -0.45); head.add(browL);
+    const browR = new THREE.Mesh(browGeo, coatMat); browR.position.set(0.076, 0.152, -0.058); browR.rotation.set(0.15, -0.35, 0.45); head.add(browR);
+    // subtle dark crest tuft + cranial fuzz
+    const tuft = featherBatch();
     for (let i = 0; i < 4; i++) {
-      const f = new THREE.Mesh(featherGeo, i % 2 ? feat2 : featMat);
-      f.position.set((i - 1.5) * 0.1, 0.5, 0.12 + (i % 2) * 0.1);
-      f.scale.set(0.5, 0.5 + (i % 2) * 0.12, 0.55);
-      f.rotation.set(-2.45 - (i % 2) * 0.2, 0, (i - 1.5) * 0.18);
-      head.add(f);
+      addFeather(tuft, (i - 1.5) * 0.028 + frr(-0.01, 0.01), 0.165, 0.03 + (i % 2) * 0.04 + frr(-0.01, 0.01), frr(-0.35, 0.35), frr(-2.55, -2.2), frr(-0.4, 0.4), frr(0.065, 0.085), frr(0.13, 0.2), i % 2 ? 2 : 0);
     }
-    // head ruff
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.3;
-      const g = new THREE.Group(); g.position.y = -0.04; g.rotation.y = a; head.add(g);
-      const f = new THREE.Mesh(featherGeo, i % 2 ? feat2 : featMat); f.scale.set(0.48, 0.42, 0.65); f.rotation.x = -0.95; g.add(f);
+    for (let i = 0; i < 8; i++) {
+      const a = -2.1 + i * 0.6 + frr(-0.12, 0.12);
+      addFeather(tuft, Math.sin(a) * 0.09, 0.10 + frr(-0.03, 0.04), 0.03 + Math.cos(a) * 0.105, a + frr(-0.25, 0.25), frr(-0.85, -0.4), frr(-0.2, 0.2), frr(0.075, 0.095), frr(0.1, 0.16), 2);
     }
+    finishFeathers(tuft, head);
 
-    /* ----- legs ----- */
-    const toeGeo = new THREE.ConeGeometry(0.09, 0.62, 6); toeGeo.rotateX(-Math.PI / 2); toeGeo.translate(0, 0, -0.31);
-    const talonGeo = new THREE.ConeGeometry(0.062, 0.3, 6); talonGeo.rotateX(-Math.PI / 2 - 0.5); talonGeo.translate(0, -0.06, -0.31);
+    /* ----- legs: long, thin, bony bare pale blue-grey skin; dark feathering stops on the upper thigh;
+       round knee bulge, slim tarsus, big flat three-toed feet with dark claws ----- */
+    const toeGeo = new THREE.CylinderGeometry(0.038, 0.07, 0.5, 8);
+    toeGeo.rotateX(-Math.PI / 2);            // axis -> -z (forward), narrower radius at the tip
+    toeGeo.scale(1, 0.74, 1);                // flatten vertically
+    toeGeo.translate(0, 0, -0.22);           // spans z +0.03 .. -0.47
+    const clawGeo = new THREE.ConeGeometry(0.03, 0.16, 6);
+    clawGeo.rotateX(-Math.PI / 2);           // tip toward -z
+    clawGeo.translate(0, 0, -0.08);          // base at z = 0, tip at z = -0.16
     function makeLeg(side) {
       const hip = new THREE.Group(); hip.position.set(side * 0.72, HIP_Y, 0.18); root.add(hip);
-      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.33, THIGH_LEN, 10), featMat); thigh.position.y = -THIGH_LEN / 2; hip.add(thigh);
-      for (let i = 0; i < 4; i++) {
-        const a = (i / 4) * Math.PI * 2 + 0.4;
-        const g = new THREE.Group(); g.position.set(Math.sin(a) * 0.2, -0.85, Math.cos(a) * 0.2); g.rotation.y = a; hip.add(g);
-        const f = new THREE.Mesh(featherGeo, feat2); f.scale.set(0.5, 0.55, 0.7); f.rotation.x = -0.4; g.add(f);
+      // ragged dark feathering over the top of the thigh ("trousers")
+      const tb = featherBatch();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + 0.35;
+        addFeather(tb, Math.sin(a) * 0.16, -0.1 + fr() * 0.1, Math.cos(a) * 0.16, a + frr(-0.25, 0.25), frr(-0.36, -0.08), frr(-0.15, 0.15), frr(0.24, 0.32), frr(0.62, 0.95), fr() < 0.3 ? 1 : 0);
       }
+      finishFeathers(tb, hip);
+      // dark feathered upper thigh, then bare skin down to the knee
+      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.115, 0.88, 10), thighMat);
+      thigh.position.y = -0.36; hip.add(thigh);
+      const thigh2 = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.072, 0.74, 10), skinMat);
+      thigh2.position.y = -1.09; hip.add(thigh2);
       const knee = new THREE.Group(); knee.position.y = -THIGH_LEN; hip.add(knee);
-      const kneeBall = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), skinMat); knee.add(kneeBall);
-      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.125, SHIN_LEN, 8), skinMat); shin.position.y = -SHIN_LEN / 2; knee.add(shin);
+      const kneeBall = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 9), skinMat);
+      kneeBall.scale.set(1, 0.95, 1.12); knee.add(kneeBall);
+      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.055, SHIN_LEN - 0.04, 8), skinMat);
+      shin.position.y = -SHIN_LEN / 2 + 0.02; knee.add(shin);
       const foot = new THREE.Group(); foot.position.y = -SHIN_LEN; knee.add(foot);
-      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), skinMat); pad.scale.set(1.0, 0.62, 1.25); pad.position.set(0, 0.02, -0.06); foot.add(pad);
+      const ankle = new THREE.Mesh(new THREE.SphereGeometry(0.078, 10, 8), skinMat);
+      ankle.scale.set(1, 0.85, 1.05); ankle.position.set(0, 0.01, -0.01); foot.add(ankle);
+      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), skinMat);
+      pad.scale.set(1.05, 0.68, 1.2); pad.position.set(0, -0.012, -0.03); foot.add(pad);
       for (let t = -1; t <= 1; t++) {
-        const tg = new THREE.Group(); tg.position.set(0, -0.02, -0.08); tg.rotation.y = t * 0.46; foot.add(tg);
-        const toe = new THREE.Mesh(toeGeo, skinMat); tg.add(toe);
-        const talon = new THREE.Mesh(talonGeo, clawMat); talon.position.z = -0.6; tg.add(talon);
+        const tg = new THREE.Group(); tg.position.set(0, -0.032, -0.02); tg.rotation.y = t * 0.44; foot.add(tg);
+        tg.add(new THREE.Mesh(toeGeo, skinMat));
+        const cl = new THREE.Mesh(clawGeo, clawMat); cl.position.set(0, -0.004, -0.45); cl.rotation.x = -0.3; tg.add(cl);
       }
-      const back = new THREE.Mesh(toeGeo, skinMat); back.scale.set(0.7, 0.7, 0.55); back.rotation.y = Math.PI; back.position.set(0, -0.02, 0.06); foot.add(back);
+      const back = new THREE.Group(); back.position.set(0, -0.02, 0.07); back.rotation.y = Math.PI; foot.add(back);
+      const btoe = new THREE.Mesh(toeGeo, skinMat); btoe.scale.set(0.72, 0.66, 0.52); back.add(btoe);
+      const bcl = new THREE.Mesh(clawGeo, clawMat); bcl.position.set(0, -0.004, -0.24); bcl.rotation.x = -0.3; bcl.scale.setScalar(0.78); back.add(bcl);
       return { hip: hip, knee: knee };
     }
     const legL = makeLeg(-1), legR = makeLeg(1);
@@ -465,10 +704,9 @@
       root: root, body: body, bodyY: BODY_Y, neck: neck, head: head, jaw: jaw,
       eyeMat: eyeMat, glowMat: glowMat, glowL: glowL, glowR: glowR, eyeLight: eyeLight,
       hipL: legL.hip, kneeL: legL.knee, hipR: legR.hip, kneeR: legR.knee,
-      wingL: wingL, wingR: wingR, featMat: featMat
+      wingL: wingL, wingR: wingR, featMat: featMat, coatMat: coatMat
     };
   }
-
   function resetBossRig() {
     const R = bossRig; if (!R) return;
     R.root.position.set(B.x, 0, B.z); R.root.rotation.set(0, B.yaw, 0);
@@ -478,6 +716,7 @@
     R.eyeMat.color.setScalar(1); R.eyeMat.color.setRGB(1, 1, 1);
     R.eyeLight.intensity = 1.3; R.eyeLight.color.setHex(0xfff8ee);
     R.featMat.emissive.setRGB(0, 0, 0);
+    R.coatMat.emissive.setRGB(0, 0, 0);
     R.glowMat.opacity = 0.85; R.glowL.scale.set(1.25, 1.25, 1); R.glowR.scale.set(1.25, 1.25, 1);
   }
 
@@ -489,7 +728,7 @@
     for (let i = 0; i < 8; i++) {
       const m = new THREE.MeshBasicMaterial({ map: teleTex, color: 0xffb050, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
       const mesh = new THREE.Mesh(planeGeo, m); mesh.rotation.x = -Math.PI / 2; mesh.visible = false; mesh.renderOrder = 2; scene.add(mesh);
-      SLOTS.push({ on: false, auth: false, t: 0, dur: 1.1, x: 0, z: 0, r: 2.8, dmg: 0, kind: 'boom', mesh: mesh });
+      SLOTS.push({ on: false, auth: false, t: 0, dur: 2.0, x: 0, z: 0, r: 2.3, dmg: 0, kind: 'boom', mesh: mesh });
     }
     const ringGeo = new THREE.RingGeometry(0.8, 1.0, 48, 1);
     BOOMS.length = 0;
@@ -510,6 +749,102 @@
       explLight = new THREE.PointLight(0xffa050, 0, 36, 2); explLight.position.set(STAGE_X, 3, STAGE_Z); scene.add(explLight);
       explLightT = 0;
     }
+
+    /* --- pooled mushroom-cloud explosions: additive fire sprites (narrow stem + rolling cap),
+       normal-blended smoke stem/skirt/cap, hot flash sprite, ground shockwave ring --- */
+    CLOUDS.length = 0;
+    const cloudRingGeo = new THREE.RingGeometry(0.82, 1.0, 56, 1);
+    for (let ci = 0; ci < 3; ci++) {
+      const c = { on: false, t: 0, dur: 1.25, x: 0, z: 0, r: 2.3, seed: 0, fire: [], smoke: [], flash: null, flashMat: null, shock: null, shockMat: null };
+      for (let i = 0; i < 11; i++) {                 // 0..3 stem fire, 4 cap centre, 5..10 cap ring
+        const cap = i >= 4;
+        const fm = new THREE.SpriteMaterial({ map: fireTex, color: i === 4 ? 0xfff4d0 : (cap ? 0xffc46e : 0xffe2a0), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+        const sp = new THREE.Sprite(fm); sp.visible = false; sp.renderOrder = 4; scene.add(sp);
+        c.fire.push({ sp: sp, mat: fm, cap: cap, i: cap ? i - 4 : i, ang: (i > 4) ? (i - 4) / 6 * Math.PI * 2 : 0 });
+      }
+      for (let i = 0; i < 10; i++) {                 // role 0 stem (3), 1 ground skirt (4), 2 cap smoke (3)
+        const role = i < 3 ? 0 : i < 7 ? 1 : 2;
+        const idx = role === 0 ? i : role === 1 ? i - 3 : i - 7;
+        const n = role === 0 ? 3 : role === 1 ? 4 : 3;
+        const sm2 = new THREE.SpriteMaterial({ map: smokeTex, color: 0x6b5c50, transparent: true, opacity: 0, depthWrite: false, fog: false });
+        const sp = new THREE.Sprite(sm2); sp.visible = false; sp.renderOrder = 3; scene.add(sp);
+        c.smoke.push({ sp: sp, mat: sm2, role: role, i: idx, ang: (idx / n) * Math.PI * 2 + role * 0.7 });
+      }
+      const flm = new THREE.SpriteMaterial({ map: glowTex, color: 0xfff8e8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+      c.flash = new THREE.Sprite(flm); c.flash.visible = false; c.flash.renderOrder = 5; scene.add(c.flash); c.flashMat = flm;
+      const shm = new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
+      c.shock = new THREE.Mesh(cloudRingGeo, shm); c.shock.rotation.x = -Math.PI / 2; c.shock.visible = false; c.shock.renderOrder = 3; scene.add(c.shock); c.shockMat = shm;
+      CLOUDS.push(c);
+    }
+
+    /* --- pooled golden hit bursts (holy blade) --- */
+    GOLDS.length = 0;
+    for (let gi = 0; gi < 2; gi++) {
+      const g2 = { on: false, t: 0, x: 0, y: 0, z: 0, dur: 0.42, parts: [], flash: null, flashMat: null };
+      for (let i = 0; i < 9; i++) {
+        const gm = new THREE.SpriteMaterial({ map: glowTex, color: i ? 0xffd65a : 0xfff6d0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+        const sp = new THREE.Sprite(gm); sp.visible = false; sp.renderOrder = 6; scene.add(sp);
+        const a = (i / 9) * Math.PI * 2 + 0.4;
+        g2.parts.push({ sp: sp, mat: gm, x: 0, y: 0, z: 0, vx: Math.cos(a) * (2.5 + (i % 3)), vy: 1.2 + (i % 4) * 0.9, vz: Math.sin(a) * (2.5 + (i % 3)), sz: 0.35 + (i % 3) * 0.16 });
+      }
+      const gfm = new THREE.SpriteMaterial({ map: glowTex, color: 0xffec9a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+      g2.flash = new THREE.Sprite(gfm); g2.flash.visible = false; g2.flash.renderOrder = 7; scene.add(g2.flash); g2.flashMat = gfm;
+      GOLDS.push(g2);
+    }
+
+    /* --- sky-beam special visuals: beam cone + halo sprites + impact glow/scorch + expanding ring band + low curtain --- */
+    if (!skyFx) {
+      const sf = {};
+      const beamGeo = new THREE.CylinderGeometry(0.55, 1, 1, 18, 1, true);
+      sf.beamMat = new THREE.MeshBasicMaterial({ color: 0xfff3c8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
+      sf.beam = new THREE.Mesh(beamGeo, sf.beamMat); sf.beam.visible = false; sf.beam.renderOrder = 6; sf.beam.frustumCulled = false; scene.add(sf.beam);
+      sf.beamMat2 = new THREE.MeshBasicMaterial({ color: 0xffc050, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
+      sf.beam2 = new THREE.Mesh(beamGeo, sf.beamMat2); sf.beam2.visible = false; sf.beam2.renderOrder = 5; sf.beam2.frustumCulled = false; scene.add(sf.beam2);
+      sf.beamGlowMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xffe9a8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+      sf.glow = [];
+      for (let i = 0; i < 4; i++) { const sp = new THREE.Sprite(sf.beamGlowMat); sp.visible = false; sp.renderOrder = 6; scene.add(sp); sf.glow.push(sp); }
+      sf.impMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffe9b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
+      sf.imp = new THREE.Mesh(new THREE.CircleGeometry(1, 40), sf.impMat); sf.imp.rotation.x = -Math.PI / 2; sf.imp.visible = false; sf.imp.renderOrder = 3; scene.add(sf.imp);
+      sf.scorchMat = new THREE.MeshBasicMaterial({ color: 0x0a0604, transparent: true, opacity: 0, depthWrite: false, fog: false, side: THREE.DoubleSide });
+      sf.scorch = new THREE.Mesh(new THREE.CircleGeometry(1, 40), sf.scorchMat); sf.scorch.rotation.x = -Math.PI / 2; sf.scorch.visible = false; sf.scorch.renderOrder = 1; scene.add(sf.scorch);
+      // expanding ground ring-wave band: unit-uv strip geometry whose vertices are rewritten in place each frame
+      sf.SEG = 96;
+      const pos = new Float32Array((sf.SEG + 1) * 6), uv = new Float32Array((sf.SEG + 1) * 4), idx = [];
+      sf.cos = new Float32Array(sf.SEG + 1); sf.sin = new Float32Array(sf.SEG + 1);
+      for (let i = 0; i <= sf.SEG; i++) {
+        const a = (i / sf.SEG) * Math.PI * 2;
+        sf.cos[i] = Math.cos(a); sf.sin[i] = Math.sin(a);
+        uv[i * 4] = 0; uv[i * 4 + 1] = 0.5; uv[i * 4 + 2] = 1; uv[i * 4 + 3] = 0.5;
+        if (i < sf.SEG) { const a2 = i * 2, b2 = a2 + 1, c2 = a2 + 2, d2 = a2 + 3; idx.push(a2, b2, c2, b2, d2, c2); }
+      }
+      const wg = new THREE.BufferGeometry();
+      wg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      wg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      wg.setIndex(idx);
+      sf.waveMat = new THREE.MeshBasicMaterial({ map: ringBandTex, color: 0xffdf8e, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
+      sf.wave = new THREE.Mesh(wg, sf.waveMat); sf.wave.visible = false; sf.wave.frustumCulled = false; sf.wave.renderOrder = 3; scene.add(sf.wave);
+      const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 64, 1, true);
+      sf.curMat = new THREE.MeshBasicMaterial({ map: beamTexV, color: 0xffe0a0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
+      sf.curtain = new THREE.Mesh(cylGeo, sf.curMat); sf.curtain.visible = false; sf.curtain.frustumCulled = false; sf.curtain.renderOrder = 3; scene.add(sf.curtain);
+      sf.light = new THREE.PointLight(0xffd67a, 0, 34, 2); sf.light.position.set(STAGE_X, 1.4, STAGE_Z); scene.add(sf.light);
+      skyFx = sf;
+    }
+
+    /* --- golden beacon over the holy-blade pickup spot --- */
+    if (!beacon) {
+      const bg = new THREE.Group(); bg.position.set(HOLY_X, 0, HOLY_Z); bg.visible = false; scene.add(bg);
+      const colMat = new THREE.MeshBasicMaterial({ map: beamTexV, color: 0xffd45a, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.85, 7.5, 24, 1, true), colMat); col.position.y = 3.75; bg.add(col);
+      const discMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffd45a, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(1.9, 32), discMat); disc.rotation.x = -Math.PI / 2; disc.position.y = 0.03; bg.add(disc);
+      const torMat = new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+      const tor = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.035, 8, 40), torMat); tor.rotation.x = Math.PI / 2; tor.position.y = 0.06; bg.add(tor);
+      const sprMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xffe9a0, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+      const spr = new THREE.Sprite(sprMat); spr.position.y = 1.0; spr.scale.set(2.4, 2.4, 1); bg.add(spr);
+      const lt = new THREE.PointLight(0xffd67a, 1.3, 11, 2); lt.position.y = 1.4; bg.add(lt);
+      beacon = { group: bg, col: col, disc: disc, tor: tor, spr: spr, sprMat: sprMat, colMat: colMat, light: lt };
+    }
+
     if (!FLOATS.length) {
       for (let i = 0; i < 6; i++) {
         const cv = document.createElement('canvas'); cv.width = 192; cv.height = 96;
@@ -543,11 +878,34 @@
   function clearSlots() {
     for (let i = 0; i < SLOTS.length; i++) { const s = SLOTS[i]; s.on = false; s.mesh.visible = false; }
   }
+  function hideSkyFx() {
+    if (!skyFx) return;
+    skyFx.beam.visible = false; skyFx.beam2.visible = false;
+    for (let i = 0; i < skyFx.glow.length; i++) skyFx.glow[i].visible = false;
+    skyFx.imp.visible = false; skyFx.scorch.visible = false; skyFx.wave.visible = false; skyFx.curtain.visible = false;
+    skyFx.light.intensity = 0;
+    skyFx.beamMat.opacity = 0; skyFx.beamMat2.opacity = 0; skyFx.beamGlowMat.opacity = 0;
+    skyFx.impMat.opacity = 0; skyFx.scorchMat.opacity = 0; skyFx.waveMat.opacity = 0; skyFx.curMat.opacity = 0;
+  }
+  function clearClouds() {
+    for (let i = 0; i < CLOUDS.length; i++) {
+      const c = CLOUDS[i]; if (!c.on) continue; c.on = false;
+      for (let p = 0; p < c.fire.length; p++) { c.fire[p].sp.visible = false; c.fire[p].mat.opacity = 0; }
+      for (let p = 0; p < c.smoke.length; p++) { c.smoke[p].sp.visible = false; c.smoke[p].mat.opacity = 0; }
+      c.flash.visible = false; c.shock.visible = false;
+    }
+    for (let i = 0; i < GOLDS.length; i++) {
+      const g2 = GOLDS[i]; g2.on = false;
+      for (let p = 0; p < g2.parts.length; p++) { g2.parts[p].sp.visible = false; g2.parts[p].mat.opacity = 0; }
+      g2.flash.visible = false;
+    }
+  }
   function clearBooms() {
     for (let i = 0; i < BOOMS.length; i++) {
       const b = BOOMS[i]; b.on = false; b.ring.visible = false; b.core.visible = false;
       for (let p = 0; p < b.parts.length; p++) b.parts[p].sp.visible = false;
     }
+    clearClouds();
     if (explLight) { explLight.intensity = 0; explLightT = 0; }
   }
   function clearFloats() {
@@ -582,8 +940,155 @@
     }
     const pd = Math.hypot(player.x - x, player.z - z);
     camShake = Math.max(camShake, clamp((big ? 3.2 : 2.1) * (1 - pd / 28), 0, 2.6));
-    if (explLight) { explLight.position.set(x, big ? 3.2 : 2.0, z); explLight.intensity = Math.max(explLight.intensity, big ? 11 : 5.5); explLightT = 0.45; }
+    if (explLight) { explLight.position.set(x, big ? 3.2 : 2.0, z); explLight.intensity = Math.max(explLight.intensity, big ? 14 : 6.5); explLightT = 0.45; }
+    triggerMushroom(x, z, big ? r : r * 0.72);
     bossSfx('explosion', big ? 1 : 0.6);
+  }
+
+  /* ---------- mushroom-cloud explosion (pooled; no per-frame allocations) ---------- */
+  function triggerMushroom(x, z, r) {
+    if (!CLOUDS.length) return;
+    let c = null, old = null;
+    for (let i = 0; i < CLOUDS.length; i++) {
+      const e = CLOUDS[i];
+      if (!e.on) { c = e; break; }
+      if (!old || e.t > old.t) old = e;
+    }
+    if (!c) c = old;
+    c.on = true; c.t = 0; c.x = x; c.z = z; c.r = r;
+    c.dur = clamp(0.95 + 0.12 * r, 0.9, 1.4);          // smoke lingers 0.9–1.4 s
+    c.seed = Math.random() * 6.3;
+    for (let i = 0; i < c.fire.length; i++) { c.fire[i].sp.visible = true; c.fire[i].mat.opacity = 0; }
+    for (let i = 0; i < c.smoke.length; i++) { c.smoke[i].sp.visible = true; c.smoke[i].mat.opacity = 0; }
+    c.flash.visible = true; c.flashMat.opacity = 1;
+    c.flash.position.set(x, 1.0, z); c.flash.scale.set(r * 2.6, r * 2.6, 1);
+    c.shock.visible = true; c.shock.position.set(x, 0.055, z); c.shockMat.opacity = 0.9;
+    c.shock.scale.set(r * 0.45, r * 0.45, 1);
+  }
+  function updateClouds(dt) {
+    for (let ci = 0; ci < CLOUDS.length; ci++) {
+      const c = CLOUDS[ci]; if (!c.on) continue;
+      c.t += dt; const t = c.t, dur = c.dur;
+      if (t >= dur) {
+        c.on = false;
+        for (let i = 0; i < c.fire.length; i++) { c.fire[i].sp.visible = false; c.fire[i].mat.opacity = 0; }
+        for (let i = 0; i < c.smoke.length; i++) { c.smoke[i].sp.visible = false; c.smoke[i].mat.opacity = 0; }
+        c.flash.visible = false; c.shock.visible = false;
+        continue;
+      }
+      const r = c.r, k = t / dur;
+      const up = Math.min(1, t / 0.42), rise = 1 - (1 - up) * (1 - up);
+      const capH = 1.05 + 0.35 * r * rise;                                       // cap centre rises to ~1.85 m at r=2.3
+      const fOp = Math.min(1, t / 0.045) * Math.max(0, 1 - Math.max(0, t - 0.10) / 0.58);
+      const sIn = Math.min(1, t / 0.12), sFade = Math.max(0, 1 - Math.max(0, t - 0.32) / (dur - 0.32));
+      const sOp = 0.62 * sIn * sFade * sFade;
+      // hot-white flash sphere sprite (very brief)
+      const fl = Math.min(1, t / 0.10);
+      c.flashMat.opacity = Math.max(0, 1 - t / 0.13);
+      const fs = r * (2.6 + 1.6 * fl);
+      c.flash.scale.set(fs, fs, 1);
+      // fire sprites: narrow bright stem column + rolling cap blooming up and out
+      for (let i = 0; i < c.fire.length; i++) {
+        const f = c.fire[i], sp = f.sp;
+        if (fOp <= 0.002) { if (sp.visible) sp.visible = false; f.mat.opacity = 0; continue; }
+        if (!sp.visible) sp.visible = true;
+        if (!f.cap) {
+          const u = f.i / 3;
+          const yy = 0.3 + (capH - 0.25) * u + 0.15 * rise * u;
+          const wob = 0.14 * Math.sin(t * 17 + f.i * 1.7 + c.seed);
+          sp.position.set(c.x + wob, yy, c.z + wob * 0.6);
+          const sc = r * (0.40 - 0.055 * f.i) * (0.75 + 0.55 * rise);
+          sp.scale.set(sc, sc * 1.25, 1);
+          f.mat.opacity = fOp * (0.95 - 0.08 * f.i);
+          f.mat.color.setRGB(1, 0.86 - 0.10 * (1 - u), 0.62 - 0.20 * (1 - u));
+        } else {
+          const top = f.i === 0;
+          const rad = top ? 0 : r * (0.10 + 0.21 * rise);
+          const ang = f.ang + c.seed + t * 0.5;
+          const yy = capH + (top ? r * 0.10 : r * 0.05 * Math.sin(f.i * 1.9 + c.seed));
+          sp.position.set(c.x + Math.cos(ang) * rad, yy + t * 0.35, c.z + Math.sin(ang) * rad);
+          const sc = r * (top ? 0.72 + 0.20 * rise : 0.50 + 0.16 * rise);
+          sp.scale.set(sc, sc * 0.88, 1);
+          f.mat.opacity = fOp * (top ? 1 : 0.92);
+          f.mat.color.setRGB(1, top ? 0.92 - 0.12 * k : 0.74 - 0.16 * k, top ? 0.72 - 0.20 * k : 0.48 - 0.14 * k);
+        }
+      }
+      // grey-brown smoke: stem column, ground skirt rolling outward, lingering cap
+      const sc0 = 0.34 + 0.14 * (1 - k);
+      for (let i = 0; i < c.smoke.length; i++) {
+        const s = c.smoke[i], sp = s.sp;
+        if (sOp <= 0.004) { if (sp.visible) { sp.visible = false; s.mat.opacity = 0; } continue; }
+        if (!sp.visible) sp.visible = true;
+        if (s.role === 0) {
+          const u = s.i / 2;
+          const wob = 0.22 * Math.sin(t * 5 + s.i * 2.1 + c.seed);
+          sp.position.set(c.x + wob, 0.45 + (capH * 0.9) * u + t * 0.42, c.z + wob * 0.5);
+          const sc = r * (0.34 + 0.42 * Math.min(1, t / 0.7));
+          sp.scale.set(sc, sc * 1.35, 1);
+          s.mat.opacity = sOp * 0.85;
+        } else if (s.role === 1) {
+          const rr = r * (0.45 + 0.75 * Math.min(1, t / 0.9));
+          const ang = s.ang + c.seed;
+          sp.position.set(c.x + Math.cos(ang) * rr, 0.34 + 0.30 * k + 0.10 * Math.sin(s.i * 2.3 + c.seed), c.z + Math.sin(ang) * rr);
+          const sc = r * (0.55 + 0.55 * Math.min(1, t / dur));
+          sp.scale.set(sc, sc * 0.8, 1);
+          s.mat.opacity = sOp * 0.8;
+        } else {
+          const rr = r * (0.12 + 0.24 * Math.min(1, t / 0.8));
+          const ang = s.ang + c.seed + t * 0.25;
+          sp.position.set(c.x + Math.cos(ang) * rr, capH + r * 0.10 + Math.max(0, t - 0.2) * 0.42, c.z + Math.sin(ang) * rr);
+          const sc = r * (0.52 + 0.38 * Math.min(1, t / 0.9));
+          sp.scale.set(sc, sc * 0.9, 1);
+          s.mat.opacity = sOp;
+        }
+        s.mat.color.setRGB(sc0 + 0.06, sc0 + 0.015, sc0 - 0.03);
+      }
+      // ground shockwave ring
+      const sk = Math.min(1, t / 0.55);
+      if (sk >= 1) { if (c.shock.visible) c.shock.visible = false; }
+      else {
+        const e = 1 - (1 - sk) * (1 - sk);
+        const rs = r * (0.45 + 1.75 * e);
+        c.shock.scale.set(rs, rs, 1);
+        c.shockMat.opacity = (1 - sk) * (1 - sk) * 0.9;
+      }
+    }
+  }
+
+  /* ---------- golden hit burst (holy blade) ---------- */
+  function triggerGoldBurst(x, y, z) {
+    if (!GOLDS.length) return;
+    let g2 = null;
+    for (let i = 0; i < GOLDS.length; i++) { if (!GOLDS[i].on) { g2 = GOLDS[i]; break; } }
+    if (!g2) g2 = GOLDS[0];
+    g2.on = true; g2.t = 0; g2.x = x; g2.y = y; g2.z = z;
+    g2.flash.visible = true; g2.flash.position.set(x, y, z); g2.flashMat.opacity = 1; g2.flash.scale.set(4.2, 4.2, 1);
+    for (let i = 0; i < g2.parts.length; i++) {
+      const p = g2.parts[i];
+      p.x = x; p.y = y; p.z = z; p.sp.visible = true; p.mat.opacity = 1;
+      p.sp.position.set(x, y, z); p.sp.scale.set(p.sz, p.sz, 1);
+    }
+  }
+  function updateGolds(dt) {
+    for (let gi = 0; gi < GOLDS.length; gi++) {
+      const g2 = GOLDS[gi]; if (!g2.on) continue;
+      g2.t += dt; const k = g2.t / g2.dur;
+      if (k >= 1) {
+        g2.on = false; g2.flash.visible = false;
+        for (let i = 0; i < g2.parts.length; i++) { g2.parts[i].sp.visible = false; g2.parts[i].mat.opacity = 0; }
+        continue;
+      }
+      g2.flashMat.opacity = Math.max(0, 1 - k * 2.2);
+      const fs = 4.2 * (0.7 + 0.7 * k);
+      g2.flash.scale.set(fs, fs, 1);
+      for (let i = 0; i < g2.parts.length; i++) {
+        const p = g2.parts[i]; if (!p.sp.visible) continue;
+        p.vy -= 7 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        p.sp.position.set(p.x, p.y, p.z);
+        const s = p.sz * (1 - k * 0.5);
+        p.sp.scale.set(s, s, 1); p.mat.opacity = Math.max(0, 1 - k);
+      }
+    }
   }
 
   function updateBooms(dt) {
@@ -668,7 +1173,7 @@
       document.head.appendChild(hudStyle);
     }
     const el = document.createElement('div'); el.id = 'boss-hud';
-    el.innerHTML = '<div class="bh-head"><span class="bh-name">THE GREAT OSTRICH</span><span class="bh-phase" id="boss-phase">PHASE I</span></div>' +
+    el.innerHTML = '<div class="bh-head"><span class="bh-name">THE PROPHET</span><span class="bh-phase" id="boss-phase">PHASE I</span></div>' +
       '<div class="bh-bar"><i id="boss-hp-fill"></i><b class="bh-mid"></b></div>' +
       '<div class="bh-foot"><span class="bh-egg">★ EASTER EGG · SECRET BOSS</span><span class="bh-num" id="boss-hp-num">' + BOSS_HP_MAX + ' / ' + BOSS_HP_MAX + '</span></div>';
     (typeof ui !== 'undefined' && ui ? ui : document.body).appendChild(el);
@@ -729,7 +1234,13 @@
     FIGHT.hp = 0; FIGHT.downed = true; FIGHT.downT = totalT; FIGHT.atk.on = false; FIGHT.buffer = null; FIGHT.killedBy = 'boss';
     if (MOVE.rollT > 0) MOVE.rollT = 0;
     if (typeof sfx === 'function') sfx('ko', 0.9);
-    if (typeof showToast === 'function') showToast('THE OSTRICH GOT YOU — GETTING BACK UP…', false);
+    if (typeof showToast === 'function') showToast('THE PROPHET GOT YOU — GETTING BACK UP…', false);
+    if (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.wpn === 'holy') {
+      // carrying the golden blade: drop it back at the beacon spot so it is not lost on death
+      FIGHT.wpn = ''; FIGHT.ammo = 0;
+      if (typeof refreshViewWeapon === 'function') { try { refreshViewWeapon(); } catch (e) { } }
+      if (B.holyHeld) { B.holyHeld = false; spawnHolyPickup(); }
+    }
     if (typeof mpSendState === 'function') { try { mpSendState(); } catch (e) { } }
   }
   function bossRespawn() {
@@ -801,25 +1312,29 @@
   function bossEnterPhase2() {
     B.phase = 2; hudDirty();
     if (B.dead) return;
+    B.specialLeft = SPECIAL_USES;                        // unlocks the SKY BEAM special (max 3 uses)
+    B.specialCd = 3.0 + Math.random() * 1.5;             // let the transformation play out before the first beam
     setBossAnim('scream', 1.7, 1.7);
     B.lockMove = Math.max(B.lockMove, 1.5);
     B.atkCd = Math.max(B.atkCd, 1.6);
     camShake = Math.max(camShake, 0.7);
     bossSfx('roar', 1);
     bossPlayMusic('phase2');
-    if (typeof showToast === 'function') showToast('THE GREAT OSTRICH IS ENRAGED!', true);
+    spawnHolyPickup();                                   // golden HOLY BLADE pickup on every client that saw the phase change
+    if (typeof showToast === 'function') showToast('THE PROPHET IS ENRAGED! A GOLDEN BLADE APPEARS!', true);
   }
   function bossDie() {
     if (B.dead) return;
     B.dead = true; B.hp = 0; B.over = true; B.overT = 0; B.finStep = 0; B.endSent = false; B.endPending = false;
-    B.comboLeft = 0; B.lockMove = 9;
+    B.comboLeft = 0; B.lockMove = 9; B.specialCd = 0;
+    SPEC.on = false; hideSkyFx();
     setBossAnim('dead', 3.2, 9);
     clearSlots();
     // a player who was downed by the last blast gets up for the victory beat
     if (typeof FIGHT !== 'undefined' && FIGHT && (FIGHT.downed || FIGHT.dead || B.respawnT > 0)) { try { bossRespawn(); } catch (e) { } }
     camShake = Math.max(camShake, 1.2);
     bossSfx('roar', 1); bossSfx('death', 1);
-    if (typeof showToast === 'function') showToast('THE GREAT OSTRICH FALLS!', true);
+    if (typeof showToast === 'function') showToast('THE PROPHET FALLS!', true);
   }
   function setBossAnim(name, dur, lock) {
     B.anim = name; B.animT = 0; B.animDur = dur > 0 ? dur : 0.4;
@@ -844,7 +1359,8 @@
   }
   function aiStartBoom(tx, tz) {
     const p2 = B.phase === 2;
-    const r = p2 ? 3.0 : 2.8, dur = p2 ? 0.92 : 1.1;
+    const r = p2 ? BOMB_R2 : BOMB_R1;
+    const dur = +((p2 ? srr(BOMB_DUR2_MIN, BOMB_DUR2_MAX) : srr(BOMB_DUR1_MIN, BOMB_DUR1_MAX)).toFixed(2));
     const dmg = Math.round((p2 ? 24 : 22) + Math.random() * 8);
     tx = clamp(tx + (Math.random() - 0.5) * 0.8, STAGE_X - ARENA_CLAMP, STAGE_X + ARENA_CLAMP);
     tz = clamp(tz + (Math.random() - 0.5) * 0.8, -ARENA_CLAMP, ARENA_CLAMP);
@@ -857,7 +1373,7 @@
     const dx = tx - B.x, dz = tz - B.z, d = Math.hypot(dx, dz) || 1;
     const px = clamp(B.x + dx / d * 2.4, STAGE_X - ARENA_CLAMP, STAGE_X + ARENA_CLAMP);
     const pz = clamp(B.z + dz / d * 2.4, -ARENA_CLAMP, ARENA_CLAMP);
-    const r = 3.4, dur = 0.6;
+    const r = STOMP_R, dur = STOMP_DUR;
     const dmg = Math.round((B.phase === 2 ? 18 : 14) + Math.random() * 6);
     spawnTelegraph(px, pz, r, dmg, dur, 'stomp', true);
     bossBroadcast({ t: 'boss', a: 'tele', i: MP.myId, k: 'stomp', x: +px.toFixed(2), z: +pz.toFixed(2), r: r, dur: dur, bx: +B.x.toFixed(2), bz: +B.z.toFixed(2) });
@@ -867,6 +1383,8 @@
   function aiTick(dt) {
     if (B.lockMove > 0) B.lockMove = Math.max(0, B.lockMove - dt);
     if (B.over) return;
+    if (B.specialCd > 0) B.specialCd = Math.max(0, B.specialCd - dt);
+    if (SPEC.on) return;                                  // frozen while the sky beam special plays out
     updateTarget();
     const d = TGT.d;
     let moved = false;
@@ -906,6 +1424,11 @@
     if (B.atkCd > 0) B.atkCd -= dt;
     if (B.atkCd > 0 || B.lockMove > 0 || B.animLock > 0 || !TGT.has) return;
     const p2 = B.phase === 2;
+    if (p2 && B.specialLeft > 0 && B.specialCd <= 0) {
+      // phase-2 special: SKY BEAM (unlocked at phase 2, max 3 uses, cooldown-gated so it is never spammed)
+      startSkyBeam();
+      return;
+    }
     if (d < 5.8 && Math.random() < 0.62) {
       aiStartStomp(TGT.x, TGT.z);
       B.atkCd = p2 ? 1.35 : 2.2; B.lockMove = 0.55;
@@ -935,11 +1458,11 @@
         else { const sc = s.r * 2 * (0.98 + 0.02 * Math.sin(s.t * 20)); s.mesh.scale.set(sc, sc, 1); s.mesh.material.opacity = 0.35; }
         continue;
       }
-      const pulse = 0.5 + 0.5 * Math.sin(s.t * (10 + k * 28));
-      const sc = s.r * 2 * (0.9 + 0.1 * k + 0.03 * pulse);
+      const pulse = 0.5 + 0.5 * Math.sin(s.t * (9 + k * 26));
+      const sc = s.r * 2 * (0.9 + 0.1 * k + 0.05 * pulse);
       s.mesh.scale.set(sc, sc, 1);
       const m = s.mesh.material;
-      m.opacity = 0.42 + 0.33 * k + 0.22 * pulse * (0.4 + 0.6 * k);
+      m.opacity = clamp(0.52 + 0.28 * k + 0.22 * pulse, 0, 1);
       if (k > 0.72) m.color.setHex(s.kind === 'stomp' ? 0xfff0a0 : 0xff5a20);
     }
   }
@@ -958,6 +1481,199 @@
         }
       } else if (B.endPending) stop();
     }
+  }
+
+  /* ================= PHASE-2 SPECIAL: SKY BEAM + GROUND RING WAVE =================
+     Timeline (shared by every client; seconds from beginWave()):
+       0.00–1.00  roar/scream telegraph (boss grounded)
+       1.00–2.10  leap: boss rises to SKY_H (14 m), legs tucked, wings spread
+       2.10–2.70  hang + aim beak down at the ring centre
+       2.70–3.20  golden-white beak beam to the ground (impact explosion at 2.85)
+       2.85–5.00  ground-hugging ring wave expands 0 → WAVE_R at ~12.8 m/s; local player is hit ONCE when
+                  the front crosses them unless feet height (player.y) ≥ 0.48 m at that moment
+       3.20–4.05  boss drops back down; landing thud/shake at 4.05
+     The boss x/z never changes during the special; clients sync it from bx/bz on the wave packet. */
+  const _skA = new THREE.Vector3(), _skD = new THREE.Vector3(), _skQ = new THREE.Quaternion(), _skUp = new THREE.Vector3(0, 1, 0);
+  function skyJump(t) {
+    if (t < SKY_LEAP_T0) return 0;
+    if (t < SKY_HANG_T0) { const k = (t - SKY_LEAP_T0) / (SKY_HANG_T0 - SKY_LEAP_T0); const e = 1 - (1 - k) * (1 - k); return SKY_H * e; }
+    if (t < SKY_FALL_T0) return SKY_H + Math.sin((t - SKY_HANG_T0) * 2.6) * 0.1;
+    if (t < SKY_LAND_T0) { const k = (t - SKY_FALL_T0) / (SKY_LAND_T0 - SKY_FALL_T0); return SKY_H * (1 - k * k); }
+    return 0;
+  }
+  function startSkyBeam() {
+    if (!B.active || B.dead || B.over || SPEC.on || B.specialLeft <= 0) return;
+    const cx = +clamp(STAGE_X + srr(-0.8, 0.8), STAGE_X - 2, STAGE_X + 2).toFixed(2);
+    const cz = +clamp(STAGE_Z + srr(-0.8, 0.8), -2, 2).toFixed(2);
+    const dmg = Math.round(28 + Math.random() * 7);
+    B.specialCd = 9 + Math.random() * 4;                  // 9–13 s between beams, never back to back
+    B.lockMove = Math.max(B.lockMove, SKY_END + 0.1);
+    const mid = (typeof MP !== 'undefined' && MP) ? MP.myId : 'me';
+    bossBroadcast({ t: 'boss', a: 'atk', i: mid, k: 'wave', x: cx, z: cz, dmg: dmg, r: WAVE_R, dur: WAVE_DUR, bx: +B.x.toFixed(2), bz: +B.z.toFixed(2) });
+    beginWave(cx, cz, dmg, WAVE_R, WAVE_DUR);
+  }
+  function beginWave(x, z, dmg, r, dur) {
+    if (!B.active) return;
+    SPEC.on = true; SPEC.t = 0;
+    SPEC.x = clamp(num(x, STAGE_X), STAGE_X - 3, STAGE_X + 3);
+    SPEC.z = clamp(num(z, 0), -3, 3);
+    SPEC.dmg = num(dmg, 30);
+    SPEC.r = Math.max(8, num(r, WAVE_R)); SPEC.dur = Math.max(0.6, num(dur, WAVE_DUR));
+    SPEC.tested = false; SPEC.impacted = false; SPEC.landed = false; SPEC.jumpY = 0;
+    SPEC.aimAng = Math.atan2(player.z - SPEC.z, player.x - SPEC.x);
+    B.specialLeft = Math.max(0, B.specialLeft - 1);       // every client mirrors the remaining uses
+    B.anim = 'idle'; B.animT = 0; B.animDur = 1e9; B.animLock = 0;
+    bossSfx('roar', 1);
+    camShake = Math.max(camShake, 0.5);
+    if (typeof showToast === 'function') showToast('THE PROPHET CALLS THE SKY BEAM — JUMP THE RING!', true);
+  }
+  function updateSky(dt) {
+    if (!SPEC.on) {
+      if (skyFx && (skyFx.beam.visible || skyFx.wave.visible || skyFx.curtain.visible || skyFx.imp.visible || skyFx.scorch.visible)) hideSkyFx();
+      return;
+    }
+    SPEC.t += dt;
+    const t = SPEC.t;
+    SPEC.jumpY = skyJump(t);
+    const sf = skyFx;
+    if (!sf) { if (t >= SKY_END) SPEC.on = false; return; }
+    const cx = SPEC.x, cz = SPEC.z;
+
+    /* --- beak beam --- */
+    const onBeam = t >= SKY_BEAM_T0 && t <= SKY_BEAM_T1 + 0.08;
+    if (onBeam) {
+      const open = clamp(Math.min((t - SKY_BEAM_T0) / 0.07, (SKY_BEAM_T1 + 0.08 - t) / 0.10), 0, 1);
+      _skA.set(cx, 0.03, cz);
+      const R = bossRig;
+      if (R && R.head) { R.head.updateWorldMatrix(true, false); _skD.set(0, 0.03, -0.34); R.head.localToWorld(_skD); }
+      else _skD.set(B.x, SKY_H + 5.2, B.z);
+      _skD.sub(_skA);
+      const len = Math.max(1, _skD.length());
+      _skD.multiplyScalar(1 / len);
+      _skQ.setFromUnitVectors(_skUp, _skD);
+      const rad = (1.25 + 0.35 * Math.sin(t * 47)) * open;
+      const mx = _skA.x + _skD.x * len * 0.5, my = _skA.y + _skD.y * len * 0.5, mz = _skA.z + _skD.z * len * 0.5;
+      sf.beam.visible = true; sf.beam.position.set(mx, my, mz); sf.beam.quaternion.copy(_skQ); sf.beam.scale.set(rad, len, rad);
+      sf.beamMat.opacity = 0.95 * open;
+      sf.beam2.visible = true; sf.beam2.position.set(mx, my, mz); sf.beam2.quaternion.copy(_skQ); sf.beam2.scale.set(rad * 2.4, len, rad * 2.4);
+      sf.beamMat2.opacity = 0.32 * open;
+      sf.beamGlowMat.opacity = 0.75 * open;
+      for (let i = 0; i < 4; i++) {
+        const f2 = 0.12 + i * 0.26, sp = sf.glow[i];
+        sp.visible = true;
+        sp.position.set(_skA.x + _skD.x * len * f2, _skA.y + _skD.y * len * f2, _skA.z + _skD.z * len * f2);
+        const gs = 3.6 + i * 1.1;
+        sp.scale.set(gs, gs, 1);
+      }
+    } else if (sf.beam.visible) {
+      sf.beam.visible = false; sf.beam2.visible = false;
+      for (let i = 0; i < 4; i++) sf.glow[i].visible = false;
+      sf.beamMat.opacity = 0; sf.beamMat2.opacity = 0; sf.beamGlowMat.opacity = 0;
+    }
+
+    /* --- impact explosion at the ring centre --- */
+    if (!SPEC.impacted && t >= SKY_WAVE_T0) {
+      SPEC.impacted = true;
+      triggerExplosion(cx, cz, 3.6, true);
+      camShake = Math.max(camShake, 2.4);
+    }
+
+    /* --- pre-impact ground glow → shock glow → lingering scorch --- */
+    if (t >= SKY_BEAM_T0) {
+      if (t < SKY_WAVE_T0) {
+        const p = clamp((t - SKY_BEAM_T0) / (SKY_WAVE_T0 - SKY_BEAM_T0), 0, 1);
+        sf.imp.visible = true; sf.imp.position.set(cx, 0.045, cz);
+        const isc = 1.0 + 2.3 * p; sf.imp.scale.set(isc, isc, 1); sf.impMat.opacity = 0.35 + 0.55 * p;
+        sf.scorch.visible = false;
+        sf.light.position.set(cx, 2.0, cz); sf.light.intensity = 4.5 * p;
+      } else {
+        const age = t - SKY_WAVE_T0;
+        const p = clamp(age / 0.7, 0, 1);
+        if (p < 1) { sf.imp.visible = true; sf.imp.position.set(cx, 0.045, cz); const isc = 3.3 + 3.4 * p; sf.imp.scale.set(isc, isc, 1); sf.impMat.opacity = (1 - p) * 0.9; }
+        else if (sf.imp.visible) sf.imp.visible = false;
+        sf.scorch.visible = true; sf.scorch.position.set(cx, 0.035, cz);
+        const sc = 3.4; sf.scorch.scale.set(sc, sc, 1);
+        sf.scorchMat.opacity = clamp(0.55 * (1 - Math.max(0, age - 1.2) / 1.1), 0, 1);
+      }
+    }
+
+    /* --- ground-hugging ring wave + one-shot local jump test at the wavefront --- */
+    const wk = (t - SKY_WAVE_T0) / SPEC.dur;
+    if (wk >= 0 && wk <= 1.07) {
+      const k1 = wk > 1 ? 1 : wk;
+      const Rr = SPEC.r * k1;
+      const fade = wk <= 1 ? 1 : Math.max(0, 1 - (wk - 1) / 0.07);
+      const aIn = wk < 0.03 ? wk / 0.03 : 1;
+      sf.wave.visible = true; sf.curtain.visible = true;
+      sf.waveMat.opacity = aIn * fade;
+      sf.curMat.opacity = 0.62 * aIn * fade;
+      const half = WAVE_BAND * 0.5;
+      let inner = Rr - half; if (inner < 0.02) inner = 0.02;
+      const outer = Rr + half;
+      const pos = sf.wave.geometry.attributes.position;
+      for (let i = 0; i <= sf.SEG; i++) {
+        const ca = sf.cos[i], sa = sf.sin[i];
+        pos.setXYZ(i * 2, cx + ca * inner, 0.06, cz + sa * inner);
+        pos.setXYZ(i * 2 + 1, cx + ca * outer, 0.06, cz + sa * outer);
+      }
+      pos.needsUpdate = true;
+      sf.curtain.position.set(cx, 0.28, cz);
+      const cr = Rr > 0.05 ? Rr : 0.05;
+      sf.curtain.scale.set(cr, 0.56, cr);
+      // travelling light on the player's side of the ring
+      const lr = inner > 0 ? inner : 1.5;
+      sf.light.position.set(cx + Math.cos(SPEC.aimAng) * lr, 1.3, cz + Math.sin(SPEC.aimAng) * lr);
+      sf.light.intensity = 3.4 * fade;
+      if (!SPEC.tested && wk > 0) {
+        const pdx = player.x - cx, pdz = player.z - cz, dist = Math.sqrt(pdx * pdx + pdz * pdz);
+        if (Rr + 0.35 >= dist) {
+          SPEC.tested = true;                            // one test per wave
+          if (typeof FIGHT !== 'undefined' && FIGHT && !FIGHT.dead && !FIGHT.downed && B.respawnT <= 0) {
+            const py = (typeof player !== 'undefined' && player) ? (player.y || 0) : 0;
+            if (py < WAVE_HIT_Y) bossHurtLocal(SPEC.dmg, cx, cz, true);
+            else if (typeof showToast === 'function') showToast('JUMPED THE WAVE!', true);
+          }
+        }
+      }
+    } else if (sf.wave.visible) {
+      sf.wave.visible = false; sf.curtain.visible = false;
+    }
+
+    /* --- boss lands back down --- */
+    if (!SPEC.landed && t >= SKY_LAND_T0) {
+      SPEC.landed = true;
+      camShake = Math.max(camShake, 1.6);
+      bossSfx('stomp', 1);
+    }
+    if (t >= SKY_END) {
+      SPEC.on = false;
+      hideSkyFx();
+    }
+  }
+
+  /* ================= HOLY BLADE PICKUP (phase 2) ================= */
+  function holyPresent() {
+    if (typeof FIGHT === 'undefined' || !FIGHT || !FIGHT.weapons) return false;
+    try { return FIGHT.weapons.has('holy'); } catch (e) { return false; }
+  }
+  function spawnHolyPickup() {
+    if (!B.active || B.dead || B.over) return;
+    B.holySpawned = true;
+    if (typeof addWeaponModel !== 'function') return;
+    if (holyPresent()) return;
+    try { addWeaponModel('holy', HOLY_X, HOLY_Z); } catch (e) { }
+  }
+  function updateBeacon() {
+    if (!beacon) return;
+    const show = B.active && B.holySpawned && holyPresent();
+    if (beacon.group.visible !== show) beacon.group.visible = show;
+    if (!show) return;
+    const t = B.t;
+    beacon.tor.rotation.z = t * 1.3;
+    const ds = 1 + 0.07 * Math.sin(t * 3.2); beacon.disc.scale.set(ds, ds, 1);
+    beacon.colMat.opacity = 0.34 + 0.14 * Math.sin(t * 2.6);
+    beacon.sprMat.opacity = 0.62 + 0.22 * Math.sin(t * 5.2);
+    beacon.light.intensity = 1.2 + 0.45 * Math.sin(t * 4.1);
   }
 
   /* ================= BOSS ANIMATION (elapsed-time driven; shared by host & clients) ================= */
@@ -1013,8 +1729,45 @@
     }
     if (p2 && (an === 'idle' || an === 'walk')) { yawShake += Math.sin(t * 23) * 0.007; headYaw += Math.sin(t * 3.7) * 0.07; }
 
+    /* --- sky-beam special overrides: roar → leap (legs tucked, wings spread) → aim/beam → fall → land --- */
+    let jumpY = 0;
+    if (SPEC.on) {
+      const st = SPEC.t;
+      jumpY = skyJump(st);
+      if (st < SKY_ROAR) {
+        const e = animEnv(st, SKY_ROAR, 0.22, 0.32);
+        wingOut = Math.max(wingOut, 0.95 * e);
+        beak = Math.max(beak, 0.08 + 0.88 * e);
+        neckLift = 0.5 * e; tiltX += 0.16 * e; headPitch += 0.34 * e;
+        yawShake += Math.sin(t * 44) * 0.035 * e; bob = 0.05 * e;
+      } else if (st < SKY_LAND_T0) {
+        wingOut = 1.12 + 0.20 * Math.sin(t * 10.5);
+        liftL = 0.86; liftR = 0.86; kneeL = 1.62; kneeR = 1.62; bob = 0;
+        if (st > SKY_HANG_T0 - 0.35 && st < SKY_FALL_T0) {
+          // hang + aim beak down at the ring centre, fire
+          neckLift = -0.62; headPitch = -0.5; tiltX = 0.12;
+          beak = (st > SKY_BEAM_T0 - 0.2 && st < SKY_BEAM_T1) ? 1.12 : 0.6;
+          yawShake = Math.sin(t * 38) * 0.02;
+        } else if (st < SKY_FALL_T0) {
+          neckLift = -0.25; headPitch = -0.1; tiltX = -0.16; beak = Math.max(beak, 0.5);
+        } else {
+          // falling back down: legs reach for the floor, wings half-spread
+          const k = clamp((st - SKY_FALL_T0) / (SKY_LAND_T0 - SKY_FALL_T0), 0, 1);
+          liftL = 0.5 * (1 - k); liftR = 0.5 * (1 - k); kneeL = 0.9 * (1 - k); kneeR = 0.9 * (1 - k);
+          wingOut = 0.75; neckLift = -0.1; headPitch = -0.05; tiltX = 0.1 * k;
+        }
+      } else {
+        // landing squash
+        const lt = st - SKY_LAND_T0;
+        const sq = Math.max(0, 1 - lt / 0.32);
+        bob = -0.32 * sq; tiltX += 0.14 * sq; neckLift = -0.3 * sq; headPitch = -0.18 * sq;
+        wingOut = 0.65 * sq; beak = Math.max(0.08, 0.5 * sq);
+        liftL = 0.3 * sq; liftR = 0.3 * sq; kneeL = 0.5 * sq; kneeR = 0.5 * sq;
+      }
+    }
+
     /* --- apply to rig --- */
-    R.root.position.set(B.x, dropRoot, B.z);
+    R.root.position.set(B.x, dropRoot + jumpY, B.z);
     R.root.rotation.y = B.yaw + yawShake;
     R.root.rotation.z = topple;
     R.body.position.y = R.bodyY + bob;
@@ -1043,6 +1796,7 @@
     R.eyeLight.intensity = (p2 ? 2.1 + 1.5 * flick : 1.25 + 0.2 * Math.sin(t * 2.6)) * (0.04 + 0.96 * eyeK) + hf * 1.6;
     R.eyeLight.color.setHex(p2 ? 0xfff0c8 : 0xfff8ee);
     R.featMat.emissive.setRGB(0.55 * hf, 0.2 * hf, 0.07 * hf);
+    R.coatMat.emissive.setRGB(0.55 * hf, 0.2 * hf, 0.07 * hf);
   }
 
   /* ================= STAGE AMBIENCE (flames, brazier lights, lava pulse, embers) ================= */
@@ -1078,6 +1832,7 @@
     if (!B.active || B.dead || B.over) return;
     if (typeof FIGHT === 'undefined' || FIGHT.dead || FIGHT.downed || B.respawnT > 0) return;
     if (!def || def.key === 'boss') return;
+    if (SPEC.on && SPEC.jumpY > 2.0) return;             // boss is 14 m up in the air during the sky beam special
     const dx = B.x - player.x, dz = B.z - player.z, d = Math.hypot(dx, dz) || 1e-3;
     const ranged = !!def.ranged || def.key === 'gun';
     let hit = false;
@@ -1101,22 +1856,29 @@
     }
     if (!hit) return;
     const key = def.key || 'punch';
+    const holy = key === 'holy' || (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.wpn === 'holy');
     let n;
-    if (key === 'gun') n = Math.round(clamp((def.dmg || 30) * 1.6, 28, 80));
+    if (holy) n = def.heavy ? HOLY_DMG_HEAVY : HOLY_DMG;    // golden blade: 160–170 per hit, bypasses the 28–80 clamp
+    else if (key === 'gun') n = Math.round(clamp((def.dmg || 30) * 1.6, 28, 80));
     else if (key === 'punch') n = 12;
     else if (key === 'kick') n = 16;
     else n = Math.round(clamp((def.dmg || 20) * 1.6, 28, 80));
 
     // local hit feedback (host & clients alike)
-    FIGHT.hitMark = 0.24;
-    camShake = Math.max(camShake, 0.22 + (def.heavy ? 0.14 : 0));
-    if (typeof sfx === 'function') sfx(def.heavy ? 'impact' : 'hit', 0.9);
+    FIGHT.hitMark = holy ? 0.32 : 0.24;
+    camShake = Math.max(camShake, holy ? 0.62 : 0.22 + (def.heavy ? 0.14 : 0));
+    if (typeof sfx === 'function') sfx(holy ? 'impact' : (def.heavy ? 'impact' : 'hit'), holy ? 1 : 0.9);
+    if (holy) {
+      if (typeof sfx === 'function') { try { sfx('hit', 1); } catch (e) { } }   // layered, louder golden strike
+      bossSfx('explosion', 0.35);
+    }
     const hx = B.x - dx / d * BODY_R, hz = B.z - dz / d * BODY_R;
     const hy = clamp(player.y + 1.45, 1.3, 4.3);
     if (typeof spawnHitFx === 'function') {
-      try { spawnHitFx({ x: hx, y: hy, z: hz }, { x: dx, z: dz }, { heavy: !!def.heavy, blocked: false, weapon: (key === 'punch' || key === 'kick') ? '' : key }); } catch (e) { }
+      try { spawnHitFx({ x: hx, y: hy, z: hz }, { x: dx, z: dz }, { heavy: !!def.heavy || holy, blocked: false, weapon: (key === 'punch' || key === 'kick') ? '' : key }); } catch (e) { }
     }
-    spawnFloat('-' + n, hx, hy + 0.7, hz, (key === 'punch' || key === 'kick') ? 0xffd0a0 : 0xffe27a);
+    if (holy) triggerGoldBurst(hx, hy, hz);
+    spawnFloat('-' + n, hx, hy + 0.7, hz, holy ? 0xffd54a : ((key === 'punch' || key === 'kick') ? 0xffd0a0 : 0xffe27a));
     if (isAuth()) bossApplyDamage(n, MP.myId, hx, hz, false);
     else bossSendToHost({ t: 'boss', a: 'dmg', n: n, i: MP.myId, x: +hx.toFixed(2), z: +hz.toFixed(2) });
   }
@@ -1133,16 +1895,21 @@
       }
       if (a === 'tele') {
         B.netX = num(d.bx, B.netX); B.netZ = num(d.bz, B.netZ);
-        const dur = Math.max(0.4, +d.dur || 1.1);
-        setBossAnim(d.k === 'stomp' ? 'stomp' : 'cast', dur, dur);
-        if (!isAuth()) spawnTelegraph(num(d.x, STAGE_X), num(d.z, 0), num(d.r, 2.8), num(d.dmg, 0), dur, d.k === 'stomp' ? 'stomp' : 'boom', false);
+        const dur = Math.max(0.4, +d.dur || 2.0);
+        if (!SPEC.on) setBossAnim(d.k === 'stomp' ? 'stomp' : 'cast', dur, dur);
+        if (!isAuth()) spawnTelegraph(num(d.x, STAGE_X), num(d.z, 0), num(d.r, 2.3), num(d.dmg, 0), dur, d.k === 'stomp' ? 'stomp' : 'boom', false);
         return true;
       }
       if (a === 'atk') {
         B.netX = num(d.bx, B.netX); B.netZ = num(d.bz, B.netZ);
-        const x = num(d.x, STAGE_X), z = num(d.z, 0), r = num(d.r, 2.8), big = d.k !== 'stomp';
+        if (d.k === 'wave') {
+          // phase-2 SKY BEAM special: every client replays the same roar → leap → beam → ring wave locally
+          beginWave(num(d.x, STAGE_X), num(d.z, STAGE_Z), num(d.dmg, 30), num(d.r, WAVE_R), num(d.dur, WAVE_DUR));
+          return true;
+        }
+        const x = num(d.x, STAGE_X), z = num(d.z, 0), r = num(d.r, 2.3), big = d.k !== 'stomp';
         hideSlotNear(x, z);
-        setBossAnim('cast', 0.4, 0);                 // quick head-snap on the detonation frame
+        if (!SPEC.on) setBossAnim('cast', 0.4, 0);   // quick head-snap on the detonation frame
         triggerExplosion(x, z, r, big);
         hitLocalInRadius(x, z, r, num(d.dmg, 0), big);
         return true;
@@ -1180,14 +1947,27 @@
     // one-shot clips (scream / cast / stomp) hand control back to idle when their clock runs out
     if (B.anim !== 'idle' && B.anim !== 'walk' && B.anim !== 'dead' && B.animT > B.animDur) { B.anim = 'idle'; B.animT = 0; B.animDur = 1e9; B.animLock = 0; }
 
+    // holy blade carrier tracking: if the carrier goes down (boss or player kill) drop the pickup back at the beacon
+    if (typeof FIGHT !== 'undefined' && FIGHT) {
+      if (FIGHT.wpn === 'holy') B.holyHeld = true;
+      else if (B.holyHeld) {
+        B.holyHeld = false;
+        if (B.holySpawned && (FIGHT.dead || FIGHT.downed || FIGHT.hp <= 0)) spawnHolyPickup();
+      }
+    }
+
     if (isAuth()) aiTick(dt);
     else { B.x += (B.netX - B.x) * Math.min(1, dt * 3.5); B.z += (B.netZ - B.z) * Math.min(1, dt * 3.5); }
 
     updateSlots(dt);
     if (B.over) updateFinale(dt);
     poseBoss(dt);
+    updateSky(dt);
+    updateClouds(dt);
     updateBooms(dt);
     updateFloats(dt);
+    updateGolds(dt);
+    updateBeacon();
     updateStageAmbient(dt);
     syncHud();
   });
@@ -1233,7 +2013,10 @@
     B.t = 0; B.x = STAGE_X; B.z = STAGE_Z - 12; B.yaw = Math.PI; B.netX = B.x; B.netZ = B.z;
     B.atkCd = 3.6; B.lockMove = 2.2; B.comboLeft = 0; B.comboT = 0; B.respawnT = 0; B.respawnN = 0;
     B.flinchT = 0; B.hitFlashT = 0; B.walkPhase = 0; B.anim = 'scream'; B.animT = 0; B.animDur = 2.0; B.animLock = 2.0;
-    clearSlots(); clearBooms(); clearFloats();
+    B.specialLeft = 0; B.specialCd = 0; B.holySpawned = false; B.holyHeld = false;
+    SPEC.on = false; SPEC.t = 0; SPEC.jumpY = 0; SPEC.tested = false;
+    clearSlots(); clearBooms(); clearFloats(); hideSkyFx();
+    if (beacon) beacon.group.visible = false;
     resetBossRig();
 
     stageG.visible = true; bossRig.root.visible = true;
@@ -1249,13 +2032,17 @@
     document.body.classList.add('boss-active');
     showHud(true); hudDirty(); syncHud();
     bossSfx('roar', 1);
-    if (typeof showToast === 'function') showToast('THE GREAT OSTRICH AWAKENS!', true);
+    if (typeof showToast === 'function') showToast('THE PROPHET AWAKENS!', true);
     if (typeof mpSendState === 'function') { try { mpSendState(); } catch (e) { } }
     return true;
   }
 
   function stop() {
-    if (!B.active) { showHud(false); if (stageG) stageG.visible = false; if (bossRig) bossRig.root.visible = false; return false; }
+    if (!B.active) {
+      showHud(false); if (stageG) stageG.visible = false; if (bossRig) bossRig.root.visible = false;
+      hideSkyFx(); if (beacon) beacon.group.visible = false;
+      return false;
+    }
     B.active = false; API.active = false;
 
     // remove stage colliders from the live array
@@ -1264,6 +2051,17 @@
       if (idx >= 0) colliders.splice(idx, 1);
     }
     clearSlots(); clearBooms(); clearFloats();
+    SPEC.on = false; SPEC.t = 0; SPEC.jumpY = 0; hideSkyFx();
+    if (beacon) beacon.group.visible = false;
+    // remove only our golden blade pickup (room weapons / rounds are managed by part_06 elsewhere)
+    if (typeof removeWeaponModel === 'function') {
+      try { if (holyPresent()) removeWeaponModel('holy'); } catch (e) { }
+    }
+    if (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.wpn === 'holy') {
+      FIGHT.wpn = ''; FIGHT.ammo = 0;
+      if (typeof refreshViewWeapon === 'function') { try { refreshViewWeapon(); } catch (e) { } }
+    }
+    B.holySpawned = false; B.holyHeld = false; B.specialLeft = 0; B.specialCd = 0;
     if (stageG) stageG.visible = false;
     if (bossRig) bossRig.root.visible = false;
     restoreBots();
@@ -1307,7 +2105,10 @@
     return {
       active: B.active, hp: Math.round(B.hp), phase: B.phase, boss: { x: +B.x.toFixed(2), z: +B.z.toFixed(2) },
       players: players, authority: isAuth(), dead: B.dead, over: B.over, victory: B.victory, anim: B.anim,
-      respawnT: +B.respawnT.toFixed(2), t: +B.t.toFixed(2)
+      respawnT: +B.respawnT.toFixed(2), t: +B.t.toFixed(2),
+      name: BOSS_NAME, specialLeft: B.specialLeft, specialCd: +B.specialCd.toFixed(2), special: SPEC.on,
+      waveR: SPEC.on ? +(SPEC.r * clamp((SPEC.t - SKY_WAVE_T0) / SPEC.dur, 0, 1)).toFixed(2) : 0,
+      jumpY: +SPEC.jumpY.toFixed(2), holy: holyPresent(), holySpawned: B.holySpawned, holySpot: { x: HOLY_X, z: HOLY_Z }
     };
   }
 

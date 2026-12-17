@@ -9,6 +9,9 @@ const WEAPONS = {
   sledge:   { key: 'sledge',   name: 'SLEDGEHAMMER', dmg: 50, range: 1.12, cd: 1.08, dur: 0.72, hitT: 0.34, color: 0xff8c42 },
   wrench:   { key: 'wrench',   name: 'PIPE WRENCH',  dmg: 26, range: 1.00, cd: 0.56, dur: 0.40, hitT: 0.16, color: 0xc7d1e0 },
   golf:     { key: 'golf',     name: 'GOLF CLUB',    dmg: 23, range: 1.24, cd: 0.48, dur: 0.36, hitT: 0.13, color: 0xa7f0c0 },
+  /* boss-reward greatsword: NEVER in the random drop pool — only ever spawned explicitly
+     (addWeaponModel('holy', x, z) / setWeapons([{k:'holy',...}])). No ammo. */
+  holy:     { key: 'holy',     name: 'HOLY BLADE',   dmg: 42, range: 1.45, cd: 0.46, dur: 0.36, hitT: 0.14, color: 0xffd76a, rare: true },
   gun:      { key: 'gun',      name: 'GOLDEN REVOLVER', dmg: 30, range: 20.0, cd: 0.46, dur: 0.32, hitT: 0.07, color: 0xffd166, ammo: 5, ranged: true, rare: true }
 };
 const PUNCH = { key: 'punch', name: 'FISTS', dmg: 10, range: 0.86, cd: 0.40, dur: 0.34, hitT: 0.12, color: 0xffffff };
@@ -597,6 +600,49 @@ function onFinishMsg(d) {
   }
 }
 
+/* ---------- HOLY BLADE (boss-reward greatsword): shared materials + blade geometry, built once ----------
+   Gold metal (metalness ~0.95 / roughness ~0.22) with an emissive 0xffb347 core so the blade reads radiant
+   under the ACES + bloom grade. Shared by the first-person view model, the own-body mesh and world pickups. */
+const HOLY_BLADE = (() => {
+  const bladeGeo = (() => {
+    // tapered double-edged greatsword silhouette (shape x = blade width, y = length), ~1.1 m long, 16 cm wide
+    const s = new THREE.Shape();
+    s.moveTo(-0.080, 0.090);
+    s.lineTo(-0.077, 0.930);
+    s.quadraticCurveTo(-0.071, 1.095, 0.000, 1.210);
+    s.quadraticCurveTo(0.071, 1.095, 0.077, 0.930);
+    s.lineTo(0.080, 0.090);
+    s.lineTo(0.050, 0.062);
+    s.lineTo(-0.050, 0.062);
+    s.closePath();
+    const geo = new THREE.ExtrudeGeometry(s, { depth: 0.018, bevelEnabled: true, bevelThickness: 0.010, bevelSize: 0.011, bevelSegments: 2, curveSegments: 8, steps: 1 });
+    geo.translate(0, 0, -0.009);
+    geo.rotateY(Math.PI / 2);                    // blade width → z, thickness → x (same flat as the katana)
+    geo.computeVertexNormals();
+    return geo;
+  })();
+  const auraGeo = bladeGeo.clone(); auraGeo.scale(1.7, 1.035, 1.075);   // thin additive shell hugging the blade
+  return {
+    bladeGeo, auraGeo,
+    m: {
+      gold:   mat({ color: 0xffcf5a, roughness: 0.22, metalness: 0.95, emissive: 0x5a3a06, emissiveIntensity: 0.35 }),
+      goldHi: mat({ color: 0xffe9a8, roughness: 0.18, metalness: 0.96, emissive: 0x7a5210, emissiveIntensity: 0.55 }),
+      blade:  mat({ color: 0xffd76a, roughness: 0.22, metalness: 0.95, emissive: 0xffb347, emissiveIntensity: 0.95 }),
+      core:   mat({ color: 0xfff3cf, roughness: 0.30, metalness: 0.35, emissive: 0xffb347, emissiveIntensity: 1.30 }),
+      edge:   mat({ color: 0xfff8e2, roughness: 0.12, metalness: 0.92, emissive: 0xffd98a, emissiveIntensity: 1.15 }),
+      grip:   mat({ color: 0x4a2b18, roughness: 0.86, bumpMap: fabricBump, bumpScale: 0.012 }),
+      gem:    mat({ color: 0xfff6d8, roughness: 0.10, metalness: 0.20, emissive: 0xffb347, emissiveIntensity: 1.30 }),
+      aura:   new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false })
+    }
+  };
+})();
+/* world-pickup extras for the HOLY BLADE (beam + halo + ring/ground glow), created once */
+const HOLY_PICK = {
+  beamGeo: new THREE.CylinderGeometry(0.09, 0.26, 1.9, 18, 1, true),
+  haloMat: new THREE.SpriteMaterial({ map: dustTex, color: 0xffd76a, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }),
+  beamMat: new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.10, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false })
+};
+
 /* ---------- weapon models (handle at origin, business end along +y) ---------- */
 function makeWeapon(key) {
   const g = new THREE.Group();
@@ -730,6 +776,45 @@ function makeWeapon(key) {
       box(0.008, 0.075, 0.008, gold, sx * 0.031, 0.112, 0.03, { parent: g, cast: false });
     }
     rbox(0.028, 0.05, 0.011, 0.005, gold, 0, -0.09, -0.15, { parent: g, cast: false });
+  } else if (key === 'holy') {
+    /* HOLY BLADE — golden radiant greatsword: broad double-edged blade (~1.1 m) with a glowing fuller,
+       winged quillons, leather-wrapped grip and a gem-set pommel. Geometry at the origin, tip along +y. */
+    const H = HOLY_BLADE.m;
+    mesh(HOLY_BLADE.bladeGeo, H.blade, 0, 0, 0, { parent: g });
+    for (const sx of [-1, 1]) {
+      box(0.004, 0.74, 0.019, H.core, sx * 0.0202, 0.505, 0, { parent: g, cast: false });          // radiant fuller line (both flats)
+    }
+    for (const sz of [-1, 1]) {
+      box(0.032, 0.83, 0.006, H.edge, 0, 0.515, sz * 0.0762, { parent: g, cast: false });          // honed double edge highlight
+    }
+    mesh(HOLY_BLADE.auraGeo, H.aura, 0, 0, 0, { parent: g, cast: false, recv: false });            // additive glow shell along the blade
+    // crossguard: gilt block + bright collar the blade rises from
+    rbox(0.062, 0.062, 0.090, 0.016, H.gold, 0, 0.070, 0, { parent: g });
+    rbox(0.072, 0.020, 0.118, 0.008, H.goldHi, 0, 0.104, 0, { parent: g });
+    for (const sx of [-1, 1]) {                                                                    // gem bezel on both guard faces
+      mesh(new THREE.TorusGeometry(0.018, 0.0055, 6, 16), H.goldHi, sx * 0.032, 0.068, 0, { parent: g, ry: Math.PI / 2, cast: false });
+      sph(0.015, H.gem, sx * 0.034, 0.068, 0, { parent: g, ws: 14, hs: 10, cast: false });
+    }
+    // swept wing quillons: three curved feathers per side, tips flaring up and out with a gem
+    for (const sz of [-1, 1]) {
+      rbox(0.050, 0.042, 0.112, 0.014, H.gold, 0, 0.070, sz * 0.090, { parent: g, rx: -sz * 0.18 });
+      rbox(0.044, 0.038, 0.104, 0.012, H.gold, 0, 0.095, sz * 0.175, { parent: g, rx: -sz * 0.55 });
+      rbox(0.038, 0.042, 0.090, 0.012, H.goldHi, 0, 0.142, sz * 0.243, { parent: g, rx: -sz * 0.95 });
+      sph(0.016, H.gem, 0, 0.186, sz * 0.272, { parent: g, ws: 12, hs: 8, cast: false });
+    }
+    // wrapped grip: leather core, ribbed wrap rings, gold wire bands + ferrule
+    cyl(0.024, 0.028, 0.20, H.grip, 0, -0.030, 0, { parent: g, seg: 16 });
+    for (let i = 0; i < 6; i++) mesh(new THREE.TorusGeometry(0.0268, 0.0050, 5, 14), H.grip, 0, -0.112 + i * 0.031, 0, { parent: g, rx: Math.PI / 2, cast: false });
+    for (let i = 0; i < 3; i++) mesh(new THREE.TorusGeometry(0.0288, 0.0034, 5, 14), H.goldHi, 0, -0.0965 + i * 0.062, 0, { parent: g, rx: Math.PI / 2, cast: false });
+    cyl(0.030, 0.029, 0.024, H.gold, 0, 0.028, 0, { parent: g, seg: 18 });
+    // big pommel: flared collar + golden orb with a glowing gem set into both faces and the tail
+    cyl(0.030, 0.038, 0.030, H.gold, 0, -0.142, 0, { parent: g, seg: 20 });
+    sph(0.048, H.gold, 0, -0.198, 0, { parent: g, ws: 20, hs: 14, sc: [0.82, 0.96, 0.96] });
+    for (const sx of [-1, 1]) {
+      mesh(new THREE.TorusGeometry(0.025, 0.0065, 6, 18), H.goldHi, sx * 0.036, -0.198, 0, { parent: g, ry: Math.PI / 2, cast: false });
+      sph(0.020, H.gem, sx * 0.040, -0.198, 0, { parent: g, ws: 14, hs: 10, cast: false });
+    }
+    sph(0.018, H.gem, 0, -0.246, 0, { parent: g, ws: 14, hs: 10, cast: false });
   }
   return g;
 }
@@ -799,7 +884,7 @@ const wpnArmG = new THREE.Group(); wpnHand.add(wpnArmG);
   rbox(0.028, 0.050, 0.036, 0.011, viewSkinM, 0.046, -0.002, -0.104, { parent: wpnHand, rz: 0.28, cast: false });
   rbox(0.024, 0.026, 0.036, 0.010, viewSkinDk, 0.036, 0.016, -0.132, { parent: wpnHand, rz: 0.40, rx: 0.20, cast: false });
 }
-const VIEW_SCALE = { bat: 0.9, crowbar: 0.9, dumbbell: 0.66, knife: 1.0, pan: 0.7, katana: 0.82, sledge: 0.66, wrench: 0.84, golf: 0.8, gun: 0.9 };
+const VIEW_SCALE = { bat: 0.9, crowbar: 0.9, dumbbell: 0.66, knife: 1.0, pan: 0.7, katana: 0.82, sledge: 0.66, wrench: 0.84, golf: 0.8, holy: 0.95, gun: 0.9 };
 const kickLeg = new THREE.Group(); camera.add(kickLeg); kickLeg.visible = false;
 {
   rbox(0.125, 0.50, 0.15, 0.045, kickPantsM, 0, -0.25, 0, { parent: kickLeg });
@@ -1111,7 +1196,7 @@ let viewWeaponKey = '', viewWeaponMesh = null, bodyWeaponMesh = null;
    by default); heavier heads sit a bit more upright, blades a touch flatter so every model reads naturally. */
 const VIEW_GRIP = {
   def: [0, 0, 0], bat: [0.06, 0.05, 0], crowbar: [0.04, 0, 0], dumbbell: [0.16, 0, 0], knife: [-0.14, 0.06, 0],
-  pan: [0.12, 0, 0], katana: [-0.06, 0, 0.08], sledge: [0.14, 0, 0], wrench: [0.05, 0, 0], golf: [0.08, 0, 0], gun: [-0.04, 0, 0]
+  pan: [0.12, 0, 0], katana: [-0.06, 0, 0.08], sledge: [0.14, 0, 0], wrench: [0.05, 0, 0], golf: [0.08, 0, 0], holy: [-0.05, 0.02, 0.07], gun: [-0.04, 0, 0]
 };
 function refreshViewWeapon() {
   if (FIGHT.wpn === viewWeaponKey) return;
@@ -1150,12 +1235,26 @@ function addWeaponModel(k, x, z) {
   const def = WEAPONS[k]; if (!def) return;
   const g = new THREE.Group(); g.position.set(x, 0, z);
   const holder = new THREE.Group(); holder.position.y = 0.075; g.add(holder);
-  const m = makeWeapon(k); m.rotation.set(0, 0, Math.PI / 2); m.scale.setScalar(def.rare ? 1.16 : 1.05); holder.add(m);
-  const ring = mesh(new THREE.TorusGeometry(0.27, 0.013, 8, 34), new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: def.rare ? 1 : 0.85, toneMapped: false, fog: false }), 0, 0.014, 0, { rx: Math.PI / 2, parent: g, cast: false, recv: false });
-  const glow = mesh(new THREE.CircleGeometry(0.42, 28), new THREE.MeshBasicMaterial({ map: shadowBlobTex, color: def.color, transparent: true, opacity: def.rare ? 0.52 : 0.32, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), 0, 0.006, 0, { rx: -Math.PI / 2, parent: g, cast: false, recv: false });
-  const tag = weaponTag(def.rare ? def.name + '  ★' : def.name, def.color); tag.position.set(0, 0.66, 0); g.add(tag);
+  const m = makeWeapon(k);
+  const holy = k === 'holy';
+  let tagY = 0.66, halo = null;
+  if (holy) {
+    // HOLY BLADE pickup: planted blade-down in the ring, hilt up — the holder's slow spin turns the greatsword like a trophy.
+    // golden glow = additive beam + halo sprite + bright ring/ground glow (no extra PointLight).
+    m.rotation.set(0, 0, Math.PI); m.scale.setScalar(1.04);
+    m.position.y = 1.275;                 // model tip (y 1.21 × 1.04) sits just above the ring at holder y 0.075
+    holder.add(m);
+    mesh(HOLY_PICK.beamGeo, HOLY_PICK.beamMat, 0, 0.98, 0, { parent: g, cast: false, recv: false });
+    halo = new THREE.Sprite(HOLY_PICK.haloMat); halo.position.set(0, 1.12, 0); halo.scale.set(1.3, 1.3, 1); g.add(halo);
+    tagY = 1.80;                          // label floats above the pommel (model top at ~1.63)
+  } else {
+    m.rotation.set(0, 0, Math.PI / 2); m.scale.setScalar(def.rare ? 1.16 : 1.05); holder.add(m);
+  }
+  const ring = mesh(new THREE.TorusGeometry(holy ? 0.34 : 0.27, holy ? 0.016 : 0.013, 8, 34), new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: def.rare || holy ? 1 : 0.85, toneMapped: false, fog: false }), 0, 0.014, 0, { rx: Math.PI / 2, parent: g, cast: false, recv: false });
+  const glow = mesh(new THREE.CircleGeometry(holy ? 0.62 : 0.42, 28), new THREE.MeshBasicMaterial({ map: holy ? dustTex : shadowBlobTex, color: def.color, transparent: true, opacity: holy ? 0.58 : (def.rare ? 0.52 : 0.32), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: holy }), 0, 0.006, 0, { rx: -Math.PI / 2, parent: g, cast: false, recv: false });
+  const tag = weaponTag(def.rare ? def.name + '  ★' : def.name, def.color); tag.position.set(0, tagY, 0); g.add(tag);
   scene.add(g);
-  FIGHT.weapons.set(k, { g, holder, ring, tag, def, x, z, ph: Math.random() * 6 });
+  FIGHT.weapons.set(k, { g, holder, ring, tag, def, x, z, ph: Math.random() * 6, tagY, halo });
 }
 function removeWeaponModel(k) {
   const w = FIGHT.weapons.get(k); if (!w) return;
@@ -1283,7 +1382,8 @@ function endMatch() {
 function pickDropKey(noGun, exclude) {
   // The golden revolver is the rare drop: 7% per weapon slot, at most one per round.
   if (!noGun && Math.random() < 0.07) return 'gun';
-  const pool = Object.keys(WEAPONS).filter(k => k !== 'gun' && k !== exclude);
+  // pool = random-drop weapons only: no gun (handled above) and never the boss-only HOLY BLADE
+  const pool = Object.keys(WEAPONS).filter(k => k !== 'gun' && k !== 'holy' && k !== exclude);
   return pool[Math.floor(Math.random() * pool.length)];
 }
 function hostSpawnWeapons() {
@@ -1780,9 +1880,10 @@ frameHooks.push((dt) => {
   }
   // world pickup animation
   FIGHT.weapons.forEach(w => {
-    w.ph += dt; w.tag.position.y = 0.66 + Math.sin(w.ph * 2.2) * 0.035;
+    w.ph += dt; w.tag.position.y = (w.tagY || 0.66) + Math.sin(w.ph * 2.2) * 0.035;
     w.holder.rotation.y += dt * 1.1;
     const s = 1 + Math.sin(w.ph * 3.1) * 0.06; w.ring.scale.set(s, s, 1);
+    if (w.halo) { const hs = 1.3 + Math.sin(w.ph * 2.6) * 0.16; w.halo.scale.set(hs, hs, 1); }
   });
   // view model: phased/eased keyframe clips evaluated on the camera-attached rig
   refreshViewWeapon();

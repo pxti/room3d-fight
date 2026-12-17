@@ -70,7 +70,7 @@ STAGES = {
     "part_15_voice.js":     ("VOICE · EMOTE WHEEL", 4),
     "part_16_screen.js":    ("DESK PC SCREEN SHARE", 2),
     "part_17_settings.js":  ("SETTINGS · FINAL TOUCHES", 3),
-    "part_18_boss.js":      ("BOSS ARENA · THE GREAT OSTRICH", 4),
+    "part_18_boss.js":      ("BOSS ARENA · THE PROPHET", 4),
     "part_19_easter.js":    ("EASTER EGG · HOUSE EXPLOSION", 2),
 }
 step_code = []
