@@ -72,7 +72,7 @@ function applyPose() {
     const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
     tpFwd.set(-Math.sin(player.yaw) * cp, sp, -Math.cos(player.yaw) * cp);
     tpRight.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
-    const deadK = FIGHT && FIGHT.dead ? Math.min(1, FIGHT.deathK || 0) : 0;
+    const deadK = FIGHT && (FIGHT.dead || FIGHT.downed) ? Math.min(1, FIGHT.deathK || 0) : 0;
     tpTarget.set(player.x, yVis + 1.36 - crouchAmt * 0.42 - sitBlend * 0.58 - deadK * 0.92, player.z);
     tpWant.copy(tpTarget).addScaledVector(tpFwd, -2.85).addScaledVector(tpRight, tpSidePref);
     tpWant.y += 0.92;
@@ -116,8 +116,8 @@ function applyPose() {
       py += ((SIT.eye - 0.03 * landSquash) - py) * e;
     }
     // death camera: drop to the floor and roll sideways
-    if (FIGHT && FIGHT.dead) {
-      const dk = Math.min(1, (totalT - FIGHT.deadAt) / 0.5); const q = dk * dk * (3 - 2 * dk);
+    if (FIGHT && (FIGHT.dead || FIGHT.downed)) {
+      const dk = Math.min(1, (totalT - (FIGHT.downed ? FIGHT.downT : FIGHT.deadAt)) / 0.5); const q = dk * dk * (3 - 2 * dk);
       py = py + (0.34 - py) * q; e = Math.max(e, 0);
       camera.position.set(px, py, pz);
       camera.rotation.set(player.pitch * (1 - q), player.yaw, 1.15 * q);
@@ -131,7 +131,7 @@ function applyPose() {
     camera.position.y += (Math.random() - 0.5) * camShake * 0.045;
     camera.rotateZ((Math.random() - 0.5) * camShake * 0.05);
   }
-  const fov = (thirdPerson ? 68 : 72 - 4 * e) + rollK * 5;
+  const fov = ((thirdPerson ? 68 : 72 - 4 * e) + rollK * 5) * (typeof fovMul === 'function' ? fovMul() : 1);
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }
 function setThirdPerson(v) {
@@ -223,9 +223,11 @@ const pitchLo = () => thirdPerson ? -0.95 : (seated ? -0.95 : -1.25);
 const pitchHi = () => thirdPerson ? 0.78 : (seated ? 0.85 : 1.25);
 document.addEventListener('mousemove', e => {
   if (document.pointerLockElement === renderer.domElement) {
-    player.yaw -= e.movementX * 0.0021; player.pitch = clamp(player.pitch - e.movementY * 0.0021, pitchLo(), pitchHi());
+    const sm = typeof sensMul === 'function' ? sensMul() : 1;
+    player.yaw -= e.movementX * 0.0021 * sm; player.pitch = clamp(player.pitch - e.movementY * 0.0021 * sm, pitchLo(), pitchHi());
   } else if (drag.on) {
-    player.yaw -= (e.clientX - drag.x) * 0.004; player.pitch = clamp(player.pitch - (e.clientY - drag.y) * 0.004, pitchLo(), pitchHi());
+    const sm = typeof sensMul === 'function' ? sensMul() : 1;
+    player.yaw -= (e.clientX - drag.x) * 0.004 * sm; player.pitch = clamp(player.pitch - (e.clientY - drag.y) * 0.004 * sm, pitchLo(), pitchHi());
     drag.x = e.clientX; drag.y = e.clientY;
   }
 });
@@ -245,7 +247,7 @@ renderer.domElement.addEventListener('touchstart', e => {
 }, { passive: false });
 renderer.domElement.addEventListener('touchmove', e => {
   if (IS_MOBILE) return;
-  const t = e.touches[0]; player.yaw -= (t.clientX - drag.x) * 0.006; player.pitch = clamp(player.pitch - (t.clientY - drag.y) * 0.006, pitchLo(), pitchHi()); drag.x = t.clientX; drag.y = t.clientY; e.preventDefault();
+  const t = e.touches[0]; const sm = typeof sensMul === 'function' ? sensMul() : 1; player.yaw -= (t.clientX - drag.x) * 0.006 * sm; player.pitch = clamp(player.pitch - (t.clientY - drag.y) * 0.006 * sm, pitchLo(), pitchHi()); drag.x = t.clientX; drag.y = t.clientY; e.preventDefault();
 }, { passive: false });
 renderer.domElement.addEventListener('touchend', () => { if (!IS_MOBILE) drag.on = false; });
 
@@ -474,13 +476,13 @@ function frame(now) {
     else { mf = 0; ms = 0; joyMag = 0; }
   }
   if (seated) { mf = 0; ms = 0; joyMag = 0; }
-  if (FIGHT && FIGHT.dead) { mf = 0; ms = 0; joyMag = 0; }
+  if (FIGHT && (FIGHT.dead || FIGHT.downed)) { mf = 0; ms = 0; joyMag = 0; }
   camShake *= Math.exp(-dt * 8);
   MOVE.rollCd = Math.max(0, MOVE.rollCd - dt);
   MOVE.invuln = Math.max(0, MOVE.invuln - dt);
   MOVE.guardBreak = Math.max(0, MOVE.guardBreak - dt);
   if (MOVE.rollT > 0) MOVE.rollT = Math.max(0, MOVE.rollT - dt);
-  MOVE.blocking = playing && !!keys.KeyQ && !(FIGHT && FIGHT.dead) && MOVE.rollT <= 0 && MOVE.guardBreak <= 0 && !seated;
+  MOVE.blocking = playing && !!keys.KeyQ && !(FIGHT && (FIGHT.dead || FIGHT.downed)) && MOVE.rollT <= 0 && MOVE.guardBreak <= 0 && !seated;
   const crouching = playing && (keys.KeyC || keys.ControlLeft || keys.ControlRight);
   crouchAmt += ((crouching ? 1 : 0) - crouchAmt) * (1 - Math.exp(-dt * 14));
   eyeH = EYE_STAND + (EYE_CROUCH - EYE_STAND) * crouchAmt;

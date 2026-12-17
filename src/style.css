@@ -343,3 +343,22 @@ body.modal-open #crosshair{opacity:0 !important}
 body.mobile #prog{left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(268px + env(safe-area-inset-bottom,0px));width:174px}
 body.mobile #buffrow{left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(338px + env(safe-area-inset-bottom,0px))}
 body.mobile #prog .pg-next{display:none}
+
+/* ---- boot / loading screen ---- */
+#boot{position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:radial-gradient(ellipse at 50% 45%,#1a1018,#06060a 75%);color:#fff;font-family:"Segoe UI",system-ui,sans-serif;transition:opacity .55s ease;pointer-events:none}
+#boot.done{opacity:0}
+#boot .boot-title{font-size:clamp(28px,5vw,52px);font-weight:800;letter-spacing:.14em;text-shadow:0 0 34px rgba(255,90,50,.45);animation:bootpulse 1.6s ease-in-out infinite}
+#boot .boot-bar{width:min(320px,60vw);height:4px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden}
+#boot .boot-bar i{display:block;height:100%;width:38%;border-radius:999px;background:linear-gradient(90deg,#ff9d5c,#ff5c40);animation:bootslide 1.2s ease-in-out infinite}
+#boot .boot-msg{font-size:10.5px;letter-spacing:.22em;color:#b9a9c4;text-align:center;padding:0 20px}
+@keyframes bootslide{0%{transform:translateX(-120%)}100%{transform:translateX(320%)}}
+@keyframes bootpulse{50%{opacity:.75}}
+
+/* ---- combo/finisher HUD ---- */
+#finishbar{position:absolute;left:50%;bottom:118px;transform:translateX(-50%) translateY(8px);display:flex;align-items:center;gap:7px;padding:8px 12px;border-radius:16px;background:linear-gradient(180deg,rgba(26,16,22,.92),rgba(10,8,14,.88));border:1px solid rgba(255,120,80,.55);box-shadow:0 10px 34px rgba(0,0,0,.5),0 0 24px rgba(255,70,40,.22);opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:26;backdrop-filter:blur(8px)}
+#finishbar.show{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
+#finishbar .fb-t{font:800 9px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.22em;color:#ff9a7a;margin-right:4px}
+#finishbar button{padding:8px 12px;border-radius:10px;border:1px solid rgba(255,150,110,.55);background:linear-gradient(180deg,rgba(255,125,88,.28),rgba(255,70,45,.14));color:#ffe0d8;font:800 9.5px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.08em;cursor:pointer}
+#finishbar button:hover{background:linear-gradient(180deg,rgba(255,140,100,.42),rgba(255,80,55,.24))}
+body.mobile #finishbar{bottom:auto;top:calc(120px + env(safe-area-inset-top,0px));transform:translateX(-50%) scale(.86);transform-origin:top center}
+body.mobile #finishbar.show{transform:translateX(-50%) scale(.86)}

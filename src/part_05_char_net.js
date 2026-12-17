@@ -435,33 +435,197 @@ function applyCharacterLook(g, look) {
   g.scale.set(1, hgt, 1);
 }
 
+/* ================= UNIFIED PROCEDURAL POSE / ANIMATION EVALUATOR =================
+   Shared by the local player body and every remote avatar. Locomotion (idle breathe, guard, walk, sprint,
+   crouch, jump, roll tuck) is the base layer; combat/non-combat actions are keyed clips overlaid with eased
+   wind-up → snap → hold → recovery curves across hips, knees, torso, head, shoulders and elbows. */
+const POSE_EASE = {
+  lin: t => t,
+  out: t => 1 - Math.pow(1 - t, 3),
+  in: t => t * t * t,
+  inOut: t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2,
+  snap: t => 1 - Math.pow(1 - t, 4),
+  back: t => { const c = 1.70158, u = t - 1; return 1 + (c + 1) * u * u * u + c * u * u; }
+};
+const POSE_JOINTS = ['legL', 'legR', 'kneeL', 'kneeR', 'armL', 'armR', 'foreL', 'foreR', 'torsoX', 'torsoY', 'torsoZ', 'headX', 'headY', 'headZ', 'dy', 'armLz', 'armRz', 'handLx', 'handRx'];
+/* keyed clips: at = 0..1 phase position, e = easing INTO this key, p = joint targets (missing joints follow the base layer) */
+const POSE_CLIPS = {
+  chest: [   // light unarmed jab (left hand)
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.16, e: 'inOut', p: { armL: -0.50, foreL: 1.45, torsoY: 0.22, torsoX: 0.04, armLz: 0.24, legL: 0.06, legR: -0.08 } },
+    { at: 0.36, e: 'snap', p: { armL: 1.38, foreL: 0.12, torsoY: -0.34, torsoX: 0.10, armLz: -0.10, legL: -0.14, legR: 0.20, dy: -0.015, headX: -0.03, headY: -0.12 } },
+    { at: 0.52, e: 'out', p: { armL: 1.30, foreL: 0.20, torsoY: -0.26, torsoX: 0.08, armLz: -0.06, legL: -0.10, legR: 0.16, dy: -0.01 } },
+    { at: 1, e: 'inOut', p: {} }
+  ],
+  swing: [   // light attack with a melee weapon (right hand quick swing)
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.16, e: 'inOut', p: { armR: -0.65, foreR: 0.90, torsoY: -0.20, torsoX: 0.05, armRz: -0.15, legR: 0.08, legL: -0.10 } },
+    { at: 0.36, e: 'snap', p: { armR: 1.55, foreR: 0.25, torsoY: 0.32, torsoX: 0.12, armRz: 0.05, legR: -0.14, legL: 0.22, dy: -0.02, headY: -0.10 } },
+    { at: 0.52, e: 'out', p: { armR: 1.40, foreR: 0.30, torsoY: 0.24, torsoX: 0.10, legR: -0.10, legL: 0.16 } },
+    { at: 1, e: 'inOut', p: {} }
+  ],
+  heavy: [   // heavy attack / big two-phase overhand (right hand, deep wind-up + full torso rotation)
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.24, e: 'inOut', p: { armR: -0.95, foreR: 1.25, torsoY: -0.48, torsoX: -0.06, torsoZ: -0.05, armRz: -0.30, legR: 0.16, legL: -0.20, kneeR: -0.20, headY: 0.20, dy: 0.01 } },
+    { at: 0.48, e: 'snap', p: { armR: 1.85, foreR: 0.15, torsoY: 0.55, torsoX: 0.22, armRz: 0.18, legR: -0.35, legL: 0.42, kneeL: -0.35, headY: -0.15, headX: 0.06, dy: -0.05 } },
+    { at: 0.64, e: 'out', p: { armR: 1.62, foreR: 0.28, torsoY: 0.42, torsoX: 0.18, armRz: 0.12, legR: -0.26, legL: 0.34, dy: -0.03 } },
+    { at: 1, e: 'inOut', p: {} }
+  ],
+  kick: [
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.20, e: 'inOut', p: { legR: -0.45, kneeR: -0.55, torsoX: -0.10, torsoY: -0.12, armL: 0.35, armR: -0.25, legL: 0.14 } },
+    { at: 0.44, e: 'snap', p: { legR: 1.55, kneeR: 0.05, torsoX: -0.22, torsoY: 0.18, torsoZ: 0.08, armL: -0.55, armR: 0.55, legL: -0.12, dy: -0.02, headX: 0.04 } },
+    { at: 0.60, e: 'out', p: { legR: 1.35, kneeR: -0.25, torsoX: -0.16, torsoY: 0.12, armL: -0.40, armR: 0.40, legL: -0.08 } },
+    { at: 1, e: 'inOut', p: {} }
+  ],
+  aim: [     // held revolver aim
+    { at: 0, e: 'out', p: { armR: 1.15, armRz: -0.10, foreR: 0.10, torsoY: -0.10, headX: -0.05, armL: 0.55, foreL: 1.15, armLz: 0.20 } },
+    { at: 1, e: 'lin', p: { armR: 1.15, armRz: -0.10, foreR: 0.10, torsoY: -0.10, headX: -0.05, armL: 0.55, foreL: 1.15, armLz: 0.20 } }
+  ],
+  shoot: [   // revolver recoil: aim pose → snap kick back → settle
+    { at: 0, e: 'lin', p: { armR: 1.15, armRz: -0.10, foreR: 0.10, torsoY: -0.10, headX: -0.05, armL: 0.55, foreL: 1.15, armLz: 0.20 } },
+    { at: 0.16, e: 'snap', p: { armR: 0.95, armRz: -0.10, foreR: 0.30, torsoY: -0.18, torsoX: -0.06, headX: -0.02, armL: 0.55, foreL: 1.15, armLz: 0.20 } },
+    { at: 0.5, e: 'out', p: { armR: 1.20, armRz: -0.10, foreR: 0.08, torsoY: -0.08, headX: -0.06, armL: 0.55, foreL: 1.15, armLz: 0.20 } },
+    { at: 1, e: 'inOut', p: { armR: 1.15, armRz: -0.10, foreR: 0.10, torsoY: -0.10, headX: -0.05, armL: 0.55, foreL: 1.15, armLz: 0.20 } }
+  ],
+  free: []   // empty = weapon-hand settle while idle (no action)
+};
+function evalPoseClip(keys, k, base, out) {
+  const n = keys.length;
+  let i = 0;
+  while (i < n - 2 && k >= keys[i + 1].at) i++;
+  const a = keys[i], b = keys[Math.min(n - 1, i + 1)];
+  const span = Math.max(1e-5, b.at - a.at);
+  let t = Math.max(0, Math.min(1, (k - a.at) / span));
+  const e = POSE_EASE[b.e] || POSE_EASE.inOut;
+  t = e(t);
+  for (let j = 0; j < POSE_JOINTS.length; j++) {
+    const name = POSE_JOINTS[j];
+    const av = a.p[name] !== undefined ? a.p[name] : base[name];
+    const bv = b.p[name] !== undefined ? b.p[name] : base[name];
+    out[name] = av + (bv - av) * t;
+  }
+  return out;
+}
+function currentGesture() {
+  const gs = window.__gesture || window.__emote;
+  if (!gs) return null;
+  if (gs.active === false) return null;
+  const id = gs.id || gs.emote || '';
+  if (!id) return null;
+  let k;
+  if (typeof gs.phase === 'number') k = gs.phase;
+  else if (typeof gs.t === 'number' && typeof gs.dur === 'number' && gs.dur > 0) k = 1 - gs.t / gs.dur;
+  else return null;
+  if (!(k >= 0 && k <= 1)) return null;
+  return { id: String(id), k };
+}
 /* sets limb rotations for a pose; returns the vertical offset (to add to the character's floor y) */
 function poseCharacter(g, s) {
   const P = g.userData.parts;
-  let th = 0.02, sh = -0.05, ar = 0.05, far = 0.26, az = 0.10, dy = 0;
+  const base = g.userData._pose || (g.userData._pose = {});
+  const out = g.userData._clip || (g.userData._clip = {});
+  const t = s.time || totalT;
   const seated = !!s.seated, crouch = (s.crouch || 0) > 0.5, air = s.grounded === false && !seated && !crouch;
   const blocking = !!s.block;
-  if (seated) { th = 1.42; sh = -1.36; ar = 0.95; far = 0.55; dy = -0.24; }
-  else if (blocking) { th = 0.22; sh = -0.36; ar = 0.98; far = 1.22; az = 0.32; dy = -0.05; }
-  else if (crouch) { th = 0.95; sh = -1.62; ar = 0.3; far = 0.85; dy = -0.36; }
-  else if (air) { th = 0.45; sh = -0.7; ar = -0.45; far = 0.35; }
-  const amp = Math.min(1, (s.v || 0) / 1.5), sw = amp * 0.6, asw = amp * 0.48, ph = s.phase || 0;
+  const v = s.v || 0, amp = Math.min(1, v / 1.5), ph = s.phase || 0;
   const moving = !seated && !crouch && !air && !blocking;
-  P.legL.rotation.x = th + (moving ? Math.sin(ph) * sw : 0);
-  P.legR.rotation.x = th + (moving ? -Math.sin(ph) * sw : 0);
-  P.kneeL.rotation.x = sh - (moving ? Math.max(0, Math.sin(ph)) * 0.6 : 0);
-  P.kneeR.rotation.x = sh - (moving ? Math.max(0, -Math.sin(ph)) * 0.6 : 0);
-  P.armL.rotation.x = ar + (moving ? -Math.sin(ph) * asw : 0);
-  P.armR.rotation.x = ar + (moving ? Math.sin(ph) * asw : 0);
-  P.armL.rotation.z = az; P.armR.rotation.z = -az;
-  P.forearmL.rotation.x = far + (moving ? Math.max(0, -Math.sin(ph)) * 0.22 : 0);
-  P.forearmR.rotation.x = far + (moving ? Math.max(0, Math.sin(ph)) * 0.22 : 0);
-  P.handL.rotation.x = 0.14; P.handR.rotation.x = 0.14;
-  P.torso.rotation.x = (seated ? -0.10 : Math.min(0.14, (s.v || 0) * 0.045)) - (blocking ? 0.04 : 0);
-  P.torso.rotation.y = moving ? Math.sin(ph) * 0.07 * amp : 0;
-  P.head.rotation.x = -(P.torso.rotation.x) * 0.8;
-  P.head.rotation.y = -P.torso.rotation.y * 0.7;
-  return dy;
+  const breathe = Math.sin(t * 1.9 + (s.seed || 0)) * 0.5 + 0.5;
+  let th = 0.02, sh = -0.05, ar = 0.05, far = 0.26, az = 0.10, dy = 0;
+  let torsoX = 0, torsoY = 0, torsoZ = 0, headX = 0, headY = 0, headZ = 0;
+  if (seated) { th = 1.42; sh = -1.36; ar = 0.95; far = 0.55; dy = -0.24; torsoX = -0.10; }
+  else if (crouch) { th = 0.95; sh = -1.62; ar = 0.30; far = 0.85; dy = -0.36; torsoX = 0.14; }
+  else if (blocking) { th = 0.22; sh = -0.36; ar = 0.98; far = 1.22; az = 0.32; dy = -0.05; torsoX = 0.06 + breathe * 0.012; }
+  else if (air) { th = 0.45; sh = -0.70; ar = -0.45; far = 0.35; }
+  else if (s.combat && amp < 0.25) { th = 0.16; sh = -0.32; ar = 0.42; far = 0.95; az = 0.22; dy = -0.02; torsoX = 0.04 + breathe * 0.02; }
+  else { torsoX = breathe * 0.012; ar = 0.05 + breathe * 0.02; }
+  const sw = amp * 0.6, asw = amp * 0.48;
+  let legL = th + (moving ? Math.sin(ph) * sw : 0);
+  let legR = th + (moving ? -Math.sin(ph) * sw : 0);
+  let kneeL = sh - (moving ? Math.max(0, Math.sin(ph)) * 0.6 : 0);
+  let kneeR = sh - (moving ? Math.max(0, -Math.sin(ph)) * 0.6 : 0);
+  let armL = ar + (moving ? -Math.sin(ph) * asw : 0);
+  let armR = ar + (moving ? Math.sin(ph) * asw : 0);
+  let foreL = far + (moving ? Math.max(0, -Math.sin(ph)) * 0.22 : 0);
+  let foreR = far + (moving ? Math.max(0, Math.sin(ph)) * 0.22 : 0);
+  if (moving && amp > 0.05) { torsoX += Math.min(0.14, v * 0.05); torsoY = Math.sin(ph) * 0.07 * amp; }
+  headX = -torsoX * 0.8; headY = -torsoY * 0.7;
+  if (s.hit > 0) {   // hit-react / stagger (eased additive flinch)
+    const f = Math.max(0, Math.min(1, s.hit));
+    torsoX -= 0.38 * f; headX += 0.30 * f; torsoZ += 0.06 * f;
+    armL += 0.28 * f; armR += 0.28 * f; foreL += 0.3 * f; foreR += 0.3 * f;
+  }
+  if (s.roll > 0) {  // dodge tuck (mid-roll crouch + arms guarded)
+    const rk = Math.sin(Math.max(0, Math.min(1, s.roll)) * Math.PI);
+    torsoX += 0.55 * rk; th += 0.55 * rk; sh -= 0.85 * rk;
+    armL = armL + (0.95 - armL) * rk * 0.8; armR = armR + (0.95 - armR) * rk * 0.8;
+    foreL = foreL + (1.35 - foreL) * rk * 0.8; foreR = foreR + (1.35 - foreR) * rk * 0.8;
+    legL = th; legR = th; kneeL = sh; kneeR = sh; dy -= 0.10 * rk;
+  }
+  base.legL = legL; base.legR = legR; base.kneeL = kneeL; base.kneeR = kneeR;
+  base.armL = armL; base.armR = armR; base.foreL = foreL; base.foreR = foreR;
+  base.torsoX = torsoX; base.torsoY = torsoY; base.torsoZ = torsoZ;
+  base.headX = headX; base.headY = headY; base.headZ = headZ;
+  base.dy = dy; base.armLz = az; base.armRz = -az; base.handLx = 0.14; base.handRx = 0.14;
+  let res = base;
+  // ---- action clip layer (eased: wind-up → snap → hold → recovery) ----
+  const act = s.action;
+  if (act && act.type) {
+    let clip = null, k = Math.max(0, Math.min(1, act.k == null ? 0 : act.k));
+    const gun = act.weapon === 'gun';
+    if (act.type === 'kick') { clip = POSE_CLIPS.kick; }
+    else if (act.type === 'heavy') { clip = gun ? POSE_CLIPS.shoot : POSE_CLIPS.heavy; }
+    else if (act.type === 'light') { clip = gun ? POSE_CLIPS.shoot : (act.weapon ? POSE_CLIPS.swing : POSE_CLIPS.chest); }
+    else if (act.type === 'aim') { clip = POSE_CLIPS.aim; k = 0; }
+    if (clip && clip.length) res = evalPoseClip(clip, k, base, out);
+  } else if (s.aimGun) {
+    res = evalPoseClip(POSE_CLIPS.aim, 0, base, out);
+  }
+  // ---- emote gesture layer (wave / laugh / taunt / dance / point / gg) ----
+  const ge = s.gesture !== undefined ? s.gesture : currentGesture();
+  if (ge && !seated && !act) {
+    const k = ge.k, w = Math.sin(Math.max(0, Math.min(1, k)) * Math.PI); // fade in/out envelope
+    const os = Math.sin(t * 14);
+    if (!out._g) out._g = {};
+    for (let j = 0; j < POSE_JOINTS.length; j++) { const nm = POSE_JOINTS[j]; out._g[nm] = res[nm]; }
+    res = out._g;
+    if (ge.id === 'wave' || ge.id === '👋') {
+      res.armR = 1.25 * w; res.armRz = -1.95 * w - 0.10; res.foreR = 0.45 + os * 0.35 * w;
+      res.torsoY = -0.10 * w; res.headY = 0.12 * w; res.headZ = os * 0.08 * w;
+    } else if (ge.id === 'laugh' || ge.id === '😂') {
+      res.torsoX += 0.30 * w + Math.abs(Math.sin(t * 11)) * 0.06 * w; res.headX += 0.28 * w;
+      res.armL = res.armL * (1 - w) + 1.05 * w; res.foreL = res.foreL * (1 - w) + 1.15 * w;
+      res.armR = res.armR * (1 - w) + 1.05 * w; res.foreR = res.foreR * (1 - w) + 1.15 * w;
+      res.armLz = 0.30; res.armRz = -0.30; res.dy += Math.abs(Math.sin(t * 11)) * -0.015 * w;
+    } else if (ge.id === 'taunt' || ge.id === '😤') {
+      res.armL = res.armL * (1 - w) + 0.55 * w; res.foreL = res.foreL * (1 - w) + 1.95 * w;
+      res.armR = res.armR * (1 - w) + 0.55 * w; res.foreR = res.foreR * (1 - w) + 1.95 * w;
+      res.armLz = 0.62; res.armRz = -0.62; res.torsoX += 0.10 * w; res.headX -= 0.06 * w;
+    } else if (ge.id === 'dance' || ge.id === '💃') {
+      const a = t * 9;
+      res.torsoY = Math.sin(a) * 0.35 * w; res.torsoZ = Math.sin(a * 0.5) * 0.16 * w;
+      res.armL = res.armL * (1 - w) + (0.9 + Math.sin(a) * 0.45) * w; res.armR = res.armR * (1 - w) + (0.9 - Math.sin(a) * 0.45) * w;
+      res.foreL = 1.25; res.foreR = 1.25; res.armLz = 0.85; res.armRz = -0.85;
+      res.headY = Math.sin(a) * 0.3 * w; res.dy += Math.abs(Math.sin(a * 2)) * -0.03 * w;
+      res.kneeL = res.kneeL - Math.abs(Math.sin(a * 2)) * 0.35 * w; res.kneeR = res.kneeR - Math.abs(Math.sin(a * 2)) * 0.35 * w;
+    } else if (ge.id === 'point' || ge.id === '👉') {
+      res.armR = res.armR * (1 - w) + 1.45 * w; res.foreR = res.foreR * (1 - w) + 0.08 * w;
+      res.torsoY = 0.22 * w; res.headY = 0.10 * w; res.armL = 0.05;
+    } else if (ge.id === 'gg' || ge.id === '🤝') {
+      res.armL = res.armL * (1 - w) + 1.15 * w; res.foreL = res.foreL * (1 - w) + (0.80 + Math.abs(os) * 0.25) * w;
+      res.armR = res.armR * (1 - w) + 1.15 * w; res.foreR = res.foreR * (1 - w) + (0.80 + Math.abs(os) * 0.25) * w;
+      res.armLz = 0.32; res.armRz = -0.32; res.headX = 0.10 * w;
+    }
+  }
+  P.legL.rotation.x = res.legL; P.legR.rotation.x = res.legR;
+  P.kneeL.rotation.x = res.kneeL; P.kneeR.rotation.x = res.kneeR;
+  P.armL.rotation.x = res.armL; P.armR.rotation.x = res.armR;
+  P.armL.rotation.z = res.armLz; P.armR.rotation.z = res.armRz;
+  P.forearmL.rotation.x = res.foreL + (res.armLz > 0.6 ? 0 : 0); P.forearmR.rotation.x = res.foreR;
+  P.handL.rotation.x = res.handLx; P.handR.rotation.x = res.handRx;
+  P.torso.rotation.x = res.torsoX; P.torso.rotation.y = res.torsoY; P.torso.rotation.z = res.torsoZ;
+  P.head.rotation.x = res.headX; P.head.rotation.y = res.headY; P.head.rotation.z = res.headZ;
+  return res.dy;
 }
 
 /* ---------- player look: saved locally and synced with the room ---------- */
@@ -647,11 +811,22 @@ function mpCodeFromUrl() {
   return '';
 }
 
+function disposeCharResources(char) {
+  if (!char || !char.traverse) return;
+  char.traverse(o => {
+    if (!o.isMesh && !o.isSprite) return;
+    if (o.geometry && o.geometry.dispose && !o.userData.keepGeo) { try { o.geometry.dispose(); } catch (e) { } }
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    ms.forEach(m => { if (m && m.dispose) { try { m.dispose(); } catch (e) { } } });
+  });
+}
 function mpRemoveRemote(id) {
   const r = MP.remotes.get(id); if (!r) return;
   if (r.chatSprite) { if (r.chatSprite.material.map) r.chatSprite.material.map.dispose(); r.chatSprite.material.dispose(); }
   if (typeof voiceDropRemote === 'function') voiceDropRemote(id);
-  scene.remove(r.char); if (r.shadow) scene.remove(r.shadow); MP.remotes.delete(id);
+  scene.remove(r.char); if (r.shadow) scene.remove(r.shadow);
+  disposeCharResources(r.char);   // free geometries/materials of disconnected avatars
+  MP.remotes.delete(id);
 }
 function mpClearRemotes() { [...MP.remotes.keys()].forEach(mpRemoveRemote); }
 
@@ -891,7 +1066,7 @@ function mpUpdateRemote(d) {
     if (MP.voice.enabled && MP.myId && !String(d.i).startsWith('bot') && MP.myId < d.i) voiceCall(d.i);
   }
   r.tgt = { x: d.x, y: d.y || 0, z: d.z, yaw: d.yaw || 0, se: d.se || 0, cr: d.cr || 0, v: d.v || 0, g: d.g !== 0,
-    hp: d.hp === undefined ? (typeof maxHpVal === 'function' ? maxHpVal() : 100) : d.hp, dead: !!d.d, w: d.w || '', ac: d.ac || 0, ak: d.ak || 'light', hc: d.hc || 0,
+    hp: d.hp === undefined ? (typeof maxHpVal === 'function' ? maxHpVal() : 100) : d.hp, dead: !!d.d, dn: d.dn ? 1 : 0, w: d.w || '', ac: d.ac || 0, ak: d.ak || 'light', hc: d.hc || 0,
     bl: d.bl ? 1 : 0, rl: d.rl ? 1 : 0, am: d.am || 0, pt: d.pt || 0, lk: d.lk ? sanitizeLook(d.lk) : null };
   r.seen = totalT;
   if (d.n && d.n !== r.name) {
@@ -909,7 +1084,7 @@ function mpSendState() {
     yaw: +player.yaw.toFixed(2), se: seated ? 1 : 0, cr: +crouchAmt.toFixed(2), v: +sp.toFixed(2), g: player.onGround ? 1 : 0
   };
   if (typeof FIGHT !== 'undefined') {
-    msg.hp = Math.round(FIGHT.hp); msg.d = FIGHT.dead ? 1 : 0; msg.w = FIGHT.wpn; msg.am = FIGHT.ammo || 0;
+    msg.hp = Math.round(FIGHT.hp); msg.d = FIGHT.dead ? 1 : 0; msg.dn = FIGHT.downed ? 1 : 0; msg.w = FIGHT.wpn; msg.am = FIGHT.ammo || 0;
     msg.pt = +player.pitch.toFixed(2);
     msg.ac = FIGHT.atk.ac; msg.ak = FIGHT.atk.action || FIGHT.atk.kind || 'light'; msg.hc = FIGHT.hitCount;
   }
@@ -926,7 +1101,12 @@ frameHooks.push((dt) => {
     if (sitBlend > 0.001) e = sitBlend * sitBlend * (3 - 2 * sitBlend);
     const bx = player.x + (SIT.x - player.x) * e, bz = player.z + (SIT.z - player.z) * e;
     const bv = Math.hypot(player.vx, player.vz);
-    const dy = poseCharacter(selfBody, { v: bv, phase: player.bob * 1.6, seated: sitBlend > 0.5, crouch: crouchAmt, grounded: player.onGround, block: MOVE.blocking });
+    let fa = (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.atk && FIGHT.atk.on) ? { type: FIGHT.atk.action || FIGHT.atk.kind || 'light', weapon: FIGHT.wpn || '', k: Math.min(1, FIGHT.atk.t / ((FIGHT.atk.def && FIGHT.atk.def.dur) || 0.34)) } : null;
+    if (!fa && typeof FIGHT !== 'undefined' && FIGHT && FIGHT.finisher && FIGHT.finisher.active) {
+      const st = FIGHT.finisher.animStyle | 0;
+      fa = { type: st === 2 ? 'kick' : (st === 1 ? 'light' : 'heavy'), weapon: '', k: Math.max(0, Math.min(1, 1 - FIGHT.finisher.animT / 1.1)) };
+    }
+    const dy = poseCharacter(selfBody, { v: bv, phase: player.bob * 1.6, seated: sitBlend > 0.5, crouch: crouchAmt, grounded: player.onGround, block: MOVE.blocking, action: fa, roll: MOVE.rollT > 0 ? 1 - MOVE.rollT / 0.42 : 0, hit: (typeof FIGHT !== 'undefined' && FIGHT) ? Math.min(1, FIGHT.hitFlash || 0) : 0, time: totalT, seed: 1 });
     selfBody.position.set(bx, yVis + dy, bz);
     selfBody.rotation.y = player.yaw;
     selfBody.rotation.z = MOVE.rollT > 0 ? Math.sin((1 - MOVE.rollT / 0.42) * Math.PI) * 0.55 : 0;
@@ -952,7 +1132,8 @@ frameHooks.push((dt) => {
       c.yaw += d * k;
       c.se += ((t.se ? 1 : 0) - c.se) * k; c.cr += (t.cr - c.cr) * k; c.v += (t.v - c.v) * k; c.g = t.g;
       r.phase += dt * (4.5 + c.v * 3.4);
-      const rdy = poseCharacter(r.char, { v: c.v, phase: r.phase, seated: c.se > 0.5 && !t.dead, crouch: c.cr, grounded: c.g, block: !!t.bl });
+      const ra = r.atk ? { type: r.atk.action, weapon: r.atk.weapon, k: Math.min(1, r.atk.t / (r.atk.dur || 0.34)) } : null;
+      const rdy = poseCharacter(r.char, { v: c.v, phase: r.phase, seated: c.se > 0.5 && !t.dead && !t.dn, crouch: c.cr, grounded: c.g, block: !!t.bl, action: t.dn ? null : ra, roll: t.rl ? 0.5 : 0, hit: r.flinch > 0 ? Math.min(1, r.flinch / 0.36) : 0, aimGun: !t.dead && !t.dn && !t.bl && !r.atk && t.w === 'gun', time: totalT, seed: (String(r.name || '').length * 7) % 10 });
       const RP = r.char.userData.parts;
       // weapon in the right hand
       const wk = t.w || '';
@@ -973,51 +1154,21 @@ frameHooks.push((dt) => {
         r.atk = { t: 0, dur: spec ? spec.dur : 0.34, action, weapon: t.w || '', spec };
       }
       if ((t.hc || 0) !== r.curHc) { r.curHc = t.hc || 0; r.flinch = 0.36; }
-      r.dead = !!t.dead;
+      r.dead = !!t.dead; r.down = !!t.dn && !t.dead;
       if (r.atk) {
-        r.atk.t += dt; const k = Math.min(1, r.atk.t / r.atk.dur);
-        if (!r.dead) {
-          if (r.atk.action === 'kick') {
-            const kk = k < 0.22 ? -0.5 * (k / 0.22) : k < 0.52 ? -0.5 + 2.7 * ((k - 0.22) / 0.30) : 2.2 * (1 - (k - 0.52) / 0.48);
-            RP.legR.rotation.x = kk; RP.kneeR.rotation.x = -0.08 - Math.max(0, kk) * 0.28;
-            RP.torso.rotation.x = -0.16 * Math.sin(k * Math.PI);
-            RP.armL.rotation.x = -0.55 * Math.sin(k * Math.PI);
-            RP.armR.rotation.x = 0.55 * Math.sin(k * Math.PI);
-          } else if (r.atk.weapon === 'gun') {
-            const rec = k < 0.18 ? (k / 0.18) : Math.max(0, 1 - (k - 0.18) / 0.82);
-            RP.armR.rotation.x = 1.15 - 0.10 * rec; RP.armR.rotation.z = -0.10;
-            RP.forearmR.rotation.x = 0.10 - 0.04 * rec;
-            RP.torso.rotation.y = -0.10; RP.head.rotation.x = -0.05;
-            if (!r.atk.shot && r.atk.t >= ((r.atk.spec && r.atk.spec.hitT) || 0.08)) {
-              r.atk.shot = true;
-              if (typeof remoteGunShot === 'function') remoteGunShot(r, t, r.atk.spec || {});
-            }
-          } else {
-            const sw = k < 0.28 ? -0.65 * (k / 0.28) : k < 0.52 ? -0.65 + 3.1 * ((k - 0.28) / 0.24) : 2.45 * (1 - (k - 0.52) / 0.48);
-            // unarmed: LIGHT swings the LEFT arm, HEAVY swings the RIGHT arm; weapons stay in the right hand
-            const bare = !r.atk.weapon && (r.atk.action === 'light' || r.atk.action === 'heavy');
-            const useLeft = bare && r.atk.action === 'light';
-            const amp = bare && r.atk.action === 'heavy' ? 1.12 : 1;
-            const A = useLeft ? RP.armL : RP.armR, F = useLeft ? RP.forearmL : RP.forearmR, O = useLeft ? RP.armR : RP.armL;
-            const sg = useLeft ? 1 : -1;
-            A.rotation.x = sw * amp; A.rotation.z = sg * (0.05 + 0.28 * Math.sin(k * Math.PI));
-            F.rotation.x = 0.35 + 0.55 * Math.sin(k * Math.PI);
-            RP.torso.rotation.y = sg * 0.32 * Math.sin(Math.min(1, k * 1.35) * Math.PI);
-            O.rotation.x = 0.35 * Math.sin(k * Math.PI);
-          }
+        r.atk.t += dt;
+        const isGun = r.atk.weapon === 'gun' || (r.atk.spec && r.atk.spec.key === 'gun');
+        if (isGun && !r.atk.shot && r.atk.t >= ((r.atk.spec && r.atk.spec.hitT) || 0.08)) {
+          r.atk.shot = true;
+          if (typeof remoteGunShot === 'function') remoteGunShot(r, t, r.atk.spec || {});
         }
-        if (k >= 1) { r.atk = null; RP.torso.rotation.y = 0; }
+        if (r.atk.t >= r.atk.dur) r.atk = null;
       }
-      // held gun: keep the right arm pointed forward between shots
-      if (!r.dead && !t.bl && !r.atk && t.w === 'gun') {
-        RP.armR.rotation.x = 1.15; RP.armR.rotation.z = -0.10; RP.forearmR.rotation.x = 0.10;
-        RP.torso.rotation.y = -0.10; RP.head.rotation.x = -0.05;
-      }
-      if (r.flinch > 0) { r.flinch = Math.max(0, r.flinch - dt); const f = r.flinch / 0.36; if (!r.dead) { RP.torso.rotation.x -= 0.4 * f; RP.head.rotation.x += 0.3 * f; } }
+      if (r.flinch > 0) r.flinch = Math.max(0, r.flinch - dt);
       // roll lean
       r.char.rotation.z += ((t.rl ? 0.55 : 0) - r.char.rotation.z) * (1 - Math.exp(-dt * 16));
       // fall over when dead, get back up on the next round
-      r.deathK = Math.min(1, Math.max(0, (r.deathK || 0) + (r.dead ? dt * 3.2 : -dt * 6)));
+      r.deathK = Math.min(1, Math.max(0, (r.deathK || 0) + ((r.dead || r.down) ? dt * 3.2 : -dt * 6)));
       const dk = r.deathK * r.deathK * (3 - 2 * r.deathK);
       r.char.rotation.x = 1.45 * dk;
       r.char.position.set(c.x, c.y + rdy * (1 - dk) + 0.09 * dk, c.z);

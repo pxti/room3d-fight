@@ -60,10 +60,24 @@ function interactDoor() {
   if (typeof sfx === 'function') sfx('door');
   return true;
 }
+/* door with angular velocity + momentum, soft-stop damping and bump responsiveness */
+DOOR.vel = 0; DOOR.bumpCd = -9;
 function doorTick(dt) {
   const tgt = DOOR.open ? 1 : 0;
-  DOOR.k += (tgt - DOOR.k) * (1 - Math.exp(-dt * 6.5));
-  if (Math.abs(tgt - DOOR.k) < 0.002) DOOR.k = tgt;
+  const stiff = 46, damp = 10;
+  // bump: walking briskly into the closed door gives it a springy nudge that settles shut again
+  if (!DOOR.open && DOOR.k < 0.02 && playing && !seated && typeof totalT === 'number' && totalT - DOOR.bumpCd > 0.7) {
+    const dx = player.x - DOOR.cx, dz = player.z - DOOR.cz;
+    if (Math.abs(dx) < 0.50 * WORLD_SCALE && Math.abs(dz) < 0.16 * WORLD_SCALE && Math.hypot(player.vx, player.vz) > 1.45) {
+      DOOR.bumpCd = totalT; DOOR.vel = 1.35;
+      if (typeof sfx === 'function') sfx('door', 0.4);
+    }
+  }
+  DOOR.vel += ((tgt - DOOR.k) * stiff - DOOR.vel * damp) * dt;
+  DOOR.k += DOOR.vel * dt;
+  if (DOOR.k < 0) { DOOR.k = 0; DOOR.vel = 0; }
+  else if (DOOR.k > 1) { DOOR.k = 1; DOOR.vel = 0; }
+  else if (Math.abs(tgt - DOOR.k) < 0.002 && Math.abs(DOOR.vel) < 0.03) { DOOR.k = tgt; DOOR.vel = 0; }
   if (DOOR.pivot) DOOR.pivot.rotation.y = -DOOR.k * 1.45;
   if (DOOR.collider) DOOR.collider.off = DOOR.k > 0.55 || DOOR.open;
 }
@@ -737,9 +751,13 @@ worldRoot.add(bathG);
     g.fillStyle = hl; g.fillRect(0, 0, w, h);
   });
   /* ---------- materials ---------- */
-  const wallMat = (wid, hei) => {
-    const rx = Math.max(0.2, +(wid / 1.2).toFixed(2)), ry = Math.max(0.2, +(hei / 1.2).toFixed(2));
-    return mat({ map: tileClone(bathTileTex, rx, ry), roughness: 0.56, metalness: 0.03, bumpMap: tileClone(bathTileBump, rx, ry), bumpScale: 0.0025, roughnessMap: tileClone(bathORM, rx, ry), aoMap: tileClone(bathORM, rx, ry), aoMapIntensity: 0.35 });
+  // world-aligned tiling: every wall piece offsets its UVs by its position so the grout grid runs
+  // seamlessly across wall seams (no mismatched half-tiles at corners or around the window opening)
+  const wallMat = (uPx, vPy, wid, hei) => {
+    const rw = Math.max(0.05, wid / 1.2), rh = Math.max(0.05, hei / 1.2);
+    const uo = uPx / 1.2, vo = vPy / 1.2;
+    const cl = (t) => { const c = t.clone(); c.needsUpdate = true; c.wrapS = c.wrapT = THREE.RepeatWrapping; c.repeat.set(rw, rh); c.offset.set(uo, vo); return c; };
+    return mat({ map: cl(bathTileTex), roughness: 0.56, metalness: 0.03, bumpMap: cl(bathTileBump), bumpScale: 0.0025, roughnessMap: cl(bathORM), aoMap: cl(bathORM), aoMapIntensity: 0.35 });
   };
   const floorM = mat({ map: tileClone(bathFloorTex, 1.6, 1.73), roughness: 0.42, metalness: 0.04, bumpMap: tileClone(bathTileBump, 1.6, 1.73), bumpScale: 0.003, roughnessMap: tileClone(bathORM, 1.6, 1.73), aoMap: tileClone(bathORM, 1.6, 1.73), aoMapIntensity: 0.45 });
   const ceilM = mat({ color: 0x282a2f, roughness: 0.96, metalness: 0 });
@@ -761,27 +779,26 @@ worldRoot.add(bathG);
   const P = { parent: bathG, cast: false };
   plane(2.4, 2.6, floorM, CX, 0.003, 0, { ...P, rx: -Math.PI / 2 });
   plane(2.4, 2.6, ceilM, CX, H, 0, { ...P, rx: Math.PI / 2 });
-  plane(2.4, 2.4, wallMat(2.4, 2.4), CX, 1.2, Z2, { ...P, ry: Math.PI });            // south (door wall)
-  plane(2.6, 2.4, wallMat(2.6, 2.4), X1, 1.2, 0, { ...P, ry: Math.PI / 2 });           // west (sink wall)
-  plane(2.6, 2.4, wallMat(2.6, 2.4), X2, 1.2, 0, { ...P, ry: -Math.PI / 2 });          // east (shower wall)
-  // north wall around the small high window (opening x 9.60..10.20, y 1.60..2.08)
-  plane(1.40, 2.4, wallMat(1.40, 2.4), 8.90, 1.2, Z1, P);
-  plane(0.40, 2.4, wallMat(0.40, 2.4), 10.40, 1.2, Z1, P);
-  plane(0.60, 1.60, wallMat(0.60, 1.60), 9.90, 0.80, Z1, P);
-  plane(0.60, 0.32, wallMat(0.60, 0.32), 9.90, 2.24, Z1, P);
+  plane(2.4, 2.4, wallMat(0, 0, 2.4, 2.4), CX, 1.2, Z2, { ...P, ry: Math.PI });       // south (door wall)
+  plane(2.6, 2.4, wallMat(0, 0, 2.6, 2.4), X1, 1.2, 0, { ...P, ry: Math.PI / 2 });    // west (sink wall)
+  plane(2.6, 2.4, wallMat(0, 0, 2.6, 2.4), X2, 1.2, 0, { ...P, ry: -Math.PI / 2 });   // east (shower wall)
+  // north wall: small high window centred above the toilet (opening x 8.65..9.25, y 1.52..2.10)
+  const NWX1 = 8.65, NWX2 = 9.25, NWY1 = 1.52, NWY2 = 2.10, NWCX = (NWX1 + NWX2) / 2, NWCY = (NWY1 + NWY2) / 2;
+  plane(NWX1 - X1, 2.4, wallMat(0.0, 0.0, NWX1 - X1, 2.4), (X1 + NWX1) / 2, 1.2, Z1, P);
+  plane(X2 - NWX2, 2.4, wallMat(NWX2 - X1, 0.0, X2 - NWX2, 2.4), (NWX2 + X2) / 2, 1.2, Z1, P);
+  plane(NWX2 - NWX1, NWY1, wallMat(NWX1 - X1, 0.0, NWX2 - NWX1, NWY1), NWCX, NWY1 / 2, Z1, P);
+  plane(NWX2 - NWX1, 2.4 - NWY2, wallMat(NWX1 - X1, NWY2, NWX2 - NWX1, 2.4 - NWY2), NWCX, (NWY2 + 2.4) / 2, Z1, P);
   // daylight + bare tree branches outside the window
-  plane(1.05, 0.92, new THREE.MeshBasicMaterial({ map: bathOutTex, fog: false, toneMapped: false }), 9.90, 1.84, -1.45, { parent: bathG, cast: false, recv: false });
-  // window frame, white casement + sill + reveal
-  rbox(0.055, 0.56, 0.07, 0.008, frameM, 9.575, 1.84, -1.275, P);
-  rbox(0.055, 0.56, 0.07, 0.008, frameM, 10.225, 1.84, -1.275, P);
-  rbox(0.70, 0.055, 0.07, 0.008, frameM, 9.90, 2.105, -1.275, P);
-  rbox(0.70, 0.055, 0.07, 0.008, frameM, 9.90, 1.575, -1.275, P);
-  rbox(0.032, 0.48, 0.05, 0.006, frameM, 9.90, 1.84, -1.275, P);
-  rbox(0.76, 0.03, 0.12, 0.006, frameM, 9.90, 1.542, -1.25, P);
-  rbox(0.03, 0.48, 0.14, 0.004, frameM, 9.625, 1.84, -1.36, P);
-  rbox(0.03, 0.48, 0.14, 0.004, frameM, 10.175, 1.84, -1.36, P);
-  rbox(0.60, 0.03, 0.14, 0.004, frameM, 9.90, 2.065, -1.36, P);
-  rbox(0.60, 0.03, 0.14, 0.004, frameM, 9.90, 1.615, -1.36, P);
+  plane(0.96, 0.86, new THREE.MeshBasicMaterial({ map: bathOutTex, fog: false, toneMapped: false }), NWCX, NWCY, -1.46, { parent: bathG, cast: false, recv: false });
+  // window frame: slim white casement inside the reveal + centre mullion + interior sill
+  rbox(0.055, NWY2 - NWY1 + 0.04, 0.06, 0.008, frameM, NWX1 + 0.0275, NWCY, -1.285, P);
+  rbox(0.055, NWY2 - NWY1 + 0.04, 0.06, 0.008, frameM, NWX2 - 0.0275, NWCY, -1.285, P);
+  rbox(NWX2 - NWX1, 0.055, 0.06, 0.008, frameM, NWCX, NWY2 - 0.0275, -1.285, P);
+  rbox(NWX2 - NWX1, 0.055, 0.06, 0.008, frameM, NWCX, NWY1 + 0.0275, -1.285, P);
+  rbox(0.03, NWY2 - NWY1 - 0.09, 0.045, 0.006, frameM, NWCX, NWCY, -1.285, P);
+  rbox(NWX2 - NWX1 + 0.10, 0.028, 0.10, 0.006, frameM, NWCX, NWY1 - 0.022, -1.27, P);
+  // glass pane
+  plane(NWX2 - NWX1 - 0.08, NWY2 - NWY1 - 0.08, new THREE.MeshBasicMaterial({ color: 0xbfd6e6, transparent: true, opacity: 0.10, depthWrite: false, fog: false }), NWCX, NWCY, -1.30, P);
   /* ---------- door inside the bathroom (portal back to the bedroom) ---------- */
   rbox(0.80, 1.98, 0.045, 0.008, doorSlabM, 9.05, 1.0, 1.270, P);
   rbox(0.07, 2.09, 0.035, 0.008, trimM, 8.60, 1.045, 1.283, P);
@@ -792,8 +809,8 @@ worldRoot.add(bathG);
   // wall light switch by the door + shaver socket by the window
   rbox(0.088, 0.088, 0.014, 0.004, whitePlastic, 9.62, 1.28, 1.288, P);
   box(0.026, 0.042, 0.012, mat({ color: 0xf2f0ea, roughness: 0.48 }), 9.62, 1.28, 1.279, P);
-  rbox(0.13, 0.085, 0.018, 0.005, whitePlastic, 10.30, 1.40, -1.288, P);
-  for (const ox of [-0.032, 0.032]) box(0.02, 0.028, 0.01, mat({ color: 0x2a2c2f, roughness: 0.6 }), 10.30 + ox, 1.40, -1.278, P);
+  rbox(0.13, 0.085, 0.018, 0.005, whitePlastic, 9.62, 1.30, -1.288, P);
+  for (const ox of [-0.032, 0.032]) box(0.02, 0.028, 0.01, mat({ color: 0x2a2c2f, roughness: 0.6 }), 9.62 + ox, 1.30, -1.278, P);
   /* ---------- sink + vanity + chrome mirror cabinet + wall lamp (west wall) ---------- */
   rbox(0.42, 0.13, 0.44, 0.06, ceramic, 8.44, 0.84, 0.28, P);                 // basin
   rbox(0.30, 0.016, 0.30, 0.05, mat({ color: 0xdde2e4, roughness: 0.12 }), 8.45, 0.905, 0.28, P); // basin recess look
@@ -868,7 +885,7 @@ worldRoot.add(bathG);
   /* ---------- ceiling light + lights ---------- */
   rbox(0.34, 0.03, 0.34, 0.06, ceilLamp, CX, 2.385, 0.15, P);
   const cl = new THREE.PointLight(0xfff0dd, 0.74, 5.4, 2); cl.position.set(CX, 2.12, 0.05); bathG.add(cl);
-  const wl2 = new THREE.PointLight(0xe8f1ff, 0.45, 3.8, 2); wl2.position.set(9.95, 1.78, -0.86); bathG.add(wl2);
+  const wl2 = new THREE.PointLight(0xe8f1ff, 0.45, 3.8, 2); wl2.position.set(8.95, 1.78, -0.86); bathG.add(wl2);
 })();
 /* ---------- bathroom colliders (local units, scaled by addColS) ---------- */
 addColS(8.20, -0.10, 8.72, 0.56, 0.92);   // sink + vanity

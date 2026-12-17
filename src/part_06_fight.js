@@ -56,9 +56,59 @@ function hostLike() { return MP.isHost || !mpNetActive(); }   // offline host / 
 
 var FIGHT = {
   hp: 300, dead: false, deadAt: -99, deathK: 0, wpn: '', ammo: 0, en: 100, noEnT: 0, cd: 0, hitFlash: 0, hitMark: 0, hitCount: 0,
-  atk: { on: false, t: 0, def: attackSpec('', 'light'), ac: 0, hitDone: false, kind: 'light', action: 'light' },
+  atk: { on: false, t: 0, def: attackSpec('', 'light'), ac: 0, hitDone: false, kind: 'light', action: 'light', step: 1 },
+  downed: false, downT: 0, killedBy: '', buffer: null, comboN: 0, comboT: 0, comboShow: 0, finisher: null, hitLog: {},
   weapons: new Map(), round: { st: 'idle', t: 0, seq: 0, order: [], winner: null, wpnSpawned: false, room: 'bedroom' }
 };
+/* ---- combos, critical hits & downed-state finishers ---- */
+const COMBOS = { window: 1.35, maxStep: 3, dmg: [1, 1.10, 1.22, 1.35], knock: [1, 1.05, 1.15, 1.30], critBase: 0.08, critCombo: 0.14, critCounter: 0.15, critMul: 1.6, critKnock: 1.5 };
+const FINISHERS = [
+  { id: 0, key: 'brutal', name: 'BRUTAL', color: 0xff4030 },
+  { id: 1, key: 'humiliating', name: 'HUMILIATING', color: 0xffc14d },
+  { id: 2, key: 'theatrical', name: 'THEATRICAL', color: 0x66ccff }
+];
+function comboStepNow() { return FIGHT.comboT > 0 ? Math.min(COMBOS.maxStep, FIGHT.comboN + 1) : 1; }
+function rollCrit(step, counter) {
+  const c = COMBOS.critBase + (step >= COMBOS.maxStep ? COMBOS.critCombo : 0) + (counter ? COMBOS.critCounter : 0);
+  return Math.random() < c;
+}
+function registerComboLand() {
+  FIGHT.comboN = FIGHT.comboT > 0 ? Math.min(COMBOS.maxStep, FIGHT.comboN + 1) : 1;
+  FIGHT.comboT = COMBOS.window; FIGHT.comboShow = 1.2;
+  if (FIGHT.comboN >= 2) showToast(FIGHT.comboN + ' HIT COMBO!', FIGHT.comboN >= COMBOS.maxStep);
+}
+function enterDowned(byId) {
+  FIGHT.hp = 0; FIGHT.downed = true; FIGHT.downT = totalT; FIGHT.killedBy = byId || ''; FIGHT.atk.on = false;
+  if (MOVE.rollT > 0) MOVE.rollT = 0;
+  if (seated) standUp();
+  if (typeof sfx === 'function') sfx('ko', 0.85);
+  if (mpNetActive()) mpSendState();
+}
+function chooseFinisher(style) {
+  const F = FIGHT.finisher;
+  if (!F || !F.offer) return false;
+  style = Math.max(0, Math.min(2, style | 0));
+  F.style = style; F.offer = false; F.active = true; F.animT = 1.1; F.animStyle = style;
+  sendFight({ t: 'finish', i: MP.myId, to: F.victim, style });
+  if (typeof botFinish === 'function') botFinish(F.victim);
+  showToast('FINISHER · ' + FINISHERS[style].name, true);
+  if (typeof impactFrame === 'function') impactFrame(1);
+  return true;
+}
+function onFinishMsg(d) {
+  if (!d || d.t !== 'finish') return;
+  if (d.to === MP.myId && FIGHT.downed) {
+    // victim: play the incoming finisher, then die
+    if (!FIGHT.finisher) FIGHT.finisher = { offer: false, style: d.style | 0, t: 0, victim: MP.myId, incoming: true, active: false };
+    FIGHT.finisher.incoming = true; FIGHT.finisher.style = d.style | 0; FIGHT.finisher.t = 0;
+    showToast('FINISHER · ' + FINISHERS[d.style | 0].name, true);
+    if (typeof sfx === 'function') sfx('impact', 0.9);
+    if (typeof impactFrame === 'function') impactFrame(1);
+    if (typeof spawnHitFx === 'function') spawnHitFx({ x: player.x, y: player.y + 1.0, z: player.z }, null, { heavy: true, blocked: false, weapon: 'finish' });
+  } else if (d.i === MP.myId && FIGHT.finisher && FIGHT.finisher.victim === d.to) {
+    FIGHT.finisher.offer = false; FIGHT.finisher.active = true; FIGHT.finisher.style = d.style | 0; FIGHT.finisher.animT = 1.1; FIGHT.finisher.animStyle = d.style | 0;
+  }
+}
 
 /* ---------- weapon models (handle at origin, business end along +y) ---------- */
 function makeWeapon(key) {
@@ -372,7 +422,8 @@ function teleportPlayer(x, z, yaw) {
 }
 function resetSelf() {
   FIGHT.hp = maxHpVal(); FIGHT.dead = false; FIGHT.deathK = 0; FIGHT.wpn = ''; FIGHT.ammo = 0; FIGHT.en = ENERGY.max; FIGHT.noEnT = 0; FIGHT.cd = 0; FIGHT.hitFlash = 0; FIGHT.hitMark = 0;
-  FIGHT.atk.on = false; FIGHT.atk.t = 0; FIGHT.atk.action = 'light'; FIGHT.atk.kind = 'light'; FIGHT.atk.def = attackSpec('', 'light');
+  FIGHT.atk.on = false; FIGHT.atk.t = 0; FIGHT.atk.action = 'light'; FIGHT.atk.kind = 'light'; FIGHT.atk.def = attackSpec('', 'light'); FIGHT.atk.step = 1;
+  FIGHT.downed = false; FIGHT.downT = 0; FIGHT.killedBy = ''; FIGHT.buffer = null; FIGHT.comboN = 0; FIGHT.comboT = 0; FIGHT.comboShow = 0; FIGHT.finisher = null; FIGHT.hitLog = {};
   MOVE.blocking = false; MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.invuln = 0; MOVE.guardBreak = 0;
   if (typeof resetHeal === 'function') resetHeal();
   refreshViewWeapon();
@@ -468,6 +519,7 @@ function onFightMsg(d) {
   else if (d.t === 'take') { removeWeaponModel(d.k); }
   else if (d.t === 'round') { if (!MP.isHost) applyRound(d); }
   else if (d.t === 'toast') { showToast(d.text || '', !!d.rare); }
+  else if (d.t === 'finish') { onFinishMsg(d); }
   else if (typeof handleExtraMsg === 'function') handleExtraMsg(d);
 }
 let toastTimer = 0;
@@ -489,7 +541,7 @@ function roundAllowsFight() {
 
 /* ---------- attack / damage ---------- */
 function startRoll() {
-  if (!playing || seated || (FIGHT && FIGHT.dead) || MOVE.rollT > 0 || MOVE.rollCd > 0) return;
+  if (!playing || seated || (FIGHT && (FIGHT.dead || FIGHT.downed)) || MOVE.rollT > 0 || MOVE.rollCd > 0) return;
   if (FIGHT.en < ENERGY.costs.roll) { FIGHT.noEnT = 0.35; return; }
   let mf = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
   let ms = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
@@ -506,9 +558,10 @@ function startRoll() {
   if (mpNetActive()) mpSendState();
 }
 function triggerAttack(action = 'light') {
-  if (!playing || FIGHT.dead) return;
+  if (!playing || FIGHT.dead || FIGHT.downed) return;
   if (!roundAllowsFight()) return;
-  if (FIGHT.cd > 0 || FIGHT.atk.on) return;
+  if (FIGHT.finisher && FIGHT.finisher.active) return;
+  if (FIGHT.cd > 0 || FIGHT.atk.on) { FIGHT.buffer = { action, t: 0.26 }; return; }   // input buffer: chain follow-ups smoothly
   if (MOVE.blocking || MOVE.rollT > 0 || MOVE.guardBreak > 0) return;
   if (FIGHT.wpn === 'gun' && FIGHT.ammo <= 0) {
     FIGHT.wpn = ''; FIGHT.ammo = 0; refreshViewWeapon();
@@ -519,6 +572,9 @@ function triggerAttack(action = 'light') {
   if (FIGHT.en < cost) { FIGHT.noEnT = 0.35; return; }
   if (seated) standUp();
   const spec = attackSpec(FIGHT.wpn, action);
+  const step = comboStepNow();
+  spec.dmg = Math.max(1, Math.round(spec.dmg * COMBOS.dmg[step])); spec.knock = (spec.knock || 2) * COMBOS.knock[step];
+  FIGHT.atk.step = step;
   if (typeof modifyAttackSpec === 'function') modifyAttackSpec(spec);
   FIGHT.en = Math.max(0, FIGHT.en - cost);
   if (FIGHT.wpn === 'gun' && spec.key === 'gun') FIGHT.ammo = Math.max(0, FIGHT.ammo - 1);
@@ -597,8 +653,12 @@ function fireGun(def) {
   gunPoint.copy(origin).addScaledVector(gunDir, Math.min(solid, maxDist));
   if (target) {
     gunPoint.copy(target.point);
-    sendFight({ t: 'hit', i: MP.myId, to: target.id, d: def.dmg, w: def.key, a: def.action, kb: def.knock, g: 1 });
+    const crit = rollCrit(3, false);
+    const rdmg = Math.max(1, Math.round(def.dmg * (crit ? COMBOS.critMul : 1)));
+    sendFight({ t: 'hit', i: MP.myId, to: target.id, d: rdmg, w: def.key, a: def.action, kb: def.knock * (crit ? COMBOS.critKnock : 1), g: 1, crit: crit ? 1 : 0 });
     FIGHT.hitMark = 0.24;
+    if (crit) { showToast('CRITICAL SHOT!', true); registerComboLand(); if (typeof impactFrame === 'function') impactFrame(0.8); }
+    FIGHT.hitLog[target.id] = totalT;
     if (typeof spawnHitFx === 'function') spawnHitFx({ x: target.point.x, y: target.point.y, z: target.point.z }, { x: gunDir.x, z: gunDir.z }, { heavy: def.heavy, blocked: false, weapon: 'gun' });
     if (typeof onDealtDamage === 'function') onDealtDamage(def);
   }
@@ -630,27 +690,37 @@ function remoteGunShot(r, tgt, spec) {
   if (typeof sfx === 'function') sfx('shot', 0.45);
 }
 function doHit(def) {
-  if (FIGHT.dead) return;
+  if (FIGHT.dead || FIGHT.downed) return;
   if (def.key === 'gun') { fireGun(def); return; }
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
-  let any = false, fxDone = false;
+  const step = FIGHT.atk.step || 1;
+  let any = false, fxDone = false, anyCrit = false, counter = false;
   MP.remotes.forEach((r, id) => {
-    if (!r.tgt || r.tgt.dead) return;
+    if (!r.tgt || r.tgt.dead || r.tgt.dn) return;
     const dx = r.cur.x - player.x, dz = r.cur.z - player.z, d = Math.hypot(dx, dz);
     if (d > def.range + 0.32) return;
     const dot = (dx * fx + dz * fz) / (d || 1e-3);
     if (dot < (d < 0.55 ? 0.2 : 0.55)) return;
     if (Math.abs((r.cur.y + 0.9) - (player.y + 1.2)) > 1.5) return;
     any = true;
+    const isCounter = !!(r.atk || (r.tgt.atk === 1));
+    const crit = rollCrit(step, isCounter);
+    if (crit) anyCrit = true; if (isCounter) counter = true;
+    const dmg = Math.max(1, Math.round(def.dmg * (crit ? COMBOS.critMul : 1)));
+    const kb = def.knock * (crit ? COMBOS.critKnock : 1);
     if (!fxDone && typeof spawnHitFx === 'function') {
       fxDone = true;
       const dd = d || 1;
       spawnHitFx({ x: r.cur.x - dx / dd * 0.16, y: (r.cur.y || 0) + 1.32, z: r.cur.z - dz / dd * 0.16 }, { x: dx, z: dz }, { heavy: def.heavy, blocked: false, weapon: def.key });
     }
-    sendFight({ t: 'hit', i: MP.myId, to: id, d: def.dmg, w: def.key, a: def.action, kb: def.knock });
+    sendFight({ t: 'hit', i: MP.myId, to: id, d: dmg, w: def.key, a: def.action, kb, crit: crit ? 1 : 0 });
+    FIGHT.hitLog[id] = totalT;
   });
   if (any) {
-    FIGHT.hitMark = 0.24; camShake = Math.max(camShake, 0.16); if (typeof sfx === 'function') sfx('hit');
+    FIGHT.hitMark = 0.24; camShake = Math.max(camShake, anyCrit ? 0.42 : 0.16);
+    if (typeof sfx === 'function') sfx(anyCrit ? 'impact' : 'hit');
+    registerComboLand();
+    if (anyCrit) { showToast('CRITICAL HIT!' + (counter ? ' · COUNTER' : ''), true); if (typeof impactFrame === 'function') impactFrame(0.85); }
     if (typeof onDealtDamage === 'function') onDealtDamage(def);
     if (typeof onMeleeLand === 'function') onMeleeLand(def);
   }
@@ -661,7 +731,7 @@ function killSelf() {
   if (mpNetActive()) mpSendState();
 }
 function applyHit(d) {
-  if (FIGHT.dead || !roundAllowsFight()) return;
+  if (FIGHT.dead || FIGHT.downed || !roundAllowsFight()) return;
   if (MOVE.invuln > 0) return;                        // roll i-frames (victim-authoritative)
   let dmg = Math.max(1, Math.min(140, +d.d || 10));
   const action = d.a || 'light';
@@ -696,7 +766,12 @@ function applyHit(d) {
     const kb = Math.max(1.2, Math.min(6.5, +d.kb || 2.2));
     player.vx += dx / L * kb; player.vz += dz / L * kb;
   }
-  if (FIGHT.hp <= 0) { killSelf(); if (typeof sfx === 'function') sfx('ko'); }
+  if (d.crit) { showToast('CRITICAL HIT!', true); camShake = Math.max(camShake, 0.55); if (typeof impactFrame === 'function') impactFrame(0.7); }
+  if (FIGHT.hp <= 0) {
+    const hostile = d.i && d.i !== MP.myId;
+    if ((mpNetActive() || (typeof botHostActive === 'function' && botHostActive())) && FIGHT.round.st === 'live' && !blocked && hostile) enterDowned(d.i);
+    else { killSelf(); if (typeof sfx === 'function') sfx('ko'); }
+  }
   if (mpNetActive()) mpSendState();
 }
 
@@ -709,6 +784,16 @@ fightEl.innerHTML = `
 ui.appendChild(fightEl);
 const dmgEl = document.createElement('div'); dmgEl.id = 'dmgflash'; ui.appendChild(dmgEl);
 const hmEl = document.createElement('div'); hmEl.id = 'hitmark'; ui.appendChild(hmEl);
+const finishBarEl = document.createElement('div'); finishBarEl.id = 'finishbar';
+finishBarEl.innerHTML = '<span class="fb-t">FINISHER</span><button data-f="0">1 · BRUTAL</button><button data-f="1">2 · HUMILIATING</button><button data-f="2">3 · THEATRICAL</button>';
+ui.appendChild(finishBarEl);
+finishBarEl.addEventListener('pointerdown', e => { const b = e.target.closest ? e.target.closest('button') : null; if (!b) return; e.stopPropagation(); e.preventDefault(); chooseFinisher(+b.dataset.f); });
+addEventListener('keydown', e => {
+  const F = FIGHT.finisher; if (!F || !F.offer) return;
+  if (e.code === 'Digit1' || e.code === 'Numpad1') { chooseFinisher(0); e.stopImmediatePropagation(); e.preventDefault(); }
+  else if (e.code === 'Digit2' || e.code === 'Numpad2') { chooseFinisher(1); e.stopImmediatePropagation(); e.preventDefault(); }
+  else if (e.code === 'Digit3' || e.code === 'Numpad3') { chooseFinisher(2); e.stopImmediatePropagation(); e.preventDefault(); }
+}, true);
 let hpHtmlT = 0, hpSig = '', bannerCache = '';
 function updateFightUI(dt) {
   const R = FIGHT.round, net = mpNetActive() || (typeof botHostActive === 'function' && botHostActive());
@@ -740,10 +825,17 @@ function updateFightUI(dt) {
   if ($('#selfroll').textContent !== rollTxt) $('#selfroll').textContent = rollTxt;
   $('#selfcard').classList.toggle('guard', MOVE.blocking);
   $('#selfcard').classList.toggle('broken', MOVE.guardBreak > 0);
+  // finisher chooser buttons visibility
+  {
+    const fb = document.getElementById('finishbar');
+    if (fb) { const on = !!(FIGHT.finisher && FIGHT.finisher.offer); if (fb.classList.contains('show') !== on) fb.classList.toggle('show', on); }
+  }
   // banner
   let main = '', sub = '';
   if (net) {
-    if (R.st === 'countdown') { main = String(Math.max(1, Math.ceil(R.t))); sub = 'GET READY · ' + String(R.room || 'BEDROOM').toUpperCase(); }
+    if (FIGHT.downed) { main = 'DOWNED'; sub = (FIGHT.finisher && FIGHT.finisher.incoming) ? 'FINISHER INCOMING…' : 'WAITING FOR THE FINISHER…'; }
+    else if (FIGHT.finisher && FIGHT.finisher.offer) { main = ''; sub = 'CHOOSE FINISHER · [1] BRUTAL  [2] HUMILIATING  [3] THEATRICAL  · ' + Math.max(0, Math.ceil(6 - FIGHT.finisher.t)) + 's'; }
+    else if (R.st === 'countdown') { main = String(Math.max(1, Math.ceil(R.t))); sub = 'GET READY · ' + String(R.room || 'BEDROOM').toUpperCase(); }
     else if (R.st === 'live') {
       if (FIGHT.dead) { main = 'ELIMINATED'; sub = 'WAITING FOR NEXT ROUND'; }
       else if (!R.wpnSpawned) { sub = 'FISTS ONLY · WEAPONS IN ' + Math.max(0, Math.ceil(8 - R.t)) + 's'; }
@@ -784,10 +876,55 @@ function updateFightUI(dt) {
   }
 }
 
+/* ---------- downed / finisher flow ---------- */
+function updateFinisher(dt) {
+  const R = FIGHT.round;
+  if (FIGHT.downed) {
+    const F = FIGHT.finisher;
+    if (F && F.incoming) {
+      F.t += dt;
+      if (F.t >= 0.95) { F.t = 0; killSelf(); }
+    } else if (totalT - FIGHT.downT > 6.5) {
+      killSelf();   // timeout fallback: rounds never stall
+    }
+    return;
+  }
+  const F = FIGHT.finisher;
+  if (F && F.offer) {
+    F.t += dt;
+    const r = MP.remotes.get(F.victim);
+    const alive = !!(r && r.tgt && r.tgt.dn && !r.tgt.dead);
+    if (!alive) { FIGHT.finisher = null; return; }
+    if (F.t > 6) chooseFinisher(Math.floor(Math.random() * 3));
+    return;
+  }
+  if (F && F.active) { F.animT = Math.max(0, F.animT - dt); if (F.animT <= 0) FIGHT.finisher = null; return; }
+  if (R.st !== 'live' || !FIGHT.finisher) {
+    if (R.st !== 'live') return;
+    MP.remotes.forEach((r, id) => {
+      if (FIGHT.finisher) return;
+      if (!r.tgt || !r.tgt.dn || r.tgt.dead) return;
+      const by = FIGHT.hitLog[id];
+      if (by !== undefined && totalT - by < 4.0) {
+        FIGHT.finisher = { offer: true, victim: id, style: 0, t: 0, active: false, animT: 0, animStyle: 0, victimName: r.name || 'PLAYER' };
+        if (typeof sfx === 'function') sfx('pickup', 0.7);
+      }
+    });
+  }
+}
 /* ---------- per-frame combat tick ---------- */
 let viewBlockBlend = 0, viewLeftShow = 0;
 frameHooks.push((dt) => {
   const R = FIGHT.round, net = mpNetActive();
+  // combo decay + buffered follow-up attacks
+  if (FIGHT.comboT > 0) { FIGHT.comboT = Math.max(0, FIGHT.comboT - dt); if (FIGHT.comboT <= 0) FIGHT.comboN = 0; }
+  if (FIGHT.comboShow > 0) FIGHT.comboShow = Math.max(0, FIGHT.comboShow - dt);
+  if (FIGHT.buffer) {
+    FIGHT.buffer.t -= dt;
+    if (FIGHT.buffer.t <= 0) FIGHT.buffer = null;
+    else if (!FIGHT.atk.on && FIGHT.cd <= 0 && !FIGHT.dead && !FIGHT.downed && !(FIGHT.finisher && FIGHT.finisher.active)) { const b = FIGHT.buffer; FIGHT.buffer = null; triggerAttack(b.action); }
+  }
+  updateFinisher(dt);
   FIGHT.cd = Math.max(0, FIGHT.cd - dt);
   FIGHT.hitFlash = Math.max(0, FIGHT.hitFlash - dt * 2.2);
   FIGHT.hitMark = Math.max(0, FIGHT.hitMark - dt);
@@ -892,38 +1029,7 @@ frameHooks.push((dt) => {
       kickLeg.rotation.set(-0.28 + 1.42 * sw, -0.10, 0.14 - 0.10 * sw);
     }
   }
-  // own third-person combat animation (runs after the base pose from part_05)
-  if (thirdPerson) {
-    const BP = selfBody.userData.parts;
-    if (atk.on) {
-      const k = Math.min(1, atk.t / atk.def.dur);
-      if (atk.def.action === 'kick') {
-        const kk = k < 0.22 ? -0.5 * (k / 0.22) : k < 0.52 ? -0.5 + 2.7 * ((k - 0.22) / 0.30) : 2.2 * (1 - (k - 0.52) / 0.48);
-        BP.legR.rotation.x = kk; BP.kneeR.rotation.x = -0.08 - Math.max(0, kk) * 0.28;
-        BP.torso.rotation.x -= 0.16 * Math.sin(k * Math.PI);
-        BP.armL.rotation.x = -0.55 * Math.sin(k * Math.PI); BP.armR.rotation.x = 0.55 * Math.sin(k * Math.PI);
-      } else if (atk.def.key === 'gun') {
-        const rec = k < 0.22 ? (k / 0.22) : Math.max(0, 1 - (k - 0.22) / 0.78);
-        BP.armR.rotation.x = 1.15 - 0.10 * rec; BP.armR.rotation.z = -0.10; BP.forearmR.rotation.x = 0.10 - 0.04 * rec;
-        BP.torso.rotation.y = -0.10; BP.head.rotation.x = -0.05;
-      } else {
-        const swing = k < 0.28 ? -0.65 * (k / 0.28) : k < 0.52 ? -0.65 + 3.1 * ((k - 0.28) / 0.24) : 2.45 * (1 - (k - 0.52) / 0.48);
-        const amp = atk.action === 'heavy' ? 1.12 : 1;
-        // unarmed: light = left arm, heavy = right arm
-        const bare = atk.def.key === 'punch' && (atk.action === 'light' || atk.action === 'heavy');
-        const useLeft = bare && atk.action === 'light';
-        const A = useLeft ? BP.armL : BP.armR, F = useLeft ? BP.forearmL : BP.forearmR, O = useLeft ? BP.armR : BP.armL;
-        const sg = useLeft ? 1 : -1;
-        A.rotation.x = swing * amp; A.rotation.z = sg * (0.05 + 0.28 * Math.sin(k * Math.PI));
-        F.rotation.x = 0.35 + 0.55 * Math.sin(k * Math.PI);
-        BP.torso.rotation.y = sg * 0.32 * Math.sin(Math.min(1, k * 1.35) * Math.PI);
-        O.rotation.x = 0.35 * Math.sin(k * Math.PI);
-      }
-    } else if (FIGHT.wpn === 'gun' && !MOVE.blocking && !FIGHT.dead) {
-      BP.armR.rotation.x = 1.15; BP.armR.rotation.z = -0.10; BP.forearmR.rotation.x = 0.10;
-      BP.torso.rotation.y = -0.10; BP.head.rotation.x = -0.05;
-    }
-  }
+  // own third-person combat animation is handled by the unified poseCharacter clips in part_05
   // free-roam respawn: no round end, just get back up at a spread floor spot
   if (R.st === 'free') {
     if (FIGHT.dead) {
@@ -980,6 +1086,6 @@ frameHooks.push((dt) => {
 })();
 
 window.__fight = {
-  WEAPONS, PUNCH, ACTIONS, FIGHT, MATCH, SPAWN_ROOMS, ROOM_WSPOTS, FREE_SPOTS, attack: triggerAttack, roll: startRoll, applyHit, killSelf, resetSelf, hostSpawnWeapons, setWeapons, attackSpec, pickDropKey, showToast, startMatch, endMatch, hostStartCountdown, hostFreeInitial,
+  WEAPONS, PUNCH, ACTIONS, FIGHT, MATCH, SPAWN_ROOMS, ROOM_WSPOTS, FREE_SPOTS, COMBOS, FINISHERS, attack: triggerAttack, roll: startRoll, applyHit, killSelf, resetSelf, hostSpawnWeapons, setWeapons, attackSpec, pickDropKey, showToast, startMatch, endMatch, hostStartCountdown, hostFreeInitial, chooseFinisher, enterDowned, onFinishMsg,
   state: () => ({ hp: FIGHT.hp, dead: FIGHT.dead, wpn: FIGHT.wpn, ammo: FIGHT.ammo, en: +FIGHT.en.toFixed(1), noEnT: +FIGHT.noEnT.toFixed(2), round: { ...FIGHT.round }, weapons: [...FIGHT.weapons.keys()], atk: { on: FIGHT.atk.on, t: +FIGHT.atk.t.toFixed(2), kind: FIGHT.atk.kind, action: FIGHT.atk.action }, block: MOVE.blocking, rollT: +MOVE.rollT.toFixed(2), rollCd: +MOVE.rollCd.toFixed(2), invuln: +MOVE.invuln.toFixed(2), hitMark: FIGHT.hitMark, gunFx: gunFx.length, doHit })
 };

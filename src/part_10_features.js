@@ -1,5 +1,5 @@
 /* ================= FEATURE PACK: IRISH SETTER DOG, LEVELS, BOTS, BUFFS, HIT FX & IMPACT FRAMES =================
-   - Darcy the Irish Setter roams only the living room; pet once per fight for a random 10 second buff
+   - Jazzy the Irish Setter roams only the living room; pet once per fight for a random 10 second buff
    - Persistent level system per username (max level 20): XP from every fight, 20 cosmetic/upgrade rewards
    - Optional bots (solo or hosted online): BOTS button in the ROOM panel
    - Longer fights: 300 HP, +5% HP every 3 s when stamina is at least 75%
@@ -12,7 +12,7 @@ const PROG = { KEY: 'room3d-levels', name: '', xp: 0, level: 1, uiT: 0 };
 const REWARDS = [
   { lv: 1, kind: 'cos', id: 'badge_rookie', name: 'ROOKIE badge', desc: 'Your HUD shows the ROOKIE title.' },
   { lv: 2, kind: 'up', id: 'speed2', name: 'Fleet Feet', desc: '+4% walk and sprint speed.' },
-  { lv: 3, kind: 'cos', id: 'bandana', name: 'Red bandana', desc: 'Darcy wears a red bandana.' },
+  { lv: 3, kind: 'cos', id: 'bandana', name: 'Red bandana', desc: 'Jazzy wears a red bandana.' },
   { lv: 4, kind: 'up', id: 'en4', name: 'Efficient Strikes', desc: '-8% stamina cost for every action.' },
   { lv: 5, kind: 'cos', id: 'frame_bronze', name: 'BRONZE badge', desc: 'Bronze level frame and badge.' },
   { lv: 6, kind: 'up', id: 'kb6', name: 'Heavy Hands', desc: 'Heavy attacks knock back 15% further.' },
@@ -242,7 +242,7 @@ function updateImpact(now) {
   }
 }
 
-/* ============================== 5. DARCY THE IRISH SETTER (LIVING ROOM ONLY) ============================== */
+/* ============================== 5. JAZZY THE IRISH SETTER (LIVING ROOM ONLY) ============================== */
 const DOG = {
   K: WORLD_SCALE,
   x: -1.70 * WORLD_SCALE, z: 2.95 * WORLD_SCALE, yaw: 2.2,
@@ -260,10 +260,10 @@ const heartTex = canvasTex(64, 64, (g, w, h) => {
   g.fillStyle = 'rgba(255,255,255,.65)'; g.beginPath(); g.ellipse(21, 21, 5, 3.5, -0.5, 0, 7); g.fill();
 });
 function buildDog() {
-  const coat = mat({ color: 0x7e3414, roughness: 0.76 });
-  const coatDk = mat({ color: 0x62260f, roughness: 0.82 });
-  const coatHi = mat({ color: 0x9a5024, roughness: 0.74 });
-  const feather = mat({ color: 0x8f4a26, roughness: 0.86 });
+  const coat = mat({ color: 0x52260f, roughness: 0.76 });
+  const coatDk = mat({ color: 0x3a1808, roughness: 0.82 });
+  const coatHi = mat({ color: 0x663418, roughness: 0.74 });
+  const feather = mat({ color: 0x5a2b14, roughness: 0.86 });
   const dogBlack = mat({ color: 0x141213, roughness: 0.32 });
   const dogEyeM = mat({ color: 0x120b07, roughness: 0.08 });
   const eyeHiM = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -312,7 +312,7 @@ function buildDog() {
     ear.rotation.z = sx * 0.16; ear.rotation.x = 0.06;
     rbox(0.058, 0.30, 0.11, 0.028, coatDk, 0, -0.15, 0.01, { parent: ear });
     rbox(0.052, 0.13, 0.10, 0.022, feather, 0, -0.335, 0.02, { parent: ear });
-    rbox(0.03, 0.16, 0.05, 0.012, mat({ color: 0x7a3a22, roughness: 0.8 }), 0, -0.13, -0.035, { parent: ear, cast: false });
+    rbox(0.03, 0.16, 0.05, 0.012, mat({ color: 0x4e2414, roughness: 0.8 }), 0, -0.13, -0.035, { parent: ear, cast: false });
     if (sx < 0) P.earL = ear; else P.earR = ear;
   }
   // feathery tail (held out and up)
@@ -406,7 +406,7 @@ function dogPrompt() {
   if (seated || FIGHT.dead || !playing) return '';
   if (!dogNearPlayer()) return '';
   if (!canPetDog()) return '';
-  return IS_MOBILE ? 'TAP USE — PET DARCY' : 'E — pet Darcy';
+  return IS_MOBILE ? 'TAP USE — PET JAZZY' : 'E — pet Jazzy';
 }
 function dogTick(dt) {
   DOG.t += dt;
@@ -534,7 +534,7 @@ function botPushState(b, relay) {
   const d = {
     t: 's', i: b.id, n: b.name, c: b.color, lk: b.look,
     x: +b.x.toFixed(2), y: 0, z: +b.z.toFixed(2), yaw: +b.yaw.toFixed(2), se: 0, cr: 0, v: +b.v.toFixed(2), g: 1,
-    hp: Math.round(b.hp), d: b.dead ? 1 : 0, w: b.wpn, am: 0, pt: 0, ac: b.ac, ak: b.ak, hc: b.hc, bl: b.bl ? 1 : 0, rl: 0
+    hp: Math.round(b.hp), d: b.dead ? 1 : 0, dn: b.down ? 1 : 0, w: b.wpn, am: 0, pt: 0, ac: b.ac, ak: b.ak, hc: b.hc, bl: b.bl ? 1 : 0, rl: 0
   };
   mpUpdateRemote(d);
   const r = MP.remotes.get(b.id); if (r) r.isBot = true;
@@ -544,7 +544,7 @@ function botMake(def, idx) {
   const sp = SPAWNS[(idx + 1) % SPAWNS.length];
   return {
     id: def.id, name: def.name, color: def.color, look: def.look,
-    x: sp[0], z: sp[1], yaw: sp[2], v: 0, hp: maxHpVal(), dead: false, wpn: '', ac: 0, ak: 'light', hc: 0, bl: 0,
+    x: sp[0], z: sp[1], yaw: sp[2], v: 0, hp: maxHpVal(), dead: false, down: false, downT: 0, wpn: '', ac: 0, ak: 'light', hc: 0, bl: 0,
     atk: null, cd: 1.0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, stuckT: 0, jitT: 0, jitX: 0, jitZ: 0, thinkT: 0, seen: 0
   };
 }
@@ -567,9 +567,10 @@ function clearBots() {
   while (BOT.list.length) { const b = BOT.list.pop(); mpRemoveRemote(b.id); }
   updateBotButton();
 }
+function botFinish(id) { const b = BOT.list.find(x => x.id === id); if (b && b.down) { b.down = false; b.dead = true; b.atk = null; } }
 function botRecvFight(msg) {
   if (!msg || msg.t !== 'hit') return;
-  const b = BOT.list.find(x => x.id === msg.to); if (!b || b.dead) return;
+  const b = BOT.list.find(x => x.id === msg.to); if (!b || b.dead || b.down) return;
   if (!roundAllowsFight()) return;
   const dmg = Math.max(1, Math.min(140, +msg.d || 10));
   b.hp = Math.max(0, b.hp - Math.round(dmg)); b.hc++;
@@ -577,7 +578,7 @@ function botRecvFight(msg) {
     if (typeof spawnHitFx === 'function') spawnHitFx({ x: b.x, y: 1.32, z: b.z }, null, { heavy: msg.a === 'heavy', blocked: false, weapon: msg.w || '' });
     if (msg.a === 'heavy' && msg.w && msg.w !== 'gun' && typeof impactFrame === 'function') impactFrame(1);
   }
-  if (b.hp <= 0) { b.dead = true; b.atk = null; }
+  if (b.hp <= 0) { b.down = true; b.downT = 0; b.atk = null; b.v = 0; }   // downed: a human can pick a finisher
 }
 function botSendHit(b, targetId, def) {
   const msg = { t: 'hit', i: b.id, to: targetId, d: def.dmg, w: def.key, a: def.action, kb: def.knock };
@@ -622,18 +623,19 @@ function botTick(dt, now) {
     BOT.roundSeq = R.seq;
     BOT.list.forEach((b, i) => {
       const sp = SPAWNS[(i + 1) % SPAWNS.length];
-      b.x = sp[0]; b.z = sp[1]; b.yaw = sp[2]; b.hp = maxHpVal(); b.dead = false; b.wpn = ''; b.atk = null; b.v = 0; b.hc = 0; b.cd = 0.9 + i * 0.35; b.stuckT = 0; b.jitT = 0; b.bl = 0;
+      b.x = sp[0]; b.z = sp[1]; b.yaw = sp[2]; b.hp = maxHpVal(); b.dead = false; b.down = false; b.downT = 0; b.wpn = ''; b.atk = null; b.v = 0; b.hc = 0; b.cd = 0.9 + i * 0.35; b.stuckT = 0; b.jitT = 0; b.bl = 0;
     });
   }
   for (const b of BOT.list) {
     b.cd = Math.max(0, b.cd - dt);
+    if (b.down && !b.dead) { b.downT += dt; if (b.downT > 7) { b.down = false; b.dead = true; } b.v = 0; b.atk = null; b.bl = 0; continue; }
     if (!live || b.dead) { b.v = 0; b.atk = null; b.bl = 0; continue; }
     // pick the nearest living human target
     let tgt = null, best = 1e9;
     const addCand = (id, x, z, dead) => { if (dead) return; const d = Math.hypot(x - b.x, z - b.z); if (d < best) { best = d; tgt = { id, x, z }; } };
     if (!inBath()) addCand(MP.myId, player.x, player.z, FIGHT.dead);
     MP.remotes.forEach((r, id) => {
-      if (r.isBot || !r.tgt || r.tgt.dead) return;
+      if (r.isBot || !r.tgt || r.tgt.dead || r.tgt.dn) return;
       if (totalT - r.seen > 5) return;
       addCand(id, r.cur.x, r.cur.z, false);
     });
