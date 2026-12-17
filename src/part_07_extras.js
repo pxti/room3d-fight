@@ -130,7 +130,7 @@ function initCustPreview() {
     custChar.traverse(o => {
       if (!o.isMesh) return;
       const ms = Array.isArray(o.material) ? o.material : [o.material];
-      ms.forEach(m => { if (m && m.isMeshStandardMaterial) m.envMapIntensity = 0.3; });
+      ms.forEach(m => { if (m && m.isMeshStandardMaterial && !(m.userData && m.userData.sharedMat)) m.envMapIntensity = 0.3; });
     });
     custChar.rotation.y = Math.PI;
     custChar.position.y = 0.037;
