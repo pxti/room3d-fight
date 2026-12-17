@@ -275,7 +275,7 @@ function doorTick(dt) {
   // shadow-casting daylight shaft from the east window into the room
   const lws = new THREE.SpotLight(0xfff1dc, 1.5, 10.5, 0.92, 0.6, 1.5);
   lws.position.set(2.95, 1.95, 6.3); lws.target.position.set(0.0, 0.1, 4.9); livingG.add(lws); livingG.add(lws.target);
-  lws.castShadow = true; lws.shadow.mapSize.set(1024, 1024); lws.shadow.camera.near = 0.3; lws.shadow.camera.far = 12; lws.shadow.bias = -0.0005; lws.shadow.normalBias = 0.03; lws.shadow.radius = 2.5;
+  lws.castShadow = !IS_MOBILE; lws.shadow.mapSize.set(512, 512); lws.shadow.camera.near = 0.3; lws.shadow.camera.far = 12; lws.shadow.bias = -0.0005; lws.shadow.normalBias = 0.03; lws.shadow.radius = 2.5;
   // dark glass balcony door stays on the far wall between the fridge and the corner
   rbox(0.74, 2.12, 0.05, 0.012, P2.lam('balconydoor', 0x6a655e, { roughness: 0.6 }), 0.85, 1.08, 7.17, { parent: livingG, cast: false });
   plane(0.64, 2.0, P2.M('balconyglass', { color: 0x15181c, roughness: 0.1, metalness: 0.5, bumpMap: P2.brush, bumpScale: 0.001 }), 0.85, 1.07, 7.14, { ry: Math.PI, parent: livingG, cast: false });
@@ -570,7 +570,7 @@ function updateLivingDust(t) {
   // pendant as a shadow-casting spot over the dining table
   const psp = new THREE.SpotLight(0xffe2c4, 1.15, 7.5, 0.98, 0.65, 1.6);
   psp.position.set(TX, 2.0, TZ); psp.target.position.set(TX, 0, TZ); livingG.add(psp); livingG.add(psp.target);
-  psp.castShadow = true; psp.shadow.mapSize.set(1024, 1024); psp.shadow.camera.near = 0.25; psp.shadow.camera.far = 9; psp.shadow.bias = -0.0005; psp.shadow.normalBias = 0.03; psp.shadow.radius = 2.5;
+  psp.castShadow = !IS_MOBILE; psp.shadow.mapSize.set(512, 512); psp.shadow.camera.near = 0.25; psp.shadow.camera.far = 9; psp.shadow.bias = -0.0005; psp.shadow.normalBias = 0.03; psp.shadow.radius = 2.5;
 })();
 
 /* ---------- dining table + 2 leather chairs + clutter (whole set rotated 90° so the long axis runs along Z) ---------- */

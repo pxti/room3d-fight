@@ -513,7 +513,7 @@ function toggleRed() { redOn = !redOn; setRed(redOn); if (typeof sfx === 'functi
 function toggleLamp() { lampOn = !lampOn; setLamp(lampOn); if (typeof sfx === 'function') sfx('switch'); }
 const redSet = [ledGroup];
 function setRed(on) { redSet.forEach(o => o.visible = on); redLights.forEach(l => l.visible = on); }
-function setLamp(on) { lamp.visible = on; lampMat.color.set(on ? 0xffe6d8 : 0x2a2626); lampLight.visible = on; }
+function setLamp(on) { lamp.visible = on; lampMat.color.set(on ? 0xffe6d8 : 0x2a2626); lampLight.visible = on; if (typeof lampSpot !== 'undefined') lampSpot.visible = on; }
 window.__red = setRed; window.__lamp = setLamp;
 
 /* ---------- minimap ---------- */
@@ -688,7 +688,7 @@ function frame(now) {
   // --- ambient animation ---
   if (fanBlades) fanBlades.rotation.z -= dt * 9;
   if (redOn) { const fl = 0.94 + 0.06 * Math.sin(totalT * 7.3) * Math.sin(totalT * 1.7); redLights.forEach((l, i) => l.intensity = (0.95 + 0.07 * Math.sin(totalT * 2 + i)) * fl); }
-  if (lampOn) lampLight.intensity = 0.30 + 0.01 * Math.sin(totalT * 31);
+  if (lampOn) { lampLight.intensity = 0.16 + 0.008 * Math.sin(totalT * 31); if (typeof lampSpot !== 'undefined') lampSpot.intensity = 0.95 + 0.02 * Math.sin(totalT * 31); }
   if (typeof updateAtmosphere === 'function') updateAtmosphere(dt, totalT);
   if (typeof updateLivingDust === 'function') updateLivingDust(totalT);
 
