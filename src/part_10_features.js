@@ -290,7 +290,22 @@ const DOG = {
   x: -1.70 * WORLD_SCALE, z: 2.95 * WORLD_SCALE, yaw: 2.2,
   wp: 0, wpDir: 1, pauseT: 0, happyT: 0, sitK: 0, petT: 0, petIdleT: 0, petSeq: -1,
   v: 0, phase: 0, wag: 0, t: 0, stuckT: 0, sidestep: 0, sitNear: 0,
-  g: null, P: {}, shadow: null, bandana: null, tongue: null, hearts: []
+  g: null, P: {}, rig: null, shadow: null, bandana: null, tongue: null, glb: false, pending: false, hearts: []
+};
+/* ---- Jazzy model rig ----------------------------------------------------------------
+   The live dog is the approved Blender model (analysis/dog-model/jazzy_dog.glb, 22.3k tris, 3 baked material
+   groups Body/Details/Feathers, no rig). build.py inlines it as base64 into window.__JAZZY_GLB_B64; when that
+   is missing (or parsing fails) the procedural setter below is built instead — same poseDog contract.
+   glb axes: +X = forward (nose), +Y = up, +Z = left; 0.62 m at the withers, paws at y = 0.026. */
+const DOG_GLB = {
+  scale: 1.045,                // glb withers 0.594 m above the paw line -> 0.62 m shoulder height (same as the old dog)
+  feetY: 0.026,                // paw sole height (glb units) -> dropped to y = 0
+  centerX: 0.15,               // glb x of the torso centre -> shifted to 0 so DOG.x/z is the body centre (nose 0.47 ahead, tail 0.96 behind)
+  fwd: Math.PI / 2,            // glb faces +X; the game's dog faces local -z at yaw 0 -> +90° about Y
+  pivotY: 0.45, pivotZ: -0.12, // anim pivot = chest height; wag pivot just ahead of the shoulders
+  // Blender palette (HEX / mat_coat in analysis/dog-model/dog_build.py). The glTF export dropped
+  // baseColorFactor from the four noise-driven coat materials, so they load white and are recoloured here.
+  cols: { coat_main: 0x592412, coat_feather: 0x753313, coat_light: 0x7e3916, coat_dark: 0x31150a }
 };
 const DOG_WP = [[-1.70, 2.95], [-1.25, 3.65], [-0.85, 4.70], [-0.35, 5.85], [0.85, 6.15], [1.95, 6.10], [2.00, 4.75], [1.95, 3.65]].map(([x, z]) => [x * WORLD_SCALE, z * WORLD_SCALE]);
 const heartTex = canvasTex(64, 64, (g, w, h) => {
@@ -301,7 +316,91 @@ const heartTex = canvasTex(64, 64, (g, w, h) => {
   g.bezierCurveTo(34, 12, 40, 8, 48, 13); g.bezierCurveTo(60, 20, 58, 38, 32, 56); g.fill();
   g.fillStyle = 'rgba(255,255,255,.65)'; g.beginPath(); g.ellipse(21, 21, 5, 3.5, -0.5, 0, 7); g.fill();
 });
+function buildDogRig(g) {
+  // g (DOG.g: DOG.x/z + DOG.yaw)
+  //  └ anim  (bob / sit lower / pitch / roll, pivot at chest height)
+  //     └ wag (tail + rump sweep, head turns the other way, pivot just ahead of the shoulders)
+  //        └ model (glb wrapper: rotated +90° about Y so the glb's +X nose points to the game's -z forward)
+  //           └ gltf.scene
+  const rig = { anim: new THREE.Group(), wag: new THREE.Group(), model: new THREE.Group(), glb: null, feathers: null, built: false };
+  g.add(rig.anim);
+  rig.anim.add(rig.wag);
+  rig.wag.add(rig.model);
+  rig.wag.position.set(0, DOG_GLB.pivotY, DOG_GLB.pivotZ);
+  rig.model.position.set(0, -DOG_GLB.pivotY, -DOG_GLB.pivotZ);
+  rig.model.rotation.y = DOG_GLB.fwd;
+  rig.model.scale.setScalar(DOG_GLB.scale);
+  return rig;
+}
 function buildDog() {
+  const g = new THREE.Group();
+  const rig = buildDogRig(g);
+  return { g, P: {}, rig };
+}
+/* the level-3 reward bandana, fitted to the glb neck (neck axis: chest (0.19, 0.54) -> skull base (0.348, 0.895)) */
+function buildDogBandanaGLB(root) {
+  const bandanaM = mat({ color: 0xc22a24, roughness: 0.86, bumpMap: fabricBump, bumpScale: 0.004 });
+  const grp = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.108, 0.016, 8, 22), bandanaM);
+  ring.position.set(0.272, 0.735, 0);
+  ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0.41, 0.91, 0).normalize());
+  ring.castShadow = true; ring.receiveShadow = false;
+  grp.add(ring);
+  rbox(0.03, 0.145, 0.165, 0.018, bandanaM, 0.372, 0.632, 0, { parent: grp, rz: -0.26 }); // cloth over the chest front
+  grp.visible = false;
+  root.add(grp);
+  return grp;
+}
+function attachDogGLB(gltf) {
+  const rig = DOG.rig;
+  if (!rig || !DOG.g || !gltf || !gltf.scene) { attachDogFallback(); return; }
+  const root = gltf.scene;
+  root.position.set(-DOG_GLB.centerX, -DOG_GLB.feetY, 0);
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.receiveShadow = false;
+    const list = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of list) {
+      if (!m) continue;
+      const c = DOG_GLB.cols[m.name];
+      if (c !== undefined) { m.color.setHex(c).convertSRGBToLinear?.(); m.needsUpdate = true; }   // coat materials load white (see DOG_GLB.cols); palette is sRGB (Blender) → linear for legacy-mode THREE.Color
+      if (m.sheen > 0) { m.sheen = 0.05; m.sheenRoughness = 0.75; }   // glTF sheen exports at full strength (orange glow over the whole coat) — match Blender's subtle 0.04
+      if (m.envMapIntensity !== undefined) m.envMapIntensity = 0.55;      // same IBL level the room materials use
+      if (m.name === 'glint' && m.emissiveIntensity > 2) m.emissiveIntensity = 2;   // keep the eye glint from blooming out
+    }
+  });
+  rig.glb = root;
+  rig.feathers = root.getObjectByName('Jazzy_Feathers') || null;
+  DOG.bandana = buildDogBandanaGLB(root);
+  DOG.bandana.visible = hasReward(3);
+  DOG.tongue = null;
+  rig.model.add(root);
+  DOG.glb = true; DOG.pending = false; DOG.P = {};
+}
+function attachDogFallback() {
+  const g = DOG.g, rig = DOG.rig;
+  if (!g || DOG.glb || (rig && rig.built)) return;
+  const b = buildDogProcedural();     // original primitive setter: root added as a sibling of rig.anim, DOG.P drives poseDog
+  g.add(b.g);
+  DOG.P = b.P; DOG.glb = false; DOG.pending = false;
+  if (rig) rig.built = true;
+  if (DOG.bandana) DOG.bandana.visible = hasReward(3);
+  if (DOG.tongue) DOG.tongue.visible = false;
+}
+function startDogGLB() {
+  try {
+    const b64 = (typeof window !== 'undefined' && window.__JAZZY_GLB_B64) || '';
+    if (!b64 || typeof THREE.GLTFLoader !== 'function' || typeof atob !== 'function') { attachDogFallback(); return; }
+    DOG.pending = true;
+    const bin = atob(b64), n = bin.length, u8 = new Uint8Array(n);
+    for (let i = 0; i < n; i++) u8[i] = bin.charCodeAt(i);
+    new THREE.GLTFLoader().parse(u8.buffer, '', gltf => {
+      try { attachDogGLB(gltf); } catch (e) { console.warn('[Jazzy] GLB attach failed — using procedural dog', e); DOG.pending = false; attachDogFallback(); }
+    }, err => { console.warn('[Jazzy] GLB parse failed — using procedural dog', err); DOG.pending = false; attachDogFallback(); });
+  } catch (e) { console.warn('[Jazzy] GLB load failed — using procedural dog', e); DOG.pending = false; attachDogFallback(); }
+}
+/* ---------- procedural fallback model (original primitive setter) ---------- */
+function buildDogProcedural() {
   const coat = mat({ color: 0x4c1c0b, roughness: 0.72 });
   const coatDk = mat({ color: 0x321005, roughness: 0.8 });
   const coatHi = mat({ color: 0x66280d, roughness: 0.7 });
@@ -406,11 +505,12 @@ function buildCrown() {
   } catch (e) { return null; }
 }
 (function initDog() {
-  const b = buildDog(); DOG.g = b.g; DOG.P = b.P;
+  const b = buildDog(); DOG.g = b.g; DOG.P = b.P; DOG.rig = b.rig;
   scene.add(DOG.g);
-  const sh = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0), new THREE.MeshBasicMaterial({ map: shadowBlobTex, color: 0x000000, transparent: true, opacity: 0.48, depthWrite: false, fog: false }));
-  sh.rotation.x = -Math.PI / 2; sh.renderOrder = 2; sh.scale.set(0.85, 0.62, 1); scene.add(sh); DOG.shadow = sh;
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0), new THREE.MeshBasicMaterial({ map: shadowBlobTex, color: 0x000000, transparent: true, opacity: 0.46, depthWrite: false, fog: false }));
+  sh.rotation.x = -Math.PI / 2; sh.renderOrder = 2; sh.scale.set(0.66, 1.25, 1); scene.add(sh); DOG.shadow = sh;
   DOG.g.position.set(DOG.x, 0, DOG.z); DOG.g.rotation.y = DOG.yaw;
+  startDogGLB();     // placeholder group is already in place; the glb attaches when parsed, procedural dog on failure
 })();
 function dogInLivingArea(x, z) {
   const m = 0.42 * WORLD_SCALE;
@@ -544,11 +644,15 @@ function dogTick(dt) {
   if (DOG.happyT > 0 && Math.random() < dt * 5) spawnHearts(1);
 }
 function poseDog(dt, pIn) {
-  const P = DOG.P, g = DOG.g; if (!g) return;
+  const g = DOG.g; if (!g) return;
+  const P = DOG.P;
   const sit = DOG.sitK, mv = Math.min(1, DOG.v / 1.25), ph = DOG.phase;
   const bob = Math.abs(Math.sin(ph)) * 0.02 * mv;
   g.position.set(DOG.x, 0.002 + (sit * 0.0) + (DOG.happyT > 0 ? Math.abs(Math.sin(DOG.t * 12)) * 0.025 : 0), DOG.z);
   g.rotation.y = DOG.yaw;
+  if (DOG.shadow) { DOG.shadow.position.set(DOG.x, 0.015, DOG.z); DOG.shadow.rotation.z = -DOG.yaw; }
+  if (DOG.glb && DOG.rig) { poseDogGLB(sit, mv, ph, bob, pIn); return; }
+  if (!P || !P.body) return;      // glb still parsing (or fallback not built yet): group already placed above
   P.body.position.y = 0.52 - 0.11 * sit + bob;
   P.body.rotation.x = 0.34 * sit - 0.03 * mv;
   P.body.rotation.z = Math.sin(ph) * 0.035 * mv + (DOG.happyT > 0 ? Math.sin(DOG.t * 14) * 0.05 : 0);
@@ -576,7 +680,22 @@ function poseDog(dt, pIn) {
   P.tail.rotation.y = Math.sin(DOG.t * DOG.wag) * (0.26 + 0.22 * sit + (DOG.happyT > 0 ? 0.2 : 0));
   if (DOG.tongue) { DOG.tongue.visible = DOG.happyT > 0; if (DOG.tongue.visible) DOG.tongue.rotation.x = 0.35 + Math.sin(DOG.t * 13) * 0.15; }
   if (DOG.bandana) DOG.bandana.visible = hasReward(3);
-  if (DOG.shadow) { DOG.shadow.position.set(DOG.x, 0.015, DOG.z); DOG.shadow.rotation.z = -DOG.yaw; }
+}
+/* lightweight procedural motion for the static glb (no allocations): whole-body bob / sit / pitch / roll,
+   a wag+look pivot ahead of the shoulders (rump + tail sweep one way, head the other) and feather rustle. */
+function poseDogGLB(sit, mv, ph, bob, pIn) {
+  const rig = DOG.rig, anim = rig.anim, wag = rig.wag, t = DOG.t, happy = DOG.happyT > 0;
+  anim.position.y = -0.09 * sit + bob;
+  anim.rotation.x = 0.24 * sit - 0.02 * mv + Math.sin(ph * 2) * 0.012 * mv;          // +x = chest up (sit tilts back)
+  anim.rotation.z = Math.sin(ph) * 0.035 * mv + (happy ? Math.sin(t * 14) * 0.045 : 0) + sit * 0.03 * Math.sin(t * 1.3);
+  wag.rotation.y = Math.sin(t * DOG.wag) * (0.055 + 0.02 * sit + (happy ? 0.03 : 0)) + Math.sin(t * 0.5) * 0.035 * (1 - sit);
+  wag.rotation.x = Math.sin(t * 1.7) * 0.018;
+  wag.rotation.z = sit * 0.06 * Math.sin(t * 0.9) + (happy ? Math.sin(t * 11) * 0.045 : 0);   // cute head tilt
+  const f = rig.feathers;
+  if (f) {
+    f.rotation.y = Math.sin(t * 1.3 + ph * 0.5) * 0.014 * (0.5 + mv) + (happy ? Math.sin(t * 12) * 0.012 : 0);
+    f.rotation.z = Math.sin(t * 2.1) * 0.006;
+  }
 }
 
 /* ============================== 6. BOTS ============================== */
@@ -1272,7 +1391,7 @@ addEventListener('keydown', e => { if (levelsOpen && e.key === 'Escape') closeLe
 
 window.__dog = {
   DOG, BUF, pet: petDog, interact: interactDog, prompt: dogPrompt, canPet: canPetDog, wp: DOG_WP,
-  state: () => ({ x: +DOG.x.toFixed(2), z: +DOG.z.toFixed(2), yaw: +DOG.yaw.toFixed(2), inLiving: dogInLivingArea(DOG.x, DOG.z), sit: +DOG.sitK.toFixed(2), v: +DOG.v.toFixed(2), happy: +DOG.happyT.toFixed(2), petSeq: DOG.petSeq, petIdleT: +DOG.petIdleT.toFixed(1), buff: { kind: BUF.pet.kind, t: +BUF.pet.t.toFixed(2), str: BUF.pet.str } })
+  state: () => ({ x: +DOG.x.toFixed(2), z: +DOG.z.toFixed(2), yaw: +DOG.yaw.toFixed(2), inLiving: dogInLivingArea(DOG.x, DOG.z), sit: +DOG.sitK.toFixed(2), v: +DOG.v.toFixed(2), happy: +DOG.happyT.toFixed(2), petSeq: DOG.petSeq, petIdleT: +DOG.petIdleT.toFixed(1), glb: !!DOG.glb, glbLoading: !!DOG.pending, buff: { kind: BUF.pet.kind, t: +BUF.pet.t.toFixed(2), str: BUF.pet.str } })
 };
 window.__lvl = {
   PROG, REWARDS, MAX_LEVEL, xpInfo, xpNeed, addXP, hasReward, modifyAttackSpec, playerLevel,

@@ -13,6 +13,10 @@ tpl = open(os.path.join(SRC, "template.html"), encoding="utf-8").read()
 css = open(os.path.join(SRC, "style.css"), encoding="utf-8").read()
 
 three = open(os.path.join(ROOT, "vendor", "three.min.js"), encoding="utf-8").read()
+# r147 examples/js GLTFLoader (UMD-style, attaches THREE.GLTFLoader) — loads the Jazzy dog glb
+loader_p = os.path.join(ROOT, "vendor", "GLTFLoader.js")
+if os.path.exists(loader_p):
+    three += "\n;\n" + open(loader_p, encoding="utf-8").read()
 # r147 examples/js post-processing passes (UMD-style, attach to THREE.*) — order matters
 for name in ("CopyShader.js", "LuminosityHighPassShader.js", "EffectComposer.js", "MaskPass.js",
              "RenderPass.js", "ShaderPass.js", "UnrealBloomPass.js",
@@ -33,6 +37,14 @@ for name in ("morelife", "nwts", "tulsi"):
         b = base64.b64encode(open(p, "rb").read()).decode("ascii")
         tex_items.append(f'"{name}":"data:image/jpeg;base64,{b}"')
 texjs = "window.TEX={" + ",".join(tex_items) + "};"
+
+# approved Blender dog model (analysis/dog-model/jazzy_dog.glb, gitignored) -> one base64 script slot.
+# Missing file => empty string => part_10 keeps its procedural dog (the build never breaks).
+glb_p = os.path.join(ROOT, "analysis", "dog-model", "jazzy_dog.glb")
+glb_b64 = ""
+if os.path.exists(glb_p):
+    glb_b64 = base64.b64encode(open(glb_p, "rb").read()).decode("ascii")
+glbjs = 'window.__JAZZY_GLB_B64="' + glb_b64 + '";'
 
 parts = sorted(glob.glob(os.path.join(SRC, "part_*.js")))
 # staged boot: the whole game lives in one async closure (shared lexical scope, same load order) that only runs on PLAY.
@@ -73,7 +85,7 @@ game = ("window.__startRoomGame = function () { return (async function () {\n"
         + ".catch(function (e) { console.error(e); try { if (window.__boot) window.__boot.fail(e); } catch (_) { } }); };\n")
 game = game.replace("</script", "<\\/script")
 
-out = tpl.replace("/*__CSS__*/", css).replace("/*__THREE__*/", three).replace("/*__TEX__*/", texjs).replace("/*__GAME__*/", game)
+out = tpl.replace("/*__CSS__*/", css).replace("/*__THREE__*/", three).replace("/*__TEX__*/", texjs).replace("/*__DOGGLB__*/", glbjs).replace("/*__GAME__*/", game)
 for name in ("room3d.html", "index.html"):
     dst = os.path.join(DIST, name)
     open(dst, "w", encoding="utf-8").write(out)
