@@ -83,10 +83,12 @@ function makeCharacter(opt = {}) {
   const mBuckle = mat({ color: 0xc8ccd4, roughness: 0.2, metalness: 0.9 });
 
   const HIP = 0.88, TH = 0.43, SH = 0.41;
+  /* pelvis pivot: rotating it swings hips, torso and both legs together (hip drive / body yaw) */
+  const pelvis = new THREE.Group(); pelvis.position.set(0, HIP, 0); g.add(pelvis);
 
   /* ---------- legs: jogger pants, ribbed cuffs, layered sneakers ---------- */
   const mkLeg = (sx) => {
-    const thigh = new THREE.Group(); thigh.position.set(sx * 0.098, HIP, 0); g.add(thigh);
+    const thigh = new THREE.Group(); thigh.position.set(sx * 0.098, 0, 0); pelvis.add(thigh);
     loftMesh([
       [0.045, 0.001, 0.001, 0, 0],
       [0.020, 0.080, 0.086, 0.002, 0],
@@ -143,13 +145,13 @@ function makeCharacter(opt = {}) {
     [0.01, 0.174, 0.116, 0.006, 0],
     [0.09, 0.166, 0.110, 0.002, 0],
     [0.13, 0.001, 0.001, 0, 0]
-  ], 24, mPants, 0, HIP, 0, { parent: g });
-  rbox(0.346, 0.038, 0.232, 0.014, mDark, 0, HIP + 0.108, 0.002, { parent: g, cast: false });
-  rbox(0.052, 0.034, 0.012, 0.004, mBuckle, 0, HIP + 0.108, -0.116, { parent: g, cast: false });
-  box(0.004, 0.13, 0.006, mPantsDk, 0, HIP - 0.01, -0.113, { parent: g, cast: false }); // fly seam
+  ], 24, mPants, 0, 0, 0, { parent: pelvis });
+  rbox(0.346, 0.038, 0.232, 0.014, mDark, 0, 0.108, 0.002, { parent: pelvis, cast: false });
+  rbox(0.052, 0.034, 0.012, 0.004, mBuckle, 0, 0.108, -0.116, { parent: pelvis, cast: false });
+  box(0.004, 0.13, 0.006, mPantsDk, 0, -0.01, -0.113, { parent: pelvis, cast: false }); // fly seam
 
   /* ---------- torso: athletic hoodie with hood, pocket, cuffs ---------- */
-  const torso = new THREE.Group(); torso.position.set(0, HIP + 0.10, 0); g.add(torso);
+  const torso = new THREE.Group(); torso.position.set(0, 0.10, 0); pelvis.add(torso);
   loftMesh([
     [0.00, 0.001, 0.001, 0, 0],
     [0.010, 0.152, 0.104, 0.002, 0],
@@ -381,8 +383,8 @@ function makeCharacter(opt = {}) {
   capG.visible = !!opt.cap;
 
   g.rotation.order = 'YXZ';
-  g.userData.parts = { legL: L.thigh, legR: R.thigh, kneeL: L.knee, kneeR: R.knee, armL: AL.arm, armR: AR.arm, forearmL: AL.elbow, forearmR: AR.elbow, handL: AL.hand, handR: AR.hand, torso, head, neck };
-  g.userData.lookKit = { mSkin, mSkinDk, mSkinHi, mShirt, mShirtDk, mCuff, mPants, mPantsDk, mShoes, mHair, mHairHi, mLip, mLipDk, mIris, headphones: headphoneG, glasses: glassesG, cap: capG, beard: beardG, hairStyles, body: { torso, pelvis: pelvisMesh, armL: AL.arm, armR: AR.arm, legL: L.thigh, legR: R.thigh, head } };
+  g.userData.parts = { legL: L.thigh, legR: R.thigh, kneeL: L.knee, kneeR: R.knee, armL: AL.arm, armR: AR.arm, forearmL: AL.elbow, forearmR: AR.elbow, handL: AL.hand, handR: AR.hand, pelvis, torso, head, neck };
+  g.userData.lookKit = { mSkin, mSkinDk, mSkinHi, mShirt, mShirtDk, mCuff, mPants, mPantsDk, mShoes, mHair, mHairHi, mLip, mLipDk, mIris, headphones: headphoneG, glasses: glassesG, cap: capG, beard: beardG, hairStyles, body: { torso, pelvis: pelvisMesh, pelvisG: pelvis, armL: AL.arm, armR: AR.arm, legL: L.thigh, legR: R.thigh, head } };
   g.userData.hideHead = () => { head.visible = false; neck.visible = false; };
   g.userData.setHeadVisible = (v) => { head.visible = !!v; neck.visible = !!v; };
   g.castShadow = true;
@@ -436,60 +438,275 @@ function applyCharacterLook(g, look) {
 }
 
 /* ================= UNIFIED PROCEDURAL POSE / ANIMATION EVALUATOR =================
-   Shared by the local player body and every remote avatar. Locomotion (idle breathe, guard, walk, sprint,
-   crouch, jump, roll tuck) is the base layer; combat/non-combat actions are keyed clips overlaid with eased
-   wind-up → snap → hold → recovery curves across hips, knees, torso, head, shoulders and elbows. */
+   Shared by the local player body and every remote avatar. Locomotion (idle breathe, combat guard,
+   walk, strafe weight shift, sprint, crouch, air, seated, lounge, carry) is the always-computed base
+   layer; action clips are keyed over it with eased phased curves: anticipation → active snap →
+   follow-through / hold → recovery. Joints cover hips (pelvisX/Y/Z), thighs, knees (x + abduction z),
+   spine (torsoX/Y/Z), head, shoulders (x/z/y), elbows (x/z), wrists (x/z) and a vertical offset dy. */
 const POSE_EASE = {
   lin: t => t,
   out: t => 1 - Math.pow(1 - t, 3),
   in: t => t * t * t,
   inOut: t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2,
   snap: t => 1 - Math.pow(1 - t, 4),
-  back: t => { const c = 1.70158, u = t - 1; return 1 + (c + 1) * u * u * u + c * u * u; }
+  back: t => { const c = 1.70158, u = t - 1; return 1 + (c + 1) * u * u * u + c * u * u; },
+  outQuad: t => 1 - (1 - t) * (1 - t),
+  inQuad: t => t * t,
+  inOutQuad: t => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2,
+  antic: t => { const c = 1.70158; return (c + 1) * t * t * t - c * t * t; },            // back-in anticipation (dips past 0)
+  over: t => { const c = 1.70158, u = t - 1; return 1 + (c + 1) * u * u * u + c * u * u; }, // recovery overshoot
+  settle: t => 1 - Math.cos(t * Math.PI * 1.5) * (1 - t) * (1 - t)                       // damped wobble into rest
 };
-const POSE_JOINTS = ['legL', 'legR', 'kneeL', 'kneeR', 'armL', 'armR', 'foreL', 'foreR', 'torsoX', 'torsoY', 'torsoZ', 'headX', 'headY', 'headZ', 'dy', 'armLz', 'armRz', 'handLx', 'handRx'];
-/* keyed clips: at = 0..1 phase position, e = easing INTO this key, p = joint targets (missing joints follow the base layer) */
+const POSE_JOINTS = ['legL', 'legR', 'kneeL', 'kneeR', 'armL', 'armR', 'foreL', 'foreR', 'torsoX', 'torsoY', 'torsoZ', 'headX', 'headY', 'headZ', 'dy', 'armLz', 'armRz', 'handLx', 'handRx', 'pelvisX', 'pelvisY', 'pelvisZ', 'legLz', 'legRz', 'handLz', 'handRz', 'armLy', 'armRy', 'foreLz', 'foreRz'];
+/* all-zero joint template + small init/blend helpers (objects are created once at load, never per frame) */
+const POSE_ZERO = { legL: 0, legR: 0, kneeL: 0, kneeR: 0, armL: 0, armR: 0, foreL: 0, foreR: 0, torsoX: 0, torsoY: 0, torsoZ: 0, headX: 0, headY: 0, headZ: 0, dy: 0, armLz: 0, armRz: 0, handLx: 0, handRx: 0, pelvisX: 0, pelvisY: 0, pelvisZ: 0, legLz: 0, legRz: 0, handLz: 0, handRz: 0, armLy: 0, armRy: 0, foreLz: 0, foreRz: 0 };
+function poseAdd(base, over) { const o = {}; for (const k in base) o[k] = base[k]; for (const k in over) o[k] = over[k]; return o; }
+function poseMixInto(o, src, w) { if (w <= 0) return o; const ww = w > 1 ? 1 : w; for (let j = 0; j < POSE_JOINTS.length; j++) { const nm = POSE_JOINTS[j]; o[nm] += (src[nm] - o[nm]) * ww; } return o; }
+/* mid-key template: every joint present, from the guard stance */
+const POSE_GUARD = poseAdd(POSE_ZERO, {
+  torsoX: -0.07, torsoY: 0.10, torsoZ: 0.0, pelvisX: -0.02, pelvisY: 0.08, pelvisZ: 0.0,
+  headX: 0.02, headY: -0.06, headZ: 0.0,
+  legL: 0.16, legR: -0.10, kneeL: -0.26, kneeR: -0.22, legLz: 0.06, legRz: -0.10,
+  armL: 0.98, foreL: 1.24, armLz: 0.22, armLy: 0.12, armR: 0.94, foreR: 1.32, armRz: -0.20, armRy: -0.12,
+  handLx: 0.22, handRx: 0.22, handLz: 0.0, handRz: 0.0, foreLz: 0.0, foreRz: 0.0, dy: -0.025
+});
+/* high guard (block) */
+const POSE_BLOCK = poseAdd(POSE_ZERO, {
+  torsoX: -0.11, torsoY: 0.05, torsoZ: 0.0, pelvisX: -0.045, pelvisY: 0.05, pelvisZ: 0.0,
+  headX: 0.10, headY: -0.04, headZ: 0.0,
+  legL: 0.28, legR: -0.12, kneeL: -0.45, kneeR: -0.36, legLz: 0.10, legRz: -0.14,
+  armL: 1.12, foreL: 1.52, armLz: 0.16, armLy: 0.22, armR: 1.06, foreR: 1.58, armRz: -0.16, armRy: -0.22,
+  handLx: 0.30, handRx: 0.30, handLz: 0.0, handRz: 0.0, foreLz: 0.0, foreRz: 0.0, dy: -0.075
+});
+/* two-hand gun aim */
+const POSE_AIM = poseAdd(POSE_ZERO, {
+  torsoX: -0.03, torsoY: -0.12, torsoZ: 0.0, pelvisX: 0.0, pelvisY: -0.05, pelvisZ: 0.0,
+  headX: 0.03, headY: 0.10, headZ: 0.03,
+  legL: 0.16, legR: -0.12, kneeL: -0.20, kneeR: -0.26, legLz: 0.06, legRz: -0.10,
+  armR: 1.30, foreR: 0.08, armRz: -0.20, armRy: -0.16,
+  armL: 1.16, foreL: 0.50, armLz: 0.16, armLy: 0.30,
+  handRx: 0.35, handLx: 0.20, handLz: 0.0, handRz: 0.0, foreLz: 0.0, foreRz: 0.0, dy: -0.03
+});
+/* chair sit: hands resting on lap / desk */
+const POSE_SIT = poseAdd(POSE_ZERO, {
+  torsoX: -0.12, torsoY: 0.0, torsoZ: 0.0, pelvisX: 0.02, pelvisY: 0.0, pelvisZ: 0.0,
+  headX: -0.03, headY: 0.0, headZ: 0.0,
+  legL: 1.40, legR: 1.40, kneeL: -1.36, kneeR: -1.36, legLz: 0.10, legRz: -0.10,
+  armL: 0.82, foreL: 1.00, armLz: 0.24, armLy: 0.30, armR: 0.80, foreR: 1.05, armRz: -0.24, armRy: -0.30,
+  handLx: 0.18, handRx: 0.18, handLz: 0.0, handRz: 0.0, foreLz: 0.15, foreRz: -0.15, dy: -0.24
+});
+/* deep crouch */
+const POSE_CROUCH = poseAdd(POSE_ZERO, {
+  torsoX: -0.20, torsoY: 0.0, torsoZ: 0.0, pelvisX: -0.08, pelvisY: 0.0, pelvisZ: 0.0,
+  headX: 0.10, headY: 0.0, headZ: 0.0,
+  legL: 0.95, legR: 0.95, kneeL: -1.62, kneeR: -1.60, legLz: 0.14, legRz: -0.14,
+  armL: 0.45, foreL: 0.95, armLz: 0.22, armLy: 0.16, armR: 0.42, foreR: 1.00, armRz: -0.22, armRy: -0.16,
+  handLx: 0.20, handRx: 0.20, handLz: 0.0, handRz: 0.0, foreLz: 0.0, foreRz: 0.0, dy: -0.36
+});
+/* airborne base */
+const POSE_AIR = poseAdd(POSE_ZERO, {
+  torsoX: -0.06, torsoY: 0.0, torsoZ: 0.0, pelvisX: 0.02, pelvisY: 0.0, pelvisZ: 0.0,
+  headX: 0.02, headY: 0.0, headZ: 0.0,
+  legL: 0.42, legR: 0.18, kneeL: -0.75, kneeR: -0.55, legLz: 0.08, legRz: -0.08,
+  armL: 0.20, foreL: 0.55, armLz: 0.36, armLy: 0.05, armR: 0.12, foreR: 0.60, armRz: -0.36, armRy: -0.05,
+  handLx: 0.20, handRx: 0.20, handLz: 0.0, handRz: 0.0, foreLz: 0.0, foreRz: 0.0, dy: 0
+});
+/* two-handed carry hold */
+const POSE_CARRY = poseAdd(POSE_ZERO, {
+  torsoX: -0.08, torsoY: 0.02, torsoZ: 0.0, pelvisX: -0.02, pelvisY: 0.02, pelvisZ: 0.0,
+  headX: -0.05, headY: 0.02, headZ: 0.0,
+  legL: 0.10, legR: -0.08, kneeL: -0.22, kneeR: -0.20, legLz: 0.05, legRz: -0.07,
+  armL: 0.78, foreL: 1.28, armLz: 0.26, armLy: 0.32, armR: 0.82, foreR: 1.22, armRz: -0.26, armRy: -0.32,
+  handLx: 0.35, handRx: 0.35, handLz: 0.20, handRz: -0.20, foreLz: 0.25, foreRz: -0.25, dy: -0.03
+});
+/* lounge: sofa / armchair sprawl */
+const POSE_LOUNGE = poseAdd(POSE_ZERO, {
+  torsoX: 0.18, torsoY: 0.05, torsoZ: 0.06, pelvisX: 0.10, pelvisY: 0.0, pelvisZ: 0.0,
+  headX: 0.10, headY: 0.06, headZ: 0.04,
+  legL: 1.38, legR: 1.30, kneeL: -1.15, kneeR: -1.35, legLz: 0.16, legRz: -0.10,
+  armL: 0.42, foreL: 1.05, armLz: 0.42, armLy: 0.15, armR: 0.36, foreR: 0.95, armRz: -0.38, armRy: -0.15,
+  handLx: 0.20, handRx: 0.20, handLz: 0.0, handRz: 0.0, foreLz: 0.0, foreRz: 0.0, dy: -0.24
+});
+/* downed hold: sprawled flat (root is rotated by the fall-over code) */
+const POSE_DOWNED = poseAdd(POSE_ZERO, {
+  torsoX: -0.10, torsoY: 0.06, torsoZ: 0.08, pelvisX: 0.0, pelvisY: 0.04, pelvisZ: 0.04,
+  headX: -0.15, headY: 0.25, headZ: 0.10,
+  legL: 0.15, legR: -0.15, kneeL: -0.35, kneeR: -0.20, legLz: 0.28, legRz: -0.25,
+  armL: 0.35, foreL: 0.50, armLz: 0.75, armLy: 0.10, armR: 0.30, foreR: 0.60, armRz: -0.80, armRy: -0.10,
+  handLx: 0.20, handRx: 0.20, handLz: 0.0, handRz: 0.0, foreLz: 0.0, foreRz: 0.0, dy: 0
+});
+/* keyed clips: at = 0..1 phase position, e = easing INTO this key, p = joint targets
+   (missing joints follow the base layer). Mid keys are full poses (guard template + overrides);
+   a final empty key returns to the base layer. */
 const POSE_CLIPS = {
-  chest: [   // light unarmed jab (left hand)
+  chest: [   // light bare-hand LEFT jab: guard → dip/coil → snap straight → follow → recover
     { at: 0, e: 'lin', p: {} },
-    { at: 0.16, e: 'inOut', p: { armL: -0.50, foreL: 1.45, torsoY: 0.22, torsoX: 0.04, armLz: 0.24, legL: 0.06, legR: -0.08 } },
-    { at: 0.36, e: 'snap', p: { armL: 1.38, foreL: 0.12, torsoY: -0.34, torsoX: 0.10, armLz: -0.10, legL: -0.14, legR: 0.20, dy: -0.015, headX: -0.03, headY: -0.12 } },
-    { at: 0.52, e: 'out', p: { armL: 1.30, foreL: 0.20, torsoY: -0.26, torsoX: 0.08, armLz: -0.06, legL: -0.10, legR: 0.16, dy: -0.01 } },
+    { at: 0.14, e: 'out', p: poseAdd(POSE_GUARD, { armL: 0.55, foreL: 1.55, armLz: 0.30, armLy: 0.02, torsoY: -0.14, pelvisY: -0.05, torsoX: -0.02, pelvisX: -0.01, headY: 0.04, legL: 0.20, legR: -0.14, kneeL: -0.30, kneeR: -0.28, dy: -0.03, handLx: 0.10 }) },
+    { at: 0.36, e: 'snap', p: poseAdd(POSE_GUARD, { armL: 1.42, foreL: 0.12, armLz: 0.02, armLy: 0.24, handLx: 0.05, torsoY: 0.30, pelvisY: 0.16, torsoX: -0.16, pelvisX: -0.05, headY: -0.14, headX: 0.04, legL: 0.02, legR: -0.22, kneeL: -0.12, kneeR: -0.30, legLz: 0.10, legRz: -0.08, armR: 0.88, foreR: 1.45, armRz: -0.24, dy: -0.04, torsoZ: 0.05 }) },
+    { at: 0.50, e: 'out', p: poseAdd(POSE_GUARD, { armL: 1.30, foreL: 0.24, armLy: 0.16, torsoY: 0.22, pelvisY: 0.11, torsoX: -0.13, pelvisX: -0.04, legL: 0.08, legR: -0.16, kneeL: -0.20, kneeR: -0.26, dy: -0.035, headY: -0.10 }) },
+    { at: 0.72, e: 'inOut', p: poseAdd(POSE_GUARD, { armL: 0.95, foreL: 1.10, torsoY: 0.12, pelvisY: 0.08, torsoX: -0.08, legL: 0.15, legR: -0.11, kneeL: -0.25, kneeR: -0.22, dy: -0.028 }) },
     { at: 1, e: 'inOut', p: {} }
   ],
-  swing: [   // light attack with a melee weapon (right hand quick swing)
+  cross: [   // light bare-hand RIGHT cross: deeper coil, hip drive, full shoulder turn, overshoot recover
     { at: 0, e: 'lin', p: {} },
-    { at: 0.16, e: 'inOut', p: { armR: -0.65, foreR: 0.90, torsoY: -0.20, torsoX: 0.05, armRz: -0.15, legR: 0.08, legL: -0.10 } },
-    { at: 0.36, e: 'snap', p: { armR: 1.55, foreR: 0.25, torsoY: 0.32, torsoX: 0.12, armRz: 0.05, legR: -0.14, legL: 0.22, dy: -0.02, headY: -0.10 } },
-    { at: 0.52, e: 'out', p: { armR: 1.40, foreR: 0.30, torsoY: 0.24, torsoX: 0.10, legR: -0.10, legL: 0.16 } },
+    { at: 0.15, e: 'out', p: poseAdd(POSE_GUARD, { armR: 0.35, foreR: 1.50, armRz: -0.34, armRy: -0.02, torsoY: 0.26, pelvisY: 0.14, torsoX: -0.03, pelvisX: 0.0, headY: -0.10, legR: -0.16, kneeR: -0.32, legL: 0.22, kneeL: -0.26, legRz: -0.16, dy: -0.035, armL: 1.0, foreL: 1.38, handRx: 0.10 }) },
+    { at: 0.37, e: 'snap', p: poseAdd(POSE_GUARD, { armR: 1.48, foreR: 0.10, armRz: -0.06, armRy: -0.24, handRx: 0.05, torsoY: -0.38, pelvisY: -0.20, torsoX: -0.18, pelvisX: -0.06, torsoZ: -0.05, headY: 0.16, headX: 0.03, legR: 0.26, kneeR: -0.30, legL: -0.06, kneeL: -0.12, legRz: -0.18, legLz: 0.08, armL: 0.92, foreL: 1.36, armLz: 0.20, dy: -0.05 }) },
+    { at: 0.52, e: 'out', p: poseAdd(POSE_GUARD, { armR: 1.36, foreR: 0.24, armRy: -0.14, torsoY: -0.28, pelvisY: -0.14, torsoX: -0.14, pelvisX: -0.04, legR: 0.16, kneeR: -0.26, legL: -0.02, kneeL: -0.18, dy: -0.038, headY: 0.10 }) },
+    { at: 0.74, e: 'over', p: poseAdd(POSE_GUARD, { armR: 0.92, foreR: 1.18, torsoY: -0.10, pelvisY: -0.04, torsoX: -0.075, dy: -0.026 }) },
     { at: 1, e: 'inOut', p: {} }
   ],
-  heavy: [   // heavy attack / big two-phase overhand (right hand, deep wind-up + full torso rotation)
+  swing: [   // light melee weapon swing (right hand): coil back → whip snap → follow → settle
     { at: 0, e: 'lin', p: {} },
-    { at: 0.24, e: 'inOut', p: { armR: -0.95, foreR: 1.25, torsoY: -0.48, torsoX: -0.06, torsoZ: -0.05, armRz: -0.30, legR: 0.16, legL: -0.20, kneeR: -0.20, headY: 0.20, dy: 0.01 } },
-    { at: 0.48, e: 'snap', p: { armR: 1.85, foreR: 0.15, torsoY: 0.55, torsoX: 0.22, armRz: 0.18, legR: -0.35, legL: 0.42, kneeL: -0.35, headY: -0.15, headX: 0.06, dy: -0.05 } },
-    { at: 0.64, e: 'out', p: { armR: 1.62, foreR: 0.28, torsoY: 0.42, torsoX: 0.18, armRz: 0.12, legR: -0.26, legL: 0.34, dy: -0.03 } },
+    { at: 0.14, e: 'out', p: poseAdd(POSE_GUARD, { armR: 0.28, foreR: 1.15, armRz: -0.28, armRy: -0.10, torsoY: 0.24, pelvisY: 0.12, torsoX: -0.04, pelvisX: 0.0, legR: -0.14, kneeR: -0.30, legL: 0.20, kneeL: -0.24, legLz: 0.06, legRz: -0.14, headY: -0.10, dy: -0.03, armL: 0.85, foreL: 1.35, armLz: 0.24, handRx: 0.30, torsoZ: 0.04 }) },
+    { at: 0.36, e: 'snap', p: poseAdd(POSE_GUARD, { armR: 1.62, foreR: 0.22, armRz: -0.02, armRy: 0.06, torsoY: -0.36, pelvisY: -0.20, torsoX: -0.14, pelvisX: -0.05, legR: 0.18, kneeR: -0.20, legL: -0.12, kneeL: -0.30, legRz: -0.06, legLz: 0.08, headY: 0.14, dy: -0.045, torsoZ: -0.06, armL: 0.72, foreL: 1.50, handRx: 0.15 }) },
+    { at: 0.52, e: 'out', p: poseAdd(POSE_GUARD, { armR: 1.46, foreR: 0.30, armRz: -0.06, torsoY: -0.28, pelvisY: -0.15, torsoX: -0.11, pelvisX: -0.04, legR: 0.12, legL: -0.08, kneeL: -0.26, kneeR: -0.22, dy: -0.035, headY: 0.10 }) },
+    { at: 0.74, e: 'over', p: poseAdd(POSE_GUARD, { armR: 1.00, foreR: 1.05, torsoY: -0.06, pelvisY: -0.03, torsoX: -0.07, dy: -0.026 }) },
     { at: 1, e: 'inOut', p: {} }
   ],
-  kick: [
+  heavy: [   // heavy melee: deep wind-up (overhead/back), full hip+spine rotation, strong follow-through
     { at: 0, e: 'lin', p: {} },
-    { at: 0.20, e: 'inOut', p: { legR: -0.45, kneeR: -0.55, torsoX: -0.10, torsoY: -0.12, armL: 0.35, armR: -0.25, legL: 0.14 } },
-    { at: 0.44, e: 'snap', p: { legR: 1.55, kneeR: 0.05, torsoX: -0.22, torsoY: 0.18, torsoZ: 0.08, armL: -0.55, armR: 0.55, legL: -0.12, dy: -0.02, headX: 0.04 } },
-    { at: 0.60, e: 'out', p: { legR: 1.35, kneeR: -0.25, torsoX: -0.16, torsoY: 0.12, armL: -0.40, armR: 0.40, legL: -0.08 } },
+    { at: 0.26, e: 'inOut', p: poseAdd(POSE_GUARD, { armR: 2.30, foreR: 1.10, armRz: -0.25, armRy: -0.05, torsoY: 0.45, pelvisY: 0.22, torsoX: 0.14, pelvisX: 0.06, torsoZ: 0.05, legR: -0.28, kneeR: -0.45, legL: 0.26, kneeL: -0.20, legLz: 0.10, legRz: -0.16, headY: -0.16, headX: 0.10, dy: 0.02, armL: 0.70, foreL: 1.30, armLz: 0.20, handRx: 0.40 }) },
+    { at: 0.46, e: 'snap', p: poseAdd(POSE_GUARD, { armR: 0.85, foreR: 0.20, armRz: 0.05, armRy: 0.10, torsoY: -0.52, pelvisY: -0.28, torsoX: -0.46, pelvisX: -0.16, torsoZ: -0.08, legL: 0.45, kneeL: -0.52, legR: -0.35, kneeR: -0.55, legLz: 0.14, legRz: -0.20, headY: 0.18, headX: -0.18, dy: -0.11, armL: 0.45, foreL: 1.50, armLz: 0.30, handRx: 0.10 }) },
+    { at: 0.62, e: 'out', p: poseAdd(POSE_GUARD, { armR: 1.00, foreR: 0.35, armRz: 0.02, torsoY: -0.44, pelvisY: -0.22, torsoX: -0.40, pelvisX: -0.13, torsoZ: -0.06, legL: 0.38, kneeL: -0.45, legR: -0.28, kneeR: -0.50, legLz: 0.12, legRz: -0.18, headY: 0.12, headX: -0.14, dy: -0.09, armL: 0.50, foreL: 1.45, armLz: 0.28, handRx: 0.18 }) },
+    { at: 0.84, e: 'over', p: poseAdd(POSE_GUARD, { armR: 1.10, foreR: 0.90, torsoY: -0.10, pelvisY: -0.05, torsoX: -0.12, pelvisX: -0.03, legL: 0.16, kneeL: -0.25, legR: -0.10, kneeR: -0.25, dy: -0.03 }) },
     { at: 1, e: 'inOut', p: {} }
   ],
-  aim: [     // held revolver aim
-    { at: 0, e: 'out', p: { armR: 1.15, armRz: -0.10, foreR: 0.10, torsoY: -0.10, headX: -0.05, armL: 0.55, foreL: 1.15, armLz: 0.20 } },
-    { at: 1, e: 'lin', p: { armR: 1.15, armRz: -0.10, foreR: 0.10, torsoY: -0.10, headX: -0.05, armL: 0.55, foreL: 1.15, armLz: 0.20 } }
+  kick: [   // kick: chamber with hip spin, snap extension, supporting leg balance shift, retract
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.18, e: 'out', p: poseAdd(POSE_GUARD, { pelvisY: -0.20, pelvisX: 0.05, torsoY: 0.22, torsoX: 0.10, legR: 0.55, kneeR: -1.30, legRz: -0.12, legL: 0.04, kneeL: -0.18, legLz: 0.05, armL: 1.05, foreL: 1.40, armLz: 0.22, armR: 0.75, foreR: 1.30, armRz: -0.22, headY: -0.14, dy: 0.01, torsoZ: 0.03 }) },
+    { at: 0.42, e: 'snap', p: poseAdd(POSE_GUARD, { pelvisY: -0.34, pelvisX: 0.12, torsoY: 0.34, torsoX: 0.16, torsoZ: 0.06, legR: 1.55, kneeR: -0.02, legRz: -0.18, legL: 0.0, kneeL: -0.10, legLz: 0.12, armL: 0.45, foreL: 0.90, armLz: 0.40, armR: 1.15, foreR: 0.80, armRz: -0.30, headY: -0.20, headX: 0.0, dy: 0.045, handLx: 0.30, handRx: 0.30 }) },
+    { at: 0.58, e: 'out', p: poseAdd(POSE_GUARD, { pelvisY: -0.28, pelvisX: 0.08, torsoY: 0.26, torsoX: 0.12, torsoZ: 0.04, legR: 1.32, kneeR: -0.20, legRz: -0.16, legL: 0.02, kneeL: -0.16, legLz: 0.10, armL: 0.70, foreL: 1.00, armLz: 0.34, armR: 1.00, foreR: 0.95, armRz: -0.26, headY: -0.10, dy: 0.02 }) },
+    { at: 0.78, e: 'inOut', p: poseAdd(POSE_GUARD, { pelvisY: -0.12, pelvisX: 0.02, torsoY: 0.10, torsoX: 0.02, legR: 0.40, kneeR: -1.10, legRz: -0.12, legL: 0.12, kneeL: -0.24, legLz: 0.06, armL: 0.90, foreL: 1.20, armR: 0.95, foreR: 1.25, headY: -0.04, dy: -0.02 }) },
+    { at: 1, e: 'inOut', p: {} }
   ],
-  shoot: [   // revolver recoil: aim pose → snap kick back → settle
-    { at: 0, e: 'lin', p: { armR: 1.15, armRz: -0.10, foreR: 0.10, torsoY: -0.10, headX: -0.05, armL: 0.55, foreL: 1.15, armLz: 0.20 } },
-    { at: 0.16, e: 'snap', p: { armR: 0.95, armRz: -0.10, foreR: 0.30, torsoY: -0.18, torsoX: -0.06, headX: -0.02, armL: 0.55, foreL: 1.15, armLz: 0.20 } },
-    { at: 0.5, e: 'out', p: { armR: 1.20, armRz: -0.10, foreR: 0.08, torsoY: -0.08, headX: -0.06, armL: 0.55, foreL: 1.15, armLz: 0.20 } },
-    { at: 1, e: 'inOut', p: { armR: 1.15, armRz: -0.10, foreR: 0.10, torsoY: -0.10, headX: -0.05, armL: 0.55, foreL: 1.15, armLz: 0.20 } }
+  aim: [     // held two-hand aim (breathing settle)
+    { at: 0, e: 'lin', p: POSE_AIM },
+    { at: 0.5, e: 'inOut', p: poseAdd(POSE_AIM, { armR: 1.32, foreR: 0.10, headX: 0.045, dy: -0.032 }) },
+    { at: 1, e: 'inOut', p: POSE_AIM }
+  ],
+  shoot: [   // revolver recoil: steady aim → muzzle kick snap → forward dip → settle back to aim
+    { at: 0, e: 'lin', p: POSE_AIM },
+    { at: 0.10, e: 'inOut', p: poseAdd(POSE_AIM, { foreR: 0.06, armR: 1.31 }) },
+    { at: 0.24, e: 'snap', p: poseAdd(POSE_AIM, { armR: 1.52, foreR: 0.45, armRz: -0.32, armRy: -0.10, armL: 1.28, foreL: 0.74, torsoX: 0.06, torsoY: -0.05, pelvisX: 0.02, headX: 0.10, headY: 0.06, headZ: 0.04, legL: 0.12, legR: -0.14, kneeL: -0.12, kneeR: -0.20, dy: -0.02 }) },
+    { at: 0.42, e: 'out', p: poseAdd(POSE_AIM, { armR: 1.20, foreR: 0.18, torsoX: -0.02, torsoY: -0.15, headX: 0.0, headY: 0.10, dy: -0.032 }) },
+    { at: 0.62, e: 'over', p: poseAdd(POSE_AIM, { armR: 1.34, foreR: 0.10, torsoX: -0.04 }) },
+    { at: 1, e: 'inOut', p: POSE_AIM }
+  ],
+  block: [   // held high guard (breathing settle, k drives a small bob)
+    { at: 0, e: 'lin', p: POSE_BLOCK },
+    { at: 0.5, e: 'inOut', p: poseAdd(POSE_BLOCK, { torsoX: -0.125, armL: 1.14, armR: 1.08, foreL: 1.55, foreR: 1.61, dy: -0.082 }) },
+    { at: 1, e: 'inOut', p: POSE_BLOCK }
+  ],
+  blockHit: [   // guard absorbs a hit: compressed snap back, rebound, settle into guard
+    { at: 0, e: 'lin', p: POSE_BLOCK },
+    { at: 0.12, e: 'snap', p: poseAdd(POSE_BLOCK, { torsoX: 0.04, pelvisX: 0.03, torsoZ: -0.06, torsoY: 0.02, headX: 0.18, headY: 0.04, armL: 1.22, armR: 1.18, foreL: 1.66, foreR: 1.72, armLz: 0.12, armRz: -0.12, legL: 0.36, legR: 0.02, kneeL: -0.58, kneeR: -0.48, legLz: 0.12, legRz: -0.10, dy: -0.09 }) },
+    { at: 0.36, e: 'out', p: poseAdd(POSE_BLOCK, { torsoX: -0.15, pelvisX: -0.06, headX: 0.06, armL: 1.08, armR: 1.02, foreL: 1.50, foreR: 1.56, legL: 0.30, legR: -0.14, kneeL: -0.48, kneeR: -0.38, dy: -0.082 }) },
+    { at: 0.62, e: 'inOut', p: poseAdd(POSE_BLOCK, { torsoX: -0.10, headX: 0.10, dy: -0.074 }) },
+    { at: 1, e: 'inOut', p: POSE_BLOCK }
+  ],
+  roll: [   // dodge roll: dip → full tuck → hold → uncurl (direction applied after evaluation)
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.30, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: -0.95, torsoY: 0.15, pelvisX: -0.35, headX: -0.45, legL: 1.55, legR: 1.55, kneeL: -2.15, kneeR: -2.15, legLz: 0.12, legRz: -0.12, armL: 1.25, armR: 1.25, foreL: 1.75, foreR: 1.75, armLz: 0.20, armRz: -0.20, armLy: 0.35, armRy: -0.35, handLx: 0.60, handRx: 0.60, dy: -0.42 }) },
+    { at: 0.62, e: 'lin', p: poseAdd(POSE_GUARD, { torsoX: -0.90, torsoY: 0.10, pelvisX: -0.32, headX: -0.40, legL: 1.50, legR: 1.50, kneeL: -2.10, kneeR: -2.10, legLz: 0.12, legRz: -0.12, armL: 1.20, armR: 1.20, foreL: 1.70, foreR: 1.70, armLz: 0.20, armRz: -0.20, armLy: 0.35, armRy: -0.35, handLx: 0.60, handRx: 0.60, dy: -0.40 }) },
+    { at: 0.82, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: -0.35, pelvisX: -0.12, headX: 0.02, legL: 0.75, legR: 0.45, kneeL: -1.15, kneeR: -0.85, armL: 0.95, armR: 0.95, foreL: 1.35, foreR: 1.40, armLz: 0.22, armRz: -0.22, dy: -0.18 }) },
+    { at: 1, e: 'inOut', p: {} }
+  ],
+  fin0: [   // finisher 0 BRUTAL: two-handed overhead hammer smash into downed target
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.20, e: 'inOut', p: poseAdd(POSE_GUARD, { armR: 2.45, foreR: 0.75, armRz: -0.28, armRy: -0.05, torsoY: 0.38, pelvisY: 0.18, torsoX: 0.16, pelvisX: 0.06, legR: -0.22, kneeR: -0.40, legL: 0.28, kneeL: -0.22, legLz: 0.08, legRz: -0.14, headY: -0.12, headX: 0.08, dy: 0.03, armL: 0.60, foreL: 1.45, armLz: 0.26, handRx: 0.40 }) },
+    { at: 0.44, e: 'snap', p: poseAdd(POSE_GUARD, { armR: 0.62, foreR: 0.15, armRz: 0.0, armRy: 0.10, torsoY: -0.52, pelvisY: -0.26, torsoX: -0.62, pelvisX: -0.22, headX: -0.28, headY: 0.16, headZ: 0.05, legL: 0.52, kneeL: -0.85, legR: -0.42, kneeR: -0.70, legLz: 0.16, legRz: -0.20, dy: -0.26, armL: 0.42, foreL: 1.55, armLz: 0.32, handRx: 0.20 }) },
+    { at: 0.60, e: 'out', p: poseAdd(POSE_GUARD, { armR: 0.72, foreR: 0.22, torsoY: -0.46, pelvisY: -0.22, torsoX: -0.56, pelvisX: -0.20, headX: -0.24, legL: 0.48, kneeL: -0.78, legR: -0.38, kneeR: -0.64, legLz: 0.14, legRz: -0.18, dy: -0.24, armL: 0.46, foreL: 1.50, armLz: 0.30 }) },
+    { at: 0.82, e: 'inOut', p: poseAdd(POSE_GUARD, { armR: 0.95, foreR: 0.85, torsoY: -0.12, pelvisY: -0.05, torsoX: -0.16, pelvisX: -0.05, headX: 0.0, legL: 0.20, kneeL: -0.30, legR: -0.12, kneeR: -0.28, dy: -0.05 }) },
+    { at: 1, e: 'inOut', p: {} }
+  ],
+  fin1: [   // finisher 1 HUMILIATING: mock point-down / swagger / laugh
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.18, e: 'out', p: poseAdd(POSE_GUARD, { torsoY: 0.26, pelvisY: 0.10, torsoX: 0.06, armR: 0.45, foreR: 1.30, armRz: -0.35, armRy: -0.10, armL: 0.15, foreL: 1.90, armLz: 0.55, armLy: 0.10, headX: 0.14, headY: -0.14, headZ: -0.08, legL: 0.10, legR: -0.12, kneeR: -0.30, legRz: -0.14, kneeL: -0.14, dy: 0.0 }) },
+    { at: 0.40, e: 'snap', p: poseAdd(POSE_GUARD, { torsoY: -0.30, pelvisY: -0.14, torsoX: -0.22, pelvisX: -0.08, armR: 0.72, foreR: 0.05, armRz: -0.06, armRy: -0.18, handRx: 0.10, armL: 0.20, foreL: 1.95, armLz: 0.60, headX: -0.16, headY: 0.14, headZ: 0.06, legL: 0.26, kneeL: -0.42, legR: -0.10, kneeR: -0.36, legLz: 0.10, legRz: -0.12, dy: -0.10 }) },
+    { at: 0.58, e: 'out', p: poseAdd(POSE_GUARD, { torsoY: -0.22, pelvisY: -0.10, torsoX: -0.16, pelvisX: -0.06, headX: -0.12, headY: 0.10, armR: 0.78, foreR: 0.12, armRz: -0.06, armRy: -0.16, armL: 0.18, foreL: 1.90, armLz: 0.58, legL: 0.22, kneeL: -0.36, legR: -0.10, kneeR: -0.32, dy: -0.08 }) },
+    { at: 0.72, e: 'inOut', p: poseAdd(POSE_GUARD, { torsoY: 0.08, pelvisY: 0.04, torsoX: 0.08, armR: 0.55, foreR: 0.90, armRz: -0.24, armL: 0.25, foreL: 1.85, armLz: 0.55, headX: 0.12, headY: -0.08, legL: 0.14, legR: -0.10, kneeL: -0.20, kneeR: -0.22, dy: -0.02 }) },
+    { at: 1, e: 'inOut', p: {} }
+  ],
+  fin2: [   // finisher 2 THEATRICAL: spin wind-up, sweeping kick / flourish, dramatic hold, recover
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.22, e: 'inOut', p: poseAdd(POSE_GUARD, { pelvisY: 0.55, torsoY: 0.62, torsoX: 0.06, pelvisX: 0.03, armR: 0.95, foreR: 1.30, armRz: -0.45, armL: 0.85, foreL: 1.25, armLz: 0.45, legL: 0.15, legR: -0.10, kneeR: -0.40, legRz: -0.16, kneeL: -0.20, headY: 0.20, headX: 0.06, dy: 0.01 }) },
+    { at: 0.38, e: 'lin', p: poseAdd(POSE_GUARD, { pelvisY: -0.60, pelvisX: 0.08, torsoY: -0.75, torsoX: -0.08, armR: 0.90, foreR: 0.90, armRz: -0.80, armRy: -0.10, armL: 0.90, foreL: 1.20, armLz: 0.80, armLy: 0.10, legL: 0.25, kneeL: -0.25, legR: 0.30, kneeR: -0.60, legRz: -0.12, dy: 0.02, headY: -0.10, headX: 0.04 }) },
+    { at: 0.54, e: 'snap', p: poseAdd(POSE_GUARD, { pelvisY: -0.85, pelvisX: 0.14, torsoY: -0.60, torsoX: 0.10, torsoZ: 0.08, legR: 1.62, kneeR: -0.02, legRz: -0.30, legL: 0.0, kneeL: -0.08, legLz: 0.14, armL: 0.35, foreL: 0.60, armLz: 0.80, armR: 1.10, foreR: 0.40, armRz: -0.70, armRy: -0.12, headY: 0.10, headX: 0.04, dy: 0.06 }) },
+    { at: 0.70, e: 'out', p: poseAdd(POSE_GUARD, { pelvisY: -0.70, pelvisX: 0.10, torsoY: -0.50, torsoX: 0.06, torsoZ: 0.06, legR: 1.50, kneeR: -0.10, legRz: -0.26, legL: 0.05, kneeL: -0.12, legLz: 0.12, armL: 0.40, foreL: 0.70, armLz: 0.90, armR: 1.05, foreR: 0.45, armRz: -0.75, headY: 0.06, headX: 0.02, dy: 0.045 }) },
+    { at: 0.86, e: 'inOut', p: poseAdd(POSE_GUARD, { pelvisY: -0.20, pelvisX: 0.02, torsoY: -0.15, torsoX: -0.04, legR: 0.35, kneeR: -0.60, legRz: -0.12, legL: 0.10, kneeL: -0.18, armR: 0.95, foreR: 1.10, armRz: -0.25, armL: 0.90, foreL: 1.20, armLz: 0.30, dy: -0.02 }) },
+    { at: 1, e: 'inOut', p: {} }
+  ],
+  hit: [    // hit-react stagger: impact recoil → counter-sway overshoot → settle to neutral
+    { at: 0, e: 'lin', p: { torsoX: 0.34, torsoY: 0.10, torsoZ: 0.10, pelvisX: 0.06, pelvisY: 0.05, pelvisZ: 0.04, headX: 0.26, headY: 0.16, headZ: 0.08, legL: 0.10, legR: -0.22, kneeL: -0.28, kneeR: -0.48, legLz: 0.10, legRz: -0.16, armL: 0.55, foreL: 0.95, armLz: 0.36, armLy: 0.05, armR: 0.48, foreR: 1.05, armRz: -0.32, armRy: -0.05, handLx: 0.20, handRx: 0.20, handLz: 0, handRz: 0, foreLz: 0, foreRz: 0, dy: -0.035 } },
+    { at: 0.36, e: 'out', p: { torsoX: -0.10, torsoY: -0.05, torsoZ: -0.05, pelvisX: -0.02, pelvisY: -0.02, pelvisZ: -0.02, headX: -0.08, headY: -0.06, headZ: -0.04, legL: 0.14, legR: -0.08, kneeL: -0.22, kneeR: -0.26, legLz: 0.05, legRz: -0.08, armL: 0.50, foreL: 0.80, armLz: 0.26, armLy: 0.08, armR: 0.45, foreR: 0.85, armRz: -0.24, armRy: -0.08, handLx: 0.20, handRx: 0.20, handLz: 0, handRz: 0, foreLz: 0, foreRz: 0, dy: -0.012 } },
+    { at: 0.68, e: 'inOut', p: { torsoX: 0.04, torsoY: 0.01, torsoZ: 0.01, pelvisX: 0.01, pelvisY: 0.0, pelvisZ: 0.0, headX: 0.02, headY: 0.02, headZ: 0.0, legL: 0.06, legR: -0.06, kneeL: -0.12, kneeR: -0.14, legLz: 0.03, legRz: -0.04, armL: 0.30, foreL: 0.60, armLz: 0.20, armLy: 0.05, armR: 0.30, foreR: 0.60, armRz: -0.20, armRy: -0.05, handLx: 0.16, handRx: 0.16, handLz: 0, handRz: 0, foreLz: 0, foreRz: 0, dy: -0.008 } },
+    { at: 1, e: 'inOut', p: {} }
+  ],
+  knockdown: [   // local downed entrance: buckle, drop to knees and roll onto a hip, settle
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.22, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: 0.18, torsoY: 0.08, torsoZ: 0.05, pelvisX: 0.04, pelvisY: 0.04, pelvisZ: 0.03, headX: 0.10, headY: 0.06, headZ: 0.04, legL: 0.55, legR: 0.40, kneeL: -1.15, kneeR: -1.05, legLz: 0.12, legRz: -0.14, armL: 0.60, foreL: 0.90, armLz: 0.35, armR: 0.55, foreR: 1.00, armRz: -0.30, dy: -0.22 }) },
+    { at: 0.50, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: 0.42, torsoY: 0.10, torsoZ: 0.18, pelvisX: 0.08, pelvisY: 0.05, pelvisZ: 0.10, headX: 0.24, headY: 0.14, headZ: 0.16, legL: 1.35, legR: 1.20, kneeL: -2.15, kneeR: -2.05, legLz: 0.38, legRz: -0.30, armL: 0.30, foreL: 0.50, armLz: 0.42, armLy: 0.10, armR: 1.05, foreR: 0.75, armRz: -0.42, armRy: -0.10, handLx: 0.30, handRx: 0.30, dy: -0.58 }) },
+    { at: 0.80, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: 0.50, torsoY: 0.06, torsoZ: 0.26, pelvisX: 0.06, pelvisY: 0.03, pelvisZ: 0.14, headX: 0.30, headY: 0.08, headZ: 0.20, legL: 1.45, legR: 1.30, kneeL: -2.25, kneeR: -2.15, legLz: 0.42, legRz: -0.34, armL: 0.22, foreL: 0.42, armLz: 0.46, armLy: 0.12, armR: 1.18, foreR: 0.55, armRz: -0.36, armRy: -0.12, handLx: 0.30, handRx: 0.30, dy: -0.68 }) },
+    { at: 1, e: 'inOut', p: poseAdd(POSE_GUARD, { torsoX: 0.52, torsoY: 0.06, torsoZ: 0.26, pelvisX: 0.06, pelvisY: 0.03, pelvisZ: 0.14, headX: 0.28, headY: 0.08, headZ: 0.20, legL: 1.45, legR: 1.30, kneeL: -2.25, kneeR: -2.15, legLz: 0.42, legRz: -0.34, armL: 0.22, foreL: 0.42, armLz: 0.46, armLy: 0.12, armR: 1.18, foreR: 0.55, armRz: -0.36, armRy: -0.12, handLx: 0.30, handRx: 0.30, dy: -0.70 }) }
+  ],
+  downed: [   // sprawled hold (breathing sway; root fall rotation is applied by the caller)
+    { at: 0, e: 'lin', p: POSE_DOWNED },
+    { at: 0.5, e: 'inOut', p: poseAdd(POSE_DOWNED, { armLz: 0.80, armRz: -0.85, headX: -0.10, torsoX: -0.08, dy: 0.0 }) },
+    { at: 1, e: 'inOut', p: POSE_DOWNED }
+  ],
+  use: [    // generic reach / press gesture (right hand)
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.16, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: 0.03, torsoY: 0.10, torsoZ: 0.02, pelvisY: 0.03, headX: 0.04, headY: -0.05, legL: 0.08, legR: -0.06, kneeL: -0.14, kneeR: -0.14, legLz: 0.04, legRz: -0.06, armR: 0.25, foreR: 1.10, armRz: -0.22, armRy: -0.05, armL: 0.25, foreL: 0.55, armLz: 0.18, armLy: 0.05, handRx: 0.35, handLx: 0.16, dy: -0.01 }) },
+    { at: 0.42, e: 'snap', p: poseAdd(POSE_GUARD, { torsoX: -0.20, torsoY: -0.10, torsoZ: -0.04, pelvisX: -0.06, pelvisY: -0.04, headX: -0.10, headY: 0.08, legL: 0.20, legR: -0.14, kneeL: -0.34, kneeR: -0.30, legLz: 0.06, legRz: -0.08, armR: 1.25, foreR: 0.12, armRz: -0.10, armRy: -0.16, armL: 0.42, foreL: 0.85, armLz: 0.30, armLy: 0.10, handRx: 0.10, handRz: 0.30, handLx: 0.16, dy: -0.05 }) },
+    { at: 0.58, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: -0.17, torsoY: -0.08, torsoZ: -0.03, pelvisX: -0.05, pelvisY: -0.03, headX: -0.07, headY: 0.06, legL: 0.18, legR: -0.12, kneeL: -0.30, kneeR: -0.26, legLz: 0.06, legRz: -0.08, armR: 1.18, foreR: 0.28, armRz: -0.10, armRy: -0.16, armL: 0.40, foreL: 0.80, armLz: 0.30, armLy: 0.10, handRx: 0.10, handRz: 0.20, handLx: 0.16, dy: -0.045 }) },
+    { at: 0.78, e: 'inOut', p: poseAdd(POSE_GUARD, { torsoX: -0.05, torsoY: -0.03, torsoZ: -0.01, pelvisX: -0.02, pelvisY: -0.01, headX: -0.02, headY: 0.02, legL: 0.10, legR: -0.08, kneeL: -0.20, kneeR: -0.18, legLz: 0.04, legRz: -0.06, armR: 0.75, foreR: 0.85, armRz: -0.14, armRy: -0.02, armL: 0.35, foreL: 0.60, armLz: 0.20, armLy: 0.06, handRx: 0.20, handLx: 0.16, dy: -0.02 }) },
+    { at: 1, e: 'inOut', p: {} }
+  ],
+  carry: [   // continuous two-hand hold (blended by carryK)
+    { at: 0, e: 'lin', p: POSE_CARRY },
+    { at: 1, e: 'lin', p: POSE_CARRY }
+  ],
+  throw: [   // overhead throw: dip + arm cocked high behind head, whip forward, follow, recover
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.20, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: 0.20, pelvisX: 0.08, torsoY: 0.20, pelvisY: 0.10, armR: 2.15, foreR: 1.25, armRz: -0.25, armRy: -0.10, armL: 1.15, foreL: 1.35, armLz: 0.22, armLy: 0.20, headX: 0.08, headY: -0.08, legR: -0.20, kneeR: -0.38, legL: 0.24, kneeL: -0.24, legLz: 0.08, legRz: -0.12, dy: 0.02, handRx: 0.40, handLx: 0.30 }) },
+    { at: 0.40, e: 'snap', p: poseAdd(POSE_GUARD, { torsoX: -0.36, pelvisX: -0.14, torsoY: -0.32, pelvisY: -0.18, torsoZ: 0.04, armR: 1.35, foreR: 0.12, armRz: -0.05, armRy: 0.06, armL: 0.55, foreL: 0.70, armLz: 0.35, armLy: 0.10, headX: -0.12, headY: 0.14, legL: 0.38, kneeL: -0.50, legR: -0.28, kneeR: -0.42, legLz: 0.12, legRz: -0.16, dy: -0.07, handRx: 0.05, handRz: -0.30, handLx: 0.20 }) },
+    { at: 0.56, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: -0.30, pelvisX: -0.11, torsoY: -0.25, pelvisY: -0.14, torsoZ: 0.03, armR: 1.00, foreR: 0.35, armRz: -0.08, armRy: 0.04, armL: 0.60, foreL: 0.85, armLz: 0.32, armLy: 0.10, headX: -0.08, headY: 0.10, legL: 0.30, kneeL: -0.42, legR: -0.22, kneeR: -0.36, legLz: 0.10, legRz: -0.14, dy: -0.06, handRx: 0.12, handLx: 0.20 }) },
+    { at: 0.78, e: 'inOut', p: poseAdd(POSE_GUARD, { torsoX: -0.08, pelvisX: -0.03, torsoY: -0.05, pelvisY: -0.03, armR: 0.80, foreR: 0.90, armL: 0.50, foreL: 0.80, legL: 0.14, kneeL: -0.20, legR: -0.10, kneeR: -0.20, dy: -0.02 }) },
+    { at: 1, e: 'inOut', p: {} }
+  ],
+  throwSide: [   // sidearm throw: arm out wide behind, sweep across the body, follow, recover
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.20, e: 'out', p: poseAdd(POSE_GUARD, { torsoY: 0.34, pelvisY: 0.16, torsoX: 0.02, torsoZ: 0.04, pelvisZ: 0.02, armR: 0.85, foreR: 1.15, armRz: -0.95, armRy: -0.15, armL: 0.75, foreL: 1.10, armLz: 0.30, armLy: 0.10, headY: -0.14, headX: 0.04, legR: -0.16, kneeR: -0.32, legL: 0.20, kneeL: -0.22, legLz: 0.08, legRz: -0.14, dy: -0.02, handRx: 0.30, handLx: 0.20 }) },
+    { at: 0.38, e: 'snap', p: poseAdd(POSE_GUARD, { torsoY: -0.42, pelvisY: -0.22, torsoX: -0.18, pelvisX: -0.06, torsoZ: -0.05, pelvisZ: -0.02, armR: 1.30, foreR: 0.15, armRz: 0.32, armRy: 0.10, armL: 0.45, foreL: 0.85, armLz: 0.28, armLy: 0.10, headY: 0.16, headX: -0.04, legL: 0.26, kneeL: -0.36, legR: -0.12, kneeR: -0.24, legLz: 0.10, legRz: -0.10, dy: -0.05, handRx: 0.05, handRz: 0.25, handLx: 0.20 }) },
+    { at: 0.55, e: 'out', p: poseAdd(POSE_GUARD, { torsoY: -0.34, pelvisY: -0.17, torsoX: -0.14, pelvisX: -0.04, torsoZ: -0.03, armR: 1.15, foreR: 0.35, armRz: 0.45, armRy: 0.06, armL: 0.50, foreL: 0.95, armLz: 0.28, armLy: 0.10, headY: 0.12, headX: -0.02, legL: 0.22, kneeL: -0.30, legR: -0.10, kneeR: -0.22, legLz: 0.08, legRz: -0.10, dy: -0.04, handRx: 0.10, handLx: 0.20 }) },
+    { at: 0.78, e: 'inOut', p: poseAdd(POSE_GUARD, { torsoY: -0.10, pelvisY: -0.05, torsoX: -0.06, armR: 0.85, foreR: 0.95, armRz: -0.10, armL: 0.55, foreL: 0.90, legL: 0.12, kneeL: -0.20, legR: -0.10, kneeR: -0.20, dy: -0.02 }) },
+    { at: 1, e: 'inOut', p: {} }
+  ],
+  jump: [    // jump take-off accent: legs extended, arms swing up → airborne bear → neutral
+    { at: 0, e: 'lin', p: poseAdd(POSE_GUARD, { torsoX: -0.05, pelvisX: 0.03, headX: 0.06, headY: 0.0, legL: 0.05, legR: -0.05, kneeL: -0.05, kneeR: -0.05, legLz: 0.05, legRz: -0.05, armL: 1.35, foreL: 0.40, armLz: 0.22, armLy: 0.08, armR: 1.25, foreR: 0.45, armRz: -0.22, armRy: -0.08, handLx: 0.20, handRx: 0.20, dy: 0.0 }) },
+    { at: 0.5, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: -0.02, pelvisX: 0.02, headX: 0.04, legL: 0.50, legR: 0.26, kneeL: -0.82, kneeR: -0.60, legLz: 0.08, legRz: -0.08, armL: 0.80, foreL: 0.70, armLz: 0.32, armLy: 0.06, armR: 0.78, foreR: 0.72, armRz: -0.32, armRy: -0.06, dy: 0 }) },
+    { at: 1, e: 'inOut', p: {} }
+  ],
+  land: [    // landing squash: deep knee bend + forward fold → rebound → neutral (k = recovery progress)
+    { at: 0, e: 'lin', p: poseAdd(POSE_GUARD, { torsoX: -0.34, pelvisX: -0.12, headX: 0.10, torsoY: 0.04, pelvisY: 0.03, legL: 0.85, legR: 0.80, kneeL: -1.35, kneeR: -1.30, legLz: 0.16, legRz: -0.16, armL: 0.65, foreL: 0.75, armLz: 0.45, armLy: 0.05, armR: 0.60, foreR: 0.80, armRz: -0.45, armRy: -0.05, handLx: 0.20, handRx: 0.20, dy: -0.30 }) },
+    { at: 0.45, e: 'out', p: poseAdd(POSE_GUARD, { torsoX: -0.14, pelvisX: -0.05, headX: 0.02, legL: 0.42, legR: 0.36, kneeL: -0.72, kneeR: -0.66, legLz: 0.08, legRz: -0.08, armL: 0.50, foreL: 0.70, armLz: 0.30, armR: 0.45, foreR: 0.75, armRz: -0.30, dy: -0.14 }) },
+    { at: 1, e: 'inOut', p: {} }
+  ],
+  ready: [   // round-reset / respawn ready stance: dip into a wide guard and bounce up into it
+    { at: 0, e: 'lin', p: {} },
+    { at: 0.18, e: 'out', p: poseAdd(POSE_GUARD, { legL: 0.22, legR: -0.16, kneeL: -0.42, kneeR: -0.36, legLz: 0.16, legRz: -0.16, torsoX: -0.12, pelvisX: -0.04, armL: 1.05, foreL: 1.38, armR: 1.0, foreR: 1.42, headX: 0.04, dy: -0.10 }) },
+    { at: 0.46, e: 'out', p: poseAdd(POSE_GUARD, { legL: 0.18, legR: -0.12, kneeL: -0.30, kneeR: -0.26, legLz: 0.10, legRz: -0.12, dy: -0.035, armL: 0.98, foreL: 1.28, armR: 0.94, foreR: 1.34 }) },
+    { at: 0.70, e: 'inOut', p: poseAdd(POSE_GUARD, { kneeL: -0.33, kneeR: -0.28, dy: -0.045 }) },
+    { at: 1, e: 'inOut', p: POSE_GUARD }
+  ],
+  lounge: [   // continuous lounge hold (blended by loungeK)
+    { at: 0, e: 'lin', p: POSE_LOUNGE },
+    { at: 1, e: 'lin', p: POSE_LOUNGE }
   ],
   free: []   // empty = weapon-hand settle while idle (no action)
 };
+POSE_CLIPS.jab = POSE_CLIPS.chest;
+POSE_CLIPS.gun = POSE_CLIPS.shoot;
 function evalPoseClip(keys, k, base, out) {
   const n = keys.length;
   let i = 0;
@@ -507,6 +724,13 @@ function evalPoseClip(keys, k, base, out) {
   }
   return out;
 }
+/* weighted overlay: evaluate an absolute clip against `res` and blend it in by w into dst */
+function poseOverlay(clip, k, res, w, tmp, dst) {
+  evalPoseClip(clip, k, res, tmp);
+  for (let j = 0; j < POSE_JOINTS.length; j++) { const nm = POSE_JOINTS[j]; dst[nm] = res[nm] + (tmp[nm] - res[nm]) * w; }
+  return dst;
+}
+const POSE_GEST = { id: '', k: 0 };
 function currentGesture() {
   const gs = window.__gesture || window.__emote;
   if (!gs) return null;
@@ -518,89 +742,157 @@ function currentGesture() {
   else if (typeof gs.t === 'number' && typeof gs.dur === 'number' && gs.dur > 0) k = 1 - gs.t / gs.dur;
   else return null;
   if (!(k >= 0 && k <= 1)) return null;
-  return { id: String(id), k };
+  POSE_GEST.id = String(id); POSE_GEST.k = k;
+  return POSE_GEST;
 }
-/* sets limb rotations for a pose; returns the vertical offset (to add to the character's floor y) */
+/* sets limb rotations for a pose; returns the vertical offset (to add to the character's floor y).
+   State fields (all optional / backward compatible): v, phase, strafe -1..1, sprint 0..1, combat, block,
+   hit 0..1, roll 0..1, rollDir -1..1, crouch 0..1, sitK 0..1, loungeK 0..1, carryK 0..1,
+   grounded, vy, land 0..1, ready, aimGun, action { type, k, weapon, style, hand, ac }, localAct (window.__act),
+   gesture { id, k }, time, seed. */
 function poseCharacter(g, s) {
   const P = g.userData.parts;
   const base = g.userData._pose || (g.userData._pose = {});
   const out = g.userData._clip || (g.userData._clip = {});
+  const tmp = g.userData._tmp || (g.userData._tmp = {});
+  const lay = g.userData._lay || (g.userData._lay = {});
+  const emo = g.userData._emo || (g.userData._emo = {});
   const t = s.time || totalT;
-  const seated = !!s.seated, crouch = (s.crouch || 0) > 0.5, air = s.grounded === false && !seated && !crouch;
-  const blocking = !!s.block;
+  const sitRaw = s.sitK != null ? s.sitK : (s.seated ? 1 : 0);
+  const sitW = clamp(sitRaw, 0, 1), seatedW = sitW * sitW * (3 - 2 * sitW);
+  const crouchW = clamp(s.crouch || 0, 0, 1);
+  const air = s.grounded === false && seatedW < 0.5 && crouchW < 0.5;
+  const blocking = !!s.block, combat = !!s.combat;
   const v = s.v || 0, amp = Math.min(1, v / 1.5), ph = s.phase || 0;
-  const moving = !seated && !crouch && !air && !blocking;
+  const spK = clamp(s.sprint != null ? s.sprint : (v - 1.75) / 0.75, 0, 1);
+  const strafe = clamp(s.strafe || 0, -1, 1);
+  const moving = !air && seatedW < 0.5 && crouchW < 0.5 && !blocking;
   const breathe = Math.sin(t * 1.9 + (s.seed || 0)) * 0.5 + 0.5;
-  let th = 0.02, sh = -0.05, ar = 0.05, far = 0.26, az = 0.10, dy = 0;
-  let torsoX = 0, torsoY = 0, torsoZ = 0, headX = 0, headY = 0, headZ = 0;
-  if (seated) { th = 1.42; sh = -1.36; ar = 0.95; far = 0.55; dy = -0.24; torsoX = -0.10; }
-  else if (crouch) { th = 0.95; sh = -1.62; ar = 0.30; far = 0.85; dy = -0.36; torsoX = 0.14; }
-  else if (blocking) { th = 0.22; sh = -0.36; ar = 0.98; far = 1.22; az = 0.32; dy = -0.05; torsoX = 0.06 + breathe * 0.012; }
-  else if (air) { th = 0.45; sh = -0.70; ar = -0.45; far = 0.35; }
-  else if (s.combat && amp < 0.25) { th = 0.16; sh = -0.32; ar = 0.42; far = 0.95; az = 0.22; dy = -0.02; torsoX = 0.04 + breathe * 0.02; }
-  else { torsoX = breathe * 0.012; ar = 0.05 + breathe * 0.02; }
-  const sw = amp * 0.6, asw = amp * 0.48;
-  let legL = th + (moving ? Math.sin(ph) * sw : 0);
-  let legR = th + (moving ? -Math.sin(ph) * sw : 0);
-  let kneeL = sh - (moving ? Math.max(0, Math.sin(ph)) * 0.6 : 0);
-  let kneeR = sh - (moving ? Math.max(0, -Math.sin(ph)) * 0.6 : 0);
-  let armL = ar + (moving ? -Math.sin(ph) * asw : 0);
-  let armR = ar + (moving ? Math.sin(ph) * asw : 0);
-  let foreL = far + (moving ? Math.max(0, -Math.sin(ph)) * 0.22 : 0);
-  let foreR = far + (moving ? Math.max(0, Math.sin(ph)) * 0.22 : 0);
-  if (moving && amp > 0.05) { torsoX += Math.min(0.14, v * 0.05); torsoY = Math.sin(ph) * 0.07 * amp; }
-  headX = -torsoX * 0.8; headY = -torsoY * 0.7;
-  if (s.hit > 0) {   // hit-react / stagger (eased additive flinch)
-    const f = Math.max(0, Math.min(1, s.hit));
-    torsoX -= 0.38 * f; headX += 0.30 * f; torsoZ += 0.06 * f;
-    armL += 0.28 * f; armR += 0.28 * f; foreL += 0.3 * f; foreR += 0.3 * f;
+  /* ---- layer 1: locomotion base (idle breathe, walk, strafe, sprint) ---- */
+  const sp = Math.sin(ph), spAmp = amp * (1 + spK * 0.35), sw = spAmp * 0.62, asw = spAmp * (0.50 + 0.30 * spK);
+  base.legL = 0.02 + (moving ? sp * sw : 0);
+  base.legR = 0.02 - (moving ? sp * sw : 0);
+  base.kneeL = -0.05 - (moving ? Math.max(0, sp) * (0.62 + 0.22 * spK) : 0);
+  base.kneeR = -0.05 - (moving ? Math.max(0, -sp) * (0.62 + 0.22 * spK) : 0);
+  base.armL = 0.05 + breathe * 0.02 - (moving ? sp * asw : 0);
+  base.armR = 0.05 + breathe * 0.02 + (moving ? sp * asw : 0);
+  base.foreL = 0.26 + 0.60 * spK * amp + (moving ? Math.max(0, -sp) * (0.22 + 0.55 * spK) : 0);
+  base.foreR = 0.26 + 0.60 * spK * amp + (moving ? Math.max(0, sp) * (0.22 + 0.55 * spK) : 0);
+  base.torsoX = breathe * 0.012 - (moving ? (0.05 + 0.19 * spK) * amp : 0);
+  base.torsoY = moving ? sp * 0.09 * amp : 0;
+  base.torsoZ = moving ? -strafe * 0.13 * amp : 0;
+  base.pelvisX = moving ? -(0.03 + 0.05 * spK) * amp : 0;
+  base.pelvisY = moving ? -sp * 0.11 * amp : 0;
+  base.pelvisZ = moving ? -strafe * 0.05 * amp : 0;
+  base.legLz = 0.04 + (moving ? strafe * 0.08 * amp : 0);
+  base.legRz = -0.04 + (moving ? strafe * 0.08 * amp : 0);
+  if (moving && strafe) {
+    base.kneeL -= Math.max(0, strafe) * 0.18 * amp;
+    base.kneeR -= Math.max(0, -strafe) * 0.18 * amp;
   }
-  if (s.roll > 0) {  // dodge tuck (mid-roll crouch + arms guarded)
-    const rk = Math.sin(Math.max(0, Math.min(1, s.roll)) * Math.PI);
-    torsoX += 0.55 * rk; th += 0.55 * rk; sh -= 0.85 * rk;
-    armL = armL + (0.95 - armL) * rk * 0.8; armR = armR + (0.95 - armR) * rk * 0.8;
-    foreL = foreL + (1.35 - foreL) * rk * 0.8; foreR = foreR + (1.35 - foreR) * rk * 0.8;
-    legL = th; legR = th; kneeL = sh; kneeR = sh; dy -= 0.10 * rk;
+  base.armLz = 0.10 + 0.04 * amp; base.armRz = -(0.10 + 0.04 * amp);
+  base.armLy = 0; base.armRy = 0;
+  base.handLx = 0.14; base.handRx = 0.14; base.handLz = 0; base.handRz = 0;
+  base.foreLz = 0; base.foreRz = 0;
+  base.dy = 0;
+  base.headX = -base.torsoX * 0.8; base.headY = -base.torsoY * 0.7; base.headZ = -base.torsoZ * 0.5;
+  /* guard stance when standing around in a fight */
+  const guardW = (combat && !blocking && seatedW < 0.5 && crouchW < 0.5 && !air) ? clamp(1 - amp * 4, 0, 1) : 0;
+  if (guardW > 0.001) poseMixInto(base, POSE_GUARD, guardW);
+  /* crouch (blended), keeps a small walk shimmy while crouch-walking */
+  if (crouchW > 0.001) {
+    poseMixInto(base, POSE_CROUCH, crouchW);
+    if (moving) {
+      base.legL += sp * 0.14 * amp * crouchW; base.legR -= sp * 0.14 * amp * crouchW;
+      base.armL -= sp * 0.22 * amp * crouchW; base.armR += sp * 0.22 * amp * crouchW;
+    }
   }
-  base.legL = legL; base.legR = legR; base.kneeL = kneeL; base.kneeR = kneeR;
-  base.armL = armL; base.armR = armR; base.foreL = foreL; base.foreR = foreR;
-  base.torsoX = torsoX; base.torsoY = torsoY; base.torsoZ = torsoZ;
-  base.headX = headX; base.headY = headY; base.headZ = headZ;
-  base.dy = dy; base.armLz = az; base.armRz = -az; base.handLx = 0.14; base.handRx = 0.14;
+  /* airborne: take-off / fall accents from vertical velocity */
+  if (air) {
+    poseMixInto(base, POSE_AIR, 1);
+    const vy = s.vy || 0, upK = clamp(vy / 4.4, 0, 1), dnK = clamp(-vy / 5, 0, 1);
+    base.armL += 0.95 * upK - 0.55 * dnK; base.armR += 0.90 * upK - 0.50 * dnK;
+    base.foreL += 0.25 * upK; base.foreR += 0.25 * upK;
+    base.legL += -0.32 * upK + 0.22 * dnK; base.legR += -0.18 * upK + 0.10 * dnK;
+    base.kneeL += 0.30 * upK - 0.20 * dnK; base.kneeR += 0.24 * upK - 0.16 * dnK;
+    base.torsoX += -0.06 * upK + 0.10 * dnK;
+  }
+  if (blocking && seatedW < 0.5) poseMixInto(base, POSE_BLOCK, 1);
+  /* seated / sit-down blend (chair): hands to lap/desk */
+  if (seatedW > 0.001) {
+    poseMixInto(base, POSE_SIT, seatedW);
+    base.torsoX += breathe * 0.014 * seatedW; base.headX += breathe * 0.010 * seatedW;
+    base.dy -= 0.002 * breathe * seatedW;
+  }
+  /* ---- layer 2: one action clip (phased & eased) ---- */
+  let clip = null, ck = 0, isRoll = false;
+  const act = (s.action && s.action.type) ? s.action : ((s.localAct && s.localAct.type) ? s.localAct : null);
+  if (act) {
+    const type = String(act.type), w = act.weapon || '';
+    if (type === 'light') {
+      if (w === 'gun') clip = POSE_CLIPS.shoot;
+      else if (w) clip = POSE_CLIPS.swing;
+      else { const hnd = act.hand != null ? (act.hand & 1) : ((act.ac || 0) & 1); clip = hnd ? POSE_CLIPS.cross : POSE_CLIPS.chest; }
+    }
+    else if (type === 'heavy') clip = w === 'gun' ? POSE_CLIPS.shoot : POSE_CLIPS.heavy;
+    else if (type === 'kick') clip = POSE_CLIPS.kick;
+    else if (type === 'aim') clip = POSE_CLIPS.aim;
+    else if (type === 'block') clip = POSE_CLIPS.block;
+    else if (type === 'blockHit' || type === 'blockhit' || type === 'guard') clip = POSE_CLIPS.blockHit;
+    else if (type === 'finisher' || type === 'finish' || type === 'fin') { const st = clamp(act.style | 0, 0, 2); clip = st === 1 ? POSE_CLIPS.fin1 : (st === 2 ? POSE_CLIPS.fin2 : POSE_CLIPS.fin0); }
+    else if (type === 'fin0' || type === 'finisher0') clip = POSE_CLIPS.fin0;
+    else if (type === 'fin1' || type === 'finisher1') clip = POSE_CLIPS.fin1;
+    else if (type === 'fin2' || type === 'finisher2') clip = POSE_CLIPS.fin2;
+    else if (type === 'hit' || type === 'hitreact') clip = POSE_CLIPS.hit;
+    else if (type === 'knockdown' || type === 'knock') clip = POSE_CLIPS.knockdown;
+    else if (type === 'downed' || type === 'down') clip = POSE_CLIPS.downed;
+    else if (type === 'roll') { clip = POSE_CLIPS.roll; isRoll = true; }
+    else if (type === 'throw') clip = (act.style | 0) === 1 ? POSE_CLIPS.throwSide : POSE_CLIPS.throw;
+    else if (type === 'ready' || type === 'respawn' || type === 'reset') clip = POSE_CLIPS.ready;
+    else if (type === 'lounge' || type === 'sit') clip = POSE_CLIPS.lounge;
+    else if (POSE_CLIPS[type]) clip = POSE_CLIPS[type];   // direct clip-name passthrough ('chest','cross','swing','shoot','use','carry','jump','land','fin2',…)
+    if (clip && !clip.length) clip = null;
+    if (clip) ck = clamp(act.k == null ? 0 : act.k, 0, 1);
+  } else if (s.aimGun) { clip = POSE_CLIPS.aim; ck = 0.5; }
+  else if (s.ready) { clip = POSE_CLIPS.ready; ck = 1; }
+  else if (s.roll > 0) { clip = POSE_CLIPS.roll; ck = clamp(s.roll, 0, 1); isRoll = true; }
+  else if (s.land > 0.03) { clip = POSE_CLIPS.land; ck = 1 - clamp(s.land, 0, 1); }
+  else if (s.vy > 0.8) { clip = POSE_CLIPS.jump; ck = 1 - clamp(s.vy / 4.4, 0, 1); }
   let res = base;
-  // ---- action clip layer (eased: wind-up → snap → hold → recovery) ----
-  const act = s.action;
-  if (act && act.type) {
-    let clip = null, k = Math.max(0, Math.min(1, act.k == null ? 0 : act.k));
-    const gun = act.weapon === 'gun';
-    if (act.type === 'kick') { clip = POSE_CLIPS.kick; }
-    else if (act.type === 'heavy') { clip = gun ? POSE_CLIPS.shoot : POSE_CLIPS.heavy; }
-    else if (act.type === 'light') { clip = gun ? POSE_CLIPS.shoot : (act.weapon ? POSE_CLIPS.swing : POSE_CLIPS.chest); }
-    else if (act.type === 'aim') { clip = POSE_CLIPS.aim; k = 0; }
-    if (clip && clip.length) res = evalPoseClip(clip, k, base, out);
-  } else if (s.aimGun) {
-    res = evalPoseClip(POSE_CLIPS.aim, 0, base, out);
+  if (clip) { evalPoseClip(clip, ck, base, out); res = out; }
+  if (isRoll) {   // directional tuck: lean / weight shift toward the roll direction
+    const dir = clamp(s.rollDir != null ? s.rollDir : strafe, -1, 1), rw = Math.sin(ck * Math.PI);
+    res.torsoZ += dir * 0.26 * rw; res.pelvisZ += dir * 0.12 * rw; res.headZ -= dir * 0.10 * rw;
+    res.legLz += dir * 0.16 * rw; res.legRz += dir * 0.16 * rw;
   }
-  // ---- emote gesture layer (wave / laugh / taunt / dance / point / gg) ----
+  /* ---- layer 3: continuous overlays (carry, lounge, hit-react) ---- */
+  const carryK = clamp(s.carryK || 0, 0, 1);
+  if (carryK > 0.003) res = poseOverlay(POSE_CLIPS.carry, 0.5, res, carryK, tmp, res === out ? lay : out);
+  const loungeK = clamp(s.loungeK || 0, 0, 1);
+  if (loungeK > 0.003) res = poseOverlay(POSE_CLIPS.lounge, 0.5, res, loungeK, tmp, res === out ? lay : out);
+  if (s.hit > 0 && seatedW < 0.5) {
+    const hk = 1 - clamp(s.hit, 0, 1);
+    res = poseOverlay(blocking ? POSE_CLIPS.blockHit : POSE_CLIPS.hit, hk, res, 1, tmp, res === out ? lay : out);
+  }
+  /* ---- layer 4: emote gesture layer (wave / laugh / taunt / dance / point / gg) ---- */
+  const actOn = !!act;
   const ge = s.gesture !== undefined ? s.gesture : currentGesture();
-  if (ge && !seated && !act) {
-    const k = ge.k, w = Math.sin(Math.max(0, Math.min(1, k)) * Math.PI); // fade in/out envelope
-    const os = Math.sin(t * 14);
-    if (!out._g) out._g = {};
-    for (let j = 0; j < POSE_JOINTS.length; j++) { const nm = POSE_JOINTS[j]; out._g[nm] = res[nm]; }
-    res = out._g;
+  if (ge && seatedW <= 0 && !actOn) {
+    const gk = clamp(ge.k, 0, 1), w = Math.sin(gk * Math.PI), os = Math.sin(t * 14);
+    for (let j = 0; j < POSE_JOINTS.length; j++) { const nm = POSE_JOINTS[j]; emo[nm] = res[nm]; }
+    res = emo;
     if (ge.id === 'wave' || ge.id === '👋') {
       res.armR = 1.25 * w; res.armRz = -1.95 * w - 0.10; res.foreR = 0.45 + os * 0.35 * w;
       res.torsoY = -0.10 * w; res.headY = 0.12 * w; res.headZ = os * 0.08 * w;
     } else if (ge.id === 'laugh' || ge.id === '😂') {
-      res.torsoX += 0.30 * w + Math.abs(Math.sin(t * 11)) * 0.06 * w; res.headX += 0.28 * w;
+      res.torsoX -= 0.28 * w + Math.abs(Math.sin(t * 11)) * 0.06 * w; res.headX -= 0.10 * w;
       res.armL = res.armL * (1 - w) + 1.05 * w; res.foreL = res.foreL * (1 - w) + 1.15 * w;
       res.armR = res.armR * (1 - w) + 1.05 * w; res.foreR = res.foreR * (1 - w) + 1.15 * w;
       res.armLz = 0.30; res.armRz = -0.30; res.dy += Math.abs(Math.sin(t * 11)) * -0.015 * w;
     } else if (ge.id === 'taunt' || ge.id === '😤') {
       res.armL = res.armL * (1 - w) + 0.55 * w; res.foreL = res.foreL * (1 - w) + 1.95 * w;
       res.armR = res.armR * (1 - w) + 0.55 * w; res.foreR = res.foreR * (1 - w) + 1.95 * w;
-      res.armLz = 0.62; res.armRz = -0.62; res.torsoX += 0.10 * w; res.headX -= 0.06 * w;
+      res.armLz = 0.62; res.armRz = -0.62; res.torsoX -= 0.10 * w; res.headX += 0.06 * w;
     } else if (ge.id === 'dance' || ge.id === '💃') {
       const a = t * 9;
       res.torsoY = Math.sin(a) * 0.35 * w; res.torsoZ = Math.sin(a * 0.5) * 0.16 * w;
@@ -614,19 +906,27 @@ function poseCharacter(g, s) {
     } else if (ge.id === 'gg' || ge.id === '🤝') {
       res.armL = res.armL * (1 - w) + 1.15 * w; res.foreL = res.foreL * (1 - w) + (0.80 + Math.abs(os) * 0.25) * w;
       res.armR = res.armR * (1 - w) + 1.15 * w; res.foreR = res.foreR * (1 - w) + (0.80 + Math.abs(os) * 0.25) * w;
-      res.armLz = 0.32; res.armRz = -0.32; res.headX = 0.10 * w;
+      res.armLz = 0.32; res.armRz = -0.32; res.headX = -0.10 * w;
     }
   }
+  /* ---- apply to rig ---- */
   P.legL.rotation.x = res.legL; P.legR.rotation.x = res.legR;
+  P.legL.rotation.z = res.legLz; P.legR.rotation.z = res.legRz;
   P.kneeL.rotation.x = res.kneeL; P.kneeR.rotation.x = res.kneeR;
   P.armL.rotation.x = res.armL; P.armR.rotation.x = res.armR;
   P.armL.rotation.z = res.armLz; P.armR.rotation.z = res.armRz;
-  P.forearmL.rotation.x = res.foreL + (res.armLz > 0.6 ? 0 : 0); P.forearmR.rotation.x = res.foreR;
+  P.armL.rotation.y = res.armLy; P.armR.rotation.y = res.armRy;
+  P.forearmL.rotation.x = res.foreL; P.forearmR.rotation.x = res.foreR;
+  P.forearmL.rotation.z = res.foreLz; P.forearmR.rotation.z = res.foreRz;
   P.handL.rotation.x = res.handLx; P.handR.rotation.x = res.handRx;
+  P.handL.rotation.z = res.handLz; P.handR.rotation.z = res.handRz;
   P.torso.rotation.x = res.torsoX; P.torso.rotation.y = res.torsoY; P.torso.rotation.z = res.torsoZ;
   P.head.rotation.x = res.headX; P.head.rotation.y = res.headY; P.head.rotation.z = res.headZ;
+  if (P.pelvis) { P.pelvis.rotation.x = res.pelvisX; P.pelvis.rotation.y = res.pelvisY; P.pelvis.rotation.z = res.pelvisZ; }
   return res.dy;
 }
+/* debug / verification handle for the pose system */
+window.__pose = { poseCharacter, evalPoseClip, POSE_CLIPS, POSE_JOINTS, POSE_EASE };
 
 /* ---------- player look: saved locally and synced with the room ---------- */
 const LOOK_COLOR_KEYS = ['skin', 'shirt', 'pants', 'shoes', 'hair', 'eye'];
@@ -1061,13 +1361,15 @@ function mpUpdateRemote(d) {
     const tag = makeNameTag(d.n || 'Player'); tag.position.set(0, 2.05, 0); ch.add(tag);
     scene.add(ch);
     const shadow = new THREE.Mesh(bodyShadowGeo, bodyShadowMat); shadow.rotation.x = -Math.PI / 2; shadow.renderOrder = 2; scene.add(shadow);
-    r = { char: ch, tag, shadow, lookSig: JSON.stringify(lk), cur: { x: d.x, y: d.y || 0, z: d.z, yaw: d.yaw || 0, se: d.se || 0, cr: d.cr || 0, v: 0, g: d.g !== 0 }, tgt: null, phase: 0, seen: 0, name: d.n, color: d.c || 0x3b6ea8, curAc: 0, curHc: 0, wpnKey: '\u0000', atk: null, flinch: 0, dead: false, deathK: 0, handItem: null };
+    r = { char: ch, tag, shadow, lookSig: JSON.stringify(lk), cur: { x: d.x, y: d.y || 0, z: d.z, yaw: d.yaw || 0, se: d.se || 0, cr: d.cr || 0, v: 0, g: d.g !== 0, sx: d.sx || 0 }, tgt: null, phase: 0, seen: 0, name: d.n, color: d.c || 0x3b6ea8, curAc: 0, curHc: 0, wpnKey: '\u0000', atk: null, flinch: 0, dead: false, deathK: 0, handItem: null, land: 0, rollK: 0,
+      actObj: { type: '', weapon: '', k: 0, style: 0, hand: 0, ac: 0 },
+      state: { v: 0, phase: 0, strafe: 0, sprint: 0, block: false, roll: 0, rollDir: 0, hit: 0, crouch: 0, sitK: 0, loungeK: 0, carryK: 0, grounded: true, vy: 0, land: 0, combat: false, ready: false, aimGun: false, action: null, localAct: null, gesture: null, time: 0, seed: 0 } };
     MP.remotes.set(d.i, r);
     if (MP.voice.enabled && MP.myId && !String(d.i).startsWith('bot') && MP.myId < d.i) voiceCall(d.i);
   }
-  r.tgt = { x: d.x, y: d.y || 0, z: d.z, yaw: d.yaw || 0, se: d.se || 0, cr: d.cr || 0, v: d.v || 0, g: d.g !== 0,
+  r.tgt = { x: d.x, y: d.y || 0, z: d.z, yaw: d.yaw || 0, se: d.se || 0, cr: d.cr || 0, v: d.v || 0, g: d.g !== 0, sx: d.sx || 0,
     hp: d.hp === undefined ? (typeof maxHpVal === 'function' ? maxHpVal() : 100) : d.hp, dead: !!d.d, dn: d.dn ? 1 : 0, w: d.w || '', ac: d.ac || 0, ak: d.ak || 'light', hc: d.hc || 0,
-    bl: d.bl ? 1 : 0, rl: d.rl ? 1 : 0, am: d.am || 0, pt: d.pt || 0, lk: d.lk ? sanitizeLook(d.lk) : null };
+    bl: d.bl ? 1 : 0, rl: d.rl ? 1 : 0, am: d.am || 0, pt: d.pt || 0, lk: d.lk ? sanitizeLook(d.lk) : null, cm: d.cm ? 1 : 0, rdy: d.rdy ? 1 : 0, rd: d.rd || 0 };
   r.seen = totalT;
   if (d.n && d.n !== r.name) {
     r.name = d.n; r.char.remove(r.tag);
@@ -1078,20 +1380,32 @@ function mpNetActive() { return !!(MP.peer && (MP.isHost || (MP.hostConn && MP.h
 function mpSendState() {
   if (!mpNetActive()) return;
   const sp = Math.hypot(player.vx, player.vz);
+  const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+  let strafe = 0;
+  if (sp > 0.05) strafe = Math.round(Math.max(-1, Math.min(1, (player.vx * rx + player.vz * rz) / Math.max(0.9, sp))) * 10) / 10 || 0;
   const msg = {
     t: 's', i: MP.myId, n: MP.name, c: MP.color, lk: PLAYER_LOOK,
     x: +player.x.toFixed(2), y: +player.y.toFixed(2), z: +player.z.toFixed(2),
-    yaw: +player.yaw.toFixed(2), se: seated ? 1 : 0, cr: +crouchAmt.toFixed(2), v: +sp.toFixed(2), g: player.onGround ? 1 : 0
+    yaw: +player.yaw.toFixed(2), se: seated ? 1 : 0, cr: +crouchAmt.toFixed(2), v: +sp.toFixed(2), g: player.onGround ? 1 : 0, sx: strafe
   };
   if (typeof FIGHT !== 'undefined') {
     msg.hp = Math.round(FIGHT.hp); msg.d = FIGHT.dead ? 1 : 0; msg.dn = FIGHT.downed ? 1 : 0; msg.w = FIGHT.wpn; msg.am = FIGHT.ammo || 0;
     msg.pt = +player.pitch.toFixed(2);
     msg.ac = FIGHT.atk.ac; msg.ak = FIGHT.atk.action || FIGHT.atk.kind || 'light'; msg.hc = FIGHT.hitCount;
+    msg.cm = (!FIGHT.dead && !FIGHT.downed && (FIGHT.round.st === 'live' || FIGHT.round.st === 'free' || !!FIGHT.wpn)) ? 1 : 0;
+    msg.rdy = (FIGHT.round.st === 'countdown' && !FIGHT.dead && !FIGHT.downed) ? 1 : 0;
   }
-  if (typeof MOVE !== 'undefined') { msg.bl = MOVE.blocking ? 1 : 0; msg.rl = MOVE.rollT > 0 ? 1 : 0; }
+  if (typeof MOVE !== 'undefined') {
+    msg.bl = MOVE.blocking ? 1 : 0; msg.rl = MOVE.rollT > 0 ? 1 : 0;
+    if (MOVE.rollT > 0) msg.rd = Math.round((MOVE.rollDirX * rx + MOVE.rollDirZ * rz) * 10) / 10 || 0;
+  }
   if (MP.isHost) mpRelay(msg, null);
   else if (MP.hostConn && MP.hostConn.open) { try { MP.hostConn.send(msg); } catch (e) { } }
 }
+
+/* preallocated pose state / action scratch for the local body (no per-frame allocations in the pose path) */
+const POSE_SELF_STATE = { v: 0, phase: 0, strafe: 0, sprint: 0, block: false, roll: 0, rollDir: 0, hit: 0, crouch: 0, sitK: 0, loungeK: 0, carryK: 0, grounded: true, vy: 0, land: 0, combat: false, ready: false, aimGun: false, action: null, localAct: null, time: 0, seed: 1 };
+const POSE_SELF_ACT = { type: '', weapon: '', k: 0, style: 0, hand: 0, ac: 0 };
 
 /* ---------- per-frame hook: own body + remote avatar interpolation + net send ---------- */
 frameHooks.push((dt) => {
@@ -1101,12 +1415,44 @@ frameHooks.push((dt) => {
     if (sitBlend > 0.001) e = sitBlend * sitBlend * (3 - 2 * sitBlend);
     const bx = player.x + (SIT.x - player.x) * e, bz = player.z + (SIT.z - player.z) * e;
     const bv = Math.hypot(player.vx, player.vz);
-    let fa = (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.atk && FIGHT.atk.on) ? { type: FIGHT.atk.action || FIGHT.atk.kind || 'light', weapon: FIGHT.wpn || '', k: Math.min(1, FIGHT.atk.t / ((FIGHT.atk.def && FIGHT.atk.def.dur) || 0.34)) } : null;
-    if (!fa && typeof FIGHT !== 'undefined' && FIGHT && FIGHT.finisher && FIGHT.finisher.active) {
-      const st = FIGHT.finisher.animStyle | 0;
-      fa = { type: st === 2 ? 'kick' : (st === 1 ? 'light' : 'heavy'), weapon: '', k: Math.max(0, Math.min(1, 1 - FIGHT.finisher.animT / 1.1)) };
-    }
-    const dy = poseCharacter(selfBody, { v: bv, phase: player.bob * 1.6, seated: sitBlend > 0.5, crouch: crouchAmt, grounded: player.onGround, block: MOVE.blocking, action: fa, roll: MOVE.rollT > 0 ? 1 - MOVE.rollT / 0.42 : 0, hit: (typeof FIGHT !== 'undefined' && FIGHT) ? Math.min(1, FIGHT.hitFlash || 0) : 0, time: totalT, seed: 1 });
+    const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+    const S = POSE_SELF_STATE, A = POSE_SELF_ACT;
+    S.v = bv; S.phase = player.bob * 1.6;
+    S.strafe = bv > 0.05 ? Math.max(-1, Math.min(1, (player.vx * rx + player.vz * rz) / Math.max(0.9, bv))) : 0;
+    S.sprint = Math.max(0, Math.min(1, (bv - 1.75) / 0.75));
+    S.crouch = crouchAmt; S.sitK = sitBlend;
+    S.loungeK = (typeof window.__sitK === 'number') ? window.__sitK : 0;
+    S.carryK = (typeof window.__carryK === 'number') ? window.__carryK : 0;
+    S.grounded = !!player.onGround; S.vy = player.vy || 0; S.land = landSquash || 0;
+    S.block = !!MOVE.blocking;
+    S.roll = MOVE.rollT > 0 ? 1 - MOVE.rollT / 0.42 : 0;
+    S.rollDir = MOVE.rollT > 0 ? (MOVE.rollDirX * rx + MOVE.rollDirZ * rz) : 0;
+    S.time = totalT; S.seed = 1;
+    let fa = null;
+    if (typeof FIGHT !== 'undefined' && FIGHT) {
+      S.hit = Math.min(1, FIGHT.hitFlash || 0);
+      S.combat = !FIGHT.dead && !FIGHT.downed && (FIGHT.round.st === 'live' || FIGHT.round.st === 'free' || !!FIGHT.wpn);
+      S.ready = FIGHT.round.st === 'countdown' && !FIGHT.dead && !FIGHT.downed;
+      if (FIGHT.atk && FIGHT.atk.on) {
+        A.type = FIGHT.atk.action || FIGHT.atk.kind || 'light';
+        A.weapon = FIGHT.wpn || '';
+        A.style = 0; A.hand = ((FIGHT.atk.step || 1) - 1) & 1; A.ac = FIGHT.atk.ac || 0;
+        A.k = Math.min(1, FIGHT.atk.t / ((FIGHT.atk.def && FIGHT.atk.def.dur) || 0.34));
+        fa = A;
+      } else if (FIGHT.downed) {
+        A.type = 'knockdown'; A.weapon = ''; A.style = 0; A.hand = 0; A.ac = 0;
+        A.k = Math.max(0, Math.min(1, (totalT - FIGHT.downT) / 0.8));
+        fa = A;
+      } else if (FIGHT.finisher && FIGHT.finisher.active) {
+        A.type = 'finisher'; A.weapon = ''; A.style = FIGHT.finisher.animStyle | 0; A.hand = 0; A.ac = 0;
+        A.k = Math.max(0, Math.min(1, 1 - FIGHT.finisher.animT / 1.1));
+        fa = A;
+      }
+      S.aimGun = !FIGHT.dead && !FIGHT.downed && FIGHT.wpn === 'gun' && !MOVE.blocking && MOVE.rollT <= 0 && !(FIGHT.atk && FIGHT.atk.on);
+    } else { S.hit = 0; S.combat = false; S.ready = false; S.aimGun = false; }
+    S.action = fa;
+    S.localAct = (!fa && window.__act && window.__act.type) ? window.__act : null;   // extra-gesture contract (part_07/13/14): local body only
+    const dy = poseCharacter(selfBody, S);
     selfBody.position.set(bx, yVis + dy, bz);
     selfBody.rotation.y = player.yaw;
     selfBody.rotation.z = MOVE.rollT > 0 ? Math.sin((1 - MOVE.rollT / 0.42) * Math.PI) * 0.55 : 0;
@@ -1130,10 +1476,34 @@ frameHooks.push((dt) => {
       c.x += (t.x - c.x) * k; c.y += (t.y - c.y) * k; c.z += (t.z - c.z) * k;
       let d = t.yaw - c.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
       c.yaw += d * k;
-      c.se += ((t.se ? 1 : 0) - c.se) * k; c.cr += (t.cr - c.cr) * k; c.v += (t.v - c.v) * k; c.g = t.g;
+      c.se += ((t.se ? 1 : 0) - c.se) * k; c.cr += (t.cr - c.cr) * k; c.v += (t.v - c.v) * k;
+      c.sx += ((t.sx || 0) - c.sx) * k;
+      const wasG = c.g; c.g = t.g;
+      if (c.g && !wasG && c.v > 0.3) r.land = 1;
+      r.land += (0 - r.land) * (1 - Math.exp(-dt * 9));
+      r.rollK = t.rl ? Math.min(1, (r.rollK || 0) + dt / 0.42) : 0;
       r.phase += dt * (4.5 + c.v * 3.4);
-      const ra = r.atk ? { type: r.atk.action, weapon: r.atk.weapon, k: Math.min(1, r.atk.t / (r.atk.dur || 0.34)) } : null;
-      const rdy = poseCharacter(r.char, { v: c.v, phase: r.phase, seated: c.se > 0.5 && !t.dead && !t.dn, crouch: c.cr, grounded: c.g, block: !!t.bl, action: t.dn ? null : ra, roll: t.rl ? 0.5 : 0, hit: r.flinch > 0 ? Math.min(1, r.flinch / 0.36) : 0, aimGun: !t.dead && !t.dn && !t.bl && !r.atk && t.w === 'gun', time: totalT, seed: (String(r.name || '').length * 7) % 10 });
+      // unified state + action for the remote rig (preallocated scratch; no per-frame objects)
+      const RS = r.state, RA = r.actObj;
+      let rAct = null;
+      if (t.dn && !t.dead) {
+        RA.type = 'downed'; RA.weapon = ''; RA.k = 0.5; RA.style = 0; RA.hand = 0; RA.ac = 0; rAct = RA;
+      } else if (r.atk) {
+        RA.type = r.atk.action; RA.weapon = r.atk.weapon; RA.k = Math.min(1, r.atk.t / (r.atk.dur || 0.34));
+        RA.style = 0; RA.hand = ((r.curAc || 0) - 1) & 1; RA.ac = r.curAc || 0; rAct = RA;
+      } else if (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.finisher && FIGHT.finisher.active && FIGHT.finisher.victim === id) {
+        RA.type = 'finisher'; RA.weapon = ''; RA.style = FIGHT.finisher.animStyle | 0; RA.hand = 0; RA.ac = 0;
+        RA.k = Math.max(0, Math.min(1, 1 - FIGHT.finisher.animT / 1.1)); rAct = RA;
+      }
+      RS.v = c.v; RS.phase = r.phase; RS.strafe = c.sx; RS.sprint = Math.max(0, Math.min(1, (c.v - 1.75) / 0.75));
+      RS.crouch = c.cr; RS.sitK = (c.se > 0.5 && !t.dead && !t.dn) ? c.se : 0; RS.loungeK = 0; RS.carryK = 0;
+      RS.grounded = c.g; RS.vy = 0; RS.land = r.land; RS.block = !!t.bl;
+      RS.roll = t.rl ? Math.max(0.12, Math.min(1, r.rollK)) : 0; RS.rollDir = t.rd || 0;
+      RS.hit = r.flinch > 0 ? Math.min(1, r.flinch / 0.36) : 0;
+      RS.combat = !!t.cm; RS.ready = !!t.rdy;
+      RS.aimGun = !t.dead && !t.dn && !t.bl && !r.atk && !t.rl && !rAct && t.w === 'gun';
+      RS.action = rAct; RS.localAct = null; RS.time = totalT; RS.seed = (String(r.name || '').length * 7) % 10;
+      const rdy = poseCharacter(r.char, RS);
       const RP = r.char.userData.parts;
       // weapon in the right hand
       const wk = t.w || '';

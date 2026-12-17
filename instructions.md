@@ -186,3 +186,12 @@ cd G:/Apps/ccProjects/room-game && python build.py && (cat src/part_01_core.js s
 # commit after a pass
 git add -A && git -c user.name="Peti" -c user.email="peti@local" commit -m "what changed"
 ```
+
+## Animation system + bots (latest)
+
+- `part_05_char_net.js`: unified pose evaluator `poseCharacter(g, s)` with 30 joints (pelvis + legZ + armY + foreZ + handZ added), eased/overshoot `POSE_EASE`, 27 clips in `POSE_CLIPS` (chest/jab, cross, swing, heavy, kick, aim, shoot, block, blockHit, roll, fin0-2, hit, knockdown, downed, use, carry, throw, throwSide, jump, land, ready, lounge, free). Layered base: idle/guard, walk, strafe (`s.strafe`), sprint, crouch, air (`s.vy`), block, sitK/loungeK/carryK blends, hit flinch. Local + remote avatars share it; net adds `sx/cm/rdy/rd`. Debug: `window.__pose`.
+- `part_06_fight.js`: first-person view-model clips (`window.__fight.vm`, 31 clips, 30 channels: viewG/fistL/fistR/wpnHand/kickLeg additive offsets), attack telegraph keys at 0.42/0.80 * hitT, `FIGHT.atk.stopT` micro-hitstop (28-34 ms) on landed hits only crucial? (melee/gun). SPAWNS[1] is `[-0.20, 0.25, 0.965]` (old `[0.85, 0.72]` was a sealed pocket between bed/chair/desk).
+- `part_07/13/14/11`: `poseAct(type, dur, style)` sets `window.__act {type,k,style}`, `window.__carryK`, `window.__sitK` for non-combat gestures.
+- Bots (`part_10_features.js`): nav grid `NAV` (cell 0.1 m, max hop 0.97 m) + A* with jump/drop edges across the 0.22 m keep-out ring; bots open the living-room door when their route crosses it; vertical physics (`botGravity`, `botStepPhys`) lets them hop onto bed/chair/desk; spawn in the round room at their `R.order` slot like humans. Debug: `window.__bots.{NAV, navFindPath, navBuild, state}`.
+- Interaction targeting: `aimDotTo/lookingAt` in part_03 (use prompt only while looking at the target, range bumped ~1.4x); mobile has a dedicated `data-act="use"` button (`#m-extra`, `.ready` glow) that calls `doUse()`; `window.__room.use`.
+- Impact frames: the live canvas is restyled (CSS filter invert flash -> high-contrast desat -> fade, 0.15 s) + red screen-blend vignette, instead of the conic blur overlay.

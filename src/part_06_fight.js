@@ -32,7 +32,7 @@ function attackSpec(wpn, action = 'light') {
   };
 }
 function attackDur(action, wpn) { return attackSpec(wpn || '', action).dur; }
-const SPAWNS = [[-0.55, -0.25, -2.18], [0.85, 0.72, 0.965], [-0.95, 0.75, -1.124], [0.05, -0.70, 2.678]].map(([x, z, y]) => [x * WORLD_SCALE, z * WORLD_SCALE, y]);
+const SPAWNS = [[-0.55, -0.25, -2.18], [-0.20, 0.25, 0.965], [-0.95, 0.75, -1.124], [0.05, -0.70, 2.678]].map(([x, z, y]) => [x * WORLD_SCALE, z * WORLD_SCALE, y]);
 const WSPOTS = [[-0.45, -0.70], [0.05, -1.02], [0.02, 0.20], [-0.62, 0.72], [0.90, 0.62], [1.05, 0.80]].map(([x, z]) => [x * WORLD_SCALE, z * WORLD_SCALE]);
 /* ---- multi-room arena: every round randomly picks ONE room, all players spawn inside it ---- */
 const KMP = WORLD_SCALE;
@@ -56,7 +56,7 @@ function hostLike() { return MP.isHost || !mpNetActive(); }   // offline host / 
 
 var FIGHT = {
   hp: 300, dead: false, deadAt: -99, deathK: 0, wpn: '', ammo: 0, en: 100, noEnT: 0, cd: 0, hitFlash: 0, hitMark: 0, hitCount: 0,
-  atk: { on: false, t: 0, def: attackSpec('', 'light'), ac: 0, hitDone: false, kind: 'light', action: 'light', step: 1 },
+  atk: { on: false, t: 0, def: attackSpec('', 'light'), ac: 0, hitDone: false, kind: 'light', action: 'light', step: 1, stopT: 0 },
   downed: false, downT: 0, killedBy: '', buffer: null, comboN: 0, comboT: 0, comboShow: 0, finisher: null, hitLog: {},
   weapons: new Map(), round: { st: 'idle', t: 0, seq: 0, order: [], winner: null, wpnSpawned: false, room: 'bedroom' }
 };
@@ -326,9 +326,301 @@ applyPlayerLookToView();
 // the camera-space view model never needs to enter the shadow pass
 viewG.traverse(o => { if (o.isMesh) o.castShadow = false; });
 kickLeg.traverse(o => { if (o.isMesh) o.castShadow = false; });
+
+/* ======================================================================
+   FIRST-PERSON VIEW-MODEL ANIMATION SYSTEM
+   30 additive channels (position + rotation) over the camera-attached rig:
+     viewG      vx vy vz  vrx vry vrz    (whole view group sway / tuck / drop)
+     fistL      lx ly lz  lrx lry lrz    (left guard hand / jab)
+     fistR      rx ry rz  rrx rry rrz    (right fist / cross / heavy punch)
+     wpnHand    wx wy wz  wrx wry wrz    (weapon hand; gun aim pose is its base)
+     kickLeg    kx ky kz  krx kry krz    (kick boot)
+   Rest transforms are captured ONCE at init and every clip value is an
+   additive offset on top of them, so existing weapon/fist visuals keep working.
+   Attack clips are compiled per weapon+action from the real hitT/dur ratio:
+   neutral(0) -> telegraph wind-up @ 42% of hitT -> deeper coil @ 80% of hitT ->
+   snap strike @ hitT -> follow-through @ hitT + 20% of the rest -> recover @ dur.
+   All scratch buffers are preallocated (no per-frame allocations).
+   ====================================================================== */
+const VM_N = 30;
+const VM_CH = {
+  vx: 0, vy: 1, vz: 2, vrx: 3, vry: 4, vrz: 5,
+  lx: 6, ly: 7, lz: 8, lrx: 9, lry: 10, lrz: 11,
+  rx: 12, ry: 13, rz: 14, rrx: 15, rry: 16, rrz: 17,
+  wx: 18, wy: 19, wz: 20, wrx: 21, wry: 22, wrz: 23,
+  kx: 24, ky: 25, kz: 26, krx: 27, kry: 28, krz: 29
+};
+const VM_EASE = {
+  lin: t => t,
+  out: t => 1 - Math.pow(1 - t, 3),
+  in: t => t * t * t,
+  inOut: t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2,
+  snap: t => 1 - Math.pow(1 - t, 4),
+  back: t => { const c = 1.70158, u = t - 1; return 1 + (c + 1) * u * u * u + c * u * u; }
+};
+/* timing constants */
+const VM_TELE_FRAC = 0.42;        // telegraph key lands at 42% of hitT
+const VM_DEEP_FRAC = 0.80;        // coil tension key at 80% of hitT
+const VM_FOLLOW_FRAC = 0.20;      // follow-through at hitT + 20% of remaining time
+const VM_FOLLOW_SCALE = 0.86;     // follow-through pose relative to strike
+const VM_HITSTOP_MELEE = 0.028;   // local attack-timeline freeze on a landed melee hit (s)
+const VM_HITSTOP_HEAVY = 0.034;   // heavier freeze for heavy hits (s)
+const VM_HITSTOP_GUN = 0.024;     // tiny recoil freeze on firing (s)
+const VM_IMPACT_DUR = 0.14;       // hit-land view-model recoil kick clip (s)
+const VM_FLINCH_DUR = 0.32;       // taking an unblocked hit (s; heavy +0.06)
+const VM_GUARDHIT_DUR = 0.28;     // blocked hit push-back (s; heavy +0.06)
+const VM_EQUIP_DUR = 0.30;        // weapon equip settle (s)
+const VM_HOLSTER_DUR = 0.20;      // weapon lower (s)
+const VM_READY_DUR = 0.44;        // round reset / ready settle (s)
+const VM_ROLL_T = 0.42;           // matches MOVE.rollT duration
+
+/* stamp rest transforms onto the rig, then snapshot them */
+const KICK_REST = { p: new THREE.Vector3(0.17, -0.58, -0.23), r: new THREE.Euler(-0.28, -0.10, 0.14) };
+fistR.position.copy(FIST_REST.p); fistR.rotation.copy(FIST_REST.r);
+fistL.position.copy(FIST_REST_L.p); fistL.rotation.copy(FIST_REST_L.r);
+wpnHand.position.copy(WPN_REST.p); wpnHand.rotation.copy(WPN_REST.r);
+kickLeg.position.copy(KICK_REST.p); kickLeg.rotation.copy(KICK_REST.r);
+const VM_REST = {
+  lP: fistL.position.clone(), lR: fistL.rotation.clone(),
+  rP: fistR.position.clone(), rR: fistR.rotation.clone(),
+  wP: wpnHand.position.clone(), wR: wpnHand.rotation.clone(),
+  kP: kickLeg.position.clone(), kR: kickLeg.rotation.clone()
+};
+const VM_GUN_AIM = { p: new THREE.Vector3(0.205, -0.205, -0.43), r: new THREE.Euler(-1.46, 0.035, 0.04) };
+
+function vmScalePose(p, m) { const o = {}; for (const k in p) o[k] = p[k] * m; return o; }
+function vmCompile(def) {
+  const keys = def.keys, n = keys.length, out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const kd = keys[i], vals = new Float32Array(VM_N);
+    if (kd.v) for (const nm in kd.v) { const idx = VM_CH[nm]; if (idx !== undefined) vals[idx] = kd.v[nm]; }
+    out[i] = { at: kd.at, e: VM_EASE[kd.e] || VM_EASE.inOut, vals };
+  }
+  return { name: def.name || '', keys: out };
+}
+function vmAttackClip(name, hitFrac, tele, deep, strike) {
+  const h = Math.max(0.06, Math.min(0.78, hitFrac));
+  return vmCompile({
+    name, keys: [
+      { at: 0, e: 'lin', v: {} },
+      { at: h * VM_TELE_FRAC, e: 'inOut', v: tele },
+      { at: h * VM_DEEP_FRAC, e: 'in', v: deep },
+      { at: h, e: 'snap', v: strike },
+      { at: h + (1 - h) * VM_FOLLOW_FRAC, e: 'out', v: vmScalePose(strike, VM_FOLLOW_SCALE) },
+      { at: 1, e: 'inOut', v: {} }
+    ]
+  });
+}
+const VM_CLIPS = {};
+{
+  const hP = attackSpec('', 'light').hitT / attackSpec('', 'light').dur;
+  const hPh = attackSpec('', 'heavy').hitT / attackSpec('', 'heavy').dur;
+  const hK = attackSpec('', 'kick').hitT / attackSpec('', 'kick').dur;
+  const hG = attackSpec('gun', 'light').hitT / attackSpec('gun', 'light').dur;
+  /* --- unarmed: light = alternating left jab / right cross, heavy = overhand right --- */
+  VM_CLIPS.punchL = vmAttackClip('punchL', hP,
+    { lx: -0.06, ly: -0.025, lz: 0.08, lrx: -0.18, lry: 0.12, lrz: -0.08, ry: 0.05, rz: -0.05, rrx: 0.18, rry: 0.10, vry: -0.03, vx: -0.006, vy: -0.008, vrz: 0.02 },
+    { lx: -0.072, ly: -0.03, lz: 0.095, lrx: -0.23, lry: 0.14, lrz: -0.09, ry: 0.055, rz: -0.055, rrx: 0.20, rry: 0.11, vry: -0.038, vx: -0.008, vy: -0.010, vrz: 0.025 },
+    { lx: 0.185, ly: 0.105, lz: -0.30, lrx: 0.42, lry: -0.22, lrz: 0.30, ry: 0.02, rrx: 0.10, vx: -0.012, vz: -0.018, vry: 0.035, vy: -0.012, vrz: -0.03 });
+  VM_CLIPS.punchR = vmAttackClip('punchR', hP,
+    { rx: 0.07, ry: -0.03, rz: 0.09, rrx: -0.20, rry: -0.14, rrz: 0.08, lx: 0.04, ly: 0.03, lz: -0.05, lrx: 0.14, lry: -0.10, vry: 0.04, vx: 0.008, vy: -0.008, vrz: -0.025 },
+    { rx: 0.082, ry: -0.034, rz: 0.105, rrx: -0.25, rry: -0.16, rrz: 0.09, lx: 0.045, ly: 0.034, lz: -0.055, lrx: 0.16, lry: -0.11, vry: 0.048, vx: 0.010, vy: -0.010, vrz: -0.03 },
+    { rx: -0.185, ry: 0.11, rz: -0.30, rrx: 0.42, rry: 0.22, rrz: -0.30, lx: -0.03, ly: 0.02, lrx: 0.10, vx: 0.014, vz: -0.02, vry: -0.045, vy: -0.014, vrz: 0.035 });
+  VM_CLIPS.punchHeavy = vmAttackClip('punchHeavy', hPh,
+    { rx: 0.09, ry: 0.01, rz: 0.14, rrx: -0.38, rry: -0.18, rrz: 0.16, lx: 0.02, ly: 0.09, lz: -0.10, lrx: 0.32, lry: -0.16, lrz: 0.14, vx: 0.020, vz: 0.030, vry: 0.10, vy: 0.012, vrx: -0.02, vrz: -0.05 },
+    { rx: 0.105, ry: 0.012, rz: 0.16, rrx: -0.45, rry: -0.21, rrz: 0.18, lx: 0.022, ly: 0.10, lz: -0.11, lrx: 0.36, lry: -0.17, lrz: 0.15, vx: 0.025, vz: 0.042, vry: 0.13, vy: 0.018, vrx: -0.03, vrz: -0.065 },
+    { rx: -0.22, ry: 0.13, rz: -0.35, rrx: 0.52, rry: 0.28, rrz: -0.36, lx: -0.02, ly: 0.05, lz: -0.04, lrx: 0.20, lry: -0.12, lrz: 0.10, vx: -0.022, vz: -0.045, vry: -0.11, vy: -0.028, vrx: 0.045, vrz: 0.07 });
+  /* --- melee weapons: per-weapon light swing / heavy swing (compiled from each hitT) --- */
+  const SWING_L_TELE = { wx: 0.07, wy: 0.10, wz: 0.11, wrx: -0.38, wry: -0.32, wrz: -0.48, vx: 0.016, vz: 0.015, vry: -0.05, vy: 0.01, vrz: 0.035 };
+  const SWING_L_DEEP = { wx: 0.085, wy: 0.12, wz: 0.13, wrx: -0.45, wry: -0.38, wrz: -0.56, vx: 0.018, vz: 0.022, vry: -0.06, vy: 0.014, vrz: 0.04 };
+  const SWING_L_STRIKE = { wx: -0.27, wy: 0.05, wz: -0.20, wrx: -0.45, wry: 0.45, wrz: 1.25, vx: -0.020, vz: -0.032, vry: 0.055, vy: -0.018, vrx: 0.02, vrz: -0.06 };
+  const SWING_H_TELE = { wx: 0.11, wy: 0.15, wz: 0.15, wrx: -0.56, wry: -0.46, wrz: -0.66, vx: 0.030, vz: 0.038, vry: -0.10, vy: 0.022, vrx: -0.02, vrz: 0.06 };
+  const SWING_H_DEEP = { wx: 0.125, wy: 0.165, wz: 0.16, wrx: -0.63, wry: -0.52, wrz: -0.72, vx: 0.034, vz: 0.045, vry: -0.12, vy: 0.028, vrx: -0.03, vrz: 0.065 };
+  const SWING_H_STRIKE = { wx: -0.32, wy: 0.07, wz: -0.25, wrx: -0.62, wry: 0.56, wrz: 1.50, vx: -0.036, vz: -0.055, vry: 0.11, vy: -0.034, vrx: 0.05, vrz: -0.10 };
+  for (const wk in WEAPONS) {
+    if (wk === 'gun') continue;
+    const sl = attackSpec(wk, 'light'), sh = attackSpec(wk, 'heavy');
+    VM_CLIPS['swingL_' + wk] = vmAttackClip('swingL_' + wk, sl.hitT / sl.dur, SWING_L_TELE, SWING_L_DEEP, SWING_L_STRIKE);
+    VM_CLIPS['swingH_' + wk] = vmAttackClip('swingH_' + wk, sh.hitT / sh.dur, SWING_H_TELE, SWING_H_DEEP, SWING_H_STRIKE);
+  }
+  /* --- kick: chamber knee back, snap boot forward, recover --- */
+  VM_CLIPS.kick = vmAttackClip('kick', hK,
+    { kx: -0.02, ky: 0.10, kz: 0.10, krx: -0.32, krz: 0.08, vx: 0.010, vz: 0.022, vy: 0.014, vrx: -0.03, wx: -0.03, wz: 0.03, wrx: 0.12, rx: 0.03, rz: 0.03, rrx: 0.14, ly: 0.04, lrx: 0.10 },
+    { kx: -0.02, ky: 0.13, kz: 0.115, krx: -0.42, krz: 0.08, vx: 0.012, vz: 0.030, vy: 0.020, vrx: -0.04, wx: -0.035, wz: 0.035, wrx: 0.15, rx: 0.035, rz: 0.035, rrx: 0.16, ly: 0.05, lrx: 0.12 },
+    { kx: 0.02, ky: 0.29, kz: -0.27, krx: 1.42, krz: -0.10, vx: -0.010, vz: -0.048, vy: -0.034, vrx: 0.06, vry: 0.03, wx: -0.06, wz: 0.06, wrx: 0.16, lx: 0.03, ly: 0.04, lrx: 0.10, rx: -0.02, ry: 0.03, rrx: 0.10 });
+  /* --- revolver: aim squeeze, muzzle-flip recoil, settle --- */
+  VM_CLIPS.shoot = vmAttackClip('shoot', hG,
+    { wz: -0.008, wy: 0.004, wrx: -0.012, vz: -0.004 },
+    { wz: -0.010, wy: 0.005, wrx: -0.016, vz: -0.006, vrx: 0.004 },
+    { wy: 0.032, wz: 0.085, wrx: 0.17, wry: -0.03, wrz: 0.10, vx: 0.006, vz: 0.022, vy: 0.009, vrx: 0.032 });
+  /* --- one-shot clips --- */
+  VM_CLIPS.equip = vmCompile({ name: 'equip', keys: [
+    { at: 0, e: 'lin', v: { wy: -0.26, wz: 0.12, wrx: 0.55, wry: 0.22, wrz: -0.42, vy: -0.02 } },
+    { at: 0.52, e: 'back', v: { wy: 0.045, wz: -0.025, wrx: -0.09, wry: -0.05, wrz: 0.06, vz: -0.012 } },
+    { at: 0.76, e: 'inOut', v: { wy: -0.008, wz: 0.004, wrx: 0.02, wrz: -0.015 } },
+    { at: 1, e: 'inOut', v: {} }
+  ] });
+  VM_CLIPS.holster = vmCompile({ name: 'holster', keys: [
+    { at: 0, e: 'lin', v: {} },
+    { at: 0.35, e: 'in', v: { wy: 0.03, wz: 0.02, wrx: -0.05 } },
+    { at: 1, e: 'in', v: { wy: -0.26, wz: 0.10, wrx: 0.50, wry: 0.18, wrz: -0.30, vy: -0.02 } }
+  ] });
+  VM_CLIPS.ready = vmCompile({ name: 'ready', keys: [
+    { at: 0, e: 'lin', v: { vy: -0.16, vz: 0.02, vrx: -0.07, lx: 0.02, ly: -0.20, lz: 0.12, lrx: -0.32, lry: 0.10, lrz: -0.10, rx: -0.02, ry: -0.20, rz: 0.12, rrx: -0.32, rry: -0.10, rrz: 0.10, wy: -0.22, wz: 0.12, wrx: 0.45, wry: 0.10, wrz: -0.15 } },
+    { at: 0.50, e: 'back', v: { vy: 0.018, vrx: 0.02, ly: 0.028, ry: 0.028, wy: 0.032, wrx: -0.06, lx: -0.008, rx: 0.008 } },
+    { at: 0.78, e: 'inOut', v: { vy: -0.004, ly: -0.005, ry: -0.005, wy: -0.006 } },
+    { at: 1, e: 'inOut', v: {} }
+  ] });
+  VM_CLIPS.flinch = vmCompile({ name: 'flinch', keys: [
+    { at: 0, e: 'lin', v: {} },
+    { at: 0.16, e: 'snap', v: { vx: -0.028, vy: -0.022, vz: 0.06, vrx: -0.09, vrz: 0.11, lx: -0.05, ly: 0.045, lrx: -0.28, lrz: 0.12, rx: 0.05, ry: 0.045, rz: 0.02, rrx: -0.28, rrz: -0.12, wy: 0.045, wz: 0.05, wrx: -0.16, wrz: 0.12 } },
+    { at: 0.42, e: 'out', v: { vx: -0.013, vy: -0.010, vz: 0.027, vrx: -0.04, vrz: 0.05, lx: -0.022, ly: 0.02, lrx: -0.13, lrz: 0.054, rx: 0.022, ry: 0.02, rz: 0.009, rrx: -0.13, rrz: -0.054, wy: 0.02, wz: 0.022, wrx: -0.07, wrz: 0.054 } },
+    { at: 1, e: 'inOut', v: {} }
+  ] });
+  VM_CLIPS.guardhit = vmCompile({ name: 'guardhit', keys: [
+    { at: 0, e: 'lin', v: {} },
+    { at: 0.18, e: 'snap', v: { vz: 0.05, vy: -0.02, vrx: -0.055, vrz: 0.03, lz: 0.09, ly: -0.02, lrx: 0.12, lrz: -0.06, rz: 0.09, ry: -0.02, rrx: 0.12, rrz: 0.06, wy: -0.02, wz: 0.10, wrx: 0.14, wrz: 0.18 } },
+    { at: 0.5, e: 'out', v: { vz: 0.025, vy: -0.01, vrx: -0.028, vrz: 0.015, lz: 0.045, ly: -0.01, lrx: 0.06, lrz: -0.03, rz: 0.045, ry: -0.01, rrx: 0.06, rrz: 0.03, wy: -0.01, wz: 0.05, wrx: 0.07, wrz: 0.09 } },
+    { at: 1, e: 'inOut', v: {} }
+  ] });
+  VM_CLIPS.impact = vmCompile({ name: 'impact', keys: [
+    { at: 0, e: 'lin', v: {} },
+    { at: 0.16, e: 'snap', v: { vx: 0.012, vy: -0.014, vz: 0.032, vrx: -0.06, vrz: 0.055, wx: -0.02, wy: 0.035, wz: -0.03, wrx: -0.20, wry: 0.12, wrz: 0.10, lx: 0.02, rx: -0.02, ly: 0.03, ry: 0.03, lrx: 0.10, rrx: 0.10 } },
+    { at: 0.45, e: 'out', v: { vx: 0.005, vy: -0.006, vz: 0.013, vrx: -0.024, vrz: 0.022, wx: -0.008, wy: 0.014, wz: -0.012, wrx: -0.08, wry: 0.048, wrz: 0.04, lx: 0.008, rx: -0.008, ly: 0.012, ry: 0.012, lrx: 0.04, rrx: 0.04 } },
+    { at: 1, e: 'inOut', v: {} }
+  ] });
+  /* --- dodge roll tuck (evaluated over the roll window 0..1) --- */
+  VM_CLIPS.roll = vmCompile({ name: 'roll', keys: [
+    { at: 0, e: 'lin', v: {} },
+    { at: 0.22, e: 'out', v: { vy: -0.075, vz: 0.04, vrx: -0.14, vrz: 0.05, ly: -0.05, lz: 0.10, lrx: -0.22, ry: -0.05, rz: 0.10, rrx: -0.22, wy: -0.08, wz: 0.12, wrx: 0.32, wrz: -0.10, kx: 0.02, ky: 0.06, kz: 0.06, krx: -0.20 } },
+    { at: 0.5, e: 'inOut', v: { vy: -0.12, vz: 0.075, vrx: -0.30, vrz: 0.12, ly: -0.08, lz: 0.15, lrx: -0.38, ry: -0.08, rz: 0.15, rrx: -0.38, wy: -0.13, wz: 0.17, wrx: 0.48, wrz: -0.18, kx: 0.03, ky: 0.09, kz: 0.09, krx: -0.32 } },
+    { at: 0.78, e: 'out', v: { vy: -0.07, vz: 0.04, vrx: -0.14, vrz: 0.05, ly: -0.04, lz: 0.08, lrx: -0.20, ry: -0.04, rz: 0.08, rrx: -0.20, wy: -0.07, wz: 0.10, wrx: 0.28, wrz: -0.08 } },
+    { at: 1, e: 'inOut', v: {} }
+  ] });
+  /* --- death / knockdown drop (evaluated over the down ramp 0..1) --- */
+  VM_CLIPS.death = vmCompile({ name: 'death', keys: [
+    { at: 0, e: 'lin', v: {} },
+    { at: 0.25, e: 'in', v: { vy: -0.10, vz: 0.03, vrx: -0.15, vrz: 0.18, ly: -0.08, lz: 0.05, lrx: -0.20, ry: -0.08, rz: 0.05, rrx: -0.20, wy: -0.10, wz: 0.06, wrx: 0.25 } },
+    { at: 0.60, e: 'out', v: { vx: 0.09, vy: -0.52, vz: 0.10, vrx: -0.55, vrz: 0.85, lx: 0.05, ly: -0.22, lz: 0.12, lrx: -0.60, rx: -0.05, ry: -0.22, rz: 0.12, rrx: -0.60, wy: -0.30, wz: 0.12, wrx: 0.75, wrz: -0.40 } },
+    { at: 1, e: 'inOut', v: { vx: 0.12, vy: -0.95, vz: 0.14, vrx: -0.90, vrz: 1.25, lx: 0.06, ly: -0.30, lz: 0.15, lrx: -0.80, rx: -0.06, ry: -0.30, rz: 0.15, rrx: -0.80, wy: -0.36, wz: 0.15, wrx: 0.90, wrz: -0.50 } }
+  ] });
+}
+/* guard overlay (matches the old block targets as additive offsets) */
+const VM_BLOCK = new Float32Array(VM_N);
+VM_BLOCK[1] = -0.015; VM_BLOCK[3] = 0.02;
+VM_BLOCK[6] = 0.165; VM_BLOCK[7] = 0.12; VM_BLOCK[8] = 0.08; VM_BLOCK[9] = 0.50; VM_BLOCK[10] = -0.15; VM_BLOCK[11] = 0.35;
+VM_BLOCK[12] = -0.165; VM_BLOCK[13] = 0.12; VM_BLOCK[14] = 0.08; VM_BLOCK[15] = 0.50; VM_BLOCK[16] = 0.15; VM_BLOCK[17] = -0.35;
+VM_BLOCK[18] = -0.18; VM_BLOCK[19] = 0.10; VM_BLOCK[20] = 0.13; VM_BLOCK[21] = 0.55; VM_BLOCK[22] = -0.15; VM_BLOCK[23] = 0.75;
+const VM_BLOCK_GUN = new Float32Array(VM_N);
+VM_BLOCK_GUN[18] = -0.085; VM_BLOCK_GUN[19] = 0.005; VM_BLOCK_GUN[20] = 0.04; VM_BLOCK_GUN[21] = 0.55; VM_BLOCK_GUN[22] = -0.15; VM_BLOCK_GUN[23] = 0.75;
+
+const vmOut = new Float32Array(VM_N);
+const VM = { t: 0, dur: 0, clip: null, gain: 1, block: 0, aim: 0, leftShow: 0, downK: 0, lastClip: '', attackClip: '' };
+function vmPlay(name, dur, gain) {
+  const c = VM_CLIPS[name]; if (!c) return;
+  VM.clip = c; VM.t = 0; VM.dur = Math.max(0.04, dur || 0.2); VM.gain = gain == null ? 1 : gain; VM.lastClip = name;
+}
+function vmEval(clip, k, out, gain) {
+  const ks = clip.keys, n = ks.length;
+  if (k <= ks[0].at) { const a = ks[0].vals; for (let j = 0; j < VM_N; j++) out[j] += a[j] * gain; return; }
+  if (k >= ks[n - 1].at) { const a = ks[n - 1].vals; for (let j = 0; j < VM_N; j++) out[j] += a[j] * gain; return; }
+  let i = 0;
+  while (i < n - 2 && k >= ks[i + 1].at) i++;
+  const a = ks[i], b = ks[i + 1];
+  const span = b.at - a.at;
+  let t = span > 1e-6 ? (k - a.at) / span : 1;
+  if (t < 0) t = 0; else if (t > 1) t = 1;
+  t = b.e(t);
+  const av = a.vals, bv = b.vals;
+  for (let j = 0; j < VM_N; j++) out[j] += (av[j] + (bv[j] - av[j]) * t) * gain;
+}
+/* evaluates + applies the view-model pose for this frame (called from the combat hook) */
+function vmTick(dt, atk) {
+  const o = vmOut; o.fill(0);
+  const kickAction = atk.on && atk.def.action === 'kick';
+  const gunAction = atk.on && atk.def.key === 'gun';
+  const holdingGun = FIGHT.wpn === 'gun';
+  // active attack clip (k = fraction of dur; strike key sits exactly at hitT/dur)
+  if (atk.on) {
+    const k = Math.min(1, atk.t / (atk.def.dur || 0.3));
+    let name;
+    if (kickAction) name = 'kick';
+    else if (gunAction) name = 'shoot';
+    else if (!FIGHT.wpn) name = atk.def.action === 'heavy' ? 'punchHeavy' : ((atk.ac & 1) ? 'punchL' : 'punchR');
+    else name = (atk.def.action === 'heavy' ? 'swingH_' : 'swingL_') + atk.def.key;
+    VM.attackClip = name;
+    const c = VM_CLIPS[name] || VM_CLIPS.swingL_bat;
+    if (c) vmEval(c, k, o, 1);
+  } else if (VM.attackClip) VM.attackClip = '';
+  // transient one-shot (flinch / guardhit / impact / equip / holster / ready)
+  if (VM.clip) {
+    VM.t += dt;
+    if (VM.t >= VM.dur) VM.clip = null;
+    else vmEval(VM.clip, VM.t / VM.dur, o, VM.gain);
+  }
+  // dodge roll tuck
+  if (MOVE.rollT > 0) vmEval(VM_CLIPS.roll, 1 - MOVE.rollT / VM_ROLL_T, o, 1);
+  // death / knockdown drop (drives both the clip and visibility)
+  if (FIGHT.dead || FIGHT.downed) VM.downK = Math.min(1, VM.downK + dt * 3.4);
+  else VM.downK = Math.max(0, VM.downK - dt * 9);
+  if (VM.downK > 0.001) vmEval(VM_CLIPS.death, VM.downK, o, 1);
+  // guard raise + gun aim blends
+  const wantBlock = (MOVE.blocking && !FIGHT.dead && !FIGHT.downed) ? 1 : 0;
+  VM.block += (wantBlock - VM.block) * (1 - Math.exp(-dt * 18));
+  VM.aim += ((holdingGun ? 1 : 0) - VM.aim) * (1 - Math.exp(-dt * 16));
+  const bb = VM.block, ab = VM.aim;
+  if (bb > 0.002 || ab > 0.002) {
+    const wv = 1 - ab;
+    for (let i = 0; i < 18; i++) o[i] += VM_BLOCK[i] * bb;
+    for (let i = 18; i < 24; i++) o[i] += (VM_BLOCK[i] * wv + VM_BLOCK_GUN[i] * ab) * bb;
+    const gb = Math.sin(totalT * 3.4) * 0.006 * bb;
+    o[7] += gb; o[13] += gb; o[19] += gb * 0.6;
+    o[5] += Math.sin(totalT * 2.1) * 0.010 * bb;
+    // subtle aim idle drift while holding the revolver
+    o[19] += Math.sin(totalT * 1.6) * 0.0022 * ab;
+    o[21] += Math.sin(totalT * 1.3) * 0.006 * ab;
+    o[4] += Math.sin(totalT * 1.1) * 0.005 * ab;
+  }
+  // left guard hand rises into view for light punches or blocking
+  const bareAtkNow = atk.on && !FIGHT.wpn && !kickAction && !gunAction;
+  const lightPunchNow = bareAtkNow && atk.action === 'light';
+  if (lightPunchNow || bb > 0.02) VM.leftShow = Math.min(1, VM.leftShow + dt * 16);
+  else VM.leftShow = Math.max(0, VM.leftShow - dt * 11);
+  const showVM = playing && sitBlend < 0.55 && !thirdPerson && VM.downK < 0.5;
+  const wpnShown = showVM && !!FIGHT.wpn;
+  const bareShown = showVM && !FIGHT.wpn;
+  fistR.visible = bareShown;
+  fistL.visible = bareShown && VM.leftShow > 0.01;
+  wpnHand.visible = wpnShown;
+  wpnArmG.visible = !holdingGun;
+  kickLeg.visible = showVM && kickAction;
+  if (bodyWeaponMesh) bodyWeaponMesh.visible = thirdPerson;
+  if (!showVM) return;
+  const bx = MOVE.rollT > 0 ? Math.sin((1 - MOVE.rollT / VM_ROLL_T) * Math.PI) * 0.25 : 0;
+  const swayX = Math.cos(player.bob * 0.9) * 0.007 * bobAmp * (1 - crouchAmt * 0.5);
+  const swayY = Math.sin(player.bob * 1.8) * 0.008 * bobAmp - landSquash * 0.03 + (crouchAmt * 0.02);
+  const R = VM_REST;
+  viewG.position.set(swayX + o[0], swayY + o[1], o[2]);
+  viewG.rotation.set(o[3], o[4], o[5]);
+  fistL.position.set(R.lP.x + o[6] + bx, R.lP.y + o[7], R.lP.z + o[8]);
+  fistL.rotation.set(R.lR.x + o[9], R.lR.y + o[10], R.lR.z + o[11]);
+  fistR.position.set(R.rP.x + o[12] + bx, R.rP.y + o[13], R.rP.z + o[14]);
+  fistR.rotation.set(R.rR.x + o[15], R.rR.y + o[16], R.rR.z + o[17]);
+  const wpx = R.wP.x + (VM_GUN_AIM.p.x - R.wP.x) * ab;
+  const wpy = R.wP.y + (VM_GUN_AIM.p.y - R.wP.y) * ab;
+  const wpz = R.wP.z + (VM_GUN_AIM.p.z - R.wP.z) * ab;
+  const wrx = R.wR.x + (VM_GUN_AIM.r.x - R.wR.x) * ab;
+  const wry = R.wR.y + (VM_GUN_AIM.r.y - R.wR.y) * ab;
+  const wrz = R.wR.z + (VM_GUN_AIM.r.z - R.wR.z) * ab;
+  wpnHand.position.set(wpx + o[18] + bx * 0.6, wpy + o[19], wpz + o[20]);
+  wpnHand.rotation.set(wrx + o[21], wry + o[22], wrz + o[23]);
+  kickLeg.position.set(R.kP.x + o[24], R.kP.y + o[25], R.kP.z + o[26]);
+  kickLeg.rotation.set(R.kR.x + o[27], R.kR.y + o[28], R.kR.z + o[29]);
+}
 let viewWeaponKey = '', viewWeaponMesh = null, bodyWeaponMesh = null;
 function refreshViewWeapon() {
   if (FIGHT.wpn === viewWeaponKey) return;
+  const prevKey = viewWeaponKey;
   viewWeaponKey = FIGHT.wpn;
   if (viewWeaponMesh) { wpnHand.remove(viewWeaponMesh); viewWeaponMesh = null; }
   if (bodyWeaponMesh) { selfBody.userData.parts.handR.remove(bodyWeaponMesh); bodyWeaponMesh = null; }
@@ -338,6 +630,9 @@ function refreshViewWeapon() {
     bodyWeaponMesh = makeWeapon(viewWeaponKey); bodyWeaponMesh.position.set(0, -0.05, -0.02);
     bodyWeaponMesh.rotation.set(viewWeaponKey === 'gun' ? -2.78 : -1.18, 0, 0.12); bodyWeaponMesh.scale.setScalar(0.92);
     selfBody.userData.parts.handR.add(bodyWeaponMesh);
+    vmPlay('equip', VM_EQUIP_DUR, 1);
+  } else if (prevKey && WEAPONS[prevKey]) {
+    vmPlay('holster', VM_HOLSTER_DUR, 1);
   }
 }
 
@@ -422,11 +717,14 @@ function teleportPlayer(x, z, yaw) {
 }
 function resetSelf() {
   FIGHT.hp = maxHpVal(); FIGHT.dead = false; FIGHT.deathK = 0; FIGHT.wpn = ''; FIGHT.ammo = 0; FIGHT.en = ENERGY.max; FIGHT.noEnT = 0; FIGHT.cd = 0; FIGHT.hitFlash = 0; FIGHT.hitMark = 0;
-  FIGHT.atk.on = false; FIGHT.atk.t = 0; FIGHT.atk.action = 'light'; FIGHT.atk.kind = 'light'; FIGHT.atk.def = attackSpec('', 'light'); FIGHT.atk.step = 1;
+  FIGHT.atk.on = false; FIGHT.atk.t = 0; FIGHT.atk.action = 'light'; FIGHT.atk.kind = 'light'; FIGHT.atk.def = attackSpec('', 'light'); FIGHT.atk.step = 1; FIGHT.atk.stopT = 0;
   FIGHT.downed = false; FIGHT.downT = 0; FIGHT.killedBy = ''; FIGHT.buffer = null; FIGHT.comboN = 0; FIGHT.comboT = 0; FIGHT.comboShow = 0; FIGHT.finisher = null; FIGHT.hitLog = {};
   MOVE.blocking = false; MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.invuln = 0; MOVE.guardBreak = 0;
   if (typeof resetHeal === 'function') resetHeal();
   refreshViewWeapon();
+  // view model: wake from any knockdown pose and play the ready settle
+  VM.downK = 0; VM.block = 0; VM.aim = 0; VM.leftShow = 0;
+  vmPlay('ready', VM_READY_DUR, 1);
 }
 function applyRound(msg) {
   const R = FIGHT.round;
@@ -438,6 +736,7 @@ function applyRound(msg) {
     if (typeof sfx === 'function') sfx('door', 0.5);
   } else if (msg.st === 'live') {
     R.st = 'live'; R.t = 0; R.seq = msg.seq || R.seq;
+    vmPlay('ready', 0.34, 0.55);
   } else if (msg.st === 'ended') {
     R.st = 'ended'; R.t = 4.2; R.seq = msg.seq || R.seq; R.winner = msg.winner || null;
     FIGHT.atk.on = false;
@@ -578,7 +877,7 @@ function triggerAttack(action = 'light') {
   if (typeof modifyAttackSpec === 'function') modifyAttackSpec(spec);
   FIGHT.en = Math.max(0, FIGHT.en - cost);
   if (FIGHT.wpn === 'gun' && spec.key === 'gun') FIGHT.ammo = Math.max(0, FIGHT.ammo - 1);
-  FIGHT.atk.on = true; FIGHT.atk.t = 0; FIGHT.atk.def = spec; FIGHT.atk.hitDone = false;
+  FIGHT.atk.on = true; FIGHT.atk.t = 0; FIGHT.atk.def = spec; FIGHT.atk.hitDone = false; FIGHT.atk.stopT = 0;
   FIGHT.atk.kind = spec.action; FIGHT.atk.action = spec.action; FIGHT.atk.ac++;
   if (typeof sfx === 'function' && spec.key !== 'gun') sfx(spec.action === 'heavy' ? 'swing_heavy' : (spec.action === 'kick' ? 'swing_kick' : 'swing_light'));
   FIGHT.cd = spec.cd;
@@ -675,6 +974,7 @@ function fireGun(def) {
   spawnTracer(gunMuzzle, gunPoint, def.color, def.heavy ? 0.007 : 0.0055);
   spawnMuzzleFlash(gunMuzzle, 0xffc46a);
   camShake = Math.max(camShake, def.heavy ? 0.46 : 0.30);
+  FIGHT.atk.stopT = Math.max(FIGHT.atk.stopT || 0, VM_HITSTOP_GUN);
   if (typeof sfx === 'function') sfx('shot');
   player.pitch = clamp(player.pitch + (def.heavy ? 0.024 : 0.015), pitchLo(), pitchHi());
 }
@@ -717,7 +1017,10 @@ function doHit(def) {
     FIGHT.hitLog[id] = totalT;
   });
   if (any) {
-    FIGHT.hitMark = 0.24; camShake = Math.max(camShake, anyCrit ? 0.42 : 0.16);
+    FIGHT.hitMark = 0.24; camShake = Math.max(camShake, anyCrit ? 0.42 : 0.16 + (def.heavy ? 0.10 : 0));
+    // micro-hitstop (local attack timeline only) + view-model recoil kick on the landing frame
+    FIGHT.atk.stopT = Math.max(FIGHT.atk.stopT || 0, def.heavy ? VM_HITSTOP_HEAVY : VM_HITSTOP_MELEE);
+    vmPlay('impact', VM_IMPACT_DUR, def.heavy ? 1 : 0.62);
     if (typeof sfx === 'function') sfx(anyCrit ? 'impact' : 'hit');
     registerComboLand();
     if (anyCrit) { showToast('CRITICAL HIT!' + (counter ? ' · COUNTER' : ''), true); if (typeof impactFrame === 'function') impactFrame(0.85); }
@@ -756,6 +1059,9 @@ function applyHit(d) {
   if (typeof sfx === 'function') { if (blocked) sfx(action === 'heavy' ? 'guardbreak' : 'block'); else sfx('hurt'); }
   FIGHT.hp = Math.max(0, FIGHT.hp - Math.round(dmg)); FIGHT.hitCount++;
   FIGHT.hitFlash = blocked ? 0.55 : 1; camShake = Math.max(camShake, blocked ? 0.35 : 0.75 + (action === 'heavy' ? 0.3 : 0));
+  // first-person flinch / guard push-back on the view model
+  if (blocked) vmPlay('guardhit', VM_GUARDHIT_DUR + (action === 'heavy' ? 0.06 : 0), action === 'heavy' ? 1.25 : 0.85);
+  else vmPlay('flinch', VM_FLINCH_DUR + (action === 'heavy' ? 0.06 : 0), action === 'heavy' ? 1.3 : 1);
   {
     const hdir = atk ? { x: player.x - atk.cur.x, z: player.z - atk.cur.z } : null;
     if (typeof spawnHitFx === 'function') spawnHitFx({ x: player.x - Math.sin(player.yaw) * 0.22, y: player.y + 1.32, z: player.z - Math.cos(player.yaw) * 0.22 }, hdir, { heavy: action === 'heavy', blocked, weapon: d.w || '' });
@@ -913,7 +1219,6 @@ function updateFinisher(dt) {
   }
 }
 /* ---------- per-frame combat tick ---------- */
-let viewBlockBlend = 0, viewLeftShow = 0;
 frameHooks.push((dt) => {
   const R = FIGHT.round, net = mpNetActive();
   // combo decay + buffered follow-up attacks
@@ -938,9 +1243,12 @@ frameHooks.push((dt) => {
   // own attack timeline
   const atk = FIGHT.atk;
   if (atk.on) {
-    atk.t += dt;
-    if (!atk.hitDone && atk.t >= atk.def.hitT) { atk.hitDone = true; doHit(atk.def); }
-    if (atk.t >= atk.def.dur) atk.on = false;
+    if (atk.stopT > 0) { atk.stopT = Math.max(0, atk.stopT - dt); }   // micro-hitstop: freezes only this attack timeline
+    else {
+      atk.t += dt;
+      if (!atk.hitDone && atk.t >= atk.def.hitT) { atk.hitDone = true; doHit(atk.def); }
+      if (atk.t >= atk.def.dur) atk.on = false;
+    }
   }
   updateGunFx(dt);
   if (!atk.on && FIGHT.wpn === 'gun' && FIGHT.ammo <= 0) {
@@ -968,67 +1276,9 @@ frameHooks.push((dt) => {
     w.holder.rotation.y += dt * 1.1;
     const s = 1 + Math.sin(w.ph * 3.1) * 0.06; w.ring.scale.set(s, s, 1);
   });
-  // view model
+  // view model: phased/eased keyframe clips evaluated on the camera-attached rig
   refreshViewWeapon();
-  viewBlockBlend += ((MOVE.blocking ? 1 : 0) - viewBlockBlend) * (1 - Math.exp(-dt * 16));
-  const showVM = playing && !FIGHT.dead && sitBlend < 0.55 && !thirdPerson;
-  const kickAction = atk.on && atk.def.action === 'kick';
-  const gunAction = atk.on && atk.def.key === 'gun';
-  const holdingGun = FIGHT.wpn === 'gun';
-  const wpnShown = showVM && !!FIGHT.wpn;
-  const bareShown = showVM && !FIGHT.wpn;
-  // unarmed: only the right arm is visible at rest; the left arm rises into view only while punching (light) or blocking
-  const bareAtkNow = atk.on && !FIGHT.wpn && !kickAction && !gunAction;
-  const lightPunchNow = bareAtkNow && atk.action === 'light';
-  if (lightPunchNow || viewBlockBlend > 0.02) viewLeftShow = Math.min(1, viewLeftShow + dt * 16);
-  else viewLeftShow = Math.max(0, viewLeftShow - dt * 11);
-  fistR.visible = bareShown; fistL.visible = bareShown && viewLeftShow > 0.01; wpnHand.visible = wpnShown;
-  wpnArmG.visible = !holdingGun;
-  kickLeg.visible = showVM && kickAction;
-  if (bodyWeaponMesh) bodyWeaponMesh.visible = thirdPerson;
-  if (showVM) {
-    let s = 0, gunRec = 0;
-    if (atk.on) {
-      const k = Math.min(1, atk.t / atk.def.dur);
-      if (kickAction) s = 0;
-      else if (gunAction) gunRec = k < 0.22 ? (k / 0.22) : Math.max(0, 1 - (k - 0.22) / 0.78);
-      else {
-        s = k < 0.2 ? -(k / 0.2) * 0.35 : k < 0.46 ? -0.35 + 1.35 * ((k - 0.2) / 0.26) : k < 0.6 ? 1.0 : Math.max(0, 1 - (k - 0.6) / 0.4);
-        s = Math.max(-0.4, s);
-        if (atk.action === 'heavy') s *= 1.18;
-      }
-    }
-    const swayX = Math.cos(player.bob * 0.9) * 0.007 * bobAmp * (1 - crouchAmt * 0.5), swayY = Math.sin(player.bob * 1.8) * 0.008 * bobAmp - landSquash * 0.03 + (crouchAmt * 0.02);
-    viewG.position.set(swayX, swayY, 0);
-    const bx = MOVE.rollT > 0 ? Math.sin((1 - MOVE.rollT / 0.42) * Math.PI) * 0.25 : 0;
-    const fpx = FIST_REST.p.x - 0.185 * s, fpy = FIST_REST.p.y + 0.105 * s, fpz = FIST_REST.p.z - 0.30 * s;
-    let wpx = WPN_REST.p.x - 0.27 * s, wpy = WPN_REST.p.y + 0.05 * Math.max(0, s) + 0.03 * Math.max(0, -s), wpz = WPN_REST.p.z - 0.20 * s;
-    let wrx = WPN_REST.r.x - 0.45 * s, wry = WPN_REST.r.y + 0.45 * s, wrz = WPN_REST.r.z + 1.25 * s;
-    if (holdingGun) {
-      wpx = 0.205; wpy = -0.205 - 0.008 * gunRec; wpz = -0.43 + 0.085 * gunRec;
-      wrx = -1.46 + 0.095 * gunRec; wry = 0.035; wrz = 0.04 + 0.05 * gunRec;
-    }
-    const bb = viewBlockBlend;
-    // unarmed: LIGHT punches with the LEFT hand, HEAVY punches with the RIGHT hand
-    const bareAtk = atk.on && !FIGHT.wpn && !kickAction && !gunAction;
-    const sL = bareAtk && atk.action === 'light' ? s : 0;
-    const sR = bareAtk && atk.action === 'heavy' ? s : 0;
-    const lrise = 1 - viewLeftShow;
-    const lpx = FIST_REST_L.p.x + 0.185 * sL, lpy = FIST_REST_L.p.y + 0.105 * sL - lrise * 0.42, lpz = FIST_REST_L.p.z - 0.30 * sL + lrise * 0.16;
-    fistL.position.set(lpx + (-0.06 - lpx) * bb + bx, lpy + (-0.085 - lpy) * bb, lpz + (-0.32 - lpz) * bb);
-    fistL.rotation.set(FIST_REST_L.r.x + 0.42 * sL + 0.50 * bb + lrise * 0.5, FIST_REST_L.r.y - 0.22 * sL - 0.15 * bb, FIST_REST_L.r.z + 0.30 * sL + 0.35 * bb);
-    const rpx = FIST_REST.p.x - 0.185 * sR, rpy = FIST_REST.p.y + 0.105 * sR, rpz = FIST_REST.p.z - 0.30 * sR;
-    fistR.position.set(rpx + (0.06 - rpx) * bb + bx, rpy + (-0.085 - rpy) * bb, rpz + (-0.32 - rpz) * bb);
-    fistR.rotation.set(FIST_REST.r.x + 0.42 * sR + 0.50 * bb, FIST_REST.r.y + 0.22 * sR + 0.15 * bb, FIST_REST.r.z - 0.30 * sR - 0.35 * bb);
-    wpnHand.position.set(wpx + (0.12 - wpx) * bb + bx * 0.6, wpy + (-0.20 - wpy) * bb, wpz + (-0.39 - wpz) * bb);
-    wpnHand.rotation.set(wrx + 0.55 * bb, wry - 0.15 * bb, wrz + 0.75 * bb);
-    if (kickAction) {
-      const kk = Math.min(1, atk.t / atk.def.dur);
-      const sw = Math.sin(Math.min(1, kk / 0.72) * Math.PI);
-      kickLeg.position.set(0.17 + 0.02 * sw, -0.58 + 0.29 * sw, -0.23 - 0.27 * sw);
-      kickLeg.rotation.set(-0.28 + 1.42 * sw, -0.10, 0.14 - 0.10 * sw);
-    }
-  }
+  vmTick(dt, atk);
   // own third-person combat animation is handled by the unified poseCharacter clips in part_05
   // free-roam respawn: no round end, just get back up at a spread floor spot
   if (R.st === 'free') {
@@ -1086,6 +1336,7 @@ frameHooks.push((dt) => {
 })();
 
 window.__fight = {
+  vm: { clips: VM_CLIPS, state: VM, play: vmPlay, eval: vmEval, channels: VM_CH, rest: VM_REST, block: VM_BLOCK, out: vmOut, tick: vmTick },
   WEAPONS, PUNCH, ACTIONS, FIGHT, MATCH, SPAWN_ROOMS, ROOM_WSPOTS, FREE_SPOTS, COMBOS, FINISHERS, attack: triggerAttack, roll: startRoll, applyHit, killSelf, resetSelf, hostSpawnWeapons, setWeapons, attackSpec, pickDropKey, showToast, startMatch, endMatch, hostStartCountdown, hostFreeInitial, chooseFinisher, enterDowned, onFinishMsg,
   state: () => ({ hp: FIGHT.hp, dead: FIGHT.dead, wpn: FIGHT.wpn, ammo: FIGHT.ammo, en: +FIGHT.en.toFixed(1), noEnT: +FIGHT.noEnT.toFixed(2), round: { ...FIGHT.round }, weapons: [...FIGHT.weapons.keys()], atk: { on: FIGHT.atk.on, t: +FIGHT.atk.t.toFixed(2), kind: FIGHT.atk.kind, action: FIGHT.atk.action }, block: MOVE.blocking, rollT: +MOVE.rollT.toFixed(2), rollCd: +MOVE.rollCd.toFixed(2), invuln: +MOVE.invuln.toFixed(2), hitMark: FIGHT.hitMark, gunFx: gunFx.length, doHit })
 };

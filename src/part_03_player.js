@@ -201,7 +201,7 @@ function aimDotTo(x, y, z) {
   return (dx * fx + dy * sp + dz * fz) / L;
 }
 function lookingAt(x, y, z, minDot) { return aimDotTo(x, y, z) >= (minDot == null ? 0.74 : minDot); }
-const canSit = () => !seated && player.onGround && player.y < 0.3 && Math.hypot(player.x - CHAIR.x, player.z - CHAIR.z) < 1.05 && lookingAt(CHAIR.x, CHAIR.seatY + 0.15, CHAIR.z, 0.72);
+const canSit = () => !seated && player.onGround && player.y < 0.3 && Math.hypot(player.x - CHAIR.x, player.z - CHAIR.z) < 1.05 && lookingAt(CHAIR.x, CHAIR.seatY + 0.38, CHAIR.z, 0.72);
 
 /* unified context action: shared by keyboard E and the mobile USE button */
 function doUse() {

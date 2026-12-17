@@ -272,12 +272,14 @@ function hgTvPrompt() {
   return IS_MOBILE ? 'TAP USE — NEXT CHANNEL' : 'E — NEXT CHANNEL';
 }
 function hgTvEKey() {
+  if (typeof poseAct === 'function') poseAct('use', 0.5);
   if (!hgTv.on) { hgTv.on = true; hgTv.ch = 0; if (typeof sfx === 'function') sfx('switch', 0.8); }
   else if (hgTv.ch >= 3) { hgTv.on = false; if (typeof sfx === 'function') sfx('switch', 0.7); }
   else { hgTv.ch = (hgTv.ch + 1) & 3; if (typeof sfx === 'function') sfx('ui', 0.8); }
   hgTvDirty = true; hgTvAcc = 1;
 }
 function hgTvToggle() {
+  if (typeof poseAct === 'function') poseAct('use', 0.5);
   hgTv.on = !hgTv.on; hgTvDirty = true; hgTvAcc = 1;
   if (typeof sfx === 'function') sfx(hgTv.on ? 'ui' : 'switch', 0.8);
   return hgTv.on;
@@ -294,6 +296,7 @@ function hgTvChannel() {
    3. LIVING-ROOM WALL LIGHT SWITCH (dims/restores the livingG lights via the mood system)
    ===================================================================================== */
 function hgSetLight(v) {
+  if (typeof poseAct === 'function') poseAct('use', 0.5);
   livingHallLight = v === undefined ? !livingHallLight : !!v;
   if (typeof sfx === 'function') sfx('switch', 0.75);
   return livingHallLight;
@@ -303,6 +306,7 @@ function hgSetLight(v) {
    4. HANGOUT LOUNGE: sit on the grey sofa / tan armchairs (own state, camera override)
    ===================================================================================== */
 const lounge = { on: false, idx: -1, k: 0, fx: 0, fy: 0, fz: 0, fyaw: 0, fpitch: 0, px: 0, pz: 0 };
+let hgSitK = 0;   // shared with part_05 pose evaluator via window.__sitK
 const hgSeats = [
   { id: 'sofa', label: 'the sofa', wx: 2.62 * hgK, wz: 4.75 * hgK,
     ex: 2.46 * hgK, ey: 1.41, ez: 4.73 * hgK, yaw: Math.PI / 2, pitch: -0.10,
@@ -336,6 +340,7 @@ function hgLoungeEnter(idx) {
   if (typeof viewG !== 'undefined') viewG.visible = false;
   if (typeof kickLeg !== 'undefined') kickLeg.visible = false;
   lounge.on = true; lounge.idx = idx; lounge.k = 0;
+  hgSitK = 0; window.__sitK = 0;
   lounge.fx = camera.position.x; lounge.fy = camera.position.y; lounge.fz = camera.position.z;
   lounge.fyaw = camera.rotation.y; lounge.fpitch = camera.rotation.x;
   lounge.px = player.x; lounge.pz = player.z;
@@ -422,7 +427,7 @@ function hgComputeChoice() {
     for (let i = 0; i < hgSeats.length; i++) {
       const s = hgSeats[i];
       const d = Math.hypot(px - s.wx, pz - s.wz);
-      if (d < 1.45 && d < best && look(s.wx, 0.62, s.wz, 0.68)) { best = d; code = 4; idx = i; }
+      if (d < 1.45 && d < best && look(s.wx, 0.85, s.wz, 0.7)) { best = d; code = 4; idx = i; }
     }
   }
   hgChoice.code = code; hgChoice.idx = idx; hgChoice.d = best;
@@ -578,6 +583,7 @@ frameHooks.push((dt) => {
         FIGHT.en = Math.min(ENERGY.max, FIGHT.en + 40);
         d.usedSeq = dseq;
         d.g.visible = false;
+        if (typeof poseAct === 'function') poseAct('use', 0.45);
         if (typeof showToast === 'function') showToast('+40 ENERGY', 'heal');
         if (typeof sfx === 'function') sfx('pickup', 0.9);
         if (typeof mpSendState === 'function') mpSendState();
@@ -607,6 +613,16 @@ frameHooks.push((dt) => {
       camera.rotation.set(lounge.fpitch + (s.pitch - lounge.fpitch) * e, lounge.fyaw + dy * e, 0);
     }
   }
+
+  /* --- lounge sit blend for the shared pose evaluator (window.__sitK: 0->1 while lounge.on, decays to 0 on exit) --- */
+  if (lounge.on) {
+    hgSitK += (1 - hgSitK) * (1 - Math.exp(-dt * 5));
+    if (hgSitK > 0.999) hgSitK = 1;
+  } else if (hgSitK > 0) {
+    hgSitK += (0 - hgSitK) * (1 - Math.exp(-dt * 9));
+    if (hgSitK < 0.002) hgSitK = 0;
+  }
+  window.__sitK = hgSitK;
 
   /* --- prompt override (part_03 set its own prompt just before hooks) --- */
   if (playing) {

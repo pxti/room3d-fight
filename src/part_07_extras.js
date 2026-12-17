@@ -1,5 +1,30 @@
 /* ================= EXTRA INTERACTIONS: CHARACTER CUSTOMIZER, BOOMBOX, HEALTH BOTTLE ================= */
 
+/* ---------- shared non-combat gesture state for part_05's pose evaluator ----------
+   window.__act  = one-shot gesture for the LOCAL body { type, k, style }  (k 0..1 over dur)
+   window.__carryK = continuous blend while carrying a prop (part_14)
+   window.__sitK   = continuous blend while lounging in sofa/armchair (part_13) */
+if (!window.__act || typeof window.__act !== 'object') window.__act = { type: '', k: 0, style: 0 };
+else { if (typeof window.__act.type !== 'string') window.__act.type = ''; if (typeof window.__act.k !== 'number') window.__act.k = 0; if (typeof window.__act.style !== 'number') window.__act.style = 0; }
+window.__carryK = 0;
+window.__sitK = 0;
+const POSE_ACT_TIMER = { t: 0, dur: 0, on: false };
+function poseAct(type, dur, style) {
+  const a = window.__act;
+  const tt = type ? String(type) : '';
+  a.type = tt;
+  a.k = 0;
+  a.style = style ? +style : 0;
+  if (tt) {
+    POSE_ACT_TIMER.t = 0;
+    POSE_ACT_TIMER.dur = Math.max(0.05, +dur || 0.4);
+    POSE_ACT_TIMER.on = true;
+  } else {
+    POSE_ACT_TIMER.t = 0; POSE_ACT_TIMER.dur = 0; POSE_ACT_TIMER.on = false;
+  }
+  return a;
+}
+
 /* ---------- customizer modal ---------- */
 const custWrap = document.createElement('div');
 custWrap.id = 'customizer'; custWrap.className = 'modal-root hidden';
@@ -141,6 +166,7 @@ function custLoop(now) {
   custRAF = requestAnimationFrame(custLoop);
 }
 function openCustomizer() {
+  if (typeof poseAct === 'function') poseAct('use', 0.55);
   if (!boomWrap.classList.contains('hidden')) closeBoombox();
   custOpen = true;
   syncCustInputs();
@@ -378,6 +404,7 @@ function handleMusicMsg(d) {
   }
 }
 function openBoombox() {
+  if (typeof poseAct === 'function') poseAct('use', 0.55);
   if (custOpen) closeCustomizer();
   if (!boomInput.value) { try { boomInput.value = localStorage.getItem('room3d-music-url') || ''; } catch (e) { } }
   boomWrap.classList.remove('hidden');
@@ -538,6 +565,16 @@ addEventListener('keydown', e => {
 
 /* ---------- per-frame extra tick ---------- */
 frameHooks.push((dt) => {
+  // shared non-combat gesture timer: advances window.__act.k 0->1 over dur, clears at end (no allocations)
+  if (POSE_ACT_TIMER.on) {
+    POSE_ACT_TIMER.t += dt;
+    if (POSE_ACT_TIMER.t >= POSE_ACT_TIMER.dur) {
+      POSE_ACT_TIMER.t = 0; POSE_ACT_TIMER.dur = 0; POSE_ACT_TIMER.on = false;
+      window.__act.type = ''; window.__act.k = 0; window.__act.style = 0;
+    } else {
+      window.__act.k = POSE_ACT_TIMER.t / POSE_ACT_TIMER.dur;
+    }
+  }
   // boombox LED pulse
   if (BOOMBOX.ledMat) {
     if (MUSIC.playing || MUSIC.loading) {
@@ -561,5 +598,5 @@ frameHooks.push((dt) => {
 /* ---------- debug hooks ---------- */
 window.__extras = {
   openCustomizer, closeCustomizer, openBoombox, closeBoombox, PLAYER_LOOK, MUSIC, HEAL, BOTTLE_PROPS,
-  startMusicLocal, stopMusic, applyHealMsg, debugSpawnHeal, hostHealTick, anyModalOpen
+  startMusicLocal, stopMusic, applyHealMsg, debugSpawnHeal, hostHealTick, anyModalOpen, poseAct
 };

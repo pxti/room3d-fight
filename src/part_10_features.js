@@ -569,7 +569,7 @@ function botMake(def, idx) {
     x: sp[0], z: sp[1], y: 0, vy: 0, onGround: true, vx: 0, vz: 0,
     yaw: sp[2], v: 0, hp: maxHpVal(), dead: false, down: false, downT: 0, wpn: '', ac: 0, ak: 'light', hc: 0, bl: 0,
     atk: null, cd: 1.0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, stuckT: 0, jitT: 0, jitX: 0, jitZ: 0, thinkT: 0, seen: 0,
-    path: null, pathI: 0, pathT: 0, goalX: 0, goalZ: 0, goalH: 0, jumpCd: 0
+    path: null, pathI: 0, pathT: 0, goalX: 0, goalZ: 0, goalH: 0, aimX: 0, aimZ: 0, aimH: 0, jumpCd: 0
   };
 }
 function addBot(n) {
@@ -611,8 +611,8 @@ function botSendHit(b, targetId, def) {
 }
 
 /* ---------- bot navigation: height-aware grid + A* over the live colliders (hops onto low furniture) ---------- */
-const NAV = { cell: 0.2, x0: -4.2, z0: -2.2, x1: 13.8, z1: 9.6, cols: 0, rows: 0, h: null, ok: null, builtAt: -9 };
-const NAV_MAX_UP = 0.94;   // highest ledge a bot can hop (jump apex ~1.0 m)
+const NAV = { cell: 0.1, x0: -4.2, z0: -2.2, x1: 13.8, z1: 9.6, cols: 0, rows: 0, h: null, ok: null, builtAt: -9 };
+const NAV_MAX_UP = 0.97;   // highest ledge a bot can hop (jump apex ~1.0 m; covers bed/chair/desk tops)
 let navGS = null, navFrom = null, navClosed = null, navHeapK = [], navHeapF = [];
 function navBuild() {
   const c = NAV.cell;
@@ -720,12 +720,23 @@ function navFindPath(sx, sz, sh, gx, gz, gh) {
     if (cur === goal) { found = true; break; }
     const ci = cur % cols, cj = (cur / cols) | 0, ch = NAV.h[cur], cg = navGS[cur];
     for (let d = 0; d < 4; d++) {
-      const ni = ci + (d === 0 ? 1 : d === 1 ? -1 : 0), nj = cj + (d === 2 ? 1 : d === 3 ? -1 : 0);
-      if (ni < 0 || nj < 0 || ni >= cols || nj >= rows) continue;
-      const nk = nj * cols + ni; if (!NAV.ok[nk] || navClosed[nk]) continue;
-      const dy = NAV.h[nk] - ch;
-      if (dy > NAV_MAX_UP) continue;
-      const cost = 1 + (dy > STEP ? 3 + dy * 4 : 0) + (dy < -0.35 ? 0.2 : 0);
+      const si = d === 0 ? 1 : d === 1 ? -1 : 0, sj = d === 2 ? 1 : d === 3 ? -1 : 0;
+      // walk 1 cell normally; if that cell is blocked (the 0.22 m keep-out ring around every piece of
+      // furniture / ledge), look up to 3 cells ahead for a ledge we can hop onto or drop off
+      let nk = -1, hop = 1;
+      for (let step = 1; step <= 3; step++) {
+        const ni = ci + si * step, nj = cj + sj * step;
+        if (ni < 0 || nj < 0 || ni >= cols || nj >= rows) break;
+        const k2 = nj * cols + ni;
+        if (!NAV.ok[k2]) continue;
+        const dy2 = NAV.h[k2] - ch;
+        if (step === 1) { if (dy2 <= NAV_MAX_UP) { nk = k2; hop = 1; } break; }
+        if (dy2 <= NAV_MAX_UP && (dy2 > STEP || dy2 < -STEP)) { nk = k2; hop = step; }
+        break;
+      }
+      if (nk < 0 || navClosed[nk]) continue;
+      const ni = nk % cols, nj = (nk / cols) | 0, dy = NAV.h[nk] - ch;
+      const cost = hop * (1 + (hop > 1 ? 1.5 : 0)) + (dy > STEP ? 3.5 + dy * 4 : 0) + (dy < -0.35 ? 0.25 : 0);
       const ng = cg + cost;
       if (ng < navGS[nk]) { navGS[nk] = ng; navFrom[nk] = cur; navPush(nk, ng + Math.abs(ni - gi) + Math.abs(nj - gj)); }
     }
@@ -772,6 +783,16 @@ function botAimYawToward(b, x, z, dt, rate) {
   b.yaw += dd * (1 - Math.exp(-dt * (rate || 10)));
 }
 function botPlan(b, gx, gz, gh) {
+  // bots open the living-room door themselves when their route has to pass through the doorway
+  if (typeof DOOR !== 'undefined' && DOOR && !DOOR.open) {
+    const across = (b.z < 2.2) !== ((gz || 0) < 2.2) && gx < 10.0;
+    if (across && Math.hypot(b.x - DOOR.cx, b.z - DOOR.cz) < 1.5) {
+      DOOR.open = true;
+      if (typeof sfx === 'function') sfx('door', 0.5);
+      NAV.builtAt = -99;   // force a nav rebuild now that the doorway is passable
+      botPlan(b, gx, gz, gh || 0);   // re-plan immediately with the door open
+    }
+  }
   b.path = navFindPath(b.x, b.z, b.y, gx, gz, gh || 0);
   b.pathI = 0; b.goalX = gx; b.goalZ = gz; b.goalH = gh || 0; b.pathT = 0.55 + Math.random() * 0.25;
   return b.path;
@@ -801,19 +822,28 @@ function botFollow(b, dt, speed) {
   return true;
 }
 function botNavigate(b, gx, gz, gh, speed, dt) {
-  b.pathT -= dt;
-  const goalMove = Math.hypot(gx - b.goalX, gz - b.goalZ) + Math.abs((gh || 0) - (b.goalH || 0));
+  b.pathT -= dt; gh = gh || 0;
+  const goalMove = Math.hypot(gx - b.aimX, gz - b.aimZ) + Math.abs(gh - (b.aimH || 0));
+  b.aimX = gx; b.aimZ = gz; b.aimH = gh;
   const spent = !b.path || b.pathI >= b.path.length;
-  if (spent ? (b.pathT <= 0) : (b.pathT <= 0 || goalMove > 0.5)) { botPlan(b, gx, gz, gh || 0); }
+  if (spent ? (b.pathT <= 0) : (b.pathT <= 0 || goalMove > 0.5)) {
+    botPlan(b, gx, gz, gh);
+    // no route (shut door / different room): stage at the living-room doorway instead of walking into walls
+    if (!b.path && typeof DOOR !== 'undefined' && DOOR && gx < 10.0) {
+      const az = b.z < 2.2 ? 1.45 : 2.8;
+      botPlan(b, DOOR.cx, az, 0);
+    }
+  }
   if (b.path && b.pathI < b.path.length) { botFollow(b, dt, speed); return true; }
-  // path finished or unavailable: steer straight at the goal (same room / short hop), replan soon if blocked
+  // no path left: only walk straight at the goal when the line is clear at our own height
   const dx = gx - b.x, dz = gz - b.z, L = Math.hypot(dx, dz);
-  if (L > 0.26) {
+  if (L > 0.26 && navLineClear(b.x, b.z, b.y, gx, gz, gh)) {
     botStepPhys(b, dx / L * speed, dz / L * speed, dt);
     botAimYawToward(b, gx, gz, dt, 9);
     return true;
   }
   botStepPhys(b, 0, 0, dt);
+  if (b.pathT > 0.12) b.pathT = 0.12;
   return false;
 }
 function botTick(dt, now) {
@@ -885,8 +915,11 @@ function botTick(dt, now) {
           botStepPhys(b, -dx / (dist || 1) * 1.1, -dz / (dist || 1) * 1.1, dt);   // step back a little
         } else {
           const L = dist || 1, sx = -dz / L * b.strafe, sz = dx / L * b.strafe;
-          if (hits(b.x + sx * 0.4, b.z + sz * 0.4, b.y)) { b.strafe = -b.strafe; if (b.onGround && b.jumpCd <= 0) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.6; } }
-          else botStepPhys(b, sx, sz, dt);
+          if (hits(b.x + sx * 0.4, b.z + sz * 0.4, b.y)) {
+            const ahead = supportAt(b.x + sx * 0.5, b.z + sz * 0.5);
+            b.strafe = -b.strafe;
+            if (ahead > b.y + STEP && ahead - b.y <= NAV_MAX_UP && b.onGround && b.jumpCd <= 0) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.6; }
+          } else botStepPhys(b, sx, sz, dt);
         }
         // start an attack when close enough and ready
         if (!b.atk && b.cd <= 0 && dist <= range + 0.12 && dy < 0.85) {
@@ -907,8 +940,11 @@ function botTick(dt, now) {
       if (moved < moveSpeed * dt * 0.3) b.stuckT += dt; else b.stuckT = Math.max(0, b.stuckT - dt * 2);
       if (b.stuckT > 0.35) {
         b.stuckT = 0; b.path = null; b.pathT = 0;
-        const a = Math.random() * Math.PI * 2; b.jitT = 0.35; b.jitX = Math.cos(a); b.jitZ = Math.sin(a); b.strafe = -b.strafe;
-        if (b.onGround && b.jumpCd <= 0) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.7; }
+        const a = Math.random() * Math.PI * 2, jx = Math.cos(a), jz = Math.sin(a);
+        b.jitT = 0.35; b.jitX = jx; b.jitZ = jz; b.strafe = -b.strafe;
+        // only hop when the blocker ahead is a low ledge a bot can actually stand on (not a wall)
+        const ahead = supportAt(b.x + jx * 0.45, b.z + jz * 0.45);
+        if (ahead > b.y + STEP && ahead - b.y <= NAV_MAX_UP && b.onGround && b.jumpCd <= 0) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.7; }
       }
     } else b.stuckT = 0;
     botGravity(b, dt);

@@ -136,7 +136,7 @@
     if (typeof mpLeave !== 'function') return;
     const prev = mpLeave;
     mpLeave = function (silent) {
-      CARRY.id = -1; REMOTE_TGT.clear();
+      CARRY.id = -1; window.__carryK = 0; REMOTE_TGT.clear();
       for (const p of PROPS) { p.held = false; p.heldBy = ''; }
       return prev(silent);
     };
@@ -174,7 +174,7 @@
   }
   function grab(p) {
     if (CARRY.id >= 0) return false;
-    CARRY.id = p.id; p.held = true; p.heldBy = MP.myId || 'me'; p.rest = false; p.vx = p.vy = p.vz = 0; p.rvx = p.rvz = 0;
+    CARRY.id = p.id; window.__carryK = 1; p.held = true; p.heldBy = MP.myId || 'me'; p.rest = false; p.vx = p.vy = p.vz = 0; p.rvx = p.rvz = 0;
     REMOTE_TGT.delete(p.id);
     if (typeof sfx === 'function') sfx('pickup', 0.85);
     propNetSend({ t: 'propGrab', id: p.id, by: p.heldBy });
@@ -182,7 +182,7 @@
   }
   function releaseCarry(drop) {
     if (CARRY.id < 0) return null;
-    const p = PROPS[CARRY.id]; CARRY.id = -1;
+    const p = PROPS[CARRY.id]; CARRY.id = -1; window.__carryK = 0;
     if (!p) return null;
     p.held = false; p.heldBy = '';
     if (drop) {
@@ -198,6 +198,7 @@
     eyeForward(TMP);
     const f = TMP;
     releaseCarry(false);
+    if (typeof poseAct === 'function') poseAct('throw', 0.45);
     p.vx = f.fx * 8.6 + player.vx * 0.4; p.vy = f.fy * 8.6 + 0.9; p.vz = f.fz * 8.6 + player.vz * 0.4;
     p.rvx = (Math.random() - 0.5) * 12; p.rvz = (Math.random() - 0.5) * 12;
     p.rest = false; p.hitCd = 0;
@@ -289,6 +290,8 @@
 
   frameHooks.push((dt) => {
     if (CARRY.dropCd > 0) CARRY.dropCd -= dt;
+    // shared carry blend for part_05 pose evaluator: 1 while a prop is carried, 0 otherwise
+    { const ck = CARRY.id >= 0 ? 1 : 0; if (window.__carryK !== ck) window.__carryK = ck; }
     // carry follow
     if (CARRY.id >= 0) {
       const p = PROPS[CARRY.id];
@@ -361,6 +364,7 @@
       if (resetNow) {
         prevSeq = R.seq;
         if (CARRY.id >= 0) { const p = PROPS[CARRY.id]; if (p) { p.held = false; p.heldBy = ''; } CARRY.id = -1; }
+        window.__carryK = 0;
         REMOTE_TGT.clear();
         for (const p of PROPS) {
           p.x = p.ix; p.y = p.iy; p.z = p.iz; p.vx = p.vy = p.vz = 0; p.rx = p.rz = p.rvx = p.rvz = 0;
@@ -378,7 +382,7 @@
     grab: () => { const p = nearestProp(1.05 * K * 0.85); return p ? grab(p) : false; },
     drop: () => !!releaseCarry(true),
     throwHeld: () => throwHeld(),
-    reset: () => { for (const p of PROPS) { p.x = p.ix; p.y = p.iy; p.z = p.iz; p.vx = p.vy = p.vz = 0; p.held = false; p.heldBy = ''; p.rest = true; p.g.position.set(p.x, p.y, p.z); } CARRY.id = -1; REMOTE_TGT.clear(); fanReset(); },
+    reset: () => { for (const p of PROPS) { p.x = p.ix; p.y = p.iy; p.z = p.iz; p.vx = p.vy = p.vz = 0; p.held = false; p.heldBy = ''; p.rest = true; p.g.position.set(p.x, p.y, p.z); } CARRY.id = -1; window.__carryK = 0; REMOTE_TGT.clear(); fanReset(); },
     toppleFan: () => fanTopple(0, 1, false),
     state: () => ({ count: PROPS.length, carry: CARRY.id, moving: PROPS.filter(p => !p.rest || p.held).length, fan: { toppled: FAN.toppled, ang: +FAN.ang.toFixed(2), colOff: FAN.col ? !!FAN.col.off : null }, props: PROPS.map(p => [p.id, p.kind, +p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), p.rest ? 1 : 0, p.held ? 1 : 0]) })
   };

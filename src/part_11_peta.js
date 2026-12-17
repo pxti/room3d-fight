@@ -327,6 +327,7 @@
     if (typeof player === 'undefined' || typeof camera === 'undefined' || typeof FIGHT === 'undefined') return false;
     P.active = true;
     window.__cutscene.active = true;
+    if (typeof poseAct === 'function') poseAct('blockHit', 0.9);
     P.t = 0; P.killDone = false; P.killT = 0; P.b1 = false; P.b2 = false; P.phase = 'hurt';
     P.shots = 0; P.sfxT = 0; P.shake = 0; P.lightIdx = 0;
     P.cooldownUntil = (typeof totalT === 'number' ? totalT : 0) + PETA_T.COOLDOWN;
@@ -411,6 +412,7 @@
 
   function petaKill() {
     if (P.killDone) return;
+    if (typeof poseAct === 'function') poseAct('blockHit', 0.5);
     P.killDone = true; P.killT = P.t; P.phase = 'eliminated';
     petaSetBanner('ELIMINATED', 'JUSTICE FOR JAZZY', '#ff3a28', true);
     if (typeof showToast === 'function') showToast('ELIMINATED', true);
@@ -432,6 +434,7 @@
 
   function petaFinish() {
     if (!P.active) return;
+    if (typeof poseAct === 'function') poseAct('', 0);
     P.active = false;
     window.__cutscene.active = false;
     P.phase = 'idle';
@@ -731,7 +734,7 @@
         selfBody.position.set(player.x, player.y, player.z);
         selfBody.rotation.y = player.yaw;
         if (typeof poseCharacter === 'function') {
-          const bdy = poseCharacter(selfBody, { v: 0, phase: 0, seated: false, grounded: true, block: false });
+          const bdy = poseCharacter(selfBody, { v: 0, phase: 0, seated: false, grounded: true, block: false, action: (window.__act && window.__act.type) ? window.__act : null });
           if (typeof bdy === 'number' && isFinite(bdy)) selfBody.position.y = player.y + bdy;
         }
         if (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.dead) {
