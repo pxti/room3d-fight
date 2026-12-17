@@ -276,6 +276,69 @@ const woodGrainTex = canvasTex(512, 512, (g, w, h) => {
 }, { repeat: [1, 1] });
 const woodBump = linearTex(woodGrainTex);
 
+/* ---------- channel-packed ORM textures: R = ambient occlusion, G = roughness, B = metalness ---------- */
+function makeORM(size, draw, repeat) {
+  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d');
+  draw(g, size, size);
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.LinearEncoding;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; if (repeat) t.repeat.set(repeat[0], repeat[1]);
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+  return t;
+}
+const floorORM = makeORM(512, (g, w, h) => {
+  g.fillStyle = 'rgb(240,150,0)'; g.fillRect(0, 0, w, h);
+  const n = 6, pw = w / n;
+  for (let i = 0; i < n; i++) {
+    const x0 = i * pw, ao = Math.floor(rr(224, 248)), ro = Math.floor(rr(130, 180));
+    g.fillStyle = `rgb(${ao},${ro},0)`; g.fillRect(x0, 0, pw, h);
+    g.globalCompositeOperation = 'lighter';
+    for (let k = 0; k < 40; k++) {
+      const gx = x0 + rr(3, pw - 3); g.strokeStyle = `rgb(0,${Math.floor(rr(8, 36))},0)`; g.lineWidth = rr(0.8, 2.4);
+      g.beginPath(); g.moveTo(gx, 0); g.lineTo(gx + rr(-4, 4), h); g.stroke();
+    }
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(x0 - 1.5, 0, 3, h);
+    const joint = ((i * 341 + 120) % (h - 140)) + 70; g.fillRect(x0, joint, pw, 2.5);
+  }
+}, [2.2, 2.2]);
+const woodORM = makeORM(512, (g, w, h) => {
+  g.fillStyle = 'rgb(242,150,0)'; g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'lighter';
+  for (let k = 0; k < 150; k++) {
+    const y = rr(0, h); g.strokeStyle = `rgb(0,${Math.floor(rr(6, 42))},0)`; g.lineWidth = rr(0.8, 3);
+    g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= w; x += 40) g.lineTo(x, y + Math.sin(x * 0.018 + k * 0.7) * rr(1.5, 6)); g.stroke();
+  }
+  g.globalCompositeOperation = 'source-over';
+  for (let k = 0; k < 8; k++) { g.fillStyle = 'rgba(0,0,0,.14)'; g.fillRect(0, rr(0, h), w, rr(1, 2.4)); }
+  for (let k = 0; k < 4; k++) { const gr = g.createRadialGradient(rr(60, w - 60), rr(60, h - 60), 4, rr(60, w - 60), rr(60, h - 60), rr(40, 90)); gr.addColorStop(0, 'rgba(0,0,0,.16)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }
+}, [1, 1]);
+const weaveORM = makeORM(256, (g, w, h) => {
+  g.fillStyle = 'rgb(228,225,0)'; g.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) {
+    const on = ((x + y) / 4) % 2 === 0;
+    g.fillStyle = on ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.07)'; g.fillRect(x, y, 3, 3);
+  }
+  // soft sheen / wear patches (roughness variation)
+  g.globalCompositeOperation = 'lighter';
+  for (let k = 0; k < 9; k++) {
+    const cx = rr(0, w), cy = rr(0, h), r = rr(30, 80);
+    const gr = g.createRadialGradient(cx, cy, 0, cx, cy, r); gr.addColorStop(0, 'rgba(0,34,0,.55)'); gr.addColorStop(1, 'rgba(0,34,0,0)');
+    g.fillStyle = gr; g.fillRect(cx - r, cy - r, r * 2, r * 2);
+  }
+  g.globalCompositeOperation = 'source-over';
+}, [5, 5]);
+const plasterORM = makeORM(256, (g, w, h) => {
+  g.fillStyle = 'rgb(240,225,0)'; g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'lighter';
+  for (let k = 0; k < 70; k++) {
+    const cx = rr(0, w), cy = rr(0, h), r = rr(14, 52);
+    const gr = g.createRadialGradient(cx, cy, 0, cx, cy, r); gr.addColorStop(0, `rgba(0,${Math.floor(rr(8, 26))},0,.5)`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(cx - r, cy - r, r * 2, r * 2);
+  }
+  g.globalCompositeOperation = 'source-over';
+  for (let k = 0; k < 12; k++) { g.fillStyle = 'rgba(0,0,0,.05)'; g.beginPath(); g.ellipse(rr(0, w), rr(0, h), rr(10, 40), rr(6, 22), rr(0, 3), 0, 7); g.fill(); }
+}, [3, 2]);
+
 const leafTex = (() => {
   const t = canvasTex(128, 128, (g, w, h) => {
     g.clearRect(0, 0, w, h);
@@ -301,9 +364,9 @@ const plasterBump = (() => {
   g.globalAlpha = 0.16; g.fillStyle = '#fff'; for (let k = 0; k < 120; k++) { g.beginPath(); g.arc(rr(0, 256), rr(0, 256), rr(2, 9), 0, 7); g.fill(); }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 2); t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
 })();
-const wallMat = mat({ color: 0x4a4753, roughness: 0.95, metalness: 0, bumpMap: plasterBump, bumpScale: 0.008 });
-const ceilMat = mat({ color: 0x2c2933, roughness: 1, bumpMap: plasterBump, bumpScale: 0.006 });
-const floorMat = new THREE.MeshPhysicalMaterial({ map: floorTex, roughnessMap: floorRoughTex, bumpMap: floorRoughTex, bumpScale: 0.004, color: 0xafa79c, roughness: 0.62, metalness: 0.02, clearcoat: 0.34, clearcoatRoughness: 0.28 });
+const wallMat = mat({ color: 0x4a4753, roughness: 1, metalness: 0, bumpMap: plasterBump, bumpScale: 0.008, roughnessMap: plasterORM, aoMap: plasterORM, aoMapIntensity: 0.35 });
+const ceilMat = mat({ color: 0x2c2933, roughness: 1, bumpMap: plasterBump, bumpScale: 0.006, roughnessMap: plasterORM });
+const floorMat = new THREE.MeshPhysicalMaterial({ map: floorTex, roughnessMap: floorORM, metalnessMap: floorORM, aoMap: floorORM, aoMapIntensity: 0.6, bumpMap: floorRoughTex, bumpScale: 0.004, color: 0xafa79c, roughness: 1.0, metalness: 0.02, clearcoat: 0.34, clearcoatRoughness: 0.28 });
 const whitePlastic = mat({ color: 0xe8e6e0, roughness: 0.50 });
 const whiteMatte = mat({ color: 0xdcdad4, roughness: 0.85 });
 const blackMat = mat({ color: 0x121214, roughness: 0.55 });
@@ -340,7 +403,7 @@ const skirtM = mat({ color: 0x34323d, roughness: 0.62 });
 box(2 * R.hw, 0.09, 0.022, skirtM, 0, 0.045, -R.hd + 0.011, { parent: shell, cast: false });
 box(0.022, 0.09, 2 * R.hd, skirtM, R.hw - 0.011, 0.045, 0, { parent: shell, cast: false });
 box(0.022, 0.09, 2 * R.hd, skirtM, -R.hw + 0.011, 0.045, 0, { parent: shell, cast: false });
-for (const [a, b] of [[-R.hw, -1.23], [-0.24, 0.785], [1.705, R.hw]]) box(b - a, 0.09, 0.022, skirtM, (a + b) / 2, 0.045, R.hd - 0.011, { parent: shell, cast: false });
+for (const [a, b] of [[-R.hw, -1.23], [-0.24, 0.785], [1.705, R.hw]]) rbox(b - a, 0.09, 0.022, 0.004, skirtM, (a + b) / 2, 0.045, R.hd - 0.011, { parent: shell, cast: false });
 // N wall with window opening x:[-1.06,0.36] y:[0.95,2.2]
 const WIN = { x1: -1.06, x2: 0.36, y1: 0.95, y2: 2.2 };
 const NWZ = -R.hd - WT / 2;
@@ -355,12 +418,12 @@ const frM = mat({ color: 0xe4e2dc, roughness: 0.5 });
 const zc = -R.hd - 0.045;              // window frame center depth
 const wW = WIN.x2 - WIN.x1, wH = WIN.y2 - WIN.y1, wcx = (WIN.x1 + WIN.x2) / 2, wcy = (WIN.y1 + WIN.y2) / 2;
 // outer frame
-box(0.07, wH, 0.12, frM, WIN.x1 + 0.035, wcy, zc, { parent: winG, cast: false });
-box(0.07, wH, 0.12, frM, WIN.x2 - 0.035, wcy, zc, { parent: winG, cast: false });
-box(wW, 0.07, 0.12, frM, wcx, WIN.y2 - 0.035, zc, { parent: winG, cast: false });
-box(wW, 0.07, 0.12, frM, wcx, WIN.y1 + 0.035, zc, { parent: winG, cast: false });
+rbox(0.07, wH, 0.12, 0.008, frM, WIN.x1 + 0.035, wcy, zc, { parent: winG, cast: false });
+rbox(0.07, wH, 0.12, 0.008, frM, WIN.x2 - 0.035, wcy, zc, { parent: winG, cast: false });
+rbox(wW, 0.07, 0.12, 0.008, frM, wcx, WIN.y2 - 0.035, zc, { parent: winG, cast: false });
+rbox(wW, 0.07, 0.12, 0.008, frM, wcx, WIN.y1 + 0.035, zc, { parent: winG, cast: false });
 // sill
-box(wW + 0.16, 0.035, 0.16, frM, wcx, WIN.y1 - 0.005, -R.hd + 0.02, { parent: winG, cast: false });
+rbox(wW + 0.16, 0.035, 0.16, 0.01, frM, wcx, WIN.y1 - 0.005, -R.hd + 0.02, { parent: winG, cast: false });
 // center mullion
 box(0.075, wH, 0.1, frM, wcx, wcy, zc, { parent: winG, cast: false });
 // sash inner frames

@@ -19,9 +19,9 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
 /* ---------- BED (NE corner: dark frame, visible mattress edge, slate sheet, rumpled sage duvet, pillows) ---------- */
 (() => {
   const frameM = mat({ color: 0x161518, roughness: 0.72 });
-  const mattressM = mat({ color: 0xd8d3c9, roughness: 0.92, bumpMap: fabricBump, bumpScale: 0.01 });
-  const sheetM = mat({ color: 0x485c6b, roughness: 0.94, bumpMap: fabricBump, bumpScale: 0.008 });
-  const duvetM = mat({ color: 0x838d7e, roughness: 0.98, side: THREE.DoubleSide, bumpMap: fabricBump, bumpScale: 0.010 });
+  const mattressM = mat({ color: 0xd8d3c9, roughness: 1, bumpMap: fabricBump, bumpScale: 0.01, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.5 });
+  const sheetM = mat({ color: 0x485c6b, roughness: 1, bumpMap: fabricBump, bumpScale: 0.008, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.5 });
+  const duvetM = mat({ color: 0x838d7e, roughness: 1, side: THREE.DoubleSide, bumpMap: fabricBump, bumpScale: 0.010, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.5 });
   // bed base + visible mattress trim
   rbox(1.42, 0.24, 2.02, 0.03, frameM, 1.08, 0.14, -0.74);
   rbox(1.40, 0.15, 1.98, 0.04, mattressM, 1.07, 0.32, -0.74);
@@ -168,8 +168,8 @@ let fanBlades = null;
 (() => {
   const bodyM = mat({ color: 0xe9e7e2, roughness: 0.4, metalness: 0.05 });
   rbox(0.54, 0.88, 0.60, 0.035, bodyM, -1.49, 0.44, -1.44);
-  box(0.035, 0.80, 0.545, mat({ color: 0xf1efea, roughness: 0.35 }), -1.205, 0.45, -1.44);
-  box(0.012, 0.80, 0.012, mat({ color: 0x8f8d88, roughness: 0.6 }), -1.184, 0.45, -1.16);
+  rbox(0.035, 0.80, 0.545, 0.012, mat({ color: 0xf1efea, roughness: 0.35 }), -1.205, 0.45, -1.44);
+  rbox(0.012, 0.80, 0.012, 0.004, mat({ color: 0x8f8d88, roughness: 0.6 }), -1.184, 0.45, -1.16);
   box(0.022, 0.26, 0.035, mat({ color: 0xd8d2c4, roughness: 0.5 }), -1.175, 0.66, -1.195);
   // stickers
   const st1 = canvasTex(64, 48, (g, w, h) => { g.fillStyle = '#1d5a3a'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.fillRect(6, 8, 34, 5); g.fillRect(6, 18, 44, 3); g.fillRect(6, 25, 40, 3); g.fillRect(6, 32, 26, 3); });
@@ -346,7 +346,7 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
     cyl(0.019, 0.019, 0.11, padM, 0, -0.085, s * 0.42, { rx: Math.PI / 2 - s * 0.50, parent: bar });
   }
   // cream/beige towel + black garment draped over the seat
-  const towelM = mat({ color: 0xdccbb8, roughness: 0.96, bumpMap: fabricBump, bumpScale: 0.010 });
+  const towelM = mat({ color: 0xdccbb8, roughness: 1, bumpMap: fabricBump, bumpScale: 0.010, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.5 });
   rbox(0.34, 0.04, 0.44, 0.02, towelM, -1.14, 0.585, P.z, { parent: g });
   cyl(0.05, 0.05, 0.42, towelM, -1.075, 0.575, P.z, { rx: Math.PI / 2, parent: g });
   box(0.035, 0.34, 0.40, towelM, -1.06, 0.42, P.z, { parent: g, rz: 0.04 });
@@ -373,9 +373,9 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
   const darkHardware = mat({ color: 0x352a22, roughness: 0.42, metalness: 0.68 });
   function door(cx, tex, handleSide) {
     const w = 0.85, h = 2.04, z = 1.79;
-    box(0.07, h + 0.06, 0.06, caseM, cx - w / 2 - 0.035, (h + 0.06) / 2, z, { cast: false });
-    box(0.07, h + 0.06, 0.06, caseM, cx + w / 2 + 0.035, (h + 0.06) / 2, z, { cast: false });
-    box(w + 0.14, 0.07, 0.06, caseM, cx, h + 0.035, z, { cast: false });
+    rbox(0.07, h + 0.06, 0.06, 0.008, caseM, cx - w / 2 - 0.035, (h + 0.06) / 2, z, { cast: false });
+    rbox(0.07, h + 0.06, 0.06, 0.008, caseM, cx + w / 2 + 0.035, (h + 0.06) / 2, z, { cast: false });
+    rbox(w + 0.14, 0.07, 0.06, 0.008, caseM, cx, h + 0.035, z, { cast: false });
     box(w - 0.02, h - 0.02, 0.045, mat({ map: tex, roughness: 0.60, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.16 }), cx, (h - 0.02) / 2, z - 0.035);
     const hx = cx + handleSide * (w / 2 - 0.075), hz = z - 0.075;
     for (const yy of [1.03, 0.925]) {
@@ -538,7 +538,7 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
   const g = new THREE.Group(); g.position.set(0.10, 0, 0.80); g.rotation.y = 0.14; scene.add(g);
   const leather = mat({ color: 0x201a18, roughness: 0.48, metalness: 0.04, bumpMap: fabricBump, bumpScale: 0.011 });
   const leatherDk = mat({ color: 0x161211, roughness: 0.54 });
-  const sideFabric = mat({ color: 0x4b352d, roughness: 0.88, bumpMap: fabricBump, bumpScale: 0.008 });
+  const sideFabric = mat({ color: 0x4b352d, roughness: 1, bumpMap: fabricBump, bumpScale: 0.008, roughnessMap: weaveORM, aoMap: weaveORM, aoMapIntensity: 0.5 });
   const plast = mat({ color: 0x141417, roughness: 0.46 });
   // 5-star polished chrome base + twin-wheel casters
   for (let i = 0; i < 5; i++) {
@@ -580,6 +580,39 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
   blob(0.82, 1.45, -1.52, 1.18, 0.58);     // wardrobe on West wall
   blob(1.55, 1.0, 0.16, 1.50, 0.50);       // desk
   blob(1.08, 1.08, 0.12, 0.82, 0.62);      // chair
+})();
+
+/* ---------- bedroom storytelling: floor scuffs, PC cable, slippers, desk sticky notes ---------- */
+(() => {
+  const scuffTex = canvasTex(256, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    for (let k = 0; k < 26; k++) {
+      const x = rr(30, w - 30), y = rr(30, h - 30), r = rr(8, 34);
+      const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(24,20,18,${rr(0.10, 0.28)})`); gr.addColorStop(1, 'rgba(24,20,18,0)');
+      g.fillStyle = gr; g.beginPath(); g.ellipse(x, y, r * rr(0.8, 1.8), r * rr(0.4, 0.9), rr(0, 3), 0, 7); g.fill();
+    }
+    for (let k = 0; k < 7; k++) { g.strokeStyle = `rgba(18,14,12,${rr(0.08, 0.18)})`; g.lineWidth = rr(1, 3); g.beginPath(); const x = rr(20, w - 60), y = rr(20, h - 20); g.moveTo(x, y); g.quadraticCurveTo(x + rr(20, 50), y + rr(-10, 10), x + rr(50, 90), y + rr(-8, 8)); g.stroke(); }
+  });
+  const scuffM = new THREE.MeshBasicMaterial({ map: scuffTex, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  for (const [x, z, s, r] of [[0.10, 0.75, 1.2, 0.4], [0.35, 1.25, 1.0, 1.2], [-0.55, 0.45, 0.9, 0.2], [0.95, 0.25, 1.1, 1.7], [-0.95, 0.95, 0.85, 0.8]]) {
+    const p = mesh(new THREE.PlaneGeometry(0.9 * s, 0.9 * s), scuffM, x, 0.004, z, { rx: -Math.PI / 2, rz: r, cast: false, recv: false });
+    p.renderOrder = 1;
+  }
+  // PC power cable from the tower to the double outlet by the desk
+  const cableM = mat({ color: 0x111114, roughness: 0.62 });
+  tube([[-0.28, 0.10, 1.64], [-0.26, 0.03, 1.68], [-0.24, 0.025, 1.74], [-0.22, 0.06, 1.78], [-0.22, 0.22, 1.785], [-0.22, 0.36, 1.782]], 0.007, cableM, { cast: false });
+  // slippers beside the bed
+  const slipM = mat({ color: 0x8a8f98, roughness: 0.95, bumpMap: fabricBump, bumpScale: 0.008 });
+  for (const [sx, sz, ry] of [[0.28, -0.22, 0.5], [0.40, -0.12, 0.32]]) {
+    const s = new THREE.Group(); s.position.set(sx, 0, sz); s.rotation.y = ry; scene.add(s);
+    rbox(0.10, 0.035, 0.25, 0.015, slipM, 0, 0.018, 0, { parent: s, cast: false });
+    rbox(0.095, 0.05, 0.11, 0.02, slipM, 0, 0.05, -0.06, { parent: s, cast: false });
+  }
+  // sticky notes on the desk edge by the monitor
+  const noteCols = [0xf2e27a, 0xf2b8c6, 0xa8d8f0];
+  for (let i = 0; i < 3; i++) {
+    plane(0.055, 0.055, mat({ color: noteCols[i], roughness: 0.85, side: THREE.DoubleSide }), -0.34 + i * 0.07, 0.766, 1.26 + (i % 2) * 0.03, { rx: -Math.PI / 2, rz: rr(-0.25, 0.25), cast: false });
+  }
 })();
 
 /* ================= ARENA SCALE ================= */

@@ -485,6 +485,7 @@ function frame(now) {
   if (redOn) { const fl = 0.94 + 0.06 * Math.sin(totalT * 7.3) * Math.sin(totalT * 1.7); redLights.forEach((l, i) => l.intensity = (0.95 + 0.07 * Math.sin(totalT * 2 + i)) * fl); }
   if (lampOn) lampLight.intensity = 0.30 + 0.01 * Math.sin(totalT * 31);
   if (typeof updateAtmosphere === 'function') updateAtmosphere(dt, totalT);
+  if (typeof updateLivingDust === 'function') updateLivingDust(totalT);
 
   if (playing) { hintTimer += dt; if (hintTimer > 8) document.body.classList.add('hintfade'); }
   drawMinimap();
