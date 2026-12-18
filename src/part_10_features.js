@@ -256,12 +256,14 @@ function spawnHitFx(pos, dir, opts) {
   const mist = new THREE.Sprite(mistM);
   mist.position.set(pos.x, pos.y, pos.z); const ms = heavy ? 0.34 : 0.24; mist.scale.set(ms, ms, 1);
   addFxPart(mist, dx * 0.5, 0.35, dz * 0.5, 0.24, 0.5, 2.2);
-  // ULTRA+ showcase: shockwave ring + extra additive sparks on every hit
-  if (typeof window !== 'undefined' && window.__ultra && window.__ultra.on) {
+  // shockwave ring + hot additive sparks: always on heavy hits, and on every hit in ULTRA+ mode
+  const ultraOn = !!(typeof window !== 'undefined' && window.__ultra && window.__ultra.on);
+  if (heavy || ultraOn) {
     const ring = new THREE.Sprite(fxRingM); ring.position.set(pos.x, pos.y, pos.z);
-    const rs = heavy ? 0.42 : 0.3; ring.scale.set(rs, rs, 1);
-    addFxPart(ring, dx * 0.25, 0.2, dz * 0.25, 0.26, 0.5, 6.5);
-    for (let i = 0; i < (heavy ? 10 : 5); i++) {
+    const rs = heavy ? 0.46 : 0.3; ring.scale.set(rs, rs, 1);
+    addFxPart(ring, dx * 0.25, 0.2, dz * 0.25, heavy ? 0.30 : 0.26, 0.5, 6.5);
+    const nSp = heavy ? 11 : 5;
+    for (let i = 0; i < nSp; i++) {
       const sp = new THREE.Sprite(fxSparkM); sp.position.set(pos.x, pos.y, pos.z);
       const s = rr(0.04, 0.1); sp.scale.set(s, s, 1);
       const fwd = rr(1.0, 4.2), side = rr(-2.2, 2.2), up = rr(0.8, 2.8);

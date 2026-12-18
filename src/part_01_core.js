@@ -9,7 +9,40 @@ ui.innerHTML = `
 <div id="fps"></div>
 <div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>LMB</b> light attack</span><span><b>RMB</b> heavy attack</span><span><b>Q</b> block</span><span><b>V</b> kick</span><span><b>X</b> dodge</span><span><b>Space</b> jump</span><span><b>Shift</b> sprint</span><span><b>T</b> third person</span><span><b>N</b> talk</span><span><b>B</b> emotes</span><span><b>K</b> cam lock</span><span><b>Enter</b> chat</span><span><b>E</b> use</span><span><b>C</b> crouch</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
 <div id="overlay">
-  <div class="cta">ENTER</div>
+  <div class="ui-menu" id="ui-menu">
+    <div class="um-kicker"><span></span>1V1 DEATH BATTLE · BEDROOM ARENA<span></span></div>
+    <div class="um-title">THE ROOM</div>
+    <div class="um-sub" id="um-sub">READY TO FIGHT?</div>
+    <button class="cta um-play" id="um-play" type="button">▶ ENTER THE ROOM</button>
+    <div class="um-row">
+      <button class="um-btn" id="um-settings" type="button"><i>⚙</i> SETTINGS</button>
+      <button class="um-btn" id="um-customize" type="button"><i>🎨</i> CUSTOMIZE</button>
+      <button class="um-btn" id="um-levels" type="button"><i>🏆</i> PROGRESS</button>
+      <button class="um-btn" id="um-quality" type="button"><i>✦</i> QUALITY</button>
+    </div>
+    <div class="um-guide">
+      <div class="um-grp"><div class="um-gh">MOVE</div>
+        <div class="um-k"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Walk</span></div>
+        <div class="um-k"><kbd>Mouse</kbd><span>Look around</span></div>
+        <div class="um-k"><kbd>Shift</kbd><span>Sprint</span></div>
+        <div class="um-k"><kbd>Space</kbd><span>Jump</span></div>
+        <div class="um-k"><kbd>C</kbd><span>Crouch</span></div></div>
+      <div class="um-grp um-grp-fight"><div class="um-gh">FIGHT</div>
+        <div class="um-k"><kbd class="k-l">Left click</kbd><span>Light attack</span></div>
+        <div class="um-k"><kbd class="k-h">Right click</kbd><span>Heavy attack</span></div>
+        <div class="um-k"><kbd class="k-b">Q</kbd><span>Block</span></div>
+        <div class="um-k"><kbd class="k-k">V</kbd><span>Kick</span></div>
+        <div class="um-k"><kbd class="k-r">X</kbd><span>Dodge roll</span></div></div>
+      <div class="um-grp"><div class="um-gh">ROOM</div>
+        <div class="um-k"><kbd>E</kbd><span>Use / pick up</span></div>
+        <div class="um-k"><kbd>N</kbd><span>Talk</span></div>
+        <div class="um-k"><kbd>B</kbd><span>Emotes</span></div>
+        <div class="um-k"><kbd>T</kbd><span>Third person</span></div>
+        <div class="um-k"><kbd>Tab</kbd><span>Room menu</span></div>
+        <div class="um-k"><kbd>Esc</kbd><span>Pause</span><kbd>O</kbd><span>Options</span></div></div>
+    </div>
+    <div class="um-foot">CLICK ANYWHERE OR PRESS THE BUTTON TO START · HOST OR JOIN A FRIEND IN THE ROOM MENU AFTER YOU ENTER</div>
+  </div>
 </div>
 <div id="toast"></div>
 <div id="mobile">

@@ -23,7 +23,13 @@ const V2_EMOTES = [
   { id: 'taunt', icon: '😤', label: 'TAUNT', text: '😤 taunt', dur: 1.2 },
   { id: 'dance', icon: '💃', label: 'DANCE', text: '💃 dance', dur: 2.0 },
   { id: 'point', icon: '👉', label: 'POINT', text: '👉 point', dur: 1.2 },
-  { id: 'gg',    icon: '🤝', label: 'GG',    text: '🤝 gg',    dur: 1.2 }
+  { id: 'gg',    icon: '🤝', label: 'GG',    text: '🤝 gg',    dur: 1.2 },
+  { id: 'cry',   icon: '😭', label: 'CRY',   text: '😭 cry',   dur: 1.4 },
+  { id: 'clap',  icon: '👏', label: 'CLAP',  text: '👏 clap',  dur: 1.2 },
+  { id: 'thumbs',icon: '👍', label: 'THUMBS',text: '👍 thumbs',dur: 1.0 },
+  { id: 'angry', icon: '😡', label: 'ANGRY', text: '😡 angry', dur: 1.2 },
+  { id: 'sleep', icon: '😴', label: 'SLEEP', text: '😴 sleep', dur: 2.0 },
+  { id: 'flex',  icon: '💪', label: 'FLEX',  text: '💪 flex',  dur: 1.4 }
 ];
 
 const V2 = {
@@ -383,7 +389,7 @@ function v2Emote(idOrIndex) {
   window.__emote = st;
   window.__gesture.active = true; window.__gesture.id = em.id; window.__gesture.phase = 0;
   if (MP.myId) v2SendMsg({ t: 'emote', i: MP.myId, n: MP.name || 'Player', emote: em.id, text: em.text });
-  mpShowChat({ i: MP.myId || '', n: MP.name || 'Player', text: em.text });
+  // emotes no longer show in chat bubble
   return true;
 }
 
@@ -395,7 +401,7 @@ function v2HandleEmoteMsg(d) {
   if (!text) return;
   const r = MP.remotes.get(d.i);
   const nm = d.n || (r && r.name) || 'Player';
-  mpShowChat({ i: d.i, n: nm, text: text });
+  // emotes no longer show in chat bubble
   if (r && em) r.v2em = { id: em.id, t: 0, dur: em.dur };
   if (typeof window.__animEmote === 'function') { try { window.__animEmote(d.i, em ? em.id : d.emote); } catch (e) { } }
 }

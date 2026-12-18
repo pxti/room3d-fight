@@ -684,7 +684,7 @@
     if (typeof playing === 'undefined' || !playing) return;
     if (typeof seated !== 'undefined' && seated) return;
     if (FIGHT.dead) return;
-    if (typeof totalT === 'number' && totalT < P.cooldownUntil) return;
+    const jzOnCd = (typeof totalT === 'number' && totalT < P.cooldownUntil);
     const atk = FIGHT.atk;
     if (!atk || !atk.on || !atk.def) return;
     if (atk.ac === P.lastAc) return;
@@ -697,14 +697,15 @@
     const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
     const dot = (dx * fx + dz * fz) / (d || 1e-3);
     const isGun = def.key === 'gun' || def.ranged;
+    const jzNote = () => !!(window.__jazzyBoss && window.__jazzyBoss.noteHit);
     if (isGun) {
-      if (d <= 5.0 && dot > 0.9) petaBegin('gun');
+      if (d <= 5.0 && dot > 0.9) { if (jzNote() && window.__jazzyBoss.noteHit(true)) return; if (!jzOnCd) petaBegin('gun'); }
       return;
     }
     const reach = (def.range || 1.0);
     if (d > reach) return;
-    if (d < 0.45 && dot > 0.35) { petaBegin('melee'); return; }
-    if (dot > 0.82) petaBegin('melee');
+    if (d < 0.45 && dot > 0.35) { if (jzNote() && window.__jazzyBoss.noteHit(false)) return; if (!jzOnCd) petaBegin('melee'); return; }
+    if (dot > 0.82) { if (jzNote() && window.__jazzyBoss.noteHit(false)) return; if (!jzOnCd) petaBegin('melee'); }
   }
 
   /* ------------------------------ per-frame tick (registered last; runs after pose + combat) ------------------------------ */

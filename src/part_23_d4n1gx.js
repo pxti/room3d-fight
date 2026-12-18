@@ -64,12 +64,14 @@
   const X = 0, Z = 520;                        // MONITORVERSE stage centre
   const ARENA = 20;                            // walkable half-size
   const BOSS_NAME = 'D4N1GX-48';
-  const BOSS_HP_MAX = 1200, HP_P2 = 600, HP_P3 = 240, HP_FLOOR = 120;
-  const KITE_TIME = 28;                        // seconds to drain 240 → 120 while kiting
-  const DMG = { laser: 90, swatter: 240, ctrl: 84, guest: 6, soldier: 7, slam: 75, track: 30 };
+  const BOSS_HP_MAX = 2300, HP_P2 = 1150, HP_P3 = 460, HP_FLOOR = 230;
+  const KITE_TIME = 28;                        // seconds to drain the last phase HP down to the sword floor while kiting
+  const DMG = { laser: 90, swatter: 240, ctrl: 84, guest: 6, soldier: 7, slam: 75, track: 30, arm: 10 };
   const GUEST_N = 12, GUEST_HP = 60, GUEST_SPD = 0.8;
   const SOLDIER_N = 12, SOLDIER_HP = 40, SOLDIER_SPD = 3.15, SOLDIER_CAP = 12, PRINT_EVERY = 0.9, P2_TIME = 30;
-  const TRACK_DUR = 8, TRACK_SPD = 0.9, TRACK_R = 1.05;   // phase-1 tracking laser: 8 s, 90 % of player speed
+  const TRACK_DUR = 8, TRACK_SPD = 1.08, TRACK_R = 1.15;  // phase-1 tracking laser: 8 s, faster than sprint with lead → real threat
+  const LASER_WSCHED = [{ tele: 0.65, fire: 0.5, move: 0.3 }, { tele: 0.28, fire: 0.45, move: 0.28 }, { tele: 0.24, fire: 0.48, move: 0 }];
+  const ARM_PUNCH_TELE = 0.95, ARM_PUNCH_KNOCK = 0.42;
   const PRINTER_HP = 400;
   const CTRL_N = 16, SW_STEP = 2.6, SW_LINES = 11, SW_HALF = 13, SW_WIRE_HALF = 0.36, SW_EXT = 13.3, LASER_N = 4;
   const PRX = 10, PRZ = -8, PRYAW = -0.9;      // printer local position / yaw
@@ -92,7 +94,10 @@
     shake: 0, flashT: 0, saved: null, roomSpot: null,
     atkCd: 3, lastAtk: 0,
     // moving monitor head (world coords, follows the arm tracking)
-    hx: X, hy: 5.6, hz: Z - 11.4, armRX: 0, armRZ: 0, armTRX: 0, armTRZ: 0, armVX: 0, armVZ: 0, weaveA: 0.3, twitchT: 0, glitchT: 0, glitchN: 0, kick: 0, kickR: 0, rumbleT: 0,
+    hx: X, hy: 5.6, hz: Z - 11.4, armRX: 0, armRZ: 0, armTRX: 0, armTRZ: 0, armVX: 0, armVZ: 0, weaveA: 0.3, orbitA: 0.6, twitchT: 0, glitchT: 0, glitchN: 0, kick: 0, kickR: 0, rumbleT: 0,
+    // phase-2 giant arm punch + knock-to-edge + final collapse timers
+    armAtk: { ph: 0, t: 0, x: X, z: Z, hit: false, cd: 5.5 },
+    knock: null, collapse: 0, cap: -1,
     // ambient particle field
     bitsT: 0,
     // guests
@@ -440,8 +445,8 @@
   }
   W.__d4Audio = { cfg: d4ACfg, set: d4AudioSet, playMusic: d4PlayMusic, stopMusic: d4StopMusic, playSfx: d4PlaySfx, stopAll: d4StopAll, state: d4AudioState, slots: A4_KEYS.slice() };
 
-  function d4Sfx(key, vol) { try { return W.__d4Audio.playSfx(key, vol); } catch (e) { return false; } }
-  function d4Music(kind) { try { return W.__d4Audio.playMusic(kind); } catch (e) { return false; } }
+  function d4Sfx(key, vol) { try { if (typeof audioWake === 'function') audioWake(); if (typeof audioCtx === 'function') audioCtx(); return W.__d4Audio.playSfx(key, vol); } catch (e) { return false; } }
+  function d4Music(kind) { try { if (typeof audioWake === 'function') audioWake(); if (typeof audioCtx === 'function') audioCtx(); return W.__d4Audio.playMusic(kind); } catch (e) { return false; } }
   function d4Toast(txt, rare, crit) { try { if (typeof showToast === 'function') showToast(txt, rare, crit); } catch (e) { } }
   function isAuth() {
     if (typeof MP === 'undefined' || !MP) return true;
@@ -460,6 +465,29 @@
   const D4_FADE = document.createElement('div'); D4_FADE.id = 'd4-fade';
   D4_FADE.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;z-index:9;background:#000;will-change:opacity';
   try { ui.appendChild(D4_FLASH); ui.appendChild(D4_FADE); } catch (e) { }
+  /* cinematic letterbox bars + caption line (shown only during D4N1GX cutscenes) */
+  const D4_CINE = document.createElement('div'); D4_CINE.id = 'd4-cine';
+  D4_CINE.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:24;opacity:0;visibility:hidden;transition:opacity .4s ease,visibility .4s ease';
+  D4_CINE.innerHTML = '<div class="d4-bar d4-bar-t" style="position:absolute;left:0;right:0;top:0;height:9vh;background:#000;transform:translateY(-101%);transition:transform .55s cubic-bezier(.2,.8,.2,1)"></div>' +
+    '<div class="d4-bar d4-bar-b" style="position:absolute;left:0;right:0;bottom:0;height:9vh;background:#000;transform:translateY(101%);transition:transform .55s cubic-bezier(.2,.8,.2,1)"></div>' +
+    '<div id="d4-cap" style="position:absolute;left:50%;bottom:11.5vh;transform:translateX(-50%);width:86vw;text-align:center;font:700 clamp(12px,1.55vw,20px)/1.4 Consolas,\'Segoe UI\',monospace;letter-spacing:.18em;color:#dff4ff;text-shadow:0 0 18px rgba(80,180,255,.95),0 2px 8px #000;opacity:0;transition:opacity .35s ease"></div>';
+  try { document.body.appendChild(D4_CINE); } catch (e) { }
+  function cineShow(on) {
+    if (!D4_CINE) return;
+    D4_CINE.style.opacity = on ? '1' : '0';
+    D4_CINE.style.visibility = on ? 'visible' : 'hidden';
+    const ts = D4_CINE.querySelectorAll('.d4-bar');
+    for (let i = 0; i < ts.length; i++) ts[i].style.transform = on ? 'translateY(0)' : (i === 0 ? 'translateY(-101%)' : 'translateY(101%)');
+    if (!on) { const c = D4_CINE.querySelector('#d4-cap'); if (c) c.style.opacity = '0'; }
+  }
+  function cineCap(idx, txt, col) {
+    if (D.cap === idx) return; D.cap = idx;
+    const c = D4_CINE && D4_CINE.querySelector('#d4-cap'); if (!c) return;
+    if (!txt) { c.style.opacity = '0'; return; }
+    c.textContent = txt; c.style.color = col || '#dff4ff';
+    c.style.opacity = '0'; void c.offsetWidth; c.style.opacity = '1';
+  }
+  function cineReset() { D.cap = -1; const c = D4_CINE && D4_CINE.querySelector('#d4-cap'); if (c) { c.style.opacity = '0'; c.textContent = ''; } }
   /* fight-only fullscreen grade overlay (cool teal/blue vignette + CRT scanlines) — independent of the post chain so it also works in ?low=1 */
   const D4_GRADE = document.createElement('div'); D4_GRADE.id = 'd4-grade';
   D4_GRADE.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;z-index:0;transition:opacity .5s ease;will-change:opacity;' +
@@ -477,8 +505,9 @@
           if (bp) { D4_POST.bloom = bp.strength; D4_POST.radius = bp.radius; D4_POST.thresh = bp.threshold; }
           if (fp && fp.uSat) D4_POST.u = { uSat: fp.uSat.value, uCon: fp.uCon.value, uVig: fp.uVig.value, uCA: fp.uCA.value, uExp: fp.uExp.value };
         }
-        if (bp) { bp.strength = Math.max(bp.strength, 0.62); bp.threshold = Math.min(bp.threshold, 0.78); bp.radius = Math.max(bp.radius, 0.66); }
-        if (fp && fp.uSat) { fp.uSat.value = 1.3; fp.uCon.value = 1.3; fp.uVig.value = 0.5; fp.uCA.value = 0.0016; fp.uExp.value = 1.06; }
+        // lower bloom than the room so the neon screens, beams and particles stay readable instead of washing out
+        if (bp) { bp.strength = Math.min(bp.strength, 0.34); bp.threshold = Math.max(bp.threshold, 0.86); bp.radius = Math.min(bp.radius, 0.52); }
+        if (fp && fp.uSat) { fp.uSat.value = 1.18; fp.uCon.value = 1.16; fp.uVig.value = 0.46; fp.uCA.value = 0.0012; fp.uExp.value = 1.0; }
       } else if (D4_POST.saved) {
         D4_POST.saved = false;
         if (bp) { bp.strength = D4_POST.bloom; bp.radius = D4_POST.radius; bp.threshold = D4_POST.thresh; }
@@ -551,7 +580,7 @@
     const el = document.createElement('div'); el.id = 'd4-hud';
     el.innerHTML = '<div class="dh-head"><span class="dh-name">D4N1GX-48</span><span class="dh-phase" id="d4-phase">PHASE I · SUMMON PHASE</span></div>' +
       '<div class="dh-bar"><i id="d4-hp-fill"></i><b class="dh-mid"></b><b class="dh-low"></b></div>' +
-      '<div class="dh-foot"><span class="dh-info" id="d4-info">SUMMONS LEFT: 12</span><span class="dh-num" id="d4-hp-num">1200 / 1200</span></div>' +
+      '<div class="dh-foot"><span class="dh-info" id="d4-info">SUMMONS LEFT: 12</span><span class="dh-num" id="d4-hp-num">2300 / 2300</span></div>' +
       '<div class="dh-prt" id="d4-prt"><div class="dh-prt-l" id="d4-prt-l">3D PRINTER · RESUPPLY MODE</div><div class="dh-prt-b"><i id="d4-prt-fill"></i></div></div>';
     (typeof ui !== 'undefined' && ui ? ui : document.body).appendChild(el);
     hudEls = { root: el, fill: el.querySelector('#d4-hp-fill'), num: el.querySelector('#d4-hp-num'), phase: el.querySelector('#d4-phase'), info: el.querySelector('#d4-info'), prt: el.querySelector('#d4-prt'), prtFill: el.querySelector('#d4-prt-fill'), prtL: el.querySelector('#d4-prt-l') };
@@ -599,6 +628,7 @@
   let swordG = null, swordRefs = null, swordLight = null, fxLight = null, bossLight = null;
   let turrets = [], beams = [], laneTele = [], swatterG = null, swatterRefs = null, hazardG = null, hazardMat = null, trackRefs = null;
   let ctrlPool = [], ctrlMarkPool = [], ctrlMarkMat = null, slamRing = null;
+  let punchArmG = null, punchRefs = null, debrisPool = [];
   let stageCols = [], built = false, actorsBuilt = false, fxBuilt = false;
 
   // shared FX pool (additive sprites + points)
@@ -829,7 +859,56 @@
       { x1: X - ARENA - 4, x2: X + ARENA + 4, z1: Z + ARENA, z2: Z + ARENA + 4, top: 30, off: false }
     ];
 
-    buildTurrets(); buildSwatter(); buildSlamRing();
+    buildTurrets(); buildSwatter(); buildSlamRing(); buildPunchArm(); buildDebris();
+  }
+
+  /* ---- phase-2 giant robotic arm (huge fist that punches the player to the arena edge) ---- */
+  function buildPunchArm() {
+    punchArmG = new THREE.Group(); punchArmG.visible = false; stageG.add(punchArmG);
+    const G = punchArmG;
+    const red = new THREE.MeshBasicMaterial({ color: 0xff3a2a, toneMapped: false, fog: false });
+    // origin = fist centre; forearm goes up (+y) to the shoulder block
+    rbox(2.9, 2.5, 2.9, 0.32, D4_STYLE.metal, 0, 0, 0, { parent: G, cast: false });                 // giant fist
+    rbox(3.1, 0.6, 3.1, 0.2, D4_STYLE.dark, 0, 0.95, 0, { parent: G, cast: false });
+    rbox(2.7, 0.7, 2.7, 0.22, D4_STYLE.dark, 0, -0.75, 0, { parent: G, cast: false });               // knuckle plate
+    for (let i = -1; i <= 1; i++) box(0.55, 0.5, 0.4, red, i * 0.85, -1.15, 0, { parent: G, cast: false, recv: false });
+    box(2.2, 0.16, 0.2, red, 0, 0.15, 1.5, { parent: G, cast: false, recv: false });               // glowing seam
+    rbox(2.3, 5.6, 2.3, 0.3, D4_STYLE.dark, 0, 4.1, 0, { parent: G, cast: false });                // forearm
+    for (let i = 0; i < 4; i++) box(2.5, 0.26, 2.5, D4_STYLE.metal, 0, 1.9 + i * 1.35, 0, { parent: G, cast: false });
+    box(0.18, 4.6, 0.18, D4_STYLE.cyan, 1.18, 4.0, 0, { parent: G, cast: false, recv: false });
+    box(0.18, 4.6, 0.18, D4_STYLE.cyan, -1.18, 4.0, 0, { parent: G, cast: false, recv: false });
+    cyl(1.9, 1.9, 2.8, D4_STYLE.metal, 0, 7.3, 0, { rz: Math.PI / 2, parent: G, cast: false, seg: 16 }); // elbow
+    rbox(3.4, 2.4, 3.4, 0.36, D4_STYLE.dark, 0, 9.3, 0, { parent: G, cast: false });                // shoulder block
+    box(2.4, 0.22, 0.24, red, 0, 9.3, 1.75, { parent: G, cast: false, recv: false });
+    // warning ring on the ground under the target (separate, world-positioned)
+    const rm = new THREE.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 1.0, 44), rm); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; ring.visible = false; ring.renderOrder = 4; stageG.add(ring);
+    const inner = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.3, 24), rm); inner.rotation.x = -Math.PI / 2; inner.position.y = 0.055; inner.visible = false; inner.renderOrder = 4; stageG.add(inner);
+    punchRefs = { ring: ring, inner: inner, ringM: rm };
+  }
+
+  /* ---- final-cutscene debris chunks (hidden until the pocket dimension explodes) ---- */
+  function buildDebris() {
+    const cols = [0x1a2130, 0x2a3346, 0xff3a2a, 0x6fcbff, 0xffd166, 0x0b0e14];
+    const mats = cols.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, metalness: 0.6, emissive: c === 0xff3a2a || c === 0x6fcbff || c === 0xffd166 ? c : 0x000000, emissiveIntensity: 0.8 }));
+    for (let i = 0; i < 26; i++) {
+      const s = rnd(0.35, 1.5), geo = Math.random() < 0.5 ? new THREE.BoxGeometry(s, s * rnd(0.4, 1.6), s * rnd(0.5, 1.2)) : new THREE.TetrahedronGeometry(s * 0.85, 0);
+      const m = new THREE.Mesh(geo, mats[i % mats.length]); m.visible = false; m.castShadow = false; m.receiveShadow = false; stageG.add(m);
+      debrisPool.push({ m: m, on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0 });
+    }
+  }
+  function spawnDebris(cx, cy, cz, n, power) {
+    let c = 0;
+    for (let i = 0; i < debrisPool.length && c < n; i++) {
+      const d = debrisPool[i]; if (d.on) continue;
+      d.on = true; d.x = cx - X + rnd(-1.6, 1.6); d.y = cy + rnd(-1.5, 2.2); d.z = cz - Z + rnd(-1.6, 1.6);
+      const a = Math.random() * 6.283, e = rnd(0.05, 1.1), sp = power * rnd(0.45, 1.35);
+      d.vx = Math.cos(a) * Math.cos(e) * sp; d.vy = Math.sin(e) * sp + rnd(2.5, 6.5); d.vz = Math.sin(a) * Math.cos(e) * sp;
+      d.rx = rnd(-5, 5); d.ry = rnd(-5, 5); d.rz = rnd(-5, 5);
+      d.m.visible = true; d.m.position.set(d.x, d.y, d.z); d.m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+      d.m.scale.setScalar(rnd(0.6, 1.45));
+      c++;
+    }
   }
 
   function buildTurrets() {
@@ -998,7 +1077,7 @@
     makeScreenMaterials();
 
     /* --- arm rig (hangs from the ceiling at local (0, 20, -12)) --- */
-    armG = new THREE.Group(); armG.position.set(0, 20, -12); stageG.add(armG);
+    armG = new THREE.Group(); armG.position.set(0, 20, -12); armG.scale.set(2, 2, 2); stageG.add(armG);
     // ceiling mount
     rbox(4.0, 0.7, 4.0, 0.12, D4_STYLE.metal, 0, 0.25, 0, { parent: armG, cast: false });
     rbox(2.6, 0.9, 2.6, 0.12, D4_STYLE.dark, 0, -0.4, 0, { parent: armG, cast: false });
@@ -1516,7 +1595,7 @@
   function giveGun() {
     if (typeof FIGHT === 'undefined' || FIGHT.dead || FIGHT.downed) return;
     if (FIGHT.wpn && FIGHT.wpn !== 'gun') { FIGHT.wpn = ''; }
-    FIGHT.wpn = 'gun'; FIGHT.ammo = 30; if (FIGHT.en < 45) FIGHT.en = 100;
+    FIGHT.wpn = 'gun'; FIGHT.ammo = (typeof GUN_MAG === 'number' ? GUN_MAG : 6); if ('reloadT' in FIGHT) FIGHT.reloadT = 0; if (FIGHT.en < 45) FIGHT.en = 100;
     try { refreshViewWeapon(); } catch (e) { }
     try { if (typeof mpSendState === 'function') mpSendState(); } catch (e) { }
   }
@@ -1684,7 +1763,30 @@
   /* ================================================================================================
      7. BOSS ATTACKS — phase 1 (authority schedules; every client replays from the same params)
      ================================================================================================ */
-  const ATK = { on: false, k: 0, t: 0, tele: 0, laneAx: [0, 0, 0, 0], laneOff: [0, 0, 0, 0], laneAng: [0, 0, 0, 0], hit: false, fired: false, endT: 0, tx: 0, tz: 0, dmgT: 0 };
+  const ATK = { on: false, k: 0, t: 0, tele: 0, laneAx: [0, 0, 0, 0], laneOff: [0, 0, 0, 0], laneAng: [0, 0, 0, 0], hit: false, fired: false, endT: 0, tx: 0, tz: 0, dmgT: 0, waves: null, wave: 0, hitMask: 0, gx: [0, 0, 0, 0], gz: [0, 0, 0, 0], gry: [0, 0, 0, 0] };
+  function laserGunPose(ax, off, ang, side) {
+    const edge = side * 18.6 / Math.cos(ang || 0);
+    if (ax === 0) return { x: off + Math.sin(ang) * edge, z: side * 18.6, ry: (side > 0 ? Math.PI : 0) + ang };
+    return { x: side * 18.6, z: off + Math.sin(ang) * edge, ry: side > 0 ? (-Math.PI / 2 - ang) : (Math.PI / 2 - ang) };
+  }
+  function setLaserWave(w) {
+    const W = ATK.waves && ATK.waves[w]; if (!W) return;
+    for (let i = 0; i < LASER_N; i++) {
+      const pair = W[i] || [0, 0];
+      const ax = pair[0] | 0, off = clamp(num(pair[1], 0) / 10, -14, 14), ang = clamp(num(pair[2], 0) / 100, -0.5, 0.5), side = (i & 1) ? 1 : -1;
+      ATK.laneAx[i] = ax; ATK.laneOff[i] = off; ATK.laneAng[i] = ang;
+      const tp = laneTele[i], tm = turrets[i], bm = beams[i];
+      tp.m.visible = true; tp.mat.opacity = 0.55; tp.m.scale.set(1, 1, 1);
+      if (ax === 0) { tp.m.rotation.z = ang; tp.m.scale.set(1.25, 46, 1); tp.m.position.set(off, 0.03, 0); }
+      else { tp.m.rotation.z = Math.PI / 2 - ang; tp.m.scale.set(1.25, 46, 1); tp.m.position.set(0, 0.03, off); }
+      const gp = laserGunPose(ax, off, ang, side);
+      ATK.gx[i] = gp.x; ATK.gz[i] = gp.z; ATK.gry[i] = gp.ry;
+      tm.g.visible = true;
+      bm.core.visible = false; bm.glow.visible = false; bm.core.material.opacity = 0; bm.glow.material.opacity = 0;
+      if (ax === 0) { bm.core.scale.set(1.0, 2.6, 46); bm.glow.scale.set(2.4, 3.4, 47); bm.core.position.set(off, 1.3, 0); bm.glow.position.set(off, 1.4, 0); bm.core.rotation.y = ang; bm.glow.rotation.y = ang; }
+      else { bm.core.scale.set(46, 2.6, 1.0); bm.glow.scale.set(47, 3.4, 2.4); bm.core.position.set(0, 1.3, off); bm.glow.position.set(0, 1.4, off); bm.core.rotation.y = -ang; bm.glow.rotation.y = -ang; }
+    }
+  }
   function clearAtk() {
     ATK.on = false; ATK.k = 0; ATK.hit = false;
     if (trackRefs) {
@@ -1699,6 +1801,9 @@
     }
     if (swatterG) { swatterG.visible = false; swatterG.position.set(0, 26, 0); swatterG.rotation.set(0, 0, 0); }
     if (hazardG) { hazardG.visible = false; hazardMat.opacity = 0; }
+    if (punchArmG) { punchArmG.visible = false; punchArmG.position.set(0, 30, 0); }
+    if (punchRefs) { punchRefs.ring.visible = false; punchRefs.inner.visible = false; punchRefs.ringM.opacity = 0; }
+    D.armAtk.ph = 0; D.armAtk.t = 0; D.armAtk.hit = false;
     for (let i = 0; i < CTRL_N; i++) { if (ctrlPool[i]) { ctrlPool[i].visible = false; ctrlPool[i].position.y = -3; } if (ctrlMarkPool[i]) ctrlMarkPool[i].visible = false; }
   }
   function swatterHazard(lx, lz) {
@@ -1711,32 +1816,34 @@
   function pickAtk(k) {
     const msg = { t: 'd4', a: 'atk', k: k };
     if (k === 1) {
-      // 4 beams: random axis + random lane each cast, jitter, kept apart so there is always a safe gap.
-      // One lane is loosely "aimed" near the player (3..9 m off, random side) — never on the player's exact lane.
-      const l = [], PL = player.x - X, PZ = player.z - Z;
-      const bias = Math.floor(Math.random() * LASER_N);            // which gun (if any) gets the loose player bias
-      if (Math.random() < 0.35) { /* full random cast */ }
-      for (let i = 0; i < LASER_N; i++) {
-        let ax = 0, off = 0, ang = 0, ok = false;
-        for (let tries = 0; tries < 30 && !ok; tries++) {
-          ax = Math.random() < 0.5 ? 0 : 1;
-          ang = (Math.random() < 0.5 ? -1 : 1) * rnd(0.10, 0.34);   // tilted lane: harder to dodge
-          const pl = ax === 0 ? PZ : PL, tan = Math.tan(ang);
-          if (i === bias && Math.random() < 0.7) {
-            const delta = (Math.random() < 0.5 ? -1 : 1) * rnd(3.0, 8.5) + rnd(-1.2, 1.2);
-            off = pl + delta - tan * pl;                            // line stays 3..8.5 m off the player at the player's position
-          } else off = rnd(-13.5, 13.5);
-          off = clamp(off, -13.6, 13.6);
-          ok = true;
-          for (let j = 0; j < l.length; j++) {
-            if (l[j][0] !== ax) continue;
-            const c1 = off + tan * pl, c2 = l[j][1] / 10 + Math.tan(l[j][2] / 100) * pl;
-            if (Math.abs(c1 - c2) < 3.4) { ok = false; break; }
+      // 3 quick volleys in ~3 s: each corner blaster fires once, repositions, fires again, repositions, fires a third time.
+      // Every volley keeps one lane close to the player (1.9..4.8 m off) and lanes stay 2.8 m apart so a gap always exists.
+      const PL = player.x - X, PZ = player.z - Z, waves = [];
+      for (let w = 0; w < 3; w++) {
+        const l = [], bias = Math.floor(Math.random() * LASER_N);
+        for (let i = 0; i < LASER_N; i++) {
+          let ax = 0, off = 0, ang = 0, ok = false;
+          for (let tries = 0; tries < 40 && !ok; tries++) {
+            ax = Math.random() < 0.5 ? 0 : 1;
+            ang = (Math.random() < 0.5 ? -1 : 1) * rnd(0.08, 0.30);
+            const pl = ax === 0 ? PZ : PL, tan = Math.tan(ang);
+            if (i === bias) {
+              const delta = (Math.random() < 0.5 ? -1 : 1) * rnd(1.9, 4.8) + rnd(-0.5, 0.5);
+              off = pl + delta - tan * pl;
+            } else off = rnd(-13.5, 13.5);
+            off = clamp(off, -13.6, 13.6);
+            ok = true;
+            for (let j = 0; j < l.length; j++) {
+              if (l[j][0] !== ax) continue;
+              const c1 = off + tan * pl, c2 = l[j][1] / 10 + Math.tan(l[j][2] / 100) * pl;
+              if (Math.abs(c1 - c2) < 2.8) { ok = false; break; }
+            }
           }
+          l.push([ax, Math.round(off * 10), Math.round(ang * 100)]);
         }
-        l.push([ax, Math.round(off * 10), Math.round(ang * 100)]);
+        waves.push(l);
       }
-      msg.l = l;
+      msg.w = waves; msg.l = waves[0];
       beginAtk(1, msg, true);
     } else if (k === 2) {
       beginAtk(2, msg, true);
@@ -1760,27 +1867,16 @@
     ATK.on = true; ATK.k = k; ATK.t = 0; ATK.hit = false; ATK.fired = false;
     ATK.tele = k === 1 ? rnd(1.15, 1.35) : (k === 2 ? 1.35 : (k === 4 ? 1.6 : 1.15));
     if (k === 1) {
-      // place 4 tilted lane telegraph strips + corner guns
+      ATK.waves = (msg.w && msg.w.length ? msg.w : [msg.l || []]);
+      ATK.wave = 0; ATK.hitMask = 0;
+      setLaserWave(0);
       for (let i = 0; i < LASER_N; i++) {
-        const pair = (msg.l && msg.l[i]) || [0, 0];
-        const ax = pair[0] | 0, off = clamp(num(pair[1], 0) / 10, -14, 14), ang = clamp(num(pair[2], 0) / 100, -0.5, 0.5), side = (i & 1) ? 1 : -1;
-        ATK.laneAx[i] = ax; ATK.laneOff[i] = off; ATK.laneAng[i] = ang;
-        const tp = laneTele[i], tm = turrets[i], bm = beams[i];
-        tp.m.visible = true; tp.mat.opacity = 0.55; tp.m.scale.set(1, 1, 1);
-        if (ax === 0) { tp.m.rotation.z = ang; tp.m.scale.set(1.25, 46, 1); tp.m.position.set(off, 0.03, 0); }    // tilted strip through x=off
-        else { tp.m.rotation.z = Math.PI / 2 - ang; tp.m.scale.set(1.25, 46, 1); tp.m.position.set(0, 0.03, off); }
-        // gun unfolds from a corner tower on the lane line (alternating ends so the 4 guns spread out)
-        tm.g.visible = true;
-        const tEdge = side * 18.6 / Math.cos(ang);
-        if (ax === 0) { tm.g.position.set(off + Math.sin(ang) * tEdge, 0, side * 18.6); tm.g.rotation.y = (side > 0 ? Math.PI : 0) + ang; }
-        else { tm.g.position.set(side * 18.6, 0, off + Math.sin(ang) * tEdge); tm.g.rotation.y = side > 0 ? (-Math.PI / 2 - ang) : (Math.PI / 2 - ang); }
-        tm.g.scale.set(0.4, 0.05, 0.4);
-        bm.core.visible = false; bm.glow.visible = false; bm.core.material.opacity = 0; bm.glow.material.opacity = 0;
-        if (ax === 0) { bm.core.scale.set(1.0, 2.6, 46); bm.glow.scale.set(2.4, 3.4, 47); bm.core.position.set(off, 1.3, 0); bm.glow.position.set(off, 1.4, 0); bm.core.rotation.y = ang; bm.glow.rotation.y = ang; }
-        else { bm.core.scale.set(46, 2.6, 1.0); bm.glow.scale.set(47, 3.4, 2.4); bm.core.position.set(0, 1.3, off); bm.glow.position.set(0, 1.4, off); bm.core.rotation.y = -ang; bm.glow.rotation.y = -ang; }
+        const tm = turrets[i]; if (!tm) continue;
+        tm.g.position.set(ATK.gx[i], 0, ATK.gz[i]); tm.g.rotation.y = ATK.gry[i]; tm.g.scale.set(0.4, 0.05, 0.4);
+        tm.base.scale.y = 0.6; tm.barrelG.scale.z = 0.3;
       }
       d4Sfx('laser', 0.55);
-      d4Toast('LASER GRID — 4 BEAMS INBOUND!', false);
+      d4Toast('LASER GRID — 3 VOLLEYS! KEEP MOVING!', false);
     } else if (k === 4) {
       // tracking laser: red dot on top of the monitor charges, then a homing beam chases the player for 8 s
       ATK.tx = clamp(D.hx - X, -18, 18); ATK.tz = clamp(D.hz - Z, -18, 18); ATK.dmgT = 0;
@@ -1810,53 +1906,76 @@
     const A = ATK; if (!A.on) return;
     A.t += dt; const t = A.t;
     if (A.k === 1) {
-      const tele = A.tele, fireT = tele, fireDur = 0.8;
-      const tk = Math.min(1, t / tele);
+      // 3 volleys in ~3 s: fire → guns slide to the next lane and fire again → slide and fire a third time
+      const SCH = LASER_WSCHED;
+      let w = 0, lt = t;
+      while (w < SCH.length && lt >= SCH[w].tele + SCH[w].fire + SCH[w].move) { lt -= SCH[w].tele + SCH[w].fire + SCH[w].move; w++; }
+      if (w >= SCH.length) {
+        ATK.on = false;
+        for (let i = 0; i < LASER_N; i++) { if (turrets[i]) turrets[i].g.visible = false; if (beams[i]) { beams[i].core.visible = false; beams[i].glow.visible = false; } if (laneTele[i]) laneTele[i].m.visible = false; }
+        if (isAuth()) D.atkCd = rnd(0.75, 1.25);
+        return;
+      }
+      if (w !== A.wave) {
+        A.wave = w; setLaserWave(w);
+        for (let i = 0; i < LASER_N; i++) { const tm = turrets[i]; if (tm) tm.g.scale.set(0.72, 0.72, 0.72); }
+        d4Sfx('laser', 0.5);
+      }
+      const s = SCH[w], tele = s.tele, fireT = tele, fireDur = s.fire;
+      const tk = Math.min(1, lt / tele);
       for (let i = 0; i < LASER_N; i++) {
         const tp = laneTele[i], tm = turrets[i], bm = beams[i];
+        if (lt > tele + fireDur && w + 1 < SCH.length && A.waves[w + 1]) {
+          // reposition: guns slide across to the next volley's lane while the next telegraph begins
+          const np = A.waves[w + 1][i] || [0, 0];
+          const gp = laserGunPose(np[0] | 0, clamp(num(np[1], 0) / 10, -14, 14), clamp(num(np[2], 0) / 100, -0.5, 0.5), (i & 1) ? 1 : -1);
+          const mk = smooth((lt - tele - fireDur) / Math.max(0.01, s.move));
+          tm.g.position.x = A.gx[i] + (gp.x - A.gx[i]) * mk;
+          tm.g.position.z = A.gz[i] + (gp.z - A.gz[i]) * mk;
+          tm.g.rotation.y = A.gry[i] + (gp.ry - A.gry[i]) * mk;
+        } else {
+          tm.g.position.x += (A.gx[i] - tm.g.position.x) * Math.min(1, dt * 16);
+          tm.g.position.z += (A.gz[i] - tm.g.position.z) * Math.min(1, dt * 16);
+          tm.g.rotation.y += (A.gry[i] - tm.g.rotation.y) * Math.min(1, dt * 12);
+        }
         const pulse = 0.35 + 0.35 * Math.abs(Math.sin(t * 9 + i));
-        if (t < tele) {
-          // telegraph strip: thin → thick (scale.x), pulsing red
-          const w = 0.25 + 1.0 * tk;
-          if (A.laneAx[i] === 0) tp.m.scale.set(w, 46, 1); else tp.m.scale.set(w, 46, 1);
+        if (lt < tele) {
+          tp.m.visible = true;
+          const wv = 0.25 + 1.0 * tk;
+          tp.m.scale.set(wv, 46, 1);
           tp.mat.opacity = pulse * (0.5 + 0.5 * tk);
-          const ts = 0.35 + 0.65 * smooth(tk);
+          const ts = 0.42 + 0.58 * smooth(tk);
           tm.g.scale.set(ts, ts, ts); tm.base.scale.y = 0.6 + 1.8 * smooth(tk);
           tm.barrelG.scale.z = 0.3 + 0.7 * smooth(tk);
-        }
-        if (t >= fireT && t < fireT + fireDur) {
-          const fk = (t - fireT) / fireDur;
+        } else if (lt < tele + fireDur) {
+          const fk = (lt - fireT) / fireDur;
           const on = 1 - Math.max(0, (fk - 0.8) / 0.2);
           bm.core.visible = true; bm.glow.visible = true;
           bm.core.material.opacity = 0.62 * on * (0.8 + 0.2 * Math.sin(t * 70 + i));
           bm.glow.material.opacity = 0.28 * on;
           tp.mat.opacity = 0.25 * on;
-          const w = (0.85 + 0.25 * Math.abs(Math.sin(t * 48 + i))) * on;
-          if (A.laneAx[i] === 0) { bm.core.scale.set(w, 2.6, 46); bm.glow.scale.set(w * 2.4, 3.4, 47); } else { bm.core.scale.set(46, 2.6, w); bm.glow.scale.set(47, 3.4, w * 2.4); }
+          const bw = (0.85 + 0.25 * Math.abs(Math.sin(t * 48 + i))) * on;
+          if (A.laneAx[i] === 0) { bm.core.scale.set(bw, 2.6, 46); bm.glow.scale.set(bw * 2.4, 3.4, 47); } else { bm.core.scale.set(46, 2.6, bw); bm.glow.scale.set(47, 3.4, bw * 2.4); }
           if (!A.fired) {
-            d4Sfx('laser', 1.1); D.shake = Math.max(D.shake, 0.9); D.kick = Math.max(D.kick, 0.55);
-            if (i === 0) { fxLight.position.set(A.laneAx[0] === 0 ? A.laneOff[0] : 0, 3, A.laneAx[0] === 0 ? 0 : A.laneOff[0]); D.flashT = Math.max(D.flashT, 0.55); }
+            d4Sfx('laser', 1.0); D.shake = Math.max(D.shake, 0.8); D.kick = Math.max(D.kick, 0.45);
+            if (i === 0) { fxLight.position.set(A.laneAx[0] === 0 ? A.laneOff[0] : 0, 3, A.laneAx[0] === 0 ? 0 : A.laneOff[0]); D.flashT = Math.max(D.flashT, 0.5); }
             glow(X + (A.laneAx[i] === 0 ? A.laneOff[i] : 0), 1.6, Z + (A.laneAx[i] === 0 ? 0 : A.laneOff[i]), 0xbfe8ff, 0.7, 4.0, 0.32, 0.6, 0, 0, 0);
           }
-        } else if (t >= fireT + fireDur) {
-          bm.core.visible = false; bm.glow.visible = false; tp.m.visible = false; tm.g.visible = false;
+        } else {
+          bm.core.visible = false; bm.glow.visible = false; tp.m.visible = false;
         }
       }
-      if (!A.fired && t >= fireT + 0.05) {
-        A.fired = true;
+      if (lt < fireT - 0.02) A.fired = false;
+      if (!(A.hitMask & (1 << w)) && lt >= tele + 0.04) {
+        A.hitMask |= (1 << w);
         const px = player.x - X, pz = player.z - Z;
-        let hit = false;
         for (let i = 0; i < LASER_N; i++) {
           const ax = A.laneAx[i], off = A.laneOff[i], ang = A.laneAng[i] || 0;
-          let dist;
-          if (ax === 0) { const dx = Math.sin(ang), dz = Math.cos(ang); dist = Math.abs((px - off) * dz - pz * dx); }
-          else { const dx = Math.cos(ang), dz = Math.sin(ang); dist = Math.abs(px * dz - (pz - off) * dx); }
-          if (dist < 0.74) { hit = true; break; }
+          let dl;
+          if (ax === 0) { const dx = Math.sin(ang), dz = Math.cos(ang); dl = Math.abs((px - off) * dz - pz * dx); }
+          else { const dx = Math.cos(ang), dz = Math.sin(ang); dl = Math.abs(px * dz - (pz - off) * dx); }
+          if (dl < 0.74) { hurt(DMG.laser, X + px, Z + pz, true); D.shake = Math.max(D.shake, 1.5); break; }
         }
-        if (hit) { hurt(DMG.laser, X + px, Z + pz, true); D.shake = Math.max(D.shake, 1.5); }
-      }
-      if (t >= fireT + fireDur + 0.12) {
-        ATK.on = false; if (isAuth()) D.atkCd = rnd(0.75, 1.25);   // laser comes twice as often
       }
     } else if (A.k === 2) {
       const tele = A.tele;
@@ -1959,11 +2078,12 @@
         }
         if (isAuth()) { ATK.tx = clamp(D.hx - X, -18, 18); ATK.tz = clamp(D.hz - Z, -18, 18); }
       } else if (t < fireEnd) {
-        // beam tip homes on the player at 90 % of the player's sprint speed
+        // beam tip homes hard: faster than the player's sprint and leads the player's velocity so it catches up
         const spd = TRACK_SPD * ((typeof player !== 'undefined' && player.sprint) ? player.sprint : 2.55);
-        const dx = px - ATK.tx, dz = pz - ATK.tz, d = Math.hypot(dx, dz) || 1e-3;
+        const leadX = clamp(px + (player.vx || 0) * 0.30, -19, 19), leadZ = clamp(pz + (player.vz || 0) * 0.30, -19, 19);
+        const dx = leadX - ATK.tx, dz = leadZ - ATK.tz, d = Math.hypot(dx, dz) || 1e-3;
         const step = spd * dt;
-        if (d > step) { ATK.tx += dx / d * step; ATK.tz += dz / d * step; } else { ATK.tx = px; ATK.tz = pz; }
+        if (d > step) { ATK.tx += dx / d * step; ATK.tz += dz / d * step; } else { ATK.tx = leadX; ATK.tz = leadZ; }
         ATK.tx = clamp(ATK.tx, -19, 19); ATK.tz = clamp(ATK.tz, -19, 19);
         const sx = D.hx, sy = D.hy + 2.42, sz = D.hz;
         const ex = X + ATK.tx, ey = 0.15, ez = Z + ATK.tz;
@@ -2025,10 +2145,12 @@
     for (let i = 0; i < D.soldiers.length; i++) { D.soldiers[i].on = false; D.soldiers[i].g.visible = false; }
     D.prt = { hp: PRINTER_HP, powered: false, repair: false, spawnCd: 0, killed: 0, alive: 0, panel: 0, sparkT: 0, printK: 0, p2T: 0 };
     D.atkCd = 3.0; D.lastAtk = 0; D.bx = X; D.bz = Z - 10; D.kiteT = 0; D.slamPh = 0; D.respawnT = 0;
+    D.armAtk = { ph: 0, t: 0, x: X, z: Z, hit: false, cd: 5.5 }; D.knock = null; D.collapse = 0; cineReset();
     hudDirty(); syncHud();
   }
 
   function cleanupStageState() {
+    D.knock = null; D.armAtk.ph = 0; D.armAtk.t = 0; D.armAtk.hit = false; D.collapse = 0;
     clearAtk();
     for (let i = 0; i < D.minions.length; i++) { D.minions[i].on = false; if (D.minions[i].g) D.minions[i].g.visible = false; }
     for (let i = 0; i < D.soldiers.length; i++) { D.soldiers[i].on = false; if (D.soldiers[i].g) D.soldiers[i].g.visible = false; }
@@ -2067,10 +2189,16 @@
     camera.lookAt(_camT);
   }
 
-  /* ---------- reveal cutscene: camera orbit, arm unfolds, monitor boots (off → static → ramp → photo glitch-in), summon ---------- */
-  const REV_END = 6.2;
+  /* ---------- reveal cutscene (11 s): arm unfolds, arena lights brown out, monitor boots, red eye lock, summon gate ---------- */
+  const REV_END = 11.2;
   function revealTick(dt) {
     const t = (D.cutT += dt);
+    cineShow(true);
+    if (t < 2.6) cineCap(1, 'SPARE ROOM · 03:17 AM');
+    else if (t < 4.2) cineCap(2, 'SIGNAL DETECTED… DECODING');
+    else if (t < 5.2) cineCap(3, 'D4N1GX-48 // MONITORVERSE WARDEN', '#a9dcff');
+    else if (t < 8.3) cineCap(4, '"WELCOME BACK, PLAYER."', '#ffd6c8');
+    else cineCap(5, 'SUMMONING GATE OPEN', '#ffe0a8');
     // arm unfolds from the ceiling: 0.3 → 2.9 s
     if (armG) {
       const k = smooth((t - 0.3) / 2.6);
@@ -2080,10 +2208,10 @@
       armG.rotation.y = 0.25 * (1 - k) * Math.sin(t * 2.2);
     }
     if (_cableG) { _cableG.rotation.z = Math.sin(t * 3.1) * 0.08 * (1 - smooth((t - 2.2) / 0.8)); _cableG.rotation.x = Math.cos(t * 2.4) * 0.06 * (1 - smooth((t - 2.2) / 0.8)); }
-    // boots / sparks while the arm drops
+    // sparks while the arm drops
     if (t >= 0.9 && t < 2.95) {
       if ((D.sparkT || 0) <= 0) {
-        D.sparkT = rnd(0.12, 0.3);
+        D.sparkT = rnd(0.10, 0.24);
         const ay = Math.max(1.2, armG.position.y - rnd(4, 11));
         glow(X + rnd(-1.6, 1.6), ay, Z - 12 + rnd(-1.6, 1.6), 0xbfe8ff, 0.25, 1.6, 0.3, 0.9, rnd(-1.5, 1.5), rnd(-1, 1), rnd(-1.5, 1.5), 5);
         glow(X + rnd(-1.4, 1.4), ay, Z - 12 + rnd(-1.4, 1.4), 0xfff2d0, 0.15, 0.8, 0.22, 1, rnd(-1, 1), rnd(-0.4, 1.2), rnd(-1, 1), 4);
@@ -2091,36 +2219,45 @@
       }
     }
     if (D.sparkT > 0) D.sparkT -= dt;
-    // camera: slow orbit around the arena, swinging back behind the player for the fight
-    const ob = smooth((t - 0.15) / 0.7) * (1 - smooth((t - (REV_END - 1.5)) / 1.2));
-    // cinematic camera: from the south side, slowly swinging from west to east while rising, always framing boss + player
-    orbitCam(X, 6, Z - 6, 14, -0.55 + t * 0.19, 4.2 + 1.5 * Math.sin(Math.min(1, t / REV_END) * Math.PI), 6.2, ob);
+    // 2.9 → 4.1: the arena lights brown out and flicker as the signal arrives
+    if (lights) {
+      if (t > 2.9 && t < 4.1) {
+        const fl = Math.abs(Math.sin(t * 23.7)) * Math.abs(Math.sin(t * 7.3 + 1.2));
+        lights.hemi.intensity = 0.95 * (0.28 + 0.72 * fl);
+        lights.key.intensity = 1.05 * (0.2 + 0.8 * fl);
+        lights.rim.intensity = 0.95 * (0.3 + 0.7 * fl);
+        if (Math.random() < dt * 5) glow(X + rnd(-10, 10), rnd(1.5, 12), Z + rnd(-10, 4), 0x9fd8ff, 0.2, 1.4, 0.28, 0.8, 0, -0.4, 0);
+      } else { lights.hemi.intensity = 0.95; lights.key.intensity = 1.05; lights.rim.intensity = 0.95; }
+    }
     // arm settles into its hover once it is down
-    if (t >= 2.95) {
+    if (t >= 2.95 && armG) {
       armG.rotation.x += (0 - armG.rotation.x) * Math.min(1, dt * 4);
       armG.rotation.y += (0 - armG.rotation.y) * Math.min(1, dt * 4);
       armG.rotation.z += (0.05 - armG.rotation.z) * Math.min(1, dt * 4);
-      armG.position.y = 20;
+      armG.position.y = 20 + (t > 8.2 ? Math.sin(t * 0.9) * 0.6 : 0);
     }
     armSyncHead(t >= 2.95);
-    if (bossLight) bossLight.intensity = 0.12 + 1.25 * smooth((t - 3.4) / 1.4) + (t >= 4.8 ? 0.15 * Math.sin(t * 9) : 0);
+    if (bossLight) bossLight.intensity = 0.1 + 1.25 * smooth((t - 4.3) / 1.4) + (t >= 5.6 ? 0.15 * Math.sin(t * 9) : 0);
 
-    // ---- monitor boot: 0–3.0 black · 3.0–3.9 static / flicker · 3.9–4.85 brightness ramp + glitch-in · 4.85+ photo on ----
-    if (t < 3.0) {
+    // camera: wide slow orbit for the arm drop, push in to the monitor for the boot, pull back for the summon gate
+    const ob = smooth((t - 0.15) / 0.7) * (1 - smooth((t - (REV_END - 1.5)) / 1.2));
+    const closeK = smooth((t - 4.6) / 1.0) * (1 - smooth((t - 8.3) / 1.0));
+    orbitCam(X, 6 - 1.2 * closeK, (Z - 6) - 3.2 * closeK, 14 - 6.2 * closeK, -0.55 + t * 0.16, 4.2 + 1.5 * Math.sin(Math.min(1, t / REV_END) * Math.PI) - 0.6 * closeK, 6.2 - 1.2 * closeK, ob);
+
+    // ---- monitor boot: 3.6–4.4 black · 4.4–5.3 static / flicker · 5.3–6.4 brightness ramp + glitch-in · 6.4+ photo on ----
+    if (t < 3.6) {
       screenPower(0);
       if (staticMat) staticMat.opacity = 0;
-    } else if (t < 3.9) {
-      // black screen + crackling static / flicker (photo still invisible)
+    } else if (t < 4.4) {
       screenPower(0);
-      const s = (t - 3.0) / 0.9;
+      const s = (t - 3.6) / 0.8;
       const noise = Math.random() < 0.22 ? 0.25 : (0.35 + 0.4 * Math.random());
       staticMat.opacity = noise * (0.5 + 0.5 * s) * (Math.random() < 0.15 ? 0.3 : 1);
       staticTex.offset.x = Math.random(); staticTex.offset.y = Math.random();
       scanMat.opacity = 0.18 + 0.14 * Math.random();
       if (D.cf < 1) { D.cf = 1; d4Sfx('crack', 0.7); glow(D.hx, D.hy, D.hz + 0.6, 0x9fd8ff, 0.6, 3.4, 0.3, 0.7, 0, 0, 0); }
-    } else if (t < 4.85) {
-      // brightness ramp with rolling flicker + glitch dropouts; the photo glitches in from black
-      const p = (t - 3.9) / 0.95;
+    } else if (t < 5.4) {
+      const p = (t - 4.4) / 1.0;
       let pw = smooth(p) * (0.7 + 0.3 * Math.abs(Math.sin(t * 43)));
       if (Math.random() < 0.13) pw *= 0.25;
       if (p > 0.82) pw = 1;
@@ -2130,14 +2267,38 @@
       scanTex.offset.y = (scanTex.offset.y + dt * (0.4 + Math.random() * 0.9)) % 1;
       if (D.cf < 2 && p > 0.35) { D.cf = 2; d4Sfx('voice', 0.45); }
     } else {
-      // photo fully on + occasional glitch bursts
       screenPower(1);
       if (Math.random() < dt * 2.2) { D.glitchT = rnd(0.04, 0.12); if (staticMat) { staticMat.opacity = rnd(0.15, 0.4); staticTex.offset.x = Math.random(); staticTex.offset.y = Math.random(); } }
       if (staticMat) staticMat.opacity = Math.max(0, staticMat.opacity - dt * 3.2);
       screenMat.emissiveIntensity = 0.95 + 0.1 * Math.sin(t * 24) + (D.glitchT > 0 ? 0.5 : 0);
     }
-    if (t >= 4.85 && D.cf < 10) { D.cf = 10; d4Music('music'); d4Sfx('voice', 0.95); D.shake = Math.max(D.shake, 0.6); D.flashT = Math.max(D.flashT, 0.9); D.kick = Math.max(D.kick, 0.35); }
-    if (t >= 5.5 && D.cf < 11) {
+    if (t >= 5.4 && D.cf < 10) { D.cf = 10; d4Music('music'); d4Sfx('voice', 0.95); D.shake = Math.max(D.shake, 0.6); D.flashT = Math.max(D.flashT, 0.9); D.kick = Math.max(D.kick, 0.35); }
+    // 6.6 → 7.8: red eye lock — screen tint flips to red while he stares at the player
+    if (t >= 6.6 && D.cf < 12) {
+      D.cf = 12;
+      if (screenMat) screenMat.emissive.setRGB(1, 0.55, 0.5);
+      if (bossLight) bossLight.color.setHex(0xff7a6a);
+      D.shake = Math.max(D.shake, 0.9); D.kick = Math.max(D.kick, 0.45);
+      d4Sfx('crack', 0.5);
+    }
+    if (t >= 7.8 && D.cf < 13) {
+      D.cf = 13;
+      if (screenMat) screenMat.emissive.setRGB(1, 1, 1);
+      if (bossLight) bossLight.color.setHex(0x8fd0ff);
+    }
+    // 8.4: summoning gate — data pillars erupt around the arena, then the 12 summons drop in
+    if (t >= 8.4 && D.cf < 14) {
+      D.cf = 14;
+      d4Sfx('controllers', 0.75); d4Sfx('voice', 0.7);
+      D.shake = Math.max(D.shake, 1.0); D.flashT = Math.max(D.flashT, 0.9);
+      for (let i = 0; i < 12; i++) {
+        const a = i / 12 * 6.283, r = 11.5;
+        glow(X + Math.cos(a) * r, 1.2, Z + Math.sin(a) * r * 0.8, 0x9fd8ff, 0.5, 5.5, 0.8, 0.75, 0, 2.2, 0);
+        glow(X + Math.cos(a) * r, 0.6, Z + Math.sin(a) * r * 0.8, 0xffffff, 0.4, 3.2, 0.6, 0.8, 0, 0.8, 0);
+      }
+      frags(X, 1.5, Z + 4, 20, 8, 0xbfe8ff);
+    }
+    if (t >= 9.2 && D.cf < 11) {
       D.cf = 11;
       giveGun();
       spawnGuests(isAuth());
@@ -2148,7 +2309,7 @@
       for (let i = 0; i < 6; i++) glow(X + rnd(-9, 9), 1.2, Z + 4 + rnd(-8, 8), 0x9fd8ff, 0.6, 4.0, 0.5, 0.7, 0, 0.4, 0);
     }
     if (t >= REV_END) {
-      D.sub = 'p1'; D.atkCd = 2.6; D.lastAtk = 0; D.t = 0; hudDirty(); D.cf = 0;
+      D.sub = 'p1'; D.atkCd = 2.6; D.lastAtk = 0; D.t = 0; hudDirty(); D.cf = 0; cineShow(false);
     }
   }
 
@@ -2194,13 +2355,19 @@
       printerRefs.hatch.rotation.y = 0; printerRefs.piece.visible = false; printerRefs.lbl.material.opacity = 0.25;
     }
     D.prt = { hp: PRINTER_HP, powered: false, repair: false, spawnCd: 0, killed: 0, alive: 0, panel: 0, sparkT: 0, printK: 0, p2T: 0 };
+    D.armAtk = { ph: 0, t: 0, x: X, z: Z, hit: false, cd: 4.5 }; D.knock = null;
     hudPrtShow = false; hudDirty(); showHud(true); syncHud();
     d4Sfx('voice', 1.0);
     d4Toast('D4N1GX-48: "PRINT. DEPLOY. ERASE."', false);
+    cineShow(true); cineReset(); cineCap(1, 'PHASE II // RESUPPLY PROTOCOL', '#ffe1a0');
     if (auth) bcast({ t: 'd4', a: 'phase', p: 2 });
   }
   function p2CutTick(dt) {
     const t = (D.cutT += dt), P2E = 5.0;
+    cineShow(true);
+    if (t < 2.2) cineCap(1, 'PHASE II // RESUPPLY PROTOCOL', '#ffe1a0');
+    else if (t < 3.6) cineCap(2, '3D PRINTER MK-IV · DEPLOYING');
+    else cineCap(3, '"PRINT. DEPLOY. ERASE."', '#ffd6c8');
     if (printerG) {
       // descend from the ceiling 0.3 → 2.0
       const k = smooth((t - 0.3) / 1.7);
@@ -2240,7 +2407,7 @@
       if (printerRefs) printerRefs.hatch.rotation.y = -0.9;
     }
     if (t >= 4.4) {
-      D.sub = 'p2'; D.prt.spawnCd = 0.7; D.prt.killed = 0; D.prt.alive = 0; D.prt.p2T = 0; D.cf = 0; hudDirty();
+      D.sub = 'p2'; D.prt.spawnCd = 0.7; D.prt.killed = 0; D.prt.alive = 0; D.prt.p2T = 0; D.cf = 0; hudDirty(); cineShow(false);
     }
   }
 
@@ -2357,11 +2524,84 @@
       }
     }
   }
+  function applyArmPunch(hx, hz) {
+    if (typeof FIGHT === 'undefined' || !FIGHT || FIGHT.dead || FIGHT.downed || D.respawnT > 0) return;
+    // unavoidable: fixed 10 damage, ignores invulnerability and block; then knocks the player to the arena edge
+    FIGHT.hp = Math.max(0, FIGHT.hp - DMG.arm); FIGHT.hitCount = (FIGHT.hitCount || 0) + 1; FIGHT.hitFlash = 1;
+    camShake = Math.max(camShake, 1.7); D.kick = Math.max(D.kick, 0.9); D.flashT = Math.max(D.flashT, 1.0);
+    if (typeof sfx === 'function') sfx('hurt');
+    if (typeof vmPlay === 'function') vmPlay('flinch', 0.4, 1);
+    let dx = player.x - X, dz = player.z - Z, L = Math.hypot(dx, dz);
+    if (L < 0.9) { dx = player.x - hx; dz = player.z - hz; L = Math.hypot(dx, dz); }
+    if (L < 0.01) { dx = 0; dz = 1; L = 1; }
+    dx /= L; dz /= L;
+    const ex = clamp(X + dx * 18.4, X - 18.4, X + 18.4), ez = clamp(Z + dz * 18.4, Z - 18.4, Z + 18.4);
+    D.knock = { t: 0, dur: ARM_PUNCH_KNOCK, sx: player.x, sz: player.z, ex: ex, ez: ez };
+    player.vx = 0; player.vz = 0; if (player.onGround) { player.vy = Math.max(player.vy, 2.0); player.onGround = false; }
+    if (typeof spawnHitFx === 'function') { try { spawnHitFx({ x: player.x, y: player.y + 1.2, z: player.z }, { x: dx, z: dz }, { heavy: true, blocked: false, weapon: 'boss' }); } catch (e) { } }
+    if (FIGHT.hp <= 0) downLocal();
+    const sf = document.getElementById('selfbar');
+    if (sf) { const pc = Math.max(0, Math.min(100, FIGHT.hp / maxHpVal() * 100)); sf.style.width = pc + '%'; }
+    try { if (typeof mpSendState === 'function') mpSendState(); } catch (e) { }
+  }
+  function armPunchTick(dt) {
+    const P = D.armAtk; if (!P || P.ph === 0 || !punchArmG || !stageG) return;
+    P.t += dt;
+    const R = punchRefs;
+    if (P.ph === 1) {
+      // wind-up: the giant fist hovers high above the target while red target rings pulse on the floor
+      const k = Math.min(1, P.t / ARM_PUNCH_TELE);
+      punchArmG.visible = true;
+      punchArmG.position.set(P.x - X + Math.sin(P.t * 47) * 0.12 * k, 24 - 17 * smooth(k) + Math.sin(P.t * 33) * 0.1, P.z - Z + Math.cos(P.t * 41) * 0.12 * k);
+      punchArmG.rotation.set(Math.sin(P.t * 21) * 0.04 * k, 0.3, Math.cos(P.t * 17) * 0.04 * k);
+      if (R) {
+        R.ring.visible = true; R.inner.visible = true;
+        R.ring.position.set(P.x - X, 0.05, P.z - Z); R.inner.position.set(P.x - X, 0.055, P.z - Z);
+        const s = 2.8 * (0.3 + 0.7 * smooth(k));
+        R.ring.scale.set(s, s, 1); R.inner.scale.setScalar(0.7 + 0.5 * Math.sin(P.t * 14)); R.ringM.opacity = 0.5 + 0.4 * Math.abs(Math.sin(P.t * 12));
+      }
+      if (k >= 1) { P.ph = 2; P.t = 0; }
+    } else if (P.ph === 2) {
+      const k = Math.min(1, P.t / 0.16);
+      punchArmG.visible = true;
+      punchArmG.position.set(P.x - X, 8.3 - 7.05 * (k * k), P.z - Z);
+      punchArmG.rotation.set(0, 0.3, 0);
+      if (R) R.ringM.opacity = 0.9 * (1 - k);
+      if (!P.hit && k >= 0.85) {
+        P.hit = true;
+        D.shake = Math.max(D.shake, 2.0); D.kick = Math.max(D.kick, 0.9); D.flashT = Math.max(D.flashT, 1.1);
+        fxLight.position.set(P.x - X, 2.2, P.z - Z);
+        glow(P.x, 1.3, P.z, 0xffffff, 1.0, 8.0, 0.35, 0.95, 0, 0.3, 0);
+        glow(P.x, 1.2, P.z, 0xff6a4a, 1.6, 11.0, 0.5, 0.85, 0, 0.4, 0);
+        glow(P.x, 1.2, P.z, 0x9fd8ff, 2.0, 13.0, 0.6, 0.6, 0, 0.2, 0);
+        frags(P.x, 1.2, P.z, 20, 9, 0xffd8b0);
+        for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; glow(P.x + Math.cos(a) * 2.2, 0.6, P.z + Math.sin(a) * 2.2, 0xffb090, 0.5, 4.2, 0.42, 0.8, 0, 0.3, 0); }
+        d4Sfx('land', 0.9); d4Sfx('explosion', 0.55);
+        d4FlashPlay('radial-gradient(ellipse at 50% 50%,rgba(255,235,210,0.6) 0%,rgba(255,120,70,0.22) 42%,rgba(0,0,0,0) 78%)', 260);
+        applyArmPunch(P.x, P.z);
+      }
+      if (P.t >= 0.45) { P.ph = 3; P.t = 0; }
+    } else {
+      const k = Math.min(1, P.t / 0.6);
+      punchArmG.position.y = 1.25 + 24 * smooth(k);
+      if (R) { R.ringM.opacity = Math.max(0, R.ringM.opacity - dt * 4); if (k >= 1) { R.ring.visible = false; R.inner.visible = false; R.ringM.opacity = 0; } }
+      if (k >= 1) { P.ph = 0; P.t = 0; punchArmG.visible = false; }
+    }
+  }
   function p2Tick(dt, auth) {
     printerTick(dt, 'print');
     if (auth) {
       D.prt.p2T += dt;
       if (D.prt.p2T >= P2_TIME) { enterRepair(true); return; }
+      // phase-2 special: the giant robotic arm punches the player and knocks them to the arena edge
+      D.armAtk.cd -= dt;
+      if (D.armAtk.ph === 0 && D.armAtk.cd <= 0 && !FIGHT.dead && !FIGHT.downed && !D.knock) {
+        const tx = clamp(player.x, X - 16, X + 16), tz = clamp(player.z, Z - 16, Z + 16);
+        D.armAtk.ph = 1; D.armAtk.t = 0; D.armAtk.x = tx; D.armAtk.z = tz; D.armAtk.hit = false; D.armAtk.cd = rnd(5.0, 7.0);
+        d4Toast('D4N1GX-48: ARM SMASH INBOUND!', false);
+        d4Sfx('voice', 0.45);
+        bcast({ t: 'd4', a: 'arm', ph: 1, x: Math.round(tx * 10), z: Math.round(tz * 10) });
+      }
       if (D.prt.alive < SOLDIER_CAP) {
         D.prt.spawnCd -= dt;
         if (D.prt.spawnCd <= 0) {
@@ -2410,6 +2650,7 @@
     for (let i = 0; i < D.soldiers.length; i++) { if (D.soldiers[i].on) { D.soldiers[i].on = false; D.soldiers[i].g.visible = false; } }
     D.sword.spawned = false; D.sword.held = false;
     if (slamRing) slamRing.visible = false;
+    cineShow(true); cineReset(); cineCap(1, 'PHASE III // THE WARDEN UNCHAINS', '#ffb0a0');
     hudDirty(); syncHud();
     d4Sfx('explosion', 1.2);
     explosionFx(X + PRX, Z + PRZ, 1.5);
@@ -2478,7 +2719,11 @@
       staticMat.color.setHex(0xff9a88);
       staticTex.offset.x = Math.random(); staticTex.offset.y = Math.random();
       scanTex.offset.y = (scanTex.offset.y + dt * (0.5 + Math.random())) % 1;
-    } else if (t >= 5.15) {
+    } else     if (t < 2.4) cineCap(1, 'PHASE III // THE WARDEN UNCHAINS', '#ffb0a0');
+    else if (t < 3.6) cineCap(2, 'MONITOR RIG · REBUILDING');
+    else if (t < 5.15) cineCap(3, 'D4N1GX-48 · RAGE KERNEL ONLINE', '#ff8a7a');
+    else cineCap(4, '"YOU CANNOT DELETE ME."', '#ffd6c8');
+    if (t >= 5.15) {
       screenPowerTint(1, 1);
       staticMat.opacity = Math.random() < dt * 3 ? rnd(0.15, 0.4) : Math.max(0, staticMat.opacity - dt * 4);
       if (staticMat.opacity > 0.1) { staticTex.offset.x = Math.random(); staticTex.offset.y = Math.random(); }
@@ -2493,6 +2738,7 @@
     orbitCam(X, 6, Z - 9, 17.5, 0.95 + (t - 1.2) * 0.26, 4.4 + 1.1 * Math.sin(Math.min(1, t / P3E) * Math.PI), 5.4, cb);
     if (t >= P3E) {
       D.sub = 'rage'; D.bx = X; D.bz = Z - 10; D.byaw = 0; D.kiteT = 0; D.slamPh = 0; D.slamCd = 1.6; D.slamT = 0; D.slamHit = false; D.t = 0; D.cf = 0;
+      cineShow(false);
       if (staticMat) staticMat.opacity = 0;
       if (bossLight) bossLight.intensity = 1.5;
       hudDirty();
@@ -2500,6 +2746,25 @@
   }
 
   /* ---------- phase 3: kiting rage boss + sword + final ---------- */
+  /* crazy golden sword effects: cross slash arcs, sparks, light pillars and screen flash on every swing */
+  function swordSlashFx(tx, ty, tz, heavy) {
+    const S = heavy ? 1.5 : 1.0;
+    glow(tx, ty, tz, 0xffffff, 0.9 * S, 7.5 * S, 0.22, 1, 0, 0, 0);
+    glow(tx, ty, tz, 0xfff0b0, 1.6 * S, 10.5 * S, 0.38, 0.9, 0, 0.25, 0);
+    glow(tx, ty, tz, 0xffc850, 2.6 * S, 14.0 * S, 0.55, 0.6, 0, 0.15, 0);
+    // crossed slash arcs: two fast rotating golden streak glows
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * 6.283 + D.t * 2.5;
+      glow(tx + Math.cos(a) * 1.4 * S, ty + rnd(-0.8, 1.2), tz + Math.sin(a) * 1.4 * S, 0xffe9a0, 0.55 * S, 3.6 * S, 0.34, 1, Math.cos(a + 1.6) * 2.2, rnd(0.4, 1.2), Math.sin(a + 1.6) * 2.2);
+    }
+    // vertical light pillar
+    for (let i = 0; i < 5; i++) glow(tx + rnd(-0.7, 0.7), ty + i * 1.1, tz + rnd(-0.7, 0.7), i < 2 ? 0xffffff : 0xffe08a, 0.7 * S, 2.6 * S, 0.5 + i * 0.06, 0.75 - i * 0.1, 0, 1.4, 0);
+    frags(tx, ty, tz, heavy ? 22 : 12, heavy ? 11 : 8, 0xffe9a0);
+    D.shake = Math.max(D.shake, heavy ? 1.0 : 0.55); D.kick = Math.max(D.kick, heavy ? 0.5 : 0.32); D.flashT = Math.max(D.flashT, heavy ? 1.0 : 0.7);
+    fxLight.position.set(tx - X, 2.4, tz - Z);
+    d4Sfx('sword', heavy ? 0.75 : 0.4);
+    d4FlashPlay('radial-gradient(ellipse at 50% 50%,rgba(255,248,215,0.62) 0%,rgba(255,205,100,0.22) 40%,rgba(0,0,0,0) 76%)', heavy ? 360 : 220);
+  }
   function spawnSword(auth) {
     if (D.sword.spawned) return;
     D.sword.spawned = true; D.sword.held = false; D.sword.t = 0;
@@ -2522,7 +2787,10 @@
       try { if (FIGHT.en < 40) FIGHT.en = 100; } catch (e) { }
     }
     try { sfx('pickup', 1); } catch (e) { }
-    glow(X + SWX, 1.6, Z + SWZ, 0xfff0b0, 0.8, 5.5, 0.6, 1, 0, 0.8, 0);
+    swordSlashFx(X + SWX, 1.6, Z + SWZ, true);
+    for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283; glow(X + SWX + Math.cos(a) * 1.6, 1.4, Z + SWZ + Math.sin(a) * 1.6, 0xffe9a0, 0.7, 4.5, 0.55, 0.85, Math.cos(a) * 2.4, 0.6, Math.sin(a) * 2.4); }
+    D.flashT = Math.max(D.flashT, 1.2); D.shake = Math.max(D.shake, 1.1);
+    d4FlashPlay('radial-gradient(ellipse at 50% 50%,#ffffff 0%,#fff0c0 38%,#e0a030 100%)', 520);
     d4Toast('EPSTINIAN ANNIHILATOR — ONE SWING ENDS HIM', true);
     hudDirty();
     if (auth) bcast({ t: 'd4', a: 'swk' });
@@ -2533,8 +2801,8 @@
     let dx = px - (D.bx - X), dz = pz - (D.bz - Z), dist = Math.hypot(dx, dz) || 1e-3;
     if (auth) {
       if (!FIGHT.dead && !FIGHT.downed) {
-        // chase: slightly slower than the player's sprint so you can just barely outrun him
-        const spd = dist > 12 ? 2.45 : 2.35;
+        // chase: clearly slower than the player's sprint so kiting him is fair
+        const spd = dist > 12 ? 1.85 : 1.72;
         if (D.slamPh !== 1 && dist > 2.9) {
           const nx = dx / dist * spd * dt, nz = dz / dist * spd * dt;
           D.bx += nx; D.bz += nz;
@@ -2621,16 +2889,29 @@
       if (swordLight) swordLight.intensity = 0.8 + 0.25 * Math.sin(D.sword.t * 5);
       if (Math.hypot(player.x - (X + SWX), player.z - (Z + SWZ)) < 1.3 && !FIGHT.dead && !FIGHT.downed) pickSword(auth);
     }
-    // duel: auto-swing + keep the blade in hand
+    // duel: auto-swing + keep the blade in hand, with a constant storm of golden aura sparks around the blade
     if (D.sword.held) {
       if (typeof FIGHT !== 'undefined' && FIGHT && !FIGHT.dead && !FIGHT.downed) {
         if (FIGHT.wpn !== 'holy' && !FIGHT.atk.on) { FIGHT.wpn = 'holy'; FIGHT.ammo = 0; try { refreshViewWeapon(); } catch (e) { } }
+        D.sword.fxT = (D.sword.fxT || 0) - dt;
+        if (D.sword.fxT <= 0) {
+          D.sword.fxT = 0.055;
+          const a = D.t * 8.5, br = 0.55 + 0.25 * Math.sin(D.t * 13);
+          glow(player.x + Math.cos(a) * br, player.y + 1.05 + Math.sin(D.t * 11) * 0.45, player.z + Math.sin(a) * br, Math.random() < 0.3 ? 0xffffff : 0xffe9a0, 0.14, 0.55, 0.36, 0.95, Math.cos(a + 2) * 0.9, 0.5, Math.sin(a + 2) * 0.9, 0);
+          if (Math.random() < 0.4) glow(D.bx + rnd(-2.2, 2.2), rnd(1.0, 4.5), D.bz + rnd(-2.2, 2.2), 0xffd76a, 0.18, 0.9, 0.45, 0.8, 0, 0.6, 0);
+        }
+        if (swordLight) swordLight.intensity = 1.6 + 0.6 * Math.sin(D.t * 9);
         if (dist < 3.4) {
           // face the boss & auto-swing
           const wy = Math.atan2(-(D.bx - player.x), -(D.bz - player.z));
           let d2 = wy - player.yaw; while (d2 > Math.PI) d2 -= Math.PI * 2; while (d2 < -Math.PI) d2 += Math.PI * 2;
           player.yaw += d2 * Math.min(1, dt * 8);
-          if (!FIGHT.atk.on && FIGHT.cd <= 0.06) { try { triggerAttack('light'); } catch (e) { } }
+          if (!FIGHT.atk.on && FIGHT.cd <= 0.06) {
+            try { triggerAttack('light'); } catch (e) { }
+            swordSlashFx(D.bx, 4.0, D.bz, false);
+            // extra swirling golden slash burst on every swing
+            for (let i = 0; i < 5; i++) { const a = i / 5 * 6.283 + D.t * 4; glow(player.x + Math.cos(a) * 1.5, player.y + 1.2 + Math.sin(a) * 0.6, player.z + Math.sin(a) * 1.5, 0xfff0b0, 0.4, 2.4, 0.3, 0.9, Math.cos(a) * 3.5, 0.6, Math.sin(a) * 3.5); }
+          }
         }
       }
     }
@@ -2641,43 +2922,109 @@
   function startFinal(auth) {
     if (!D.active) return;
     if (D.sub === 'final' || D.sub === 'p3cut') return;
-    D.sub = 'final'; D.cutT = 0; D.cf = 0; D.hp = Math.min(D.hp, HP_FLOOR); hudDirty();
+    D.sub = 'final'; D.cutT = 0; D.cf = 0; D.cfT = 0; D.collapse = 0; D.hp = Math.min(D.hp, HP_FLOOR); hudDirty();
     if (slamRing) slamRing.visible = false;
+    D.knock = null; D.armAtk.ph = 0;
+    for (let i = 0; i < debrisPool.length; i++) { const d = debrisPool[i]; d.on = false; d.m.visible = false; }
+    cineShow(true); cineReset(); cineCap(1, 'ANNIHILATOR STRIKE', '#ffe9a8');
     if (typeof impactFrame === 'function') { try { impactFrame(1); } catch (e) { } }
     d4Sfx('voice', 1.2);
     if (auth) bcast({ t: 'd4', a: 'final', i: (typeof MP !== 'undefined' && MP && MP.myId) || '' });
   }
+  const FINAL_END = 10.4;
   function finalTick(dt, auth) {
     const t = (D.cutT += dt);
+    cineShow(true);
+    const bx = D.bx, bz = D.bz;
     if (bodyRig && bodyRig.visible) {
-      if (t < 1.0) {
+      if (t < 1.1) {
         // white-hot overload + violent jitter
         if (screenMat) { screenMat.color.setRGB(1, 1, 1); screenMat.emissive.setHex(0xffffff); screenMat.emissiveIntensity = 2 + 4 * t; }
         if (D4_STYLE.core) D4_STYLE.core.material.color.setHex(0xffffff);
         if (bossLight) { bossLight.color.setHex(0xffffff); bossLight.intensity = 3 + 6 * t; }
-        bodyRig.position.x = (D.bx - X) + (Math.random() - 0.5) * 0.5 * t;
-        bodyRig.position.z = (D.bz - Z) + (Math.random() - 0.5) * 0.5 * t;
+        bodyRig.position.x = (bx - X) + (Math.random() - 0.5) * 0.5 * t;
+        bodyRig.position.z = (bz - Z) + (Math.random() - 0.5) * 0.5 * t;
         bodyRig.rotation.z = (Math.random() - 0.5) * 0.12 * t;
         D.shake = Math.max(D.shake, 0.8 + t);
         if (D.cf < 1) { D.cf = 1; d4Toast('EPSTINIAN ANNIHILATOR!!', true, true); }
       } else if (D.cf < 2) {
         D.cf = 2;
-        explosionFx(D.bx, D.bz, 2.2);
+        cineCap(2, 'CORE BREACH', '#ffffff');
+        explosionFx(bx, bz, 2.2);
         d4FlashPlay('radial-gradient(ellipse at 50% 50%,#ffffff 0%,#eaf8ff 55%,#9fd8ff 100%)', 1400);
         d4Sfx('explosion', 1.3);
         bodyRig.visible = false;
         if (bossLight) bossLight.intensity = 0;
-        glow(D.bx, 6, D.bz, 0xffffff, 4, 22, 0.9, 1, 0, 0, 0);
-        glow(D.bx, 4, D.bz, 0x9fd8ff, 6, 26, 1.2, 0.8, 0, 0, 0);
-        frags(D.bx, 5, D.bz, 46, 13, 0xffffff);
-        frags(D.bx, 4, D.bz, 24, 9, 0x9fd8ff);
-        // beaten: leave a little blue trophy on the spare-room desk next to the PS4 for the rest of the session
-        try { const sg = W.__spareGame; if (sg && sg.awardTrophy) sg.awardTrophy(); } catch (e) { }
+        if (D4_STYLE.core) D4_STYLE.core.material.color.setHex(0x6fcbff);
+        glow(bx, 6, bz, 0xffffff, 4, 22, 0.9, 1, 0, 0, 0);
+        glow(bx, 4, bz, 0x9fd8ff, 6, 26, 1.2, 0.8, 0, 0, 0);
+        glow(bx, 3, bz, 0xffd76a, 2, 20, 0.8, 0.9, 0, 0, 0);
+        frags(bx, 5, bz, 46, 13, 0xffffff);
+        frags(bx, 4, bz, 24, 9, 0x9fd8ff);
+        frags(bx, 4, bz, 20, 10, 0xffe9a0);
+        spawnDebris(bx, 5, bz, 22, 15);
       }
     }
-    if (t >= 1.9 && D.cf < 3) { D.cf = 3; d4FadeTo(1, 0.85, '#ffffff'); }
-    if (t >= 2.85 && D.cf < 4) { D.cf = 4; stop(true); }
-    if (t >= 3.1 && D.cf < 5) { D.cf = 5; d4FadeTo(0, 1.2, '#ffffff'); }
+    // 1.1 → 8.6: the pocket dimension tears itself apart around the arena
+    if (t >= 1.1 && t < 8.6) {
+      for (let i = 0; i < debrisPool.length; i++) {
+        const d = debrisPool[i]; if (!d.on) continue;
+        d.vy -= 7.5 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
+        d.m.position.set(d.x, d.y, d.z);
+        d.m.rotation.x += d.rx * dt; d.m.rotation.y += d.ry * dt; d.m.rotation.z += d.rz * dt;
+        if (d.y < 0.25 && d.vy < 0) { d.y = 0.25; d.vy *= -0.42; d.vx *= 0.7; d.vz *= 0.7; }
+        if (Math.random() < dt * 2.0) glow(X + d.x, d.y, Z + d.z, Math.random() < 0.5 ? 0xffd76a : 0x9fd8ff, 0.12, 0.7, 0.35, 0.7, 0, 0.4, 0);
+      }
+      D.cfT = (D.cfT || 0) - dt;
+      if (D.cfT <= 0) {
+        // chain explosions across the arena, getting faster as the collapse grows
+        D.cfT = rnd(0.16, 0.34) * (1 - 0.4 * smooth((t - 1.1) / 6.0));
+        const ex = X + rnd(-19, 19), ez = Z + rnd(-19, 19), ey = rnd(0.8, 9.5), sz = rnd(0.6, 1.5);
+        glow(ex, ey, ez, 0xffffff, 0.5 * sz, 7.5 * sz, 0.32, 1, 0, 0.4, 0);
+        glow(ex, ey, ez, Math.random() < 0.35 ? 0xffd76a : 0x9fd8ff, 1.1 * sz, 11 * sz, 0.5, 0.8, 0, 0.3, 0);
+        glow(ex, ey, ez, 0xff7a4a, 0.9 * sz, 8.5 * sz, 0.42, 0.7, 0, 0.6, 0);
+        frags(ex, ey, ez, sz > 1.1 ? 12 : 6, 8 * sz, Math.random() < 0.4 ? 0xffe9a0 : 0xbfe8ff);
+        fxLight.position.set(ex - X, Math.max(1.5, ey), ez - Z); D.flashT = Math.max(D.flashT, 0.75 * sz);
+        D.shake = Math.max(D.shake, 0.55 * sz); D.kick = Math.max(D.kick, 0.25 * sz);
+        if (Math.random() < 0.45) d4Sfx('explosion', rnd(0.25, 0.55));
+      }
+      D.collapse = smooth((t - 1.1) / 5.0);
+      if (Math.random() < dt * (1.2 + 2.2 * D.collapse)) {
+        // ceiling / wall crack glows racing along the dimension shell
+        const onWall = Math.random() < 0.6;
+        glow(X + rnd(-20, 20), onWall ? rnd(2, 26) : rnd(28, 46), Z + rnd(-20, 20), 0xeaffff, 0.5, rnd(5, 11), 0.25, 0.9, rnd(-3, 3), rnd(-1, 1), rnd(-3, 3));
+      }
+      // big cinematic beats
+      if (t >= 2.4 && D.cf < 3) { D.cf = 3; cineCap(3, 'POCKET DIMENSION · STRUCTURAL FAILURE', '#bfe6ff'); d4FlashPlay('radial-gradient(ellipse at 50% 50%,rgba(190,230,255,0.5) 0%,rgba(60,120,255,0.2) 45%,rgba(0,0,0,0) 80%)', 480); D.shake = Math.max(D.shake, 1.4); d4Sfx('explosion', 0.85); fxLight.position.set(rnd(-10, 10), 6, rnd(-10, 10)); D.flashT = 1.5; }
+      if (t >= 4.0 && D.cf < 4) { D.cf = 4; cineCap(4, 'THE MONITORVERSE IS FALLING APART', '#ffd6a0'); d4FlashPlay('radial-gradient(ellipse at 50% 50%,rgba(255,200,120,0.45) 0%,rgba(255,90,40,0.18) 45%,rgba(0,0,0,0) 80%)', 480); D.shake = Math.max(D.shake, 1.6); D.kick = Math.max(D.kick, 0.7); spawnDebris(X + rnd(-6, 6), 5, Z + rnd(-6, 6), 10, 18); d4Sfx('explosion', 0.95); }
+      if (t >= 5.6 && D.cf < 5) { D.cf = 5; cineCap(5, 'BINARY RAIN · DATA LOSS 78%', '#a9dcff'); D.shake = Math.max(D.shake, 1.8); for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283; glow(X + Math.cos(a) * 16, rnd(1.5, 12), Z + Math.sin(a) * 16, 0x9fd8ff, 0.7, 6.5, 0.75, 0.8, -Math.cos(a) * 3, 0.8, -Math.sin(a) * 3); } }
+      if (t >= 7.0 && D.cf < 6) { D.cf = 6; cineCap(6, 'SIGNAL LOST', '#ffffff'); d4FlashPlay('radial-gradient(ellipse at 50% 50%,#ffffff 0%,#eaf8ff 45%,#5f9fff 100%)', 900); D.shake = Math.max(D.shake, 2.4); D.kick = Math.max(D.kick, 0.9); spawnDebris(X + rnd(-5, 5), 6, Z + rnd(-5, 5), 12, 20); d4Sfx('explosion', 1.1); }
+    }
+    // camera: wide pull-back orbit with roll as the dimension breaks up
+    if (t >= 1.1) {
+      const grow = smooth((t - 1.1) / 5.5);
+      orbitCam(X, 4.5 - 1.0 * grow, Z - 3, 13 + 9 * grow, 0.55 + (t - 1.1) * 0.24, 5.0 + 3.2 * Math.sin(Math.min(1, (t - 1.1) / 7) * Math.PI), 4.2, 1);
+      camera.rotateZ(Math.sin(t * 1.7) * 0.045 * grow);
+    }
+    // 8.6: final white implosion / total collapse
+    if (t >= 8.6 && D.cf < 7) {
+      D.cf = 7;
+      explosionFx(X, Z - 4, 3.0);
+      glow(X, 7, Z - 4, 0xffffff, 6, 34, 1.2, 1, 0, 0, 0);
+      glow(X, 5, Z - 4, 0x9fd8ff, 10, 40, 1.6, 0.85, 0, 0, 0);
+      glow(X, 3, Z - 4, 0xffd76a, 4, 26, 1.1, 0.9, 0, 0, 0);
+      frags(X, 4, Z - 4, 48, 16, 0xffffff);
+      d4Sfx('explosion', 1.4);
+      d4FlashPlay('radial-gradient(ellipse at 50% 50%,#ffffff 0%,#eaf8ff 50%,#9fd8ff 100%)', 1800);
+      D.shake = Math.max(D.shake, 3.2); D.kick = Math.max(D.kick, 1.1);
+    }
+    if (t >= 9.6 && D.cf < 8) { D.cf = 8; d4FadeTo(1, 0.9, '#ffffff'); }
+    if (t >= FINAL_END && D.cf < 9) {
+      D.cf = 9;
+      // beaten: leave a little blue trophy on the spare-room desk next to the PS4 for the rest of the session
+      try { const sg = W.__spareGame; if (sg && sg.awardTrophy) sg.awardTrophy(); } catch (e) { }
+      stop(true); cineShow(false);
+    }
   }
 
   /* ================================================================================================
@@ -2763,6 +3110,11 @@
       if (bodyRig) { bodyRig.visible = false; bodyRig.position.set(0, 0, -10); bodyRig.rotation.set(0, 0, 0); }
       if (printerG) { printerG.visible = false; printerG.position.set(PRX, 0, PRZ); printerG.rotation.set(0, PRYAW, 0); }
       if (swordG) swordG.visible = false;
+      cineShow(false); cineReset();
+      if (punchArmG) punchArmG.visible = false;
+      if (punchRefs) { punchRefs.ring.visible = false; punchRefs.inner.visible = false; punchRefs.ringM.opacity = 0; }
+      for (let i = 0; i < debrisPool.length; i++) { const d = debrisPool[i]; d.on = false; d.m.visible = false; }
+      if (lights) { lights.hemi.intensity = 0.95; lights.key.intensity = 1.05; lights.rim.intensity = 0.95; }
       if (!keepFade) d4FadeReset();
       else setTimeout(() => { try { d4FadeTo(0, 1.25, '#ffffff'); } catch (e) { } }, 280);
       D.done = true;
@@ -2955,6 +3307,12 @@
       if (a === 'sls') { if (!isAuth() && d.p) { for (let k = 0; k + 2 < d.p.length; k += 3) { const s = D.soldiers[d.p[k] | 0]; if (s && s.on) { s.tx = d.p[k + 1] / 10; s.tz = d.p[k + 2] / 10; } } } return true; }
       if (a === 'solk') { if (!isAuth()) { D.prt.killed = Math.max(D.prt.killed, num(d.k, D.prt.killed + 1)); const s = D.soldiers[d.i | 0]; if (s && s.on) { s.on = false; s.g.visible = false; D.prt.alive = Math.max(0, D.prt.alive - 1); glow(X + s.x, 1.1, Z + s.z, 0x9fd8ff, 0.8, 4, 0.55, 0.85, 0, 0.8, 0); } hudDirty(); } return true; }
       if (a === 'hsol') { if (isAuth()) damageSoldier(d.i | 0, Math.round(num(d.n, 15)), true); return true; }
+      if (a === 'arm') {
+        const P = D.armAtk;
+        P.x = num(d.x, P.x * 10) / 10; P.z = num(d.z, P.z * 10) / 10;
+        if (d.ph === 1) { P.ph = 1; P.t = 0; P.hit = false; d4Toast('D4N1GX-48: ARM SMASH INBOUND!', false); }
+        return true;
+      }
       if (a === 'slam') {
         D.slamX = num(d.x, D.slamX) / 10; D.slamZ = num(d.z, D.slamZ) / 10; D.slamPh = d.ph === 1 ? 1 : 2; D.slamT = 0;
         if (d.ph !== 1) {
@@ -2995,13 +3353,15 @@
     const L = 14.4, mz = Z - 12;
     let tx, tz;
     if (mode === 'fight') {
-      // much faster, wider weave + vertical bob so the monitor is hard to hit
-      D.weaveA += dt * (1.35 + 0.45 * Math.sin(D.t * 0.37));
-      const px = player.x + player.vx * 0.55, pz = player.z + player.vz * 0.55;       // stronger lead on the player
-      const r1 = 7.2 + 3.2 * Math.sin(D.t * 0.61), r2 = 5.2 + 2.8 * Math.cos(D.t * 0.47 + 1.1);
-      tx = px + Math.cos(D.weaveA) * r1;
-      tz = pz - 2.2 + Math.sin(D.weaveA) * r2;
-      armG.position.y = 20 + 1.3 * Math.sin(D.t * 1.15);
+      // orbit the arena: the monitor keeps rotating around the map centre (changing radius + height) and leans
+      // toward the player's lead, so he constantly changes position and is much harder to hit
+      D.orbitA += dt * (0.50 + 0.10 * Math.sin(D.t * 0.33));
+      D.weaveA += dt * 1.15;
+      const px = player.x + player.vx * 0.4, pz = player.z + player.vz * 0.4;
+      const rr = 9.0 + 3.4 * Math.sin(D.t * 0.43 + 0.5), rrd = 7.4 + 2.6 * Math.cos(D.t * 0.31 + 1.2);
+      tx = X + Math.cos(D.orbitA) * rr + (px - X) * 0.16 + Math.sin(D.weaveA * 2.1) * 1.4;
+      tz = Z + Math.sin(D.orbitA) * rrd * 0.86 + (pz - Z) * 0.12;
+      armG.position.y = 20 + 1.6 * Math.sin(D.t * 0.92) + 0.5 * Math.sin(D.t * 2.1);
     } else {
       tx = X + Math.sin(D.t * 0.45) * 6.5;
       tz = (Z - 7) + Math.sin(D.t * 0.66) * 3.0 + Math.cos(D.t * 0.31) * 1.5;
@@ -3032,7 +3392,8 @@
   }
   function ambientTick(dt) {
     // scrolling binary rain (walls fast, ceiling faster)
-    for (let i = 0; i < binMats.length; i++) { const b = binMats[i]; b.tex.offset.y -= dt * b.spd; b.tex.offset.x = (b.tex.offset.x + dt * 0.03) % 1; }
+    const rainK = 1 + 3.2 * (D.sub === 'final' ? D.collapse : 0);
+    for (let i = 0; i < binMats.length; i++) { const b = binMats[i]; b.tex.offset.y -= dt * b.spd * rainK; b.tex.offset.x = (b.tex.offset.x + dt * 0.03 * rainK) % 1; }
     // screen scanlines roll
     if (scanTex) scanTex.offset.y = (scanTex.offset.y + dt * 0.22) % 1;
     // moving boss arm / monitor head
@@ -3073,10 +3434,17 @@
     D.t += dt;
     const auth = isAuth();
     if (D.respawnT > 0) { D.respawnT -= dt; if (D.respawnT <= 0) respawnLocal(); }   // runs while downed too
-    // weapon upkeep: the gun has effectively infinite ammo during phases 1–2
+    // weapon upkeep: the revolver has unlimited bullets (reloads itself every 6 shots) during the fight
     if (typeof FIGHT !== 'undefined' && FIGHT && !FIGHT.dead && !FIGHT.downed) {
-      if ((D.sub === 'p1' || D.sub === 'p2' || D.sub === 'p2cut' || D.sub === 'repair' || D.sub === 'reveal') && FIGHT.wpn === 'gun') { if (FIGHT.ammo < 24) FIGHT.ammo = 30; }
-      else if ((D.sub === 'p1' || D.sub === 'p2') && FIGHT.wpn === '' && D.t > 0.5) giveGun();
+      if ((D.sub === 'p1' || D.sub === 'p2') && FIGHT.wpn === '' && D.t > 0.5) giveGun();
+    }
+    // phase-2 giant arm punch timeline + full-screen edge knock
+    armPunchTick(dt);
+    if (D.knock) {
+      const K = D.knock; K.t += dt;
+      const k = Math.min(1, K.t / K.dur), ks = k * k * (3 - 2 * k);
+      player.x = K.sx + (K.ex - K.sx) * ks; player.z = K.sz + (K.ez - K.sz) * ks; player.vx = 0; player.vz = 0;
+      if (k >= 1 || D.respawnT > 0) D.knock = null;
     }
     ambientTick(dt);
     switch (D.sub) {
@@ -3240,6 +3608,7 @@
   }
   const API = {
     active: false,
+    cutActive: function () { return D.state === 'suck' || (D.active && (D.sub === 'reveal' || D.sub === 'p2cut' || D.sub === 'p3cut' || D.sub === 'final')); },
     start: function () {
       if (D.state !== 'idle' && D.state !== 'suck') return false;
       D.saved = null;
@@ -3284,6 +3653,7 @@
     guestKillAll: function () { for (let i = 0; i < D.minions.length; i++) if (D.minions[i].on) killGuest(i, true); return minionCount(); },
     solSpawn: function (n) { let c = 0; for (let k = 0; k < (n || 1); k++) { for (let i = 0; i < D.soldiers.length; i++) if (!D.soldiers[i].on) { spawnSoldier(i, isAuth()); c++; break; } } return c; },
     solKill: function (n) { for (let k = 0; k < (n || 1); k++) { for (let i = 0; i < D.soldiers.length; i++) if (D.soldiers[i].on) { killSoldier(i, isAuth(), true); break; } } return D.prt.killed; },
+    arm: function () { if (!D.active) return false; const tx = clamp(player.x, X - 16, X + 16), tz = clamp(player.z, Z - 16, Z + 16); D.armAtk.ph = 1; D.armAtk.t = 0; D.armAtk.x = tx; D.armAtk.z = tz; D.armAtk.hit = false; D.armAtk.cd = rnd(5, 7); return true; },
     face: function () { return 'd4n1gx_face'; }
   };
   // internal helper used by skip()

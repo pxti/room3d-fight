@@ -12,7 +12,7 @@ const WEAPONS = {
   /* boss-reward greatsword: NEVER in the random drop pool — only ever spawned explicitly
      (addWeaponModel('holy', x, z) / setWeapons([{k:'holy',...}])). No ammo. */
   holy:     { key: 'holy',     name: 'HOLY BLADE',   dmg: 42, range: 1.45, cd: 0.46, dur: 0.36, hitT: 0.14, color: 0xffd76a, rare: true },
-  gun:      { key: 'gun',      name: 'GOLDEN REVOLVER', dmg: 30, range: 20.0, cd: 0.46, dur: 0.32, hitT: 0.07, color: 0xffd166, ammo: 5, ranged: true, rare: true }
+  gun:      { key: 'gun',      name: 'GOLDEN REVOLVER', dmg: 30, range: 20.0, cd: 0.46, dur: 0.32, hitT: 0.07, color: 0xffd166, ammo: 6, ranged: true, rare: true }
 };
 const PUNCH = { key: 'punch', name: 'FISTS', dmg: 10, range: 0.86, cd: 0.40, dur: 0.34, hitT: 0.12, color: 0xffffff };
 const ACTIONS = {
@@ -21,6 +21,7 @@ const ACTIONS = {
   kick:  { name: 'KICK',  dmgMul: 1.00, durMul: 1.00, cdMul: 1.00, rangeMul: 1.00, knock: 3.6, heavy: false }
 };
 const ENERGY = { max: 100, regen: 16, costs: { light: 10, heavy: 26, kick: 18, roll: 22 } };
+const GUN_MAG = 6, GUN_RELOAD = 1.0;   // revolver: 6 bullets per cylinder, auto reload in 1 s, no energy cost
 const CD_SCALE = 0.78, CD_SCALE_GUN = 0.85;   // global hit-cooldown trim (melee ~22 % shorter, gun ~15 %)
 function maxHpVal() { return 300; }   // long fights: 3x the old 100 HP
 function attackSpec(wpn, action = 'light') {
@@ -68,7 +69,7 @@ function mpOpenConns() {
 }
 
 var FIGHT = {
-  hp: 300, dead: false, deadAt: -99, deathK: 0, wpn: '', ammo: 0, en: 100, noEnT: 0, cd: 0, hitFlash: 0, hitMark: 0, hitCount: 0,
+  hp: 300, dead: false, deadAt: -99, deathK: 0, wpn: '', ammo: 0, en: 100, noEnT: 0, cd: 0, reloadT: 0, hitFlash: 0, hitMark: 0, hitCount: 0,
   atk: { on: false, t: 0, def: attackSpec('', 'light'), ac: 0, hitDone: false, kind: 'light', action: 'light', step: 1, stopT: 0 },
   downed: false, downT: 0, killedBy: '', buffer: null, comboN: 0, comboT: 0, comboShow: 0, finisher: null, hitLog: {}, propHitT: 0,
   weapons: new Map(), round: { st: 'idle', t: 0, seq: 0, order: [], winner: null, wpnSpawned: false, room: 'bedroom' }
@@ -928,7 +929,7 @@ const wpnArmG = new THREE.Group(); wpnHand.add(wpnArmG);
   rbox(0.028, 0.050, 0.036, 0.011, viewSkinM, 0.046, -0.002, -0.104, { parent: wpnHand, rz: 0.28, cast: false });
   rbox(0.024, 0.026, 0.036, 0.010, viewSkinDk, 0.036, 0.016, -0.132, { parent: wpnHand, rz: 0.40, rx: 0.20, cast: false });
 }
-const VIEW_SCALE = { bat: 0.9, crowbar: 0.9, dumbbell: 0.66, knife: 1.0, pan: 0.7, katana: 0.82, sledge: 0.66, wrench: 0.84, golf: 0.8, holy: 0.95, gun: 0.9 };
+const VIEW_SCALE = { bat: 0.9, crowbar: 0.9, dumbbell: 0.66, knife: 1.0, pan: 0.7, katana: 0.82, sledge: 0.66, wrench: 0.84, golf: 0.8, holy: 0.95, gun: 0.68 };
 const kickLeg = new THREE.Group(); camera.add(kickLeg); kickLeg.visible = false;
 {
   rbox(0.125, 0.50, 0.15, 0.045, kickPantsM, 0, -0.25, 0, { parent: kickLeg });
@@ -974,7 +975,7 @@ const FP_ARM_TUNE = {
   fistR: { target: [0.03, -0.02, -0.12], scale: 0.92, rot: [0.46, 0.26, -0.08] },
   fistL: { target: [-0.03, -0.02, -0.12], scale: 0.92, rot: [0.46, -0.26, 0.08] },
   // weapon hand: the hand anchor sits ON the weapon grip (wpnHand origin) so the fist wraps the handle
-  wpn: { target: [0.0, -0.005, 0.0], scale: 0.92, rot: [0.50, 0.30, -0.02] }
+  wpn: { target: [0.012, -0.03, 0.015], scale: 0.82, rot: [0.52, 0.32, -0.04] }
 };
 /* A-pose model space -> FP hand frame: (x, y, z) -> (-x, z, y); i.e. arm (-Y) -> +Z (toward camera),
    character back (+Z) -> +Y (up), palm side (+X for the right hand) -> -X (toward screen centre). */
@@ -1232,7 +1233,7 @@ const VM_REST = {
   wP: wpnHand.position.clone(), wR: wpnHand.rotation.clone(),
   kP: kickLeg.position.clone(), kR: kickLeg.rotation.clone()
 };
-const VM_GUN_AIM = { p: new THREE.Vector3(0.205, -0.205, -0.43), r: new THREE.Euler(-1.46, 0.035, 0.04) };
+const VM_GUN_AIM = { p: new THREE.Vector3(0.255, -0.155, -0.50), r: new THREE.Euler(-1.50, 0.12, -0.10) };
 
 function vmScalePose(p, m) { const o = {}; for (const k in p) o[k] = p[k] * m; return o; }
 function vmCompile(def) {
@@ -1267,15 +1268,15 @@ const VM_CLIPS = {};
   VM_CLIPS.punchL = vmAttackClip('punchL', hP,
     { lx: -0.075, ly: -0.03, lz: 0.10, lrx: -0.22, lry: 0.16, lrz: -0.10, ry: 0.06, rz: -0.06, rrx: 0.22, rry: 0.12, vry: -0.045, vx: -0.008, vy: -0.010, vrz: 0.03 },
     { lx: -0.09, ly: -0.035, lz: 0.115, lrx: -0.28, lry: 0.18, lrz: -0.12, ry: 0.065, rz: -0.065, rrx: 0.24, rry: 0.13, vry: -0.055, vx: -0.010, vy: -0.012, vrz: 0.038 },
-    { lx: 0.20, ly: 0.10, lz: -0.34, lrx: 0.50, lry: -0.26, lrz: 0.34, ry: 0.02, rrx: 0.12, vx: -0.016, vz: -0.026, vry: 0.05, vy: -0.014, vrz: -0.045 });
+    { lx: 0.17, ly: 0.10, lz: -0.19, lrx: 0.50, lry: -0.26, lrz: 0.34, ry: 0.02, rrx: 0.12, vx: -0.014, vz: -0.016, vry: 0.05, vy: -0.014, vrz: -0.045 });
   VM_CLIPS.punchR = vmAttackClip('punchR', hP,
     { rx: 0.085, ry: -0.035, rz: 0.11, rrx: -0.24, rry: -0.16, rrz: 0.10, lx: 0.05, ly: 0.035, lz: -0.06, lrx: 0.16, lry: -0.12, vry: 0.05, vx: 0.010, vy: -0.010, vrz: -0.032 },
     { rx: 0.10, ry: -0.04, rz: 0.13, rrx: -0.30, rry: -0.19, rrz: 0.12, lx: 0.058, ly: 0.04, lz: -0.07, lrx: 0.19, lry: -0.14, vry: 0.062, vx: 0.013, vy: -0.013, vrz: -0.04 },
-    { rx: -0.20, ry: 0.11, rz: -0.34, rrx: 0.50, rry: 0.26, rrz: -0.34, lx: -0.04, ly: 0.025, lrx: 0.12, vx: 0.018, vz: -0.028, vry: -0.06, vy: -0.016, vrz: 0.05 });
+    { rx: -0.13, ry: 0.09, rz: -0.14, rrx: 0.40, rry: 0.20, rrz: -0.24, lx: -0.03, ly: 0.02, lrx: 0.10, vx: 0.012, vz: -0.012, vry: -0.05, vy: -0.014, vrz: 0.04 });
   VM_CLIPS.punchHeavy = vmAttackClip('punchHeavy', hPh,
-    { rx: 0.10, ry: 0.02, rz: 0.16, rrx: -0.48, rry: -0.22, rrz: 0.20, lx: 0.02, ly: 0.10, lz: -0.11, lrx: 0.36, lry: -0.18, lrz: 0.16, vx: 0.024, vz: 0.038, vry: 0.12, vy: 0.016, vrx: -0.03, vrz: -0.06 },
-    { rx: 0.12, ry: 0.025, rz: 0.19, rrx: -0.58, rry: -0.26, rrz: 0.24, lx: 0.025, ly: 0.115, lz: -0.12, lrx: 0.40, lry: -0.20, lrz: 0.18, vx: 0.030, vz: 0.052, vry: 0.15, vy: 0.022, vrx: -0.04, vrz: -0.08 },
-    { rx: -0.24, ry: 0.13, rz: -0.40, rrx: 0.66, rry: 0.32, rrz: -0.42, lx: -0.03, ly: 0.05, lz: -0.05, lrx: 0.24, lry: -0.14, lrz: 0.12, vx: -0.028, vz: -0.062, vry: -0.14, vy: -0.036, vrx: 0.065, vrz: 0.095 });
+    { rx: 0.07, ry: 0.02, rz: 0.09, rrx: -0.30, rry: -0.14, rrz: 0.12, lx: 0.02, ly: 0.10, lz: -0.08, lrx: 0.36, lry: -0.18, lrz: 0.16, vx: 0.012, vz: 0.014, vry: 0.07, vy: 0.012, vrx: -0.010, vrz: -0.02 },
+    { rx: 0.09, ry: 0.025, rz: 0.10, rrx: -0.34, rry: -0.16, rrz: 0.14, lx: 0.025, ly: 0.115, lz: -0.085, lrx: 0.40, lry: -0.20, lrz: 0.18, vx: 0.013, vz: 0.018, vry: 0.09, vy: 0.016, vrx: -0.014, vrz: -0.028 },
+    { rx: -0.13, ry: 0.09, rz: -0.14, rrx: 0.36, rry: 0.18, rrz: -0.22, lx: -0.03, ly: 0.05, lz: -0.05, lrx: 0.24, lry: -0.14, lrz: 0.12, vx: -0.010, vz: -0.018, vry: -0.08, vy: -0.024, vrx: 0.020, vrz: 0.035 });
   /* --- melee weapons: per-weapon light swing / heavy swing (compiled from each hitT) ---
      deltas are authored for the wpnHand rest (-0.95, 0.30, 0.20) = weapon tip forward-up ~39 deg:
      wind-up raises the tip up-right, the strike sweeps it across to forward-left / forward-down (never behind). */
@@ -1440,7 +1441,15 @@ function vmTick(dt, atk) {
     VM.leftShow = Math.min(Math.min(1, VM.leftShow + dt * 20), goal);
   } else if (bb > 0.02 && !bareAtkNow) VM.leftShow = Math.min(1, VM.leftShow + dt * 16);
   else VM.leftShow = Math.max(0, VM.leftShow - dt * 14);
-  const showVM = playing && sitBlend < 0.55 && !thirdPerson && VM.downK < 0.5 && !finSelfRole();
+  const d4Cut = !!(typeof window !== 'undefined' && ((window.__d4Stage && typeof window.__d4Stage.cutActive === 'function' && window.__d4Stage.cutActive()) || (window.__jazzyBoss && typeof window.__jazzyBoss.cutActive === 'function' && window.__jazzyBoss.cutActive())));
+  const showVM = playing && !d4Cut && sitBlend < 0.55 && !thirdPerson && VM.downK < 0.5 && !finSelfRole();
+  // revolver reload dip: the gun dips and rolls while the cylinder swaps (reloadT counts down from GUN_RELOAD)
+  if (FIGHT.reloadT > 0 && holdingGun) {
+    const rp = 1 - Math.max(0, Math.min(1, FIGHT.reloadT / GUN_RELOAD));
+    const ramt = Math.sin(Math.min(1, rp * 1.04) * Math.PI);
+    o[19] -= 0.17 * ramt; o[20] += 0.03 * ramt;
+    o[21] += 0.62 * ramt; o[22] -= 0.18 * ramt; o[23] += 0.55 * ramt;
+  }
   const wpnShown = showVM && !!FIGHT.wpn;
   const bareShown = showVM && !FIGHT.wpn;
   fistR.visible = bareShown;
@@ -1450,14 +1459,33 @@ function vmTick(dt, atk) {
   kickLeg.visible = showVM && kickAction;
   if (bodyWeaponMesh) bodyWeaponMesh.visible = thirdPerson || !!finSelfRole();
   if (!showVM) return;
+  // safety clamp: never let a hand or the view group travel so far forward that the cropped arm/sleeve end comes into view
+  if (o[2] < -0.032) o[2] = -0.032;
+  if (o[8] < -0.185) o[8] = -0.185;
+  if (o[14] < -0.155) o[14] = -0.155;
+  if (o[12] > 0.135) o[12] = 0.135;
+  if (o[15] > 0.38) o[15] = 0.38;
+  if (o[17] < -0.25) o[17] = -0.25;
+  if (o[3] > 0.025) o[3] = 0.025; else if (o[3] < -0.025) o[3] = -0.025;
+  if (o[5] > 0.045) o[5] = 0.045; else if (o[5] < -0.045) o[5] = -0.045;
   const bx = MOVE.rollT > 0 ? Math.sin((1 - MOVE.rollT / VM_ROLL_T) * Math.PI) * 0.25 : 0;
   const swayX = Math.cos(player.bob * 0.9) * 0.007 * bobAmp * (1 - crouchAmt * 0.5);
   const swayY = Math.sin(player.bob * 1.8) * 0.008 * bobAmp - landSquash * 0.03 + (crouchAmt * 0.02);
   const R = VM_REST;
   // subtle idle breathing so the hands / weapon never sit frozen when the player stands still
   const br = 1 - VM.downK;
-  viewG.position.set(swayX + o[0] + Math.sin(totalT * 0.81 + 0.7) * 0.0016 * br, swayY + o[1] + Math.sin(totalT * 1.45) * 0.0032 * br + Math.sin(totalT * 0.62) * 0.0012 * br, o[2]);
-  viewG.rotation.set(o[3], o[4], o[5] + Math.sin(totalT * 1.45) * 0.0025 * br);
+  // view-model inertia: hands / weapon lag a little behind fast look turns, then catch up (adds weight and life)
+  const dyaw = player.yaw - (VM.lastYaw == null ? player.yaw : VM.lastYaw);
+  const dpit = player.pitch - (VM.lastPitch == null ? player.pitch : VM.lastPitch);
+  VM.lastYaw = player.yaw; VM.lastPitch = player.pitch;
+  const ty = dyaw > 0.10 ? 0.10 : (dyaw < -0.10 ? -0.10 : dyaw);
+  const tp = dpit > 0.10 ? 0.10 : (dpit < -0.10 ? -0.10 : dpit);
+  const kLag = 1 - Math.exp(-dt * 10);
+  VM.lagY = (VM.lagY || 0) + (ty - (VM.lagY || 0)) * kLag;
+  VM.lagP = (VM.lagP || 0) + (tp - (VM.lagP || 0)) * kLag;
+  const lagY = VM.lagY || 0, lagP = VM.lagP || 0;
+  viewG.position.set(swayX + o[0] - lagY * 0.55 + Math.sin(totalT * 0.81 + 0.7) * 0.0016 * br, swayY + o[1] + lagP * 0.50 + Math.sin(totalT * 1.45) * 0.0032 * br + Math.sin(totalT * 0.62) * 0.0012 * br, o[2]);
+  viewG.rotation.set(o[3] + lagP * 0.85, o[4] + lagY * 1.15, o[5] + Math.sin(totalT * 1.45) * 0.0025 * br);
   // while leftShow fades the hand also drops below the view edge, so it never sits at rest and then pops off
   fistL.position.set(R.lP.x + o[6] + bx, R.lP.y + o[7] - (1 - VM.leftShow) * 0.24, R.lP.z + o[8]);
   fistL.rotation.set(R.lR.x + o[9], R.lR.y + o[10], R.lR.z + o[11]);
@@ -1479,7 +1507,7 @@ let viewWeaponKey = '', viewWeaponMesh = null, bodyWeaponMesh = null;
    by default); heavier heads sit a bit more upright, blades a touch flatter so every model reads naturally. */
 const VIEW_GRIP = {
   def: [0, 0, 0], bat: [0.06, 0.05, 0], crowbar: [0.04, 0, 0], dumbbell: [0.16, 0, 0], knife: [-0.14, 0.06, 0],
-  pan: [0.12, 0, 0], katana: [-0.06, 0, 0.08], sledge: [0.14, 0, 0], wrench: [0.05, 0, 0], golf: [0.08, 0, 0], holy: [-0.05, 0.02, 0.07], gun: [-0.04, 0, 0]
+  pan: [0.12, 0, 0], katana: [-0.06, 0, 0.08], sledge: [0.14, 0, 0], wrench: [0.05, 0, 0], golf: [0.08, 0, 0], holy: [-0.05, 0.02, 0.07], gun: [0.04, -0.42, 0.02]
 };
 function refreshViewWeapon() {
   if (FIGHT.wpn === viewWeaponKey) return;
@@ -1490,6 +1518,8 @@ function refreshViewWeapon() {
   if (viewWeaponKey && WEAPONS[viewWeaponKey]) {
     viewWeaponMesh = makeWeapon(viewWeaponKey); viewWeaponMesh.scale.setScalar(VIEW_SCALE[viewWeaponKey] || 0.9);
     const vr = VIEW_GRIP[viewWeaponKey] || VIEW_GRIP.def; viewWeaponMesh.rotation.set(vr[0], vr[1], vr[2]);
+    // revolver: sit the gun a little further out of the fist so the grip, trigger guard and cylinder read clearly
+    if (viewWeaponKey === 'gun') viewWeaponMesh.position.set(0.0, 0.06, 0.02);
     wpnHand.add(viewWeaponMesh);
     viewWeaponMesh.traverse(o => { if (o.isMesh) o.castShadow = false; });
     // own third-person body: same grip table as the remote avatars (part_05 WPN_GRIP)
@@ -1618,7 +1648,7 @@ function teleportPlayer(x, z, yaw) {
   MOVE.blocking = false; MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.invuln = 0; MOVE.guardBreak = 0;
 }
 function resetSelf() {
-  FIGHT.hp = maxHpVal(); FIGHT.dead = false; FIGHT.deathK = 0; FIGHT.wpn = ''; FIGHT.ammo = 0; FIGHT.en = ENERGY.max; FIGHT.noEnT = 0; FIGHT.cd = 0; FIGHT.hitFlash = 0; FIGHT.hitMark = 0;
+  FIGHT.hp = maxHpVal(); FIGHT.dead = false; FIGHT.deathK = 0; FIGHT.wpn = ''; FIGHT.ammo = 0; FIGHT.en = ENERGY.max; FIGHT.noEnT = 0; FIGHT.cd = 0; FIGHT.reloadT = 0; FIGHT.hitFlash = 0; FIGHT.hitMark = 0;
   FIGHT.atk.on = false; FIGHT.atk.t = 0; FIGHT.atk.action = 'light'; FIGHT.atk.kind = 'light'; FIGHT.atk.def = attackSpec('', 'light'); FIGHT.atk.step = 1; FIGHT.atk.stopT = 0;
   FIGHT.downed = false; FIGHT.downT = 0; FIGHT.killedBy = ''; FIGHT.buffer = null; FIGHT.comboN = 0; FIGHT.comboT = 0; FIGHT.comboShow = 0;
   if (FIGHT.finisher && FIGHT.finisher.cut) finCutAbort();   // round reset / respawn clears the cutscene state + camera
@@ -1783,20 +1813,20 @@ function triggerAttack(action = 'light') {
   if (FIGHT.finisher && FIGHT.finisher.active) return;
   if (FIGHT.cd > 0 || FIGHT.atk.on) { FIGHT.buffer = { action, t: 0.26 }; return; }   // input buffer: chain follow-ups smoothly
   if (MOVE.blocking || MOVE.rollT > 0 || MOVE.guardBreak > 0) return;
-  if (FIGHT.wpn === 'gun' && FIGHT.ammo <= 0) {
-    FIGHT.wpn = ''; FIGHT.ammo = 0; refreshViewWeapon();
-    if (mpNetActive()) mpSendState();
-    return;
+  if (FIGHT.wpn === 'gun') {
+    // revolver uses bullets, not energy: 6 per cylinder, auto reload (1 s) when empty
+    if (FIGHT.reloadT > 0) return;
+    if (FIGHT.ammo <= 0) { startGunReload(); return; }
   }
   const cost = (ENERGY.costs[action] || ENERGY.costs.light) * (typeof enCostMul === 'function' ? enCostMul() : 1);
-  if (FIGHT.en < cost) { FIGHT.noEnT = 0.35; return; }
+  if (FIGHT.wpn !== 'gun' && FIGHT.en < cost) { FIGHT.noEnT = 0.35; return; }
   if (seated) standUp();
   const spec = attackSpec(FIGHT.wpn, action);
   const step = comboStepNow();
   spec.dmg = Math.max(1, Math.round(spec.dmg * COMBOS.dmg[step])); spec.knock = (spec.knock || 2) * COMBOS.knock[step];
   FIGHT.atk.step = step;
   if (typeof modifyAttackSpec === 'function') modifyAttackSpec(spec);
-  FIGHT.en = Math.max(0, FIGHT.en - cost);
+  if (FIGHT.wpn !== 'gun') FIGHT.en = Math.max(0, FIGHT.en - cost);
   if (FIGHT.wpn === 'gun' && spec.key === 'gun') FIGHT.ammo = Math.max(0, FIGHT.ammo - 1);
   FIGHT.atk.on = true; FIGHT.atk.t = 0; FIGHT.atk.def = spec; FIGHT.atk.hitDone = false; FIGHT.atk.stopT = 0;
   FIGHT.atk.kind = spec.action; FIGHT.atk.action = spec.action; FIGHT.atk.ac++;
@@ -1804,13 +1834,37 @@ function triggerAttack(action = 'light') {
   FIGHT.cd = spec.cd;
   if (mpNetActive()) mpSendState();
 }
+function startGunReload() {
+  if (FIGHT.reloadT > 0 || FIGHT.wpn !== 'gun' || FIGHT.dead || FIGHT.downed) return;
+  FIGHT.reloadT = GUN_RELOAD; FIGHT.buffer = null;
+}
 /* ---------- golden revolver: hitscan + tracer/muzzle effects ---------- */
 const gunRay = new THREE.Raycaster();
 const gunOrigin = new THREE.Vector3(), gunDir = new THREE.Vector3(), gunMuzzle = new THREE.Vector3(), gunPoint = new THREE.Vector3(), gunScratch = new THREE.Vector3();
 const gunTracerGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
 const gunFx = [];
-const muzzleLight = new THREE.PointLight(0xffc46a, 0, 5, 2); scene.add(muzzleLight);
-let muzzleT = 0;
+const muzzleLight = new THREE.PointLight(0xffc46a, 0, 7, 2); scene.add(muzzleLight);
+let muzzleT = 0, muzzleStarTex = null;
+function getMuzzleStarTex() {
+  if (muzzleStarTex) return muzzleStarTex;
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128; const g = cv.getContext('2d');
+  g.clearRect(0, 0, 128, 128);
+  g.translate(64, 64);
+  // hot white core + 6 uneven star spikes + side jets
+  const gr = g.createRadialGradient(0, 0, 0, 0, 0, 34);
+  gr.addColorStop(0, 'rgba(255,255,245,1)'); gr.addColorStop(0.35, 'rgba(255,236,170,0.95)'); gr.addColorStop(1, 'rgba(255,170,60,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 34, 0, Math.PI * 2); g.fill();
+  const spikes = [0, 0.55, 1.35, 1.9, 2.6, 3.45, 4.25, 5.05, 5.7];
+  for (let i = 0; i < spikes.length; i++) {
+    const a = spikes[i], len = (i % 2 ? 40 : 58) * (0.78 + 0.22 * Math.sin(i * 2.3 + 1));
+    g.save(); g.rotate(a);
+    const lg = g.createLinearGradient(0, 0, len, 0); lg.addColorStop(0, 'rgba(255,250,220,0.98)'); lg.addColorStop(0.45, 'rgba(255,196,90,0.86)'); lg.addColorStop(1, 'rgba(255,110,30,0)');
+    g.fillStyle = lg; g.beginPath(); g.moveTo(0, -7); g.lineTo(len, 0); g.lineTo(0, 7); g.closePath(); g.fill();
+    g.restore();
+  }
+  muzzleStarTex = new THREE.CanvasTexture(cv); muzzleStarTex.encoding = THREE.sRGBEncoding;
+  return muzzleStarTex;
+}
 function gunSolidDistance(origin, dir, maxDist) {
   gunRay.set(origin, dir); gunRay.near = 0.06; gunRay.far = maxDist;
   const hits = gunRay.intersectObjects(worldRoot.children, true);
@@ -1843,24 +1897,43 @@ function gunFindTarget(origin, dir, maxDist) {
 function spawnTracer(from, to, color, width = 0.0055) {
   gunScratch.copy(to).sub(from); const len = gunScratch.length(); if (len < 0.02) return;
   const dir = gunScratch.divideScalar(len);
-  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
-  const m = new THREE.Mesh(gunTracerGeo, mat);
-  m.position.copy(from).addScaledVector(dir, len * 0.5);
-  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-  m.scale.set(width, len, width);
-  scene.add(m); gunFx.push({ mesh: m, mat, ttl: 0.12, max: 0.12, op: 0.9 });
+  for (let pass = 0; pass < 2; pass++) {
+    const w = pass ? width * 3.4 : width;
+    const mat = new THREE.MeshBasicMaterial({ color: pass ? 0xffb44a : color, transparent: true, opacity: pass ? 0.32 : 1, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
+    const m = new THREE.Mesh(gunTracerGeo, mat);
+    m.position.copy(from).addScaledVector(dir, len * 0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    m.scale.set(w, len, w);
+    scene.add(m); gunFx.push({ mesh: m, mat, ttl: pass ? 0.16 : 0.13, max: pass ? 0.16 : 0.13, op: pass ? 0.32 : 1 });
+  }
+}
+function gunFxSprite(pos, tex, color, size, ttl, op, add, rot, vy, grow, vx, vz) {
+  const mat = new THREE.SpriteMaterial({ map: tex, color, transparent: true, opacity: op, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false, depthTest: true, fog: false, toneMapped: false, rotation: rot || 0 });
+  const sp = new THREE.Sprite(mat); sp.position.copy(pos); sp.scale.set(size, size, 1); scene.add(sp);
+  gunFx.push({ mesh: sp, mat, ttl, max: ttl, op, vy: vy || 0, grow: grow || 0, vx: vx || 0, vz: vz || 0, rotV: rot ? (Math.random() < 0.5 ? -1 : 1) * 3.2 : 0 });
+  return sp;
 }
 function spawnMuzzleFlash(pos, color = 0xffc46a) {
-  const mat = new THREE.SpriteMaterial({ map: dustTex, color, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: true, fog: false, toneMapped: false });
-  const sp = new THREE.Sprite(mat); sp.position.copy(pos); sp.scale.set(0.42, 0.42, 1); scene.add(sp);
-  gunFx.push({ mesh: sp, mat, ttl: 0.07, max: 0.07, op: 0.95 });
-  muzzleLight.position.copy(pos); muzzleLight.color.setHex(color); muzzleLight.intensity = 3.8; muzzleT = 0.07;
+  const st = getMuzzleStarTex();
+  // layered flash: white-hot core, large orange star burst, two angled side jets, drifting smoke wisp
+  gunFxSprite(pos, st, 0xffffff, 0.34, 0.055, 1, true, Math.random() * 6.28, 0, 0.9);
+  gunFxSprite(pos, st, color, 0.78, 0.085, 0.95, true, Math.random() * 6.28, 0, 1.4);
+  gunFxSprite(pos, st, 0xff8a2a, 0.52, 0.11, 0.75, true, Math.random() * 6.28, 0.15, 0.8);
+  for (let i = 0; i < 2; i++) gunFxSprite(pos, st, 0xffb050, 0.28, 0.075, 0.8, true, Math.random() * 6.28, 0, 0.2);
+  const sm = gunFxSprite(pos, dustTex, 0x6b6258, 0.26, 0.42, 0.32, false, Math.random() * 6.28, 0.32, 1.8);
+  sm.material.depthWrite = false;
+  muzzleLight.position.copy(pos); muzzleLight.color.setHex(color); muzzleLight.intensity = 6.5; muzzleT = 0.085;
 }
 function updateGunFx(dt) {
   for (let i = gunFx.length - 1; i >= 0; i--) {
     const f = gunFx[i]; f.ttl -= dt;
     if (f.ttl <= 0) { scene.remove(f.mesh); f.mat.dispose(); gunFx.splice(i, 1); }
-    else f.mat.opacity = f.op * Math.max(0, f.ttl / f.max);
+    else {
+      f.mat.opacity = f.op * Math.max(0, f.ttl / f.max);
+      if (f.vy || f.vx || f.vz) { f.mesh.position.y += (f.vy || 0) * dt; f.mesh.position.x += (f.vx || 0) * dt; f.mesh.position.z += (f.vz || 0) * dt; }
+      if (f.grow) { const tx = f.mesh.scale.x + f.grow * dt; f.mesh.scale.set(tx, tx, 1); }
+      if (f.rotV) f.mat.rotation += f.rotV * dt;
+    }
   }
   if (muzzleT > 0) { muzzleT -= dt; if (muzzleT <= 0) muzzleLight.intensity = 0; }
 }
@@ -2099,12 +2172,13 @@ function updateFightUI(dt) {
   const wpnName = wDef ? wDef.name : 'FISTS';
   if (HUD.selfwpn.textContent !== wpnName) HUD.selfwpn.textContent = wpnName;
   HUD.selfwpn.classList.toggle('rare', !!(wDef && wDef.rare));
-  const ammoTxt = wDef && wDef.ammo ? String(FIGHT.ammo) : '';
+  const ammoTxt = wDef && wDef.ammo ? (FIGHT.wpn === 'gun' && FIGHT.reloadT > 0 ? 'RELOAD' : (FIGHT.wpn === 'gun' ? String(FIGHT.ammo) : String(FIGHT.ammo))) : '';
   if (HUD.selfammo.textContent !== ammoTxt) HUD.selfammo.textContent = ammoTxt;
   const ammoD = ammoTxt ? 'inline-flex' : 'none';
   if (ammoD !== HUDST.ammoD) { HUDST.ammoD = ammoD; HUD.selfammo.style.display = ammoD; }
   let act = 'READY';
-  if (MOVE.rollT > 0) act = 'DODGE';
+  if (FIGHT.reloadT > 0) act = 'RELOADING';
+  else if (MOVE.rollT > 0) act = 'DODGE';
   else if (MOVE.guardBreak > 0) act = 'GUARD BROKEN';
   else if (MOVE.blocking) act = 'BLOCK';
   else if (FIGHT.atk.on) act = FIGHT.atk.action === 'heavy' ? 'HEAVY' : (FIGHT.atk.action === 'kick' ? 'KICK' : 'LIGHT');
@@ -2148,8 +2222,10 @@ function updateFightUI(dt) {
   // HP bars for everyone (throttled)
   hpHtmlT -= dt; if (hpHtmlT > 0) return; hpHtmlT = 0.12;
   if (!net) { if (hpHtmlT > 0) hpHtmlT = 0; }
+  // top-center hpbars only in a match with someone
+  if (!net || !MP.remotes || !MP.remotes.size) { if (HUD.hpbars) HUD.hpbars.innerHTML = ''; return; }
   const list = [{ id: MP.myId || 'me', n: MP.name || 'You', c: MP.color, hp: FIGHT.hp, dead: FIGHT.dead, me: true }];
-  if (net) MP.remotes.forEach((r, id) => list.push({ id, n: r.name || 'Player', c: r.color, hp: r.tgt ? r.tgt.hp : maxHpVal(), dead: r.tgt ? r.tgt.dead : false }));
+  MP.remotes.forEach((r, id) => list.push({ id, n: r.name || 'Player', c: r.color, hp: r.tgt ? r.tgt.hp : maxHpVal(), dead: r.tgt ? r.tgt.dead : false }));
   const sig = list.map(p => p.id + ':' + Math.round(p.hp) + (p.dead ? 'D' : '')).join('|') + (MP.name || '');
   if (sig !== hpSig) {
     hpSig = sig;
@@ -2234,9 +2310,12 @@ frameHooks.push((dt) => {
     }
   }
   updateGunFx(dt);
-  if (!atk.on && FIGHT.wpn === 'gun' && FIGHT.ammo <= 0) {
-    FIGHT.wpn = ''; FIGHT.ammo = 0; refreshViewWeapon();
-    if (mpNetActive()) mpSendState();
+  // revolver auto reload: 1 s cylinder swap when empty (bullets are unlimited)
+  if (FIGHT.reloadT > 0) {
+    FIGHT.reloadT = Math.max(0, FIGHT.reloadT - dt);
+    if (FIGHT.reloadT <= 0 && FIGHT.wpn === 'gun') { FIGHT.ammo = GUN_MAG; try { if (typeof sfx === 'function') sfx('pickup', 0.3); } catch (e) { } if (mpNetActive()) mpSendState(); }
+  } else if (!atk.on && FIGHT.wpn === 'gun' && FIGHT.ammo <= 0 && !FIGHT.dead && !FIGHT.downed) {
+    startGunReload();
   }
   document.body.classList.toggle('gun', FIGHT.wpn === 'gun');
   document.body.classList.toggle('blocking', MOVE.blocking);
@@ -2246,7 +2325,7 @@ frameHooks.push((dt) => {
     FIGHT.weapons.forEach((w, k) => {
       if (FIGHT.wpn) return;
       if (Math.hypot(player.x - w.x, player.z - w.z) < 0.55) {
-        FIGHT.wpn = k; FIGHT.ammo = WEAPONS[k].ammo || 0; refreshViewWeapon(); removeWeaponModel(k);
+        FIGHT.wpn = k; FIGHT.ammo = WEAPONS[k].ammo || 0; FIGHT.reloadT = 0; refreshViewWeapon(); removeWeaponModel(k);
         if (typeof sfx === 'function') sfx('pickup');
         sendFight({ t: 'take', k, by: MP.myId });
         FIGHT.hitMark = 0.3;

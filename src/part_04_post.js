@@ -160,15 +160,15 @@ function qlevelSamples(level) {
    Tone-down pass: strength -32% base / -31% ultra, threshold raised so only true HDR highlights (LED strip, lamp,
    muzzle flash, tracers, specular glints) bloom instead of whole lit surfaces. */
 const BLOOM_PLAN = {
-  base: { strength: 0.17, radius: 0.55, threshold: 1.12 },
+  base: { strength: 0.21, radius: 0.62, threshold: 1.06 },
   ultra: { strength: 0.54, radius: 0.78, threshold: 0.84 }
 };
 /* SSAO tiers: cheap half-res AO at desktop 6-7 (default auto), full-res stronger AO at 8+, ULTRA tier at 10 */
 /* SSAO_PLAN units: radius / minD (bias) / maxD (range cutoff) are in METRES (view space), strength is linear occlusion gain */
 const SSAO_PLAN = {
-  cheap: { res: 0.5, radius: 0.15, minD: 0.026, maxD: 0.24, strength: 0.85, blur: 0.8 },
-  high: { res: 1.0, radius: 0.17, minD: 0.026, maxD: 0.28, strength: 0.9, blur: 0.85 },
-  ultra: { res: 1.0, radius: 0.21, minD: 0.028, maxD: 0.34, strength: 1.0, blur: 0.9 }
+  cheap: { res: 0.5, radius: 0.16, minD: 0.026, maxD: 0.25, strength: 0.95, blur: 0.82 },
+  high: { res: 1.0, radius: 0.18, minD: 0.026, maxD: 0.29, strength: 1.0, blur: 0.86 },
+  ultra: { res: 1.0, radius: 0.22, minD: 0.028, maxD: 0.35, strength: 1.08, blur: 0.9 }
 };
 function ssaoPlan(level) {
   if (IS_MOBILE || !ssaoPass) return null;

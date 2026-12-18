@@ -150,7 +150,7 @@ const MODELS22 = (() => {
    GLB axes: muzzle +X, up +Y, width Z. The procedural gun's local frame is barrel +Y, top +Z, grip -Z, so the model
    sits in an orient group (basis columns: X->+Y, Y->+Z, Z->+X) scaled 1.8x with the grip centred where the old
    ivory grip was (~0, -0.02, -0.10). MuzzleTip marks the barrel crown for tracer/flash spawn. */
-const M22_GUN = { S: 1.8, oy: 0.07, oz: 0.008, mx: 0.201, myTop: 0.0125 };
+const M22_GUN = { S: 1.8, oy: 0.025, oz: 0.008, mx: 0.201, myTop: 0.0125 };
 let gunTpl22 = null;
 function buildGunTpl22() {
   const st = MODELS22.get('revolver'); if (!st) return null;

@@ -118,6 +118,18 @@ STAGES = {
     "part_22_models.js":    ("HIGH-DETAIL PROPS · REVOLVER · HEADPHONES · BOTTLE", 2),
     "part_23_d4n1gx.js":    ("MONITOR-VERSE · D4N1GX-48", 5),
     "part_24_sandbox.js":   ("SANDBOX FREEMODE READY", 1),
+    "part_25_jazzy.js":     ("SECRET BOSS · JAZZY", 1),
+    "part_26_polish.js":    ("DUST · FINAL POLISH", 1),
+    "part_27_ui.js":        ("MENU · UI READY", 1),
+    "part_28_casino_core.js":  ("LUCKY ROOM · ACCOUNTS", 2),
+    "part_29_casino_room.js":  ("LUCKY ROOM · CASINO", 2),
+    "part_30_casino_games.js": ("LUCKY ROOM · GAMES · SHOP", 2),
+    "part_31_coal_mine.js":    ("LUCKY ROOM · COAL MINE", 1),
+    "part_32_sim_core.js": ("BREAK SIM · ASSETS", 1),
+    "part_33_dealer.js":     ("TRENCH-COAT DOG · DEALER", 1),
+    "part_34_jackpot_loan.js": ("JACKPOT FX · LOAN SHARK", 1),
+    "part_35_admin.js": ("ADMIN MODE · HAKI", 1),
+    "part_36_colosseum.js": ("COLOSSEUM · ARENA", 1),
 }
 def step_js(label, pct):
     return ";try { if (window.__boot) await window.__boot.step('%s', %d); } catch (e) { }" % (label.replace("'", ""), pct)

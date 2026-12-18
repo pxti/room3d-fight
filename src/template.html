@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>THE ROOM — 1v1 Death Battle</title>
+<title>A Completely Accurate Simulation Of Reality</title>
 <meta name="description" content="A free 1v1 WebGL fighting game in a 3D bedroom. Light, heavy, kick, block and dodge with friends online.">
 <style>
 /*__CSS__*/
@@ -102,7 +102,8 @@
           if (loadEl) loadEl.classList.add('hidden');
           try {
             var ov = document.getElementById('overlay');
-            if (ov) ov.click();          // existing entry path: starts the game (pointer-lock request falls back to drag-look)
+            // test / deep-link flags skip the menu and enter straight away; normal loads show the menu first
+            if (ov && /[?&](autoplay=1|overlay=0|nolock=1)/.test(location.search || '')) ov.click();
           } catch (e) { }
         }, 520);
       }, 240);
@@ -145,6 +146,14 @@
 </script>
 <script>
 /*__GAME__*/
+</script>
+<script>
+(function(){
+  function set(on){ document.body.classList.toggle('tabheld', !!on); }
+  window.addEventListener('keydown', function(e){ if (e.code === 'Tab') { e.preventDefault(); set(true); } }, true);
+  window.addEventListener('keyup', function(e){ if (e.code === 'Tab') { e.preventDefault(); set(false); } }, true);
+  window.addEventListener('blur', function(){ set(false); }, true);
+})();
 </script>
 </body>
 </html>

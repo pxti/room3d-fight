@@ -194,12 +194,16 @@
     return false;
   }
   function bossSfx(name, vol) {
+    try { if (typeof audioWake === 'function') audioWake(); } catch (e) { }
+    try { if (typeof audioCtx === 'function') audioCtx(); } catch (e) { }
     const v = vol === undefined ? 1 : vol;
     const ba = W.__bossAudio;
     if (ba && typeof ba.playSfx === 'function') { try { ba.playSfx(name, v); return; } catch (e) { } }
     if (typeof sfx === 'function') { try { sfx(SFX_FB[name] || 'hit', v); } catch (e) { } }
   }
   function bossPlayMusic(track) {
+    try { if (typeof audioWake === 'function') audioWake(); } catch (e) { }
+    try { if (typeof audioCtx === 'function') audioCtx(); } catch (e) { }
     const ba = W.__bossAudio;
     if (ba && typeof ba.playMusic === 'function') { try { ba.playMusic(track); } catch (e) { } }
   }

@@ -776,7 +776,8 @@ function chHeroMatKit(skin, shirt, pants, shoes, hair, eye) {
   const mix = (h, t, k) => new THREE.Color(h).lerp(new THREE.Color(t), k).getHex();
   K = {
     _key: key,
-    skin: chHeroMat({ color: skin, roughness: 0.64, metalness: 0 }),
+    skin: chHeroMat({ color: skin, roughness: 0.70, metalness: 0 }),
+    skin_shade: chHeroMat({ color: mix(skin, 0x5a3324, 0.36), roughness: 0.76, metalness: 0 }),
     hair: chHeroMat({ color: hair, roughness: 0.70, metalness: 0 }),
     outfit_primary: chHeroMat({ color: shirt, roughness: 0.84, metalness: 0 }),
     outfit_secondary: chHeroMat({ color: mix(shirt, 0xd9d4c8, 0.72), roughness: 0.82, metalness: 0 }),
@@ -807,24 +808,32 @@ function chHeroFistBuild(side, MK, opts) {
   const g = new THREE.Group(); g.name = 'HeroFist' + side;
   const sx = side === 'L' ? 1 : -1;
   const cast = !(opts && opts.cast === false);
-  const skin = (MK && MK.skin) || null, cloth = (MK && (MK.outfit_primary || MK.outfit_secondary)) || null;
-  const put = (m, slot) => { m.userData.fistSlot = slot; const mat = slot === 'skin' ? skin : cloth; if (mat) m.material = mat; return m; };
+  const skin = (MK && MK.skin) || null, shade = (MK && MK.skin_shade) || skin || null, cloth = (MK && (MK.outfit_primary || MK.outfit_secondary)) || null;
+  const put = (m, slot) => { m.userData.fistSlot = slot; const mat = slot === 'skin' ? skin : (slot === 'skin_shade' ? shade : cloth); if (mat) m.material = mat; return m; };
   const X = sx * 0.012;
-  // sleeve cuff: short elliptical ring that swallows the collapsed wrist and the sleeve opening
-  put(cyl(0.047, 0.052, 0.062, cloth, X, -0.004, -0.002, { parent: g, cast, seg: 18, sc: [0.90, 1, 1.14] }), 'outfit_primary');
-  put(mesh(new THREE.TorusGeometry(0.049, 0.0075, 8, 20), cloth, X, -0.036, -0.002, { parent: g, cast: false, rx: Math.PI / 2, sc: [0.90, 1.14, 1] }), 'outfit_primary');
-  // palm / back of the hand: one smooth rounded mass from the wrist to the knuckles
-  put(sph(0.050, skin, X, -0.072, -0.002, { parent: g, cast, ws: 18, hs: 14, sc: [0.96, 1.12, 1.06] }), 'skin');
-  // four curled fingers side by side along z: knuckle bump + folded finger capsule + tucked fingertip
+  // sleeve cuff: thicker ribbed ring that swallows the collapsed wrist, with a dark inner lip for depth
+  put(cyl(0.051, 0.057, 0.066, cloth, X, 0.002, 0, { parent: g, cast, seg: 20, sc: [0.92, 1, 1.16] }), 'outfit_primary');
+  put(mesh(new THREE.TorusGeometry(0.053, 0.0085, 8, 22), cloth, X, -0.034, 0, { parent: g, cast: false, rx: Math.PI / 2, sc: [0.92, 1.16, 1] }), 'outfit_primary');
+  put(mesh(new THREE.TorusGeometry(0.048, 0.006, 8, 20), shade, X, -0.041, 0, { parent: g, cast: false, rx: Math.PI / 2, sc: [0.92, 1.16, 1] }), 'skin_shade');
+  // back of the hand / palm: a broader rounded block so the fist reads as solid, not a ball
+  put(sph(0.052, skin, X + sx * 0.002, -0.071, 0, { parent: g, cast, ws: 20, hs: 16, sc: [0.92, 1.06, 1.10] }), 'skin');
+  // knuckle ridge: one rounded bar across all four fingers, slightly proud of the back of the hand
+  put(sph(0.030, skin, X + sx * 0.025, -0.099, -0.001, { parent: g, cast, ws: 16, hs: 12, sc: [0.78, 0.80, 2.06] }), 'skin');
+  // four fingers side by side: darker knuckle bump, proximal segment, second knuckle and a folded distal segment tucked into the palm
+  const zs = [-0.040, -0.0135, 0.0135, 0.040];
   for (let i = 0; i < 4; i++) {
-    const z = -0.044 + i * 0.025;
-    put(sph(0.019, skin, X + sx * 0.020, -0.094, z, { parent: g, cast, ws: 12, hs: 10, sc: [0.92, 1.0, 0.94] }), 'skin');
-    put(mesh(gCap(0.0155, 0.036, 5, 12), skin, X + sx * 0.022, -0.124, z, { parent: g, cast: false }), 'skin');
-    put(sph(0.016, skin, X + sx * 0.006, -0.146, z, { parent: g, cast: false, ws: 12, hs: 10, sc: [1.1, 0.95, 1.0] }), 'skin');
+    const z = zs[i], len = (i === 0 || i === 3) ? 0.029 : 0.034, rr = (i === 3) ? 0.0145 : 0.0162;
+    put(sph(0.0172, shade, X + sx * 0.034, -0.101, z, { parent: g, cast: false, ws: 12, hs: 10, sc: [0.82, 0.92, 0.96] }), 'skin_shade');
+    put(mesh(gCap(rr, len, 5, 14), skin, X + sx * 0.026, -0.104 - len * 0.5, z, { parent: g, cast, rx: 0.12 }), 'skin');
+    put(sph(rr * 1.02, skin, X + sx * 0.019, -0.104 - len, z, { parent: g, cast: false, ws: 12, hs: 10 }), 'skin');
+    put(mesh(gCap(rr * 0.94, len * 0.82, 5, 14), skin, X + sx * 0.011, -0.142, z, { parent: g, cast: false, rz: sx * 0.42 }), 'skin');
+    put(sph(rr * 0.97, skin, X + sx * 0.002, -0.149, z, { parent: g, cast: false, ws: 12, hs: 10, sc: [1.05, 0.95, 1.0] }), 'skin');
   }
-  // thumb folded across the front of the curled fingers (index side, -z)
-  put(mesh(gCap(0.020, 0.046, 5, 12), skin, X - sx * 0.006, -0.086, -0.070, { parent: g, cast, rx: Math.PI / 2 - 0.25, rz: sx * 0.62, ry: sx * 0.34 }), 'skin');
-  put(sph(0.021, skin, X + sx * 0.026, -0.108, -0.064, { parent: g, cast: false, ws: 12, hs: 10 }), 'skin');
+  // thumb: thenar pad at the base, proximal segment crossing the front, tip and a darker nail hint resting on the index finger
+  put(sph(0.027, skin, X + sx * 0.020, -0.068, -0.044, { parent: g, cast, ws: 14, hs: 12, sc: [0.95, 1.15, 0.95] }), 'skin');
+  put(mesh(gCap(0.0190, 0.046, 5, 14), skin, X + sx * 0.007, -0.086, -0.058, { parent: g, cast, rx: Math.PI / 2 - 0.32, rz: sx * 0.72, ry: sx * 0.44 }), 'skin');
+  put(sph(0.0195, skin, X - sx * 0.006, -0.099, -0.074, { parent: g, cast: false, ws: 12, hs: 10, sc: [1.0, 1.05, 1.0] }), 'skin');
+  put(sph(0.0135, shade, X - sx * 0.019, -0.106, -0.060, { parent: g, cast: false, ws: 10, hs: 8, sc: [0.85, 0.9, 1.05] }), 'skin_shade');
   return g;
 }
 /* attach the shrink + fist cover to the two hand bones of a skinned hero clone */
@@ -1846,18 +1855,28 @@ function mpAutoAllowed() { return !MP_NO_AUTO && typeof Peer !== 'undefined'; }
 /* --- panel UI (lives above the start overlay so it is clickable before/after pointer lock) --- */
 const mpEl = document.createElement('div'); mpEl.id = 'mp';
 mpEl.innerHTML = `
-  <div class="mp-h"><span class="mp-title">ROOM</span><span class="mp-h-r"><button id="mp-social-toggle" title="Show or hide chat and voice">SOCIAL ▾</button><span id="mp-dot" class="off"></span></span></div>
-  <div class="mp-row"><button id="mp-host">Host</button><input id="mp-name" maxlength="12" placeholder="your name"></div>
-  <div class="mp-row"><button id="mp-join">Join</button><input id="mp-code" maxlength="6" placeholder="CODE"></div>
-  <div id="mp-status">solo · offline</div>
-  <div class="mp-row"><input id="mp-link" readonly placeholder="invite link appears when hosting"><button id="mp-copy">Copy</button></div>
-  <div class="mp-row"><button id="mp-customize" class="mp-half">CUSTOMIZE</button><button id="mp-quality" class="mp-half">QUALITY · ${QUALITY.high ? 'HIGH' : 'LOW'}</button></div>
-  <button id="mp-landscape" class="mp-wide">FULLSCREEN · LANDSCAPE</button>
+  <div class="mp-h"><span class="mp-title">ROOM MENU</span><span class="mp-h-r"><button id="mp-social-toggle" title="Show or hide chat and voice">SOCIAL ▾</button><span id="mp-dot" class="off"></span></span></div>
+  <div class="mp-sec">
+    <div class="mp-label"><b>1</b> PLAY TOGETHER</div>
+    <div class="mp-row"><input id="mp-name" maxlength="12" placeholder="your name" title="Your name"><button id="mp-host" title="Open a room other players can join">HOST</button></div>
+    <div class="mp-row"><input id="mp-code" maxlength="6" placeholder="ENTER CODE TO JOIN" title="Room code"><button id="mp-join" title="Join a friend's room by code">JOIN</button></div>
+    <div id="mp-status">SOLO · OFFLINE</div>
+  </div>
+  <div class="mp-sec">
+    <div class="mp-label"><b>2</b> INVITE A FRIEND</div>
+    <div class="mp-row"><input id="mp-link" readonly placeholder="Link appears here when you host"><button id="mp-copy">COPY</button></div>
+  </div>
+  <div class="mp-sec">
+    <div class="mp-label"><b>3</b> LOOK &amp; PLAY</div>
+    <div class="mp-row"><button id="mp-customize" class="mp-half">CUSTOMIZE</button><button id="mp-quality" class="mp-half">QUALITY · ${QUALITY.high ? 'HIGH' : 'LOW'}</button></div>
+    <button id="mp-landscape" class="mp-wide">FULLSCREEN · LANDSCAPE</button>
+  </div>
   <div id="mp-social">
     <div class="mp-row"><button id="mp-voice">Enable voice</button><span id="mp-voice-status">mic off</span></div>
-    <div class="mp-row"><input id="mp-chat" maxlength="80" placeholder="say something…"><button id="mp-send">Say</button></div>
+    <div class="mp-row"><input id="mp-chat" maxlength="80" placeholder="Type a message…"><button id="mp-send">SEND</button></div>
     <div id="mp-chatlog" aria-live="polite"></div>
-  </div>`;
+  </div>
+  <div class="mp-foot">TAB · OPEN / CLOSE MENU<br>HOLD ALT · FREE CURSOR · ESC · PAUSE</div>`;
 ui.appendChild(mpEl);
 const mpStatus = (s) => {
   MP.status = s; $('#mp-status').textContent = s;
