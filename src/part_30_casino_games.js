@@ -32,24 +32,35 @@
     });
     return { get v() { return o.v; }, set v(n) { o.v = Math.max(10, Math.round(n)); show(); }, show: show };
   }
-  function settle(bet, mult, msgEl, prefix) {
-    const pay = Math.max(0, Math.floor(bet * mult * CS.casWinMul()));
-    if (pay > 0) CS.casAddMoney(pay);
-    const net = pay - bet;
-    if (net < 0) CS.casRecordLoss(-net);
-    M.stats.spins = (M.stats.spins || 0) + 1; if (pay > (M.stats.best || 0)) M.stats.best = pay;
+  function settle(bet, mult, msgEl, prefix, serverPay) {
+    let pay;
+    if (serverPay !== undefined && serverPay !== null) {
+      // server-authoritative result: wallet, losses and stats were already updated by the API response
+      pay = Math.max(0, Math.floor(+serverPay || 0));
+    } else {
+      // local fallback (no API configured / guest offline): Push (1x) returns exactly the stake — Midas must not multiply pushes.
+      const wm = (Math.abs(mult - 1) < 1e-9) ? 1 : CS.casWinMul();
+      pay = Math.max(0, Math.floor(bet * mult * wm));
+      if (pay > 0) CS.casAddMoney(pay);
+      const net = pay - bet;
+      if (net < 0) CS.casRecordLoss(-net);
+      M.stats.spins = (M.stats.spins || 0) + 1; if (pay > (M.stats.best || 0)) M.stats.best = pay;
+    }
     const ratio = pay / bet;
-    if (pay > 0 && ratio > 1.0001) CS.casWinFx(ratio, pay);
-    else if (pay > 0) { CS.casFlash('#8dffb8'); CS.casCoinBurst(6, false); CS.casSfx('coin'); }
-    else CS.casLoseFx();
+    try {
+      if (pay > 0 && ratio > 1.0001) CS.casWinFx(ratio, pay);
+      else if (pay > 0) { CS.casFlash('#8dffb8'); CS.casCoinBurst(6, false); CS.casSfx('coin'); }
+      else CS.casLoseFx();
+    } catch (e) { }
     updBal();
     if (msgEl) {
       msgEl.className = 'cas-msg ' + (pay > bet ? 'win' : (pay <= 0 ? 'lose' : ''));
       msgEl.textContent = (prefix ? prefix + ' · ' : '') + (pay > bet ? ('YOU WIN ' + fmt(pay) + '!') : (pay === bet ? ('PUSH · BET BACK ' + fmt(pay)) : (pay > 0 ? ('SMALL RETURN ' + fmt(pay)) : 'NO WIN')));
     }
-    if (typeof casCheckBailout === 'function') { try { casCheckBailout(); } catch (e) { } }
+    try { if (typeof CS.casCheckBailout === 'function') CS.casCheckBailout(); } catch (e) { }
     return pay;
   }
+  function apiOn() { try { return !!(CS.api && CS.api.enabled && CS.api.enabled()); } catch (e) { return false; } }
 
   /* ================= SLOTS ================= */
   const SLOT = [
@@ -70,27 +81,40 @@
     const els = [0, 1, 2].map(i => $c('cas-r' + i));
     const msg = $c('cas-msg'), go = $c('cas-go');
     const setReels = (a) => { for (let i = 0; i < 3; i++) els[i].textContent = a[i]; };
-    W.__casGameStop = () => { busy = false; };
-    go.onclick = () => {
+    let alive = true;
+    W.__casGameStop = () => { busy = false; alive = false; };
+    go.onclick = async () => {
       if (busy) return;
       if (M.money < bet.v) { msg.className = 'cas-msg lose'; msg.textContent = 'NOT ENOUGH MONEY!'; CS.casSfx('err'); return; }
-      if (!CS.casSpend(bet.v)) return;
-      updBal(); busy = true; go.disabled = true;
+      const useSrv = apiOn();
+      if (!useSrv && !CS.casSpend(bet.v)) return;
+      alive = true; updBal(); busy = true; go.disabled = true;
       msg.className = 'cas-msg'; msg.textContent = 'SPINNING...'; CS.casSfx('spin');
       els.forEach(e => { e.classList.remove('win'); e.classList.add('spin'); });
-      const res = (CS.slotSpinResult && CS.slotSpinResult.length === 3) ? CS.slotSpinResult.slice() : [slotPick(), slotPick(), slotPick()];
-      let shown = ['🍒', '🔔', '⭐'];
       const roll = setInterval(() => { for (let i = 0; i < 3; i++) if (els[i].classList.contains('spin')) { els[i].textContent = SLOT[(Math.random() * SLOT.length) | 0].e; CS.casSfx('tick', 0.25); } }, 70);
       CS.timer.push(roll);
+      let res, srvPay = null;
+      if (useSrv) {
+        const rr = await CS.api.req('POST', '/casino/slots', { bet: bet.v });
+        if (!alive) { clearInterval(roll); return; }
+        if (!rr.ok) {
+          clearInterval(roll); busy = false; go.disabled = false; els.forEach(e => e.classList.remove('spin'));
+          msg.className = 'cas-msg lose'; msg.textContent = (rr.err || 'SERVER ERROR').toUpperCase(); CS.casSfx('err'); return;
+        }
+        CS.api.applyWallet(rr.data.wallet); res = rr.data.reels; srvPay = rr.data.pay; updBal();
+      } else {
+        res = (CS.slotSpinResult && CS.slotSpinResult.length === 3) ? CS.slotSpinResult.slice() : [slotPick(), slotPick(), slotPick()];
+      }
       for (let i = 0; i < 3; i++) {
         const t = setTimeout(() => {
+          if (!alive) return;
           els[i].textContent = res[i]; els[i].classList.remove('spin'); CS.casSfx('reelstop', 0.8 + i * 0.12);
           if (i === 2) {
             clearInterval(roll);
             let mult = 0, label = '';
             if (res[0] === res[1] && res[1] === res[2]) { mult = SLOT.find(s => s.e === res[0]).three; label = 'THREE ' + res[0] + '!'; els.forEach(e => e.classList.add('win')); }
             else { for (const s of SLOT) { const c = res.filter(x => x === s.e).length; if (c === 2) { mult = s.pair; label = 'PAIR ' + s.e; els.forEach(e => { if (e.textContent === s.e) e.classList.add('win'); }); break; } } }
-            settle(bet.v, mult, msg, label || 'NO MATCH');
+            try { settle(bet.v, mult, msg, label || 'NO MATCH', srvPay); } catch (e) { }
             busy = false; go.disabled = false; updBal();
           }
         }, 650 + i * 320);
@@ -139,17 +163,34 @@
     const bet = mkBet(card, 50); const cv = $c('cas-rou'), msg = $c('cas-msg');
     let rot = 0.3, busy = false; drawRoulette(cv, rot, null, 0);
     const btns = card.querySelectorAll('[data-b]');
+    /* returns null if the player is already busy; otherwise { ok, offline } — shared guards for server + local paths */
     function spinOn(type) {
+      return spinOnAsync(type);
+    }
+    async function spinOnAsync(type) {
       if (busy) return;
       if (M.money < bet.v) { msg.className = 'cas-msg lose'; msg.textContent = 'NOT ENOUGH MONEY!'; CS.casSfx('err'); return; }
-      if (!CS.casSpend(bet.v)) return;
+      const useSrv = apiOn();
+      if (!useSrv && !CS.casSpend(bet.v)) return;
       updBal(); busy = true; btns.forEach(b => b.disabled = true);
       msg.className = 'cas-msg'; msg.textContent = 'NO MORE BETS...'; CS.casSfx('spin');
-      const n = (typeof CS.rouNext === 'number') ? CS.rouNext : ((Math.random() * 37) | 0);
+      try { CS.wheelSpeed = 17; } catch (e) { }
+      let n, srvPay = null, srvMult = null, alive = true;
+      if (useSrv) {
+        const rr = await CS.api.req('POST', '/casino/roulette', { bet: bet.v, pick: type });
+        if (!rr.ok) {
+          busy = false; btns.forEach(b => b.disabled = false);
+          msg.className = 'cas-msg lose'; msg.textContent = (rr.err || 'SERVER ERROR').toUpperCase(); CS.casSfx('err'); return;
+        }
+        CS.api.applyWallet(rr.data.wallet); n = rr.data.n; srvPay = rr.data.pay; srvMult = rr.data.mult; updBal();
+      } else {
+        n = (typeof CS.rouNext === 'number') ? CS.rouNext : ((Math.random() * 37) | 0);
+      }
       const idx = ROU_ORDER.indexOf(n), arc = Math.PI * 2 / 37;
-      const start = performance.now(), dur = 2400, rot0 = rot % (Math.PI * 2);
+      const start = performance.now(), dur = useSrv ? 1900 : 2400, rot0 = rot % (Math.PI * 2);
       const rotEnd = Math.PI * 6 - (idx + 0.5) * arc;
       const iv = setInterval(() => {
+        if (!alive) return;
         const t = Math.min(1, (performance.now() - start) / dur), e = 1 - Math.pow(1 - t, 3);
         rot = rot0 + (rotEnd - rot0) * e;
         const ballA = -Math.PI / 2 + (1 - e) * Math.PI * 9 * (1 - t);
@@ -158,16 +199,19 @@
         if (t >= 1) {
           clearInterval(iv); drawRoulette(cv, rotEnd, -Math.PI / 2, (cv.width / 2 - 8) * 0.78);
           const c = rouColor(n);
-          let mult = 0;
-          if (type === 'red' && c === 'red') mult = 2; else if (type === 'black' && c === 'black') mult = 2; else if (type === 'green' && c === 'green') mult = 14;
-          else if (type === 'odd' && n !== 0 && n % 2 === 1) mult = 2; else if (type === 'even' && n !== 0 && n % 2 === 0) mult = 2;
+          let mult = srvMult;
+          if (mult == null) {
+            mult = 0;
+            if (type === 'red' && c === 'red') mult = 2; else if (type === 'black' && c === 'black') mult = 2; else if (type === 'green' && c === 'green') mult = 14;
+            else if (type === 'odd' && n !== 0 && n % 2 === 1) mult = 2; else if (type === 'even' && n !== 0 && n % 2 === 0) mult = 2;
+          }
           const lb = $c('cas-rou-last'); if (lb) { lb.textContent = 'LAST ' + n + ' ' + c.toUpperCase(); }
-          settle(bet.v, mult, msg, 'BALL ON ' + n + ' ' + c.toUpperCase());
+          try { settle(bet.v, mult, msg, 'BALL ON ' + n + ' ' + c.toUpperCase(), srvPay); } catch (e) { }
           busy = false; btns.forEach(b => b.disabled = false); updBal();
         }
       }, 33);
       CS.timer.push(iv);
-      W.__casGameStop = () => { clearInterval(iv); busy = false; };
+      W.__casGameStop = () => { alive = false; clearInterval(iv); busy = false; };
     }
     btns.forEach(b => { b.onclick = () => spinOn(b.getAttribute('data-b')); });
   }
@@ -189,7 +233,7 @@
       '<div class="cas-msg" id="cas-msg">Place your bet and deal!</div>' +
       '<div class="cas-note">Get closer to 21 than the dealer. Blackjack pays 2.5x. Win pays 2x. Push returns your bet. Dealer stands on 17.</div>', true);
     const bet = mkBet(card, 50); const msg = $c('cas-msg');
-    let deck = [], p = [], d = [], stake = 0, phase = 'bet';
+    let deck = [], p = [], d = [], stake = 0, phase = 'bet', serverRound = null;
     const els = { pd: $c('cas-bj-d'), pp: $c('cas-bj-p'), dv: $c('cas-bj-dv'), pv: $c('cas-bj-pv'), deal: $c('cas-bj-deal'), hit: $c('cas-bj-hit'), stand: $c('cas-bj-stand'), dbl: $c('cas-bj-dbl') };
     function render(hole) {
       els.pp.innerHTML = p.map(c => bjCardHtml(c)).join('');
@@ -222,9 +266,44 @@
       };
       const t = setTimeout(tick, 420); CS.timer.push(t);
     }
-    els.deal.onclick = () => {
+    async function srvAction(action) {
+      if (!serverRound) return;
+      const rr = await CS.api.req('POST', '/casino/blackjack/action', { roundId: serverRound, action: action });
+      if (!rr.ok) {
+        msg.className = 'cas-msg lose'; msg.textContent = (rr.err || 'SERVER ERROR').toUpperCase(); CS.casSfx('err');
+        setPhase('play'); return;
+      }
+      CS.api.applyWallet(rr.data.wallet); updBal();
+      p = rr.data.p || p; d = rr.data.d || d; stake = rr.data.stake || stake;
+      if (rr.data.status === 'done') {
+        serverRound = null; render(false);
+        try { settle(stake, rr.data.mult, msg, rr.data.label || '', rr.data.pay); } catch (e) { }
+        setPhase('done'); updBal();
+      } else {
+        render(true); msg.className = 'cas-msg'; msg.textContent = 'YOUR MOVE'; setPhase('play');
+      }
+    }
+    els.deal.onclick = async () => {
       if (phase === 'play' || phase === 'dealer') return;
       if (M.money < bet.v) { msg.className = 'cas-msg lose'; msg.textContent = 'NOT ENOUGH MONEY!'; CS.casSfx('err'); return; }
+      if (apiOn()) {
+        setPhase('dealer'); msg.className = 'cas-msg'; msg.textContent = 'DEALING...'; CS.casSfx('card');
+        const rr = await CS.api.req('POST', '/casino/blackjack/start', { bet: bet.v });
+        if (!rr.ok) {
+          msg.className = 'cas-msg lose'; msg.textContent = (rr.err || 'SERVER ERROR').toUpperCase(); CS.casSfx('err');
+          setPhase('bet'); return;
+        }
+        CS.api.applyWallet(rr.data.wallet); updBal();
+        serverRound = rr.data.roundId; stake = rr.data.stake || bet.v; p = rr.data.p || []; d = rr.data.d || [];
+        if (rr.data.status === 'done') {
+          serverRound = null; render(false);
+          try { settle(stake, rr.data.mult, msg, rr.data.label || '', rr.data.pay); } catch (e) { }
+          setPhase('done'); updBal();
+        } else {
+          render(true); msg.className = 'cas-msg'; msg.textContent = 'YOUR MOVE'; setPhase('play');
+        }
+        return;
+      }
       if (!CS.casSpend(bet.v)) return;
       stake = bet.v; deck = bjDeck(); p = [draw(), draw()]; d = [draw(), draw()];
       updBal(); msg.className = 'cas-msg'; msg.textContent = 'YOUR MOVE'; CS.casSfx('card');
@@ -239,15 +318,18 @@
     };
     els.hit.onclick = () => {
       if (phase !== 'play') return;
+      if (serverRound) { srvAction('hit'); return; }
       p.push(draw()); CS.casSfx('card'); render(true);
       const v = bjVal(p);
       if (v > 21) { render(false); finish(0, 'BUST ' + v); }
       else if (v === 21) dealerPlay();
       else setPhase('play');
     };
-    els.stand.onclick = () => { if (phase === 'play') dealerPlay(); };
+    els.stand.onclick = () => { if (phase !== 'play') return; if (serverRound) { srvAction('stand'); return; } dealerPlay(); };
     els.dbl.onclick = () => {
-      if (phase !== 'play' || !CS.casSpend(stake)) return;
+      if (phase !== 'play') return;
+      if (serverRound) { srvAction('double'); return; }
+      if (!CS.casSpend(stake)) return;
       stake *= 2; bet.v = stake; updBal(); CS.casSfx('chip');
       p.push(draw()); CS.casSfx('card'); render(false);
       if (bjVal(p) > 21) { finish(0, 'BUST ' + bjVal(p)); } else dealerPlay();
@@ -297,15 +379,26 @@
     const iv = setInterval(() => { draw(); if (landed >= 0 && performance.now() - landT > 1500) landed = -1; }, 33); CS.timer.push(iv);
     draw();
     W.__casGameStop = () => { clearInterval(iv); busy = false; };
-    go.onclick = () => {
+    go.onclick = async () => {
       if (busy) return;
       if (M.money < bet.v) { msg.className = 'cas-msg lose'; msg.textContent = 'NOT ENOUGH MONEY!'; CS.casSfx('err'); return; }
-      if (!CS.casSpend(bet.v)) return;
+      const useSrv = apiOn();
+      if (!useSrv && !CS.casSpend(bet.v)) return;
       updBal(); busy = true; go.disabled = true; landed = -1; CS.casSfx('spin');
       msg.className = 'cas-msg'; msg.textContent = 'DROPPING...';
-      const dirs = []; let k = 0;
-      if (typeof CS.plForcedBucket === 'number') { k = Math.max(0, Math.min(12, CS.plForcedBucket | 0)); for (let i = 0; i < PL_ROWS; i++) dirs.push(i < k ? 1 : 0); for (let i = dirs.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = dirs[i]; dirs[i] = dirs[j]; dirs[j] = t; } }
-      else { for (let i = 0; i < PL_ROWS; i++) { const dd = Math.random() < 0.5 ? 0 : 1; dirs.push(dd); k += dd; } }
+      let dirs, k, srvPay = null;
+      if (useSrv) {
+        const rr = await CS.api.req('POST', '/casino/plinko', { bet: bet.v });
+        if (!rr.ok) {
+          busy = false; go.disabled = false; msg.className = 'cas-msg lose'; msg.textContent = (rr.err || 'SERVER ERROR').toUpperCase(); CS.casSfx('err'); return;
+        }
+        CS.api.applyWallet(rr.data.wallet); updBal();
+        dirs = rr.data.dirs; k = rr.data.bucket | 0; srvPay = rr.data.pay;
+      } else {
+        dirs = []; k = 0;
+        if (typeof CS.plForcedBucket === 'number') { k = Math.max(0, Math.min(12, CS.plForcedBucket | 0)); for (let i = 0; i < PL_ROWS; i++) dirs.push(i < k ? 1 : 0); for (let i = dirs.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = dirs[i]; dirs[i] = dirs[j]; dirs[j] = t; } }
+        else { for (let i = 0; i < PL_ROWS; i++) { const dd = Math.random() < 0.5 ? 0 : 1; dirs.push(dd); k += dd; } }
+      }
       const pts = [{ x: Wd / 2, y: 44 }]; let cx = 0;
       for (let r = 1; r <= PL_ROWS; r++) { cx += dirs[r - 1]; pts.push({ x: Wd / 2 + (cx - r / 2) * sp, y: topY + (r - 1) * rowH + 4 }); }
       const endY = topY + PL_ROWS * rowH + 22; pts.push({ x: Wd / 2 + (k - 6) * sp, y: endY });
@@ -318,7 +411,7 @@
         if (i0 !== lastRow) { lastRow = i0; CS.casSfx('tick', 0.5); }
         if (prog >= 1) {
           clearInterval(iv2); busy = false; go.disabled = false; landed = k; landT = performance.now(); ball = null;
-          const pay = settle(bet.v, PL_MULT[k], msg, PL_MULT[k] + 'x BUCKET!');
+          let pay = 0; try { pay = settle(bet.v, PL_MULT[k], msg, PL_MULT[k] + 'x BUCKET!', srvPay); } catch (e) { }
           updBal();
         }
       }, 30);
@@ -339,22 +432,30 @@
     { id: 'easy', kind: 'up', name: '💰 Easy Money', desc: '+15% coins from activities per level.', max: 5, base: 600, growth: 1.7 }
   ];
   function shopPrice(it) { if (it.kind === 'cos') return it.price; const lv = M.up[it.id] || 0; return Math.round(it.base * Math.pow(it.growth || 1.7, lv)); }
-  function shopBuy(id) {
+  async function shopBuy(id) {
     const it = SHOP.find(s => s.id === id); if (!it) return { ok: false, err: 'No such item' };
     if (it.kind === 'cos' && M.owned[id]) return { ok: false, err: 'Already owned' };
     if (it.kind === 'up' && (M.up[id] || 0) >= it.max) return { ok: false, err: 'Max level' };
     const price = shopPrice(it);
+    if (apiOn()) {
+      const rr = await CS.api.req('POST', '/shop/buy', { itemId: id });
+      if (!rr.ok) return { ok: false, err: rr.err || 'Purchase failed' };
+      CS.api.applyWallet(rr.data.wallet);
+      CS.casApplyCosmetics();
+      try { CS.casSfx('win'); CS.casCoinBurst(14, false); CS.casFlash('#ffcf4a'); } catch (e) { }
+      return { ok: true, price: rr.data.price || price, server: true };
+    }
     if (!CS.casSpend(price)) return { ok: false, err: 'Not enough money' };
     if (it.kind === 'cos') M.owned[id] = true; else M.up[id] = (M.up[id] || 0) + 1;
     CS.casApplyCosmetics();
-    try { W.__casino.persist(); } catch (e) { }
+    try { if (typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { }
     try { CS.casSfx('win'); CS.casCoinBurst(14, false); CS.casFlash('#ffcf4a'); } catch (e) { }
     return { ok: true, price: price };
   }
   const QUOTES = ['A fine choice, pal.', 'No refunds. Mostly.', 'You look richer already.', 'Cash only. I do not take bones.', 'The moustache stays on.', 'One of a kind. Trust me.', 'You drive a hard bargain.'];
   function casOpenShop() {
     const card = CS.casOpenModal(head("🧔 JAZZY'S SHOP", true) +
-      '<div style="display:flex;align-items:center;gap:12px;margin-bottom:8px"><div style="font-size:38px">🐕</div><div><div style="font-weight:900;color:#ffe27a">JAZZY</div><div style="font-size:12px;opacity:.85" id="cas-shop-q">"' + QUOTES[(Math.random() * QUOTES.length) | 0] + '"</div></div></div>' +
+      '<div style="display:flex;align-items:center;gap:12px;margin-bottom:8px"><div style="font-size:38px">🐕</div><div><div style="font-weight:900;color:#fff">JAZZY</div><div style="font-size:12px;opacity:.85" id="cas-shop-q">"' + QUOTES[(Math.random() * QUOTES.length) | 0] + '"</div></div></div>' +
       '<div class="cas-shop-list" id="cas-shop-list"></div>' +
       '<div class="cas-msg" id="cas-msg"></div>' +
       '<div class="cas-note">Cosmetics show on your character and fists. Upgrades work everywhere in the game and stay on your account.</div>', true);
@@ -371,9 +472,11 @@
           '<button class="cas-btn sm" data-buy="' + it.id + '"' + (owned || maxed ? ' disabled' : '') + '>' + (owned || maxed ? '✓' : 'BUY') + '</button></div></div>';
       }).join('');
       list.querySelectorAll('[data-buy]').forEach(b => {
-        b.onclick = () => {
-          const id = b.getAttribute('data-buy'); const res = shopBuy(id);
-          if (!res.ok) { msg.className = 'cas-msg lose'; msg.textContent = res.err.toUpperCase(); CS.casSfx('err'); return; }
+        b.onclick = async () => {
+          const id = b.getAttribute('data-buy');
+          b.disabled = true;
+          let res; try { res = await shopBuy(id); } catch (e) { res = { ok: false, err: 'Purchase failed' }; }
+          if (!res || !res.ok) { b.disabled = false; msg.className = 'cas-msg lose'; msg.textContent = ((res && res.err) || 'PURCHASE FAILED').toUpperCase(); CS.casSfx('err'); return; }
           msg.className = 'cas-msg win'; msg.textContent = 'BOUGHT! ' + (id.toUpperCase());
           const q = $c('cas-shop-q'); if (q) q.textContent = '"' + QUOTES[(Math.random() * QUOTES.length) | 0] + '"';
           updBal(); render();

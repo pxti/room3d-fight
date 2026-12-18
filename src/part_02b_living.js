@@ -36,7 +36,7 @@ const DOOR = { open: false, k: 0, pivot: null, collider: null, cx: -0.74 * WORLD
   P2.soft(0.98, 0.26, cx, 1.99, 0.58, 0.0042, livingG);
   // hinged door slab (hinge on the west jamb, handle on the east side)
   const pivot = new THREE.Group(); pivot.position.set(cx - w / 2, 0, 1.83); livingG.add(pivot);
-  const slabM = P2.M('creamdoor', { map: creamDoorTex, roughness: 1, metalness: 0, bumpMap: woodBump, bumpScale: 0.003, roughnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.3, emissive: 0xffffff, emissiveMap: creamDoorTex, emissiveIntensity: 0.14 });
+  const slabM = P2.M('creamdoor', { map: creamDoorTex, roughness: 1, metalness: 0, bumpMap: woodBump, bumpScale: 0.003, roughnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.3, emissive: 0xffffff, emissiveMap: creamDoorTex, emissiveIntensity: 0.07 });
   rbox(w - 0.02, h - 0.02, 0.045, 0.008, slabM, (w - 0.02) / 2 + 0.01, (h - 0.02) / 2, 0, { parent: pivot });
   // bottom gap shadow strip that rides with the slab
   box(w - 0.07, 0.02, 0.014, gapM, (w - 0.02) / 2 + 0.01, 0.01, 0, { parent: pivot, cast: false });
@@ -241,8 +241,8 @@ function doorTick(dt) {
   plane(0.42, 0.32, P2.paint('hallprintmat', 0xb8a488, { roughness: 0.85 }), 6.0, 1.56, 2.53, { parent: livingG, cast: false });
   // flush ceiling light (warm diffuser) + warm point light
   cyl(0.12, 0.12, 0.018, P2.M('halllampbase', { color: 0xdcd6c8, roughness: 0.5, metalness: 0.1 }), 5.2, 2.393, 3.1, { parent: livingG, cast: false, seg: 20 });
-  cyl(0.105, 0.105, 0.03, P2.M('halllampglass', { color: 0xf3ecdc, roughness: 0.3, emissive: 0xfff0dc, emissiveIntensity: 0.85 }), 5.2, 2.383, 3.1, { parent: livingG, cast: false, seg: 20 });
-  const hallL = new THREE.PointLight(0xffe8d2, 0.17, 4.5, 2); hallL.position.set(5.2, 2.2, 3.1); livingG.add(hallL);
+  cyl(0.105, 0.105, 0.03, P2.M('halllampglass', { color: 0xf3ecdc, roughness: 0.3, emissive: 0xfff0dc, emissiveIntensity: 0.52 }), 5.2, 2.383, 3.1, { parent: livingG, cast: false, seg: 20 });
+  const hallL = new THREE.PointLight(0xffe8d2, 0.12, 4.5, 2); hallL.position.set(5.2, 2.2, 3.1); livingG.add(hallL);
 })();
 
 /* ---------- glazed window + teal curtains on the east wall + dark glass door on the far wall ---------- */
@@ -286,9 +286,9 @@ function doorTick(dt) {
   drape(5.83, 0.42, tealM); drape(6.77, 0.36, tealM);
   drape(6.05, 0.5, sheerM, 2.94, 0.02); drape(6.55, 0.46, sheerM, 2.94, 0.02);
   cyl(0.012, 0.012, 1.9, blackM, 2.95, 2.4, 6.3, { rx: Math.PI / 2, parent: livingG, cast: false });
-  const wl = new THREE.PointLight(0xfff3df, 0.26, 7.0, 2); wl.position.set(2.35, 1.5, 6.3); livingG.add(wl);
+  const wl = new THREE.PointLight(0xfff3df, 0.18, 7.0, 2); wl.position.set(2.35, 1.5, 6.3); livingG.add(wl);
   // shadow-casting daylight shaft from the east window into the room
-  const lws = new THREE.SpotLight(0xfff1dc, 1.5, 10.5, 0.92, 0.6, 1.5);
+  const lws = new THREE.SpotLight(0xfff1dc, 1.02, 10.5, 0.92, 0.6, 1.5);
   lws.position.set(2.95, 1.95, 6.3); lws.target.position.set(0.0, 0.1, 4.9); livingG.add(lws); livingG.add(lws.target);
   lws.castShadow = !IS_MOBILE; lws.shadow.mapSize.set(512, 512); lws.shadow.camera.near = 0.3; lws.shadow.camera.far = 12; lws.shadow.bias = -0.0005; lws.shadow.normalBias = 0.03; lws.shadow.radius = 2.5;
   // dark glass balcony door stays on the far wall between the fridge and the corner
@@ -315,7 +315,7 @@ const livingBeams = new THREE.Group(); livingG.add(livingBeams);
     hg.addColorStop(0, 'rgba(0,0,0,0)'); hg.addColorStop(0.3, 'rgba(0,0,0,1)'); hg.addColorStop(0.7, 'rgba(0,0,0,1)'); hg.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = hg; g.fillRect(0, 0, w, h);
   });
-  const bm = new THREE.MeshBasicMaterial({ map: beamTex2, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const bm = new THREE.MeshBasicMaterial({ map: beamTex2, transparent: true, opacity: 0.36, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
   // slanted shafts from the east-wall window down into the room
   for (const [bz, w, len, yaw] of [[5.98, 0.46, 2.5, 0.10], [6.30, 0.60, 2.9, 0.0], [6.62, 0.44, 2.4, -0.10]]) {
     const g = new THREE.PlaneGeometry(w, len); g.rotateX(0.95); g.rotateY(Math.PI / 2 + yaw);
@@ -328,7 +328,7 @@ const livingDust = (() => {
   const N = 260, pos = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) { pos[i * 3] = rr(-2.8, 2.8); pos[i * 3 + 1] = rr(0.3, 2.4); pos[i * 3 + 2] = rr(2.3, 6.9); }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.016, map: dustTex, transparent: true, opacity: 0.30, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xfff0d8, sizeAttenuation: true, fog: false }));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.016, map: dustTex, transparent: true, opacity: 0.20, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xfff0d8, sizeAttenuation: true, fog: false }));
   pts.userData.home = new Float32Array(pos); pts.userData.n = N;
   livingG.add(pts); return pts;
 })();
@@ -400,7 +400,7 @@ function updateLivingDust(t) {
   hcBump.encoding = THREE.LinearEncoding;
   plane(2.42, 0.58, P2.M('backsplash', { map: hcTex, roughness: 0.34, metalness: 0.04, bumpMap: hcBump, bumpScale: 0.004 }), -1.7, 1.22, 7.19, { ry: Math.PI, parent: livingG, cast: false });
   // under-shelf LED strip (warm emissive line + soft glow plane) above the counter
-  const ledWarm = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 1.02, 0.74), toneMapped: false, fog: false });
+  const ledWarm = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.88, 0.72, 0.52), toneMapped: false, fog: false });
   box(1.94, 0.012, 0.022, ledWarm, -1.75, 1.495, 7.075, { parent: livingG, cast: false });
   // shelf + brackets + jars/boxes
   rbox(2.0, 0.035, 0.24, 0.008, darkWood, -1.75, 1.52, 7.06, { parent: livingG, cast: false });
@@ -428,7 +428,7 @@ function updateLivingDust(t) {
   const blackApp = P2.lam('blackapp', 0x17181c, { roughness: 0.38, metalness: 0.12 });
   const blackApp2 = P2.lam('blackapp2', 0x1c1d22, { roughness: 0.44 });
   const ovenM = P2.lam('ovenbody', 0x222329, { roughness: 0.36, metalness: 0.22 });
-  const dispMat = P2.M('appdisplay', { color: 0x081208, roughness: 0.25, emissive: 0x63e08a, emissiveIntensity: 1.15 });
+  const dispMat = P2.M('appdisplay', { color: 0x081208, roughness: 0.25, emissive: 0x63e08a, emissiveIntensity: 0.72 });
   // microwave (left): steel trim, dark glass door, emissive clock display
   rbox(0.26, 0.34, 0.28, 0.03, blackApp, -2.45, 1.10, 6.92, { parent: livingG });
   for (const fx of [-2.545, -2.355]) box(0.012, 0.34, 0.28, steelM, fx, 1.10, 6.92, { parent: livingG, cast: false });
@@ -448,7 +448,7 @@ function updateLivingDust(t) {
   plane(0.3, 0.14, appGlass, -1.2, 1.09, 6.755, { ry: Math.PI, parent: livingG, cast: false });
   rbox(0.34, 0.016, 0.022, 0.006, steelM, -1.2, 1.168, 6.748, { parent: livingG, cast: false });
   rbox(0.09, 0.022, 0.004, 0.002, dispMat, -1.08, 1.185, 6.762, { parent: livingG, cast: false });
-  box(0.02, 0.02, 0.006, P2.M('appdot', { color: 0x200a04, emissive: 0xff5a2a, emissiveIntensity: 1.4, roughness: 0.3 }), -1.05, 1.15, 6.761, { parent: livingG, cast: false });
+  box(0.02, 0.02, 0.006, P2.M('appdot', { color: 0x200a04, emissive: 0xff5a2a, emissiveIntensity: 0.85, roughness: 0.3 }), -1.05, 1.15, 6.761, { parent: livingG, cast: false });
   for (const fx of [-1.385, -1.015]) for (const fz of [6.80, 7.06]) cyl(0.018, 0.018, 0.012, plinthM, fx, 0.937, fz, { parent: livingG, cast: false, seg: 8 });
   // kettle: steel body + lid knob + handle + spout
   cyl(0.085, 0.075, 0.2, steelM, -0.72, 1.03, 6.95, { parent: livingG });
@@ -524,7 +524,7 @@ function updateLivingDust(t) {
     g.computeVertexNormals();
     mesh(g, sheerGrey, -2.93, 1.55, 6.35, { ry: Math.PI / 2, parent: livingG, cast: false });
   }
-  const skl = new THREE.PointLight(0xeaf2ff, 0.20, 4.0, 2); skl.position.set(-2.55, 1.55, 6.35); livingG.add(skl);
+  const skl = new THREE.PointLight(0xeaf2ff, 0.14, 4.0, 2); skl.position.set(-2.55, 1.55, 6.35); livingG.add(skl);
 
   // vintage white fridge with gold mandala wrap + basket of pumpkins on top (far wall, centre)
   const fridgeTex = canvasTex(512, 1024, (g, w, h) => {
@@ -575,8 +575,8 @@ function updateLivingDust(t) {
 /* ---------- pendant bar light over the dining table ---------- */
 (() => {
   const blackM = P2.lam('pendantblack', 0x17181c, { roughness: 0.5, metalness: 0.2 });
-  const shadeM = P2.M('pendentshade', { color: 0xf3efe6, roughness: 0.38, metalness: 0, emissive: 0xffe2bc, emissiveIntensity: 0.85 });
-  const bulbM = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.65, 1.32, 0.92), toneMapped: false, fog: false });
+  const shadeM = P2.M('pendentshade', { color: 0xf3efe6, roughness: 0.38, metalness: 0, emissive: 0xffe2bc, emissiveIntensity: 0.50 });
+  const bulbM = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.05, 0.84, 0.58), toneMapped: false, fog: false });
   const TX = 0.75, TZ = 4.55;
   box(1.3, 0.045, 0.045, blackM, TX, 2.03, TZ, { parent: livingG, cast: false });
   for (const bx of [TX - 0.64, TX + 0.64]) rbox(0.05, 0.06, 0.06, 0.012, blackM, bx, 2.03, TZ, { parent: livingG, cast: false });
@@ -588,9 +588,9 @@ function updateLivingDust(t) {
     mesh(new THREE.TorusGeometry(0.083, 0.006, 6, 22), shadeM, sx, 1.862, TZ, { parent: livingG, rx: Math.PI / 2, cast: false });
     sph(0.024, bulbM, sx, 1.846, TZ, { parent: livingG, ws: 10, hs: 8, cast: false, recv: false });
   }
-  const pl = new THREE.PointLight(0xffe6c8, 0.10, 6.5, 2); pl.position.set(TX, 1.82, TZ); livingG.add(pl);
+  const pl = new THREE.PointLight(0xffe6c8, 0.06, 6.5, 2); pl.position.set(TX, 1.82, TZ); livingG.add(pl);
   // pendant as a shadow-casting spot over the dining table
-  const psp = new THREE.SpotLight(0xffe2c4, 1.15, 7.5, 0.98, 0.65, 1.6);
+  const psp = new THREE.SpotLight(0xffe2c4, 0.80, 7.5, 0.98, 0.65, 1.6);
   psp.position.set(TX, 2.0, TZ); psp.target.position.set(TX, 0, TZ); livingG.add(psp); livingG.add(psp.target);
   psp.castShadow = !IS_MOBILE; psp.shadow.mapSize.set(512, 512); psp.shadow.camera.near = 0.25; psp.shadow.camera.far = 9; psp.shadow.bias = -0.0005; psp.shadow.normalBias = 0.03; psp.shadow.radius = 2.5;
 })();
@@ -702,7 +702,7 @@ function updateLivingDust(t) {
   // beveled bezel lips framing the screen + standby LED + wall-mount plate/neck + cable channel
   for (const sy of [-1, 1]) box(1.33, 0.045, 0.012, tvBezelM, 0.70, 1.48 + sy * 0.3775, 2.0865, { parent: livingG, cast: false });
   for (const sx of [-1, 1]) box(0.045, 0.80, 0.012, tvBezelM, 0.70 + sx * 0.6675, 1.48, 2.0865, { parent: livingG, cast: false });
-  sph(0.004, P2.M('tvled', { color: 0x200404, emissive: 0xff3020, emissiveIntensity: 1.8, roughness: 0.3 }), 1.368, 1.102, 2.0935, { parent: livingG, ws: 8, hs: 6, cast: false, recv: false });
+  sph(0.004, P2.M('tvled', { color: 0x200404, emissive: 0xff3020, emissiveIntensity: 1.05, roughness: 0.3 }), 1.368, 1.102, 2.0935, { parent: livingG, ws: 8, hs: 6, cast: false, recv: false });
   box(0.30, 0.22, 0.02, P2.metal('tvmount', 0x2a2c31), 0.70, 1.48, 2.01, { parent: livingG, cast: false });
   rbox(0.07, 0.66, 0.03, 0.008, tvBezelM, 0.72, 0.78, 2.014, { parent: livingG, cast: false });
   box(0.16, 0.025, 0.03, P2.metal('tvfoot', 0x8a8d94), 0.70, 1.085, 2.07, { parent: livingG, cast: false });
@@ -849,11 +849,11 @@ function updateLivingDust(t) {
   [[0, 0, 0, 0.4, 0.2], [0.12, -0.05, 0.06, 0.9, 0.7], [-0.10, 0.06, -0.07, 0.2, 1.1], [0.01, 0.13, -0.03, 0.6, 0.3]].forEach(([x, y, z, rx, ry]) => {
     const ln = new THREE.LineSegments(cubeGeo, wireM); ln.position.set(x, y, z); ln.rotation.set(rx, ry, 0.3); chand.add(ln);
   });
-  sph(0.045, P2.M('chandbulb', { color: 0x2a2015, emissive: 0xffd9a8, emissiveIntensity: 1.35, roughness: 0.3 }), 0.01, 0.02, 0.0, { parent: chand, cast: false, recv: false });
+  sph(0.045, P2.M('chandbulb', { color: 0x2a2015, emissive: 0xffd9a8, emissiveIntensity: 0.85, roughness: 0.3 }), 0.01, 0.02, 0.0, { parent: chand, cast: false, recv: false });
   const rodG = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.17, 0), new THREE.Vector3(0, 0.30, 0)]);
   chand.add(new THREE.LineSegments(rodG, wireM));
   cyl(0.06, 0.06, 0.02, P2.lam('chandcanopy', 0x17171b, { roughness: 0.5, metalness: 0.3 }), 1.75, 2.59, 3.05, { parent: livingG, cast: false, seg: 14 });
-  const entryL = new THREE.PointLight(0xffe9d2, 0.16, 6.0, 2); entryL.position.set(1.2, 2.3, 3.3); livingG.add(entryL);
+  const entryL = new THREE.PointLight(0xffe9d2, 0.11, 6.0, 2); entryL.position.set(1.2, 2.3, 3.3); livingG.add(entryL);
 })();
 
 /* ---------- living room storytelling: floor scuffs, cables, switch, shoes, magazine, tea towel ---------- */
@@ -1021,10 +1021,10 @@ worldRoot.add(bathG);
   const towelW = P2.fabric('bathtowelw', 0xf0eee8, { map: P2.rep(P2.T.terry, 7, 7), bumpMap: P2.rep(P2.T.terryB, 7, 7) || P2.weaveB, bumpScale: 0.007 });
   const towelD = P2.fabric('bathtoweld', 0x3b3e45, { map: P2.rep(P2.T.terry, 7, 7), bumpMap: P2.rep(P2.T.terryB, 7, 7) || P2.weaveB, bumpScale: 0.007 });
   const darkHardware = P2.metal('bathhardware', 0x352a22, { metalness: 0.72 });
-  const doorSlabM = P2.M('bathdoor', { map: oakDoorTex, roughness: 1, metalness: 0, bumpMap: woodBump, bumpScale: 0.003, roughnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.3, emissive: 0xffffff, emissiveMap: oakDoorTex, emissiveIntensity: 0.1 });
-  const mirrorM = P2.M('bathmirror', { map: mirrorTex, roughness: 0.08, metalness: 0.35, emissive: 0x1c2228, emissiveIntensity: 0.38 });
-  const lampGlass = P2.M('bathlampglass', { color: 0xf2ede4, roughness: 0.3, emissive: 0xfff0dc, emissiveIntensity: 1.15 });
-  const ceilLamp = P2.M('bathceillamp', { color: 0xf4f1ea, roughness: 0.35, emissive: 0xfff2e2, emissiveIntensity: 0.9 });
+  const doorSlabM = P2.M('bathdoor', { map: oakDoorTex, roughness: 1, metalness: 0, bumpMap: woodBump, bumpScale: 0.003, roughnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.3, emissive: 0xffffff, emissiveMap: oakDoorTex, emissiveIntensity: 0.05 });
+  const mirrorM = P2.M('bathmirror', { map: mirrorTex, roughness: 0.08, metalness: 0.35, emissive: 0x1c2228, emissiveIntensity: 0.22 });
+  const lampGlass = P2.M('bathlampglass', { color: 0xf2ede4, roughness: 0.3, emissive: 0xfff0dc, emissiveIntensity: 0.68 });
+  const ceilLamp = P2.M('bathceillamp', { color: 0xf4f1ea, roughness: 0.35, emissive: 0xfff2e2, emissiveIntensity: 0.52 });
   const ceramicGloss = P2.M('bathrecess', { color: 0xdde2e4, roughness: 0.14, metalness: 0.05 });
   const steelDark = P2.metal('bathsteeldark', 0x9a9da4, { metalness: 0.82 });
   /* ---------- room shell (inner faces at local x 8.2/10.6, z -1.3/1.3, y 0/2.4) ---------- */
@@ -1097,7 +1097,7 @@ worldRoot.add(bathG);
   rbox(0.06, 0.10, 0.02, 0.006, chrome, SKX, 2.04, -1.285, P);
   rbox(0.018, 0.018, 0.12, 0.006, chrome, SKX, 2.06, -1.24, P);
   cyl(0.038, 0.038, 0.24, lampGlass, SKX, 2.03, -1.24, { parent: bathG, rz: Math.PI / 2, cast: false });
-  const ml = new THREE.PointLight(0xffe8cf, 0.3, 2.8, 2); ml.position.set(SKX, 2.0, -1.05); bathG.add(ml);
+  const ml = new THREE.PointLight(0xffe8cf, 0.20, 2.8, 2); ml.position.set(SKX, 2.0, -1.05); bathG.add(ml);
   /* ---------- toilet (north wall, shifted right of the sink) ---------- */
   const TLX = 9.45;
   rbox(0.36, 0.34, 0.14, 0.035, ceramic, TLX, 0.73, -1.21, P);               // cistern
@@ -1122,7 +1122,7 @@ worldRoot.add(bathG);
   rbox(0.05, 0.05, 0.03, 0.008, chrome, 9.72, 2.06, 1.28, P);
   const curtainGeo = new THREE.PlaneGeometry(1.25, 1.86, 28, 3);
   { const p = curtainGeo.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); const k = 1 - (y + 0.93) / 1.86; p.setZ(i, (Math.sin(x * 26) * 0.026 + Math.sin(x * 11 + 1.3) * 0.030) * (0.55 + k * 0.6)); } curtainGeo.computeVertexNormals(); }
-  mesh(curtainGeo, P2.M('bathcurtain', { map: curtainTex, roughness: 0.92, metalness: 0, side: THREE.DoubleSide, bumpMap: P2.weaveB, bumpScale: 0.0025, emissive: 0xffffff, emissiveMap: curtainTex, emissiveIntensity: 0.08 }), 9.70, 1.09, -0.22, { parent: bathG, ry: -Math.PI / 2, cast: false });
+  mesh(curtainGeo, P2.M('bathcurtain', { map: curtainTex, roughness: 0.92, metalness: 0, side: THREE.DoubleSide, bumpMap: P2.weaveB, bumpScale: 0.0025, emissive: 0xffffff, emissiveMap: curtainTex, emissiveIntensity: 0.05 }), 9.70, 1.09, -0.22, { parent: bathG, ry: -Math.PI / 2, cast: false });
   for (let i = 0; i < 10; i++) mesh(new THREE.TorusGeometry(0.026, 0.006, 6, 12), chrome, 9.72, 2.06, -0.80 + i * 0.128, { parent: bathG, cast: false });
   cyl(0.015, 0.015, 1.05, chrome, 10.565, 1.42, 0.45, { parent: bathG });
   tube([[10.59, 2.02, 0.45], [10.50, 2.05, 0.45], [10.40, 2.00, 0.45]], 0.014, chrome, { parent: bathG });
@@ -1149,8 +1149,8 @@ worldRoot.add(bathG);
   for (const [lx, lz] of [[10.01, -0.93], [10.23, -0.93], [10.01, -0.71], [10.23, -0.71]]) cyl(0.014, 0.018, 0.42, plasticW, lx, 0.21, lz, { parent: bathG });
   /* ---------- ceiling light + lights ---------- */
   rbox(0.34, 0.03, 0.34, 0.06, ceilLamp, CX, 2.385, 0.15, P);
-  const cl = new THREE.PointLight(0xfff0dd, 0.74, 5.4, 2); cl.position.set(CX, 2.12, 0.05); bathG.add(cl);
-  const wl2 = new THREE.PointLight(0xe8f1ff, 0.45, 3.8, 2); wl2.position.set(8.52, 1.78, -0.05); bathG.add(wl2);   // daylight spill from the west wall window
+  const cl = new THREE.PointLight(0xfff0dd, 0.48, 5.4, 2); cl.position.set(CX, 2.12, 0.05); bathG.add(cl);
+  const wl2 = new THREE.PointLight(0xe8f1ff, 0.28, 3.8, 2); wl2.position.set(8.52, 1.78, -0.05); bathG.add(wl2);   // daylight spill from the west wall window
 })();
 /* ---------- bathroom colliders (local units, scaled by addColS) ---------- */
 addColS(8.42, -1.30, 8.88, -0.88, 0.90);  // sink + vanity (north wall, west half)

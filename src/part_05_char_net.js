@@ -765,7 +765,7 @@ const HERO_HP = { ax: 0, ay: 0.072, az: 0, x: 0, y: -0.02, z: 0.006, sx: 1.86, s
 const HERO_MAT_KIT = new Map();
 function chHeroMat(o) {
   const m = new THREE.MeshStandardMaterial(o);
-  m.envMapIntensity = (o.metalness || 0) > 0.5 ? 1.25 : 0.6;
+  m.envMapIntensity = (o.envMapIntensity != null) ? o.envMapIntensity : ((o.metalness || 0) > 0.5 ? 1.25 : 0.6);
   m.userData.sharedMat = true;
   return m;
 }
@@ -774,13 +774,20 @@ function chHeroMatKit(skin, shirt, pants, shoes, hair, eye) {
   let K = HERO_MAT_KIT.get(key);
   if (K) return K;
   const mix = (h, t, k) => new THREE.Color(h).lerp(new THREE.Color(t), k).getHex();
+  const fb = (typeof fabricBump !== 'undefined' && fabricBump) || null;
+  const clothOpts = fb ? { roughness: 0.86, metalness: 0, bumpMap: fb, bumpScale: 0.0021 } : { roughness: 0.86, metalness: 0 };
+  const clothOpts2 = fb ? { roughness: 0.84, metalness: 0, bumpMap: fb, bumpScale: 0.0017 } : { roughness: 0.84, metalness: 0 };
+  /* skin colours are authored as sRGB hex values; convert to linear so they read as real warm skin under the
+     brighter room light rig instead of washing out pale/cream */
+  const slin = (h) => new THREE.Color(h).convertSRGBToLinear();
   K = {
     _key: key,
-    skin: chHeroMat({ color: skin, roughness: 0.70, metalness: 0 }),
-    skin_shade: chHeroMat({ color: mix(skin, 0x5a3324, 0.36), roughness: 0.76, metalness: 0 }),
+    skin: chHeroMat({ color: slin(skin), roughness: 0.66, metalness: 0, envMapIntensity: 0.28 }),
+    skin_shade: chHeroMat({ color: slin(mix(skin, 0x3a1f12, 0.42)), roughness: 0.72, metalness: 0, envMapIntensity: 0.22 }),
+    skin_light: chHeroMat({ color: slin(mix(skin, 0xffe6cf, 0.20)), roughness: 0.48, metalness: 0, envMapIntensity: 0.25 }),
     hair: chHeroMat({ color: hair, roughness: 0.70, metalness: 0 }),
-    outfit_primary: chHeroMat({ color: shirt, roughness: 0.84, metalness: 0 }),
-    outfit_secondary: chHeroMat({ color: mix(shirt, 0xd9d4c8, 0.72), roughness: 0.82, metalness: 0 }),
+    outfit_primary: chHeroMat(Object.assign({ color: shirt }, clothOpts)),
+    outfit_secondary: chHeroMat(Object.assign({ color: mix(shirt, 0xd9d4c8, 0.72) }, clothOpts2)),
     pants: chHeroMat({ color: pants, roughness: 0.86, metalness: 0 }),
     shoes: chHeroMat({ color: shoes, roughness: 0.42, metalness: 0.02 }),
     accent: chHeroMat({ color: 0xc9a24a, roughness: 0.32, metalness: 0.90 }),
@@ -804,36 +811,149 @@ function chHeroMatKit(skin, shirt, pants, shoes, hair, eye) {
    (part_06 fpHeroMakeArmInstance), so both show the identical fist. Materials come from the shared per-look kit:
    'skin' for the fist, 'outfit_primary' for the wrist cuff. */
 const HERO_FIST = { scale: 0.48 };
+/* Rebuilt sculpted closed fist (used by both the FP arm mini-rigs and third-person hero clones).
+   Human-scale proportions: ~8.6 cm knuckle width, ~4.6 cm hand thickness, tapered finger chains that curl
+   into the palm, knuckle pads + tendon ridges + shaded creases, wrapped thumb with a nail, and a ribbed
+   fabric sleeve cuff that hides the collapsed wrist. All pieces are baked per material into merged
+   geometries so a fist is only 3-4 draw calls instead of ~25 primitives. */
 function chHeroFistBuild(side, MK, opts) {
   const g = new THREE.Group(); g.name = 'HeroFist' + side;
   const sx = side === 'L' ? 1 : -1;
   const cast = !(opts && opts.cast === false);
-  const skin = (MK && MK.skin) || null, shade = (MK && MK.skin_shade) || skin || null, cloth = (MK && (MK.outfit_primary || MK.outfit_secondary)) || null;
-  const put = (m, slot) => { m.userData.fistSlot = slot; const mat = slot === 'skin' ? skin : (slot === 'skin_shade' ? shade : cloth); if (mat) m.material = mat; return m; };
-  const X = sx * 0.012;
-  // sleeve cuff: thicker ribbed ring that swallows the collapsed wrist, with a dark inner lip for depth
-  put(cyl(0.051, 0.057, 0.066, cloth, X, 0.002, 0, { parent: g, cast, seg: 20, sc: [0.92, 1, 1.16] }), 'outfit_primary');
-  put(mesh(new THREE.TorusGeometry(0.053, 0.0085, 8, 22), cloth, X, -0.034, 0, { parent: g, cast: false, rx: Math.PI / 2, sc: [0.92, 1.16, 1] }), 'outfit_primary');
-  put(mesh(new THREE.TorusGeometry(0.048, 0.006, 8, 20), shade, X, -0.041, 0, { parent: g, cast: false, rx: Math.PI / 2, sc: [0.92, 1.16, 1] }), 'skin_shade');
-  // back of the hand / palm: a broader rounded block so the fist reads as solid, not a ball
-  put(sph(0.052, skin, X + sx * 0.002, -0.071, 0, { parent: g, cast, ws: 20, hs: 16, sc: [0.92, 1.06, 1.10] }), 'skin');
-  // knuckle ridge: one rounded bar across all four fingers, slightly proud of the back of the hand
-  put(sph(0.030, skin, X + sx * 0.025, -0.099, -0.001, { parent: g, cast, ws: 16, hs: 12, sc: [0.78, 0.80, 2.06] }), 'skin');
-  // four fingers side by side: darker knuckle bump, proximal segment, second knuckle and a folded distal segment tucked into the palm
-  const zs = [-0.040, -0.0135, 0.0135, 0.040];
-  for (let i = 0; i < 4; i++) {
-    const z = zs[i], len = (i === 0 || i === 3) ? 0.029 : 0.034, rr = (i === 3) ? 0.0145 : 0.0162;
-    put(sph(0.0172, shade, X + sx * 0.034, -0.101, z, { parent: g, cast: false, ws: 12, hs: 10, sc: [0.82, 0.92, 0.96] }), 'skin_shade');
-    put(mesh(gCap(rr, len, 5, 14), skin, X + sx * 0.026, -0.104 - len * 0.5, z, { parent: g, cast, rx: 0.12 }), 'skin');
-    put(sph(rr * 1.02, skin, X + sx * 0.019, -0.104 - len, z, { parent: g, cast: false, ws: 12, hs: 10 }), 'skin');
-    put(mesh(gCap(rr * 0.94, len * 0.82, 5, 14), skin, X + sx * 0.011, -0.142, z, { parent: g, cast: false, rz: sx * 0.42 }), 'skin');
-    put(sph(rr * 0.97, skin, X + sx * 0.002, -0.149, z, { parent: g, cast: false, ws: 12, hs: 10, sc: [1.05, 0.95, 1.0] }), 'skin');
+  const mats = {
+    skin: (MK && MK.skin) || null,
+    skin_shade: (MK && MK.skin_shade) || (MK && MK.skin) || null,
+    skin_light: (MK && MK.skin_light) || (MK && MK.skin) || null,
+    outfit_primary: (MK && (MK.outfit_primary || MK.outfit_secondary)) || null
+  };
+  const buckets = { skin: [], skin_shade: [], skin_light: [], outfit_primary: [] };
+  const tmp = new THREE.Group(); tmp.name = 'fistTmp';
+  const X = sx * 0.010, PI = Math.PI;
+  const bare = !!(opts && opts.bare);
+  const put = (geo, slot, x, y, z, o) => {
+    const op = Object.assign({ parent: tmp, cast: false, recv: false }, o || {});
+    const m = mesh(geo, null, x, y, z, op);
+    m.userData._slot = slot; m.userData._geo = geo; return m;
+  };
+  /* ---------- sleeve cuff (ribbed knit tube + hem) — skipped on bare-arm (tee) first-person fists ---------- */
+  if (!bare) {
+    put(gCyl(0.043, 0.053, 0.108, 22), 'outfit_primary', X, 0.024, 0.002, { sc: [0.94, 1, 1.17] });
+    for (let i = 0; i < 3; i++) {
+      put(gTor(0.0495 - i * 0.002, 0.0058, 8, 24), 'outfit_primary', X, 0.052 - i * 0.028, 0.002, { rx: PI / 2, sc: [0.94, 1, 1.17], cast: false });
+    }
+    put(gTor(0.050, 0.009, 8, 24), 'outfit_primary', X, -0.027, 0.002, { rx: PI / 2, sc: [0.94, 1, 1.17] });
+    put(gTor(0.040, 0.0062, 8, 22), 'skin_shade', X, -0.034, 0.002, { rx: PI / 2, sc: [0.94, 1, 1.17], cast: false });
   }
-  // thumb: thenar pad at the base, proximal segment crossing the front, tip and a darker nail hint resting on the index finger
-  put(sph(0.027, skin, X + sx * 0.020, -0.068, -0.044, { parent: g, cast, ws: 14, hs: 12, sc: [0.95, 1.15, 0.95] }), 'skin');
-  put(mesh(gCap(0.0190, 0.046, 5, 14), skin, X + sx * 0.007, -0.086, -0.058, { parent: g, cast, rx: Math.PI / 2 - 0.32, rz: sx * 0.72, ry: sx * 0.44 }), 'skin');
-  put(sph(0.0195, skin, X - sx * 0.006, -0.099, -0.074, { parent: g, cast: false, ws: 12, hs: 10, sc: [1.0, 1.05, 1.0] }), 'skin');
-  put(sph(0.0135, shade, X - sx * 0.019, -0.106, -0.060, { parent: g, cast: false, ws: 10, hs: 8, sc: [0.85, 0.9, 1.05] }), 'skin_shade');
+  /* ---------- wrist ---------- */
+  put(gCyl(0.032, 0.036, 0.052, 20), 'skin', X, -0.022, 0.002, { sc: [0.92, 1, 1.15] });
+  /* ---------- palm / back of hand ---------- */
+  const palmG = gRbox(0.046, 0.078, 0.086, 0.018); palmG.translate(0, -0.060, 0.002);
+  put(palmG, 'skin', X + sx * 0.001, 0, 0, { cast: cast });
+  // heel of the hand + outer edge pad (squared "karate" side)
+  put(gSph(0.024, 16, 12), 'skin', X + sx * 0.004, -0.034, -0.038, { sc: [0.85, 1.15, 0.9] });
+  put(gSph(0.022, 16, 12), 'skin', X + sx * 0.006, -0.040, 0.040, { sc: [0.8, 1.1, 0.85] });
+  // tendon ridges on the back of the hand (+sx side)
+  const zs = [-0.0315, -0.0105, 0.0105, 0.0315];
+  const fr = [0.0098, 0.0103, 0.0097, 0.0089];
+  for (let i = 0; i < 4; i++) {
+    put(gCap(0.0048, 0.044, 5, 12), 'skin', X + sx * 0.0225, -0.050, zs[i], { sc: [0.62, 1, 1] });
+  }
+  /* ---------- curled fingers: knuckle -> proximal -> PIP -> middle -> DIP -> distal tucked in ---------- */
+  for (let i = 0; i < 4; i++) {
+    const z = zs[i], r = fr[i];
+    const len1 = i === 3 ? 0.027 : (i === 0 ? 0.031 : 0.033);
+    const len2 = i === 3 ? 0.022 : (i === 0 ? 0.025 : 0.027);
+    const len3 = i === 3 ? 0.017 : 0.020;
+    // knuckle pad (proud of the back of the hand)
+    put(gSph(r * 1.30, 16, 12), 'skin', X + sx * 0.020, -0.082, z, { sc: [1.0, 0.98, 1.06] });
+    put(gSph(r * 0.96, 14, 10), 'skin_shade', X + sx * 0.0245, -0.079, z, { sc: [0.45, 0.78, 0.92], cast: false });
+    const chain = new THREE.Group(); chain.position.set(X + sx * 0.006, -0.086, z); tmp.add(chain);
+    const addSeg = (parent, ang, len, rad, slot) => {
+      const grp = new THREE.Group(); grp.rotation.z = ang; parent.add(grp);
+      put(gCap(rad, Math.max(0.006, len - rad * 1.15), 6, 16), slot, 0, -len / 2, 0, { parent: grp, cast: cast });
+      const end = new THREE.Group(); end.position.set(0, -len, 0); grp.add(end);
+      return end;
+    };
+    let node = addSeg(chain, -sx * 0.24, len1, r, 'skin');
+    put(gSph(r * 1.02, 14, 10), 'skin_shade', 0, 0, 0, { parent: node, sc: [1.02, 0.82, 1.05], cast: false });
+    put(gTor(r * 0.72, 0.0018, 6, 16), 'skin_shade', 0, 0.001, 0, { parent: node, rx: PI / 2, cast: false });
+    node = addSeg(node, -sx * 1.32, len2, r * 0.96, 'skin');
+    put(gSph(r * 0.96, 14, 10), 'skin', 0, 0, 0, { parent: node, sc: [1.0, 0.92, 1.02], cast: false });
+    put(gTor(r * 0.68, 0.0016, 6, 16), 'skin_shade', 0, 0.001, 0, { parent: node, rx: PI / 2, cast: false });
+    node = addSeg(node, -sx * 0.96, len3, r * 0.90, 'skin');
+    put(gSph(r * 0.88, 12, 10), 'skin', 0, 0, 0, { parent: node, sc: [1.06, 0.9, 1.0], cast: false });
+  }
+  /* ---------- thumb wrapping across the curled fingers ---------- */
+  put(gSph(0.021, 16, 12), 'skin', X + sx * 0.006, -0.038, -0.038, { sc: [0.9, 1.25, 0.95] }); // thenar pad
+  const thumb = new THREE.Group(); thumb.position.set(X + sx * 0.010, -0.045, -0.049); thumb.rotation.set(-0.42, 0, -sx * 0.30); tmp.add(thumb);
+  // proximal phalanx
+  put(gCap(0.0112, 0.027, 6, 16), 'skin', 0, -0.0195, 0, { parent: thumb, cast: cast });
+  const th1 = new THREE.Group(); th1.position.set(0, -0.038, 0); thumb.add(th1);
+  put(gSph(0.0112, 14, 10), 'skin_shade', 0, 0, 0, { parent: th1, sc: [1.02, 0.85, 1.02], cast: false });
+  th1.rotation.set(-0.62, 0, -sx * 0.92);
+  put(gCap(0.0100, 0.021, 6, 16), 'skin', 0, -0.016, 0, { parent: th1, cast: cast });
+  const th2 = new THREE.Group(); th2.position.set(0, -0.031, 0); th1.add(th2);
+  put(gSph(0.0100, 14, 10), 'skin_shade', 0, 0, 0, { parent: th2, sc: [1.02, 0.85, 1.02], cast: false });
+  th2.rotation.set(-0.25, 0, -sx * 0.30);
+  put(gCap(0.0090, 0.014, 6, 16), 'skin', 0, -0.011, 0, { parent: th2, cast: cast });
+  // thumb nail (light, slightly flattened) on the outer tip
+  put(gSph(0.0072, 12, 10), 'skin_light', 0, -0.020, sx * 0.0062, { parent: th2, sc: [0.82, 1.05, 0.36], cast: false });
+  /* ---------- bake all pieces into merged per-slot geometries (3-4 draw calls per fist) ---------- */
+  tmp.updateMatrixWorld(true);
+  tmp.traverse(o => {
+    if (!o.isMesh) return;
+    const slot = o.userData._slot || 'skin';
+    const geo = o.geometry.clone(); geo.applyMatrix4(o.matrixWorld);
+    (buckets[slot] || buckets.skin).push(geo);
+    if (o.userData._geo && o.userData._geo !== o.geometry) { try { o.userData._geo.dispose(); } catch (e) { } }
+  });
+  for (const slot of ['skin', 'skin_shade', 'skin_light', 'outfit_primary']) {
+    const list = buckets[slot]; if (!list.length) continue;
+    const geo = mergeGeos(list); geo.computeBoundingSphere();
+    const mat = mats[slot] || mats.skin;
+    const m = new THREE.Mesh(geo, mat);
+    m.name = 'HeroFistMesh_' + slot;
+    m.castShadow = cast; m.receiveShadow = cast; m.frustumCulled = false;
+    m.userData.fistSlot = slot;
+    g.add(m);
+  }
+  return g;
+}
+/* Clean custom first-person forearm/fist sleeve (replaces the old cropped CC0 arm sleeve). Authored in the
+   same hand-bone local space as chHeroFistBuild: +y runs from the wrist back toward the shoulder. It extends
+   far past the camera so no cut end can ever swing into view during punch/swing clips; bare skin for tee,
+   clean fitted fabric sleeve + cuff for hoodie/jacket. */
+function chHeroForearmBuild(side, MK, opts) {
+  const g = new THREE.Group(); g.name = 'HeroForearm' + side;
+  const sx = side === 'L' ? 1 : -1;
+  const bare = !!(opts && opts.bare);
+  const mats = bare ? { skin: (MK && MK.skin) || null } : { outfit_primary: (MK && (MK.outfit_primary || MK.outfit_secondary)) || null };
+  const buckets = { skin: [], outfit_primary: [] };
+  const X = sx * 0.010;
+  const push = (geo, slot, x, y, z, o) => { xf(geo, x, y, z, o || {}); (buckets[slot] || buckets.skin).push(geo); };
+  if (bare) {
+    // smooth tapered bare forearm: wrist -> forearm bulge -> elbow/upper arm far behind the camera
+    const pts = [[0.030, 0.008], [0.032, 0.035], [0.038, 0.10], [0.044, 0.26], [0.047, 0.44], [0.045, 0.72], [0.042, 1.1], [0.040, 1.6], [0.040, 2.05], [0.030, 2.14], [0.001, 2.18]];
+    push(gLathe(pts, 22), 'skin', X, 0, 0.002, { sc: [0.94, 1, 1.16] });
+    // soft wrist crease
+    const cr = gTor(0.0325, 0.0022, 6, 20); push(cr, 'skin', X, 0.022, 0.002, { rx: Math.PI / 2, sc: [0.94, 1, 1.16] });
+  } else {
+    const pts = [[0.050, 0.052], [0.054, 0.12], [0.057, 0.34], [0.060, 0.62], [0.060, 0.95], [0.058, 1.35], [0.056, 1.85], [0.052, 2.12], [0.030, 2.18], [0.001, 2.20]];
+    push(gLathe(pts, 22), 'outfit_primary', X, 0, 0.002, { sc: [0.94, 1, 1.17] });
+    // two subtle cloth fold rings near the elbow (no noisy texture)
+    for (const yy of [0.55, 0.72]) {
+      const fr = gTor(0.0595, 0.0026, 6, 20); push(fr, 'outfit_primary', X, yy, 0.002, { rx: Math.PI / 2, sc: [0.94, 1, 1.17] });
+    }
+  }
+  for (const slot of ['skin', 'outfit_primary']) {
+    const list = buckets[slot]; if (!list.length) continue;
+    const geo = mergeGeos(list); geo.computeBoundingSphere();
+    const m = new THREE.Mesh(geo, mats[slot] || mats.skin);
+    m.name = 'HeroForearmMesh_' + slot;
+    m.castShadow = false; m.receiveShadow = false; m.frustumCulled = false;
+    m.userData.fistSlot = slot; m.userData.fpSlot = slot;
+    g.add(m);
+  }
   return g;
 }
 /* attach the shrink + fist cover to the two hand bones of a skinned hero clone */
@@ -891,7 +1011,7 @@ function chHeroSync(g) {
 function chHeroApplyLook(g, look) {
   const ud = g.userData, H = ud.hero; if (!H) return;
   const L = look || {};
-  const MK = chHeroMatKit(L.skin ?? 0xd7a07e, L.shirt ?? 0x3b6ea8, L.pants ?? 0x23252e, L.shoes ?? 0x14151a, L.hair ?? 0x2a1c14, L.eye ?? 0x4a3221);
+  const MK = chHeroMatKit(L.skin ?? DEFAULT_SKIN, L.shirt ?? 0x3b6ea8, L.pants ?? 0x23252e, L.shoes ?? 0x14151a, L.hair ?? 0x2a1c14, L.eye ?? 0x4a3221);
   if (H.matKey !== MK._key) {
     H.matKey = MK._key;
     for (let i = 0; i < H.meshes.length; i++) {
@@ -962,13 +1082,13 @@ function chHeroAttach(g) {
     H.bones.head.add(a); H.hpAnchor = a;
   }
   /* closed fists (only for the skinned CC0 body; procedural fallback rigs keep their own fists) */
-  chHeroFistsAttach(H, chHeroMatKit(0xd7a07e, 0x3b6ea8, 0x23252e, 0x14151a, 0x2a1c14, 0x4a3221));
+  chHeroFistsAttach(H, chHeroMatKit(DEFAULT_SKIN, 0x3b6ea8, 0x23252e, 0x14151a, 0x2a1c14, 0x4a3221));
   ud.hero = H; ud.skinned = true; ud.procMeshes = procMeshes;
   ud.syncHero = () => chHeroSync(g);
   for (let i = 0; i < procMeshes.length; i++) procMeshes[i].visible = false;
   g.add(model);
   HERO_CHARS.add(g);
-  chHeroApplyLook(g, { skin: 0xd7a07e, shirt: 0x3b6ea8, pants: 0x23252e, shoes: 0x14151a, hair: 0x2a1c14, eye: 0x4a3221, top: 'tee', bottom: 'jeans', shoeStyle: 'sneakers', belt: true });
+  chHeroApplyLook(g, { skin: DEFAULT_SKIN, shirt: 0x3b6ea8, pants: 0x23252e, shoes: 0x14151a, hair: 0x2a1c14, eye: 0x4a3221, top: 'tee', bottom: 'jeans', shoeStyle: 'sneakers', belt: true });
   if (ud._look) chHeroApplyLook(g, ud._look);
   chHeroSync(g);
   try { chHeadphonesModel(g); } catch (e) { }
@@ -1015,7 +1135,7 @@ function chHeroApplyAll() {
   return n;
 }
 function makeCharacter(opt = {}) {
-  const skin = opt.skin ?? 0xd7a07e, shirt = opt.shirt ?? 0x3b6ea8, pants = opt.pants ?? 0x23252e, shoes = opt.shoes ?? 0x14151a, hairC = opt.hair ?? 0x2a1c14, eyeC = opt.eye ?? 0x4a3221;
+  const skin = opt.skin ?? DEFAULT_SKIN, shirt = opt.shirt ?? 0x3b6ea8, pants = opt.pants ?? 0x23252e, shoes = opt.shoes ?? 0x14151a, hairC = opt.hair ?? 0x2a1c14, eyeC = opt.eye ?? 0x4a3221;
   const kit = chGeoKit();
   const MK = charMatKit(skin, shirt, pants, shoes, hairC, eyeC);
   const g = new THREE.Group();
@@ -1097,7 +1217,7 @@ const SHOE_STYLES = ['sneakers', 'canvas'];
 function applyCharacterLook(g, look) {
   const K = g.userData.lookKit; if (!K) return;
   const L = look || {};
-  const skin = L.skin ?? 0xd7a07e, shirt = L.shirt ?? 0x3b6ea8, pants = L.pants ?? 0x23252e, shoes = L.shoes ?? 0x14151a, hair = L.hair ?? 0x2a1c14, eye = L.eye ?? 0x4a3221;
+  const skin = L.skin ?? DEFAULT_SKIN, shirt = L.shirt ?? 0x3b6ea8, pants = L.pants ?? 0x23252e, shoes = L.shoes ?? 0x14151a, hair = L.hair ?? 0x2a1c14, eye = L.eye ?? 0x4a3221;
   const NK = charMatKit(skin, shirt, pants, shoes, hair, eye);
   if (K._matKey !== NK._key) {
     const map = new Map();
@@ -1789,11 +1909,13 @@ window.__pose = { poseCharacter, evalPoseClip, POSE_CLIPS, POSE_JOINTS, POSE_EAS
 
 /* ---------- player look: saved locally and synced with the room ---------- */
 const LOOK_COLOR_KEYS = ['skin', 'shirt', 'pants', 'shoes', 'hair', 'eye'];
-const DEFAULT_LOOK = { skin: 0xd7a07e, shirt: 0x3b6ea8, pants: 0x23252e, shoes: 0x14151a, hair: 0x2a1c14, eye: 0x4a3221, body: 'average', height: 1.0, hairStyle: 'short', top: 'tee', bottom: 'jeans', shoeStyle: 'sneakers', belt: true, headphones: false, glasses: false, cap: false, beard: false };
+const OLD_DEFAULT_SKIN = 0xd7a07e, DEFAULT_SKIN = 0x7a4a2d;   // warmer default skin (old pale default auto-migrates)
+const DEFAULT_LOOK = { skin: DEFAULT_SKIN, shirt: 0x3b6ea8, pants: 0x23252e, shoes: 0x14151a, hair: 0x2a1c14, eye: 0x4a3221, body: 'average', height: 1.0, hairStyle: 'short', top: 'tee', bottom: 'jeans', shoeStyle: 'sneakers', belt: true, headphones: false, glasses: false, cap: false, beard: false };
 function sanitizeLook(l) {
   const out = { ...DEFAULT_LOOK };
   if (!l || typeof l !== 'object') return out;
   for (const k of LOOK_COLOR_KEYS) if (typeof l[k] === 'number') out[k] = (l[k] >>> 0) & 0xffffff;
+  if (out.skin === OLD_DEFAULT_SKIN || out.skin === 0xb07a55 || out.skin === 0x8f5e3d) out.skin = DEFAULT_SKIN;
   for (const k of ['headphones', 'glasses', 'cap', 'beard']) out[k] = !!l[k];
   if (l.belt !== undefined) out.belt = !!l.belt;
   if (typeof l.body === 'string' && BODY_TYPES[l.body]) out.body = l.body;
@@ -2824,7 +2946,7 @@ window.__mp = {
       if (tmp.g || !HERO.ready) return;
       let g = null;
       try {
-        g = makeCharacter({ skin: 0xd7a07e, shirt: 0x3b6ea8, pants: 0x23252e, shoes: 0x14151a, hair: 0x2a1c14, eye: 0x4a3221, body: 'average', height: 1.0, hairStyle: 'short', top: 'jacket', bottom: 'jeans', shoeStyle: 'canvas', belt: true, headphones: false, glasses: true, cap: false, beard: false });
+        g = makeCharacter({ skin: DEFAULT_SKIN, shirt: 0x3b6ea8, pants: 0x23252e, shoes: 0x14151a, hair: 0x2a1c14, eye: 0x4a3221, body: 'average', height: 1.0, hairStyle: 'short', top: 'jacket', bottom: 'jeans', shoeStyle: 'canvas', belt: true, headphones: false, glasses: true, cap: false, beard: false });
       } catch (e) { return; }
       if (!g || !g.userData.hero) return;
       CH_REG.delete(g);

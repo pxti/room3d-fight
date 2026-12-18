@@ -1,0 +1,622 @@
+/* THE ROOM — Cloudflare Worker + D1 backend
+   Accounts, sessions, wallet, levels/XP, server-authoritative casino outcomes, shop and admin roles.
+
+   Routes (all JSON, prefix /api):
+     POST /auth/register {username,password,guest?}      -> {token,user,wallet,progress}
+     POST /auth/login    {username,password,guest?}      -> {token,user,wallet,progress}
+     POST /auth/logout
+     GET  /me                                           -> {user,wallet,progress}
+     POST /state         {debt,loanDue,defaulted,penalty,losses,xp}   (non-money meta + XP sync)
+     POST /wallet/credit {amount,reason}                (activity coins: hits, XP, rounds, loans, mine refunds)
+     POST /casino/slots    {bet}                        -> {reels,mult,pay,wallet}
+     POST /casino/roulette {bet,pick}                   -> {n,color,mult,pay,wallet}
+     POST /casino/plinko   {bet}                        -> {dirs,bucket,mult,pay,wallet}
+     POST /casino/blackjack/start  {bet}                -> {roundId,p,d,status,mult,pay,stake,wallet}
+     POST /casino/blackjack/action {roundId,action}     -> {p,d,status,mult,pay,stake,wallet}
+     POST /shop/buy {itemId}                            -> {ok,price,wallet}
+     GET  /admin/users                                  (admin)
+     POST /admin/grant {username,role}                  (admin)
+     POST /admin/money {amount,username?}               (admin)
+*/
+const SESSION_DAYS = 30;
+const USERNAME_RE = /^[A-Za-z0-9_]{2,16}$/;
+const SHOP = {
+  hat: { kind: 'cos', price: 1500 },
+  chain: { kind: 'cos', price: 900 },
+  shades: { kind: 'cos', price: 700 },
+  knuckles: { kind: 'cos', price: 2500 },
+  iron: { kind: 'up', max: 5, base: 600, growth: 1.7 },
+  tank: { kind: 'up', max: 5, base: 500, growth: 1.7 },
+  feet: { kind: 'up', max: 3, base: 700, growth: 1.8 },
+  midas: { kind: 'up', max: 5, base: 800, growth: 1.7 },
+  easy: { kind: 'up', max: 5, base: 600, growth: 1.7 }
+};
+const DRUGS = { turbo: 220, moon: 340, demon: 280 };
+function normDrugs(o) {
+  o = (o && typeof o === 'object') ? o : {};
+  const out = {};
+  for (const k of Object.keys(DRUGS)) out[k] = clamp(int(o[k], 0), 0, 999);
+  return out;
+}
+function normMeta(o) {
+  o = (o && typeof o === 'object') ? o : {};
+  const t = (o.trophies && typeof o.trophies === 'object') ? o.trophies : {};
+  return {
+    simDone: !!o.simDone,
+    classicUI: !!o.classicUI,
+    trophies: { prophet: !!t.prophet, d4: !!t.d4, sim: !!t.sim, jazzy: !!t.jazzy }
+  };
+}
+const SLOT = [
+  { e: '🍒', w: 30, three: 6, pair: 2 }, { e: '🔔', w: 24, three: 10, pair: 1.5 }, { e: '⭐', w: 20, three: 12, pair: 1.2 },
+  { e: '🍀', w: 8, three: 8, pair: 1.2 }, { e: '💎', w: 12, three: 25, pair: 2 }, { e: '7️⃣', w: 6, three: 50, pair: 2 }
+];
+const SLOT_W = SLOT.reduce((s, x) => s + x.w, 0);
+const ROU_RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
+const PL_MULT = [13, 3, 1.3, 0.7, 0.4, 0.2, 0.2, 0.2, 0.4, 0.7, 1.3, 3, 13];
+const PL_ROWS = 12;
+
+/* ---------------- helpers ---------------- */
+const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), {
+  status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra }
+});
+const err = (message, status = 400) => json({ ok: false, err: message }, status);
+const nowMs = () => Date.now();
+const enc = new TextEncoder();
+const toHex = (buf) => Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+const randHex = (bytes = 32) => { const b = new Uint8Array(bytes); crypto.getRandomValues(b); return Array.from(b).map(x => x.toString(16).padStart(2, '0')).join(''); };
+const randInt = (n) => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; };
+const randFloat = () => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] / 4294967296; };
+async function sha256Hex(text) { const buf = await crypto.subtle.digest('SHA-256', enc.encode(text)); return toHex(buf); }
+async function pbkdf2Hex(pass, salt, iters) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(salt), iterations: iters }, key, 256);
+  return toHex(bits);
+}
+const num = (v, d = 0) => { const n = Number(v); return isFinite(n) ? n : d; };
+const int = (v, d = 0) => Math.round(num(v, d));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const parseJson = (s, d) => { try { const v = JSON.parse(s); return v == null ? d : v; } catch (e) { return d; } };
+
+function corsHeaders(req, env) {
+  const allow = (env.ALLOWED_ORIGINS || '*').trim();
+  const origin = req.headers.get('Origin') || '';
+  let ao = '*';
+  if (allow !== '*') {
+    const list = allow.split(',').map(s => s.trim()).filter(Boolean);
+    if (list.includes(origin)) ao = origin; else ao = list[0] || '';
+  } else if (origin) ao = '*';
+  return {
+    'Access-Control-Allow-Origin': ao,
+    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+    'Access-Control-Max-Age': '86400',
+    'Vary': 'Origin'
+  };
+}
+
+function walletFromRow(row) {
+  row = row || {};
+  return {
+    money: Math.max(0, int(row.money, 0)),
+    peak: Math.max(0, int(row.peak, 0)),
+    losses: parseJson(row.losses_json, []),
+    owned: parseJson(row.owned_json, {}),
+    up: parseJson(row.up_json, {}),
+    stats: Object.assign({ earned: 0, lost: 0, won: 0, spins: 0, best: 0 }, parseJson(row.stats_json, {})),
+    debt: Math.max(0, int(row.debt, 0)),
+    loanDue: int(row.loan_due, 0),
+    defaulted: !!row.defaulted,
+    penalty: row.penalty || '',
+    drugs: normDrugs(parseJson(row.drugs_json, {})),
+    meta: normMeta(parseJson(row.meta_json, {}))
+  };
+}
+async function getWallet(env, userId) {
+  const row = await env.DB.prepare('SELECT * FROM wallets WHERE user_id = ?').bind(userId).first();
+  if (!row) {
+    await env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id, updated_at) VALUES (?, ?)').bind(userId, nowMs()).run();
+    return walletFromRow(null);
+  }
+  return walletFromRow(row);
+}
+function pruneLosses(w) {
+  const cut = nowMs() - 10 * 60 * 1000;
+  if (Array.isArray(w.losses)) w.losses = w.losses.filter(l => l && typeof l.a === 'number' && typeof l.t === 'number' && l.t > cut).slice(-120);
+  else w.losses = [];
+}
+async function putWallet(env, userId, w) {
+  pruneLosses(w);
+  w.money = Math.max(0, Math.round(w.money));
+  if (w.money > w.peak) w.peak = w.money;
+  w.drugs = normDrugs(w.drugs);
+  w.meta = normMeta(w.meta);
+  await env.DB.prepare(
+    'INSERT INTO wallets (user_id, money, peak, losses_json, owned_json, up_json, stats_json, debt, loan_due, defaulted, penalty, drugs_json, meta_json, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ' +
+    'ON CONFLICT(user_id) DO UPDATE SET money=excluded.money, peak=excluded.peak, losses_json=excluded.losses_json, owned_json=excluded.owned_json, up_json=excluded.up_json, stats_json=excluded.stats_json, debt=excluded.debt, loan_due=excluded.loan_due, defaulted=excluded.defaulted, penalty=excluded.penalty, drugs_json=excluded.drugs_json, meta_json=excluded.meta_json, updated_at=excluded.updated_at'
+  ).bind(userId, w.money, w.peak, JSON.stringify(w.losses || []), JSON.stringify(w.owned || {}), JSON.stringify(w.up || {}), JSON.stringify(w.stats || {}), w.debt || 0, w.loanDue || 0, w.defaulted ? 1 : 0, w.penalty || '', JSON.stringify(w.drugs || {}), JSON.stringify(w.meta || {}), nowMs()).run();
+  return w;
+}
+async function logTx(env, userId, kind, delta, meta) {
+  try { await env.DB.prepare('INSERT INTO tx_log (user_id, kind, delta, meta, created_at) VALUES (?,?,?,?,?)').bind(userId, kind, int(delta, 0), JSON.stringify(meta || {}), nowMs()).run(); } catch (e) { }
+}
+function winMul(w) { return 1 + 0.08 * num(w.up && w.up.midas, 0); }
+function publicUser(u) { return { username: u.username, username_lc: u.username_lc, role: u.role || 'user' }; }
+async function getProgress(env, userId) {
+  const row = await env.DB.prepare('SELECT xp, updated_at FROM progress WHERE user_id = ?').bind(userId).first();
+  return { xp: row ? Math.max(0, int(row.xp, 0)) : 0, updated_at: row ? row.updated_at : 0 };
+}
+function mergeGuestIntoWallet(w, guest) {
+  if (!guest || typeof guest !== 'object') return false;
+  let changed = false;
+  const gm = clamp(int(guest.money, 0), 0, 50000000);
+  if (gm > 0) { w.money += gm; changed = true; }
+  if (guest.owned && typeof guest.owned === 'object') for (const k of Object.keys(SHOP)) { if (SHOP[k].kind === 'cos' && guest.owned[k]) { w.owned[k] = true; changed = true; } }
+  if (guest.up && typeof guest.up === 'object') for (const k of Object.keys(SHOP)) {
+    if (SHOP[k].kind === 'up') {
+      const lv = clamp(int(guest.up[k], 0), 0, SHOP[k].max);
+      if (lv > (w.up[k] || 0)) { w.up[k] = lv; changed = true; }
+    }
+  }
+  if (guest.stats && typeof guest.stats === 'object') {
+    for (const k of ['earned', 'lost', 'won', 'spins']) if (int(guest.stats[k], 0) > (w.stats[k] || 0)) { w.stats[k] = int(guest.stats[k], 0); changed = true; }
+    if (int(guest.stats.best, 0) > (w.stats.best || 0)) { w.stats.best = int(guest.stats.best, 0); changed = true; }
+  }
+  if (Array.isArray(guest.losses) && guest.losses.length) {
+    for (const l of guest.losses) if (l && typeof l.a === 'number' && typeof l.t === 'number') w.losses.push({ t: l.t, a: Math.round(l.a) });
+    changed = true;
+  }
+  if (guest.drugs && typeof guest.drugs === 'object') {
+    for (const k of Object.keys(DRUGS)) {
+      const n = clamp(int(guest.drugs[k], 0), 0, 999);
+      if (n > 0) { w.drugs[k] = clamp(int(w.drugs[k], 0) + n, 0, 999); changed = true; }
+    }
+  }
+  if (guest.meta && typeof guest.meta === 'object') {
+    const gm2 = normMeta(guest.meta), wm = normMeta(w.meta);
+    const mm = {
+      simDone: !!(wm.simDone || gm2.simDone),
+      classicUI: !!(wm.classicUI || gm2.classicUI),
+      trophies: {
+        prophet: !!(wm.trophies.prophet || gm2.trophies.prophet), d4: !!(wm.trophies.d4 || gm2.trophies.d4),
+        sim: !!(wm.trophies.sim || gm2.trophies.sim), jazzy: !!(wm.trophies.jazzy || gm2.trophies.jazzy)
+      }
+    };
+    if (JSON.stringify(mm) !== JSON.stringify(wm)) { w.meta = mm; changed = true; }
+  }
+  pruneLosses(w);
+  return changed;
+}
+async function authUser(req, env) {
+  const h = req.headers.get('Authorization') || '';
+  const m = h.match(/^Bearer\s+([a-f0-9]{64})$/i);
+  if (!m) return null;
+  const tokenHash = await sha256Hex(m[1].toLowerCase());
+  const s = await env.DB.prepare('SELECT * FROM sessions WHERE token_hash = ?').bind(tokenHash).first();
+  if (!s || s.expires_at < nowMs()) return null;
+  const u = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(s.user_id).first();
+  if (!u) return null;
+  return { user: u, tokenHash };
+}
+async function createSession(env, userId) {
+  const token = randHex(32);
+  const tokenHash = await sha256Hex(token);
+  const t = nowMs();
+  await env.DB.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?,?,?,?)').bind(tokenHash, userId, t, t + SESSION_DAYS * 86400000).run();
+  return token;
+}
+async function profileResponse(env, user, token) {
+  const wallet = await getWallet(env, user.id);
+  const progress = await getProgress(env, user.id);
+  const out = { ok: true, user: publicUser(user), wallet, progress };
+  if (token) out.token = token;
+  return out;
+}
+
+/* ---------------- casino logic ---------------- */
+function settleServer(w, bet, mult, game, opts) {
+  const wm = Math.abs(mult - 1) < 1e-9 ? 1 : winMul(w);
+  const pay = Math.max(0, Math.floor(bet * mult * wm));
+  let credited = pay;
+  // Loan Shark skim: repay debt from winnings (same 30% rule the client used before server authority)
+  if (credited > 0 && w.debt > 0 && !(opts && opts.loan)) {
+    const skim = Math.min(w.debt, Math.round(credited * 0.30));
+    credited -= skim; w.debt -= skim;
+    if (w.debt <= 0) { w.debt = 0; w.defaulted = false; w.penalty = ''; }
+  }
+  w.money += credited;
+  const net = credited - bet;
+  if (net < 0) { w.losses.push({ t: nowMs(), a: -net }); w.stats.lost = (w.stats.lost || 0) + (-net); }
+  w.stats.spins = (w.stats.spins || 0) + 1;
+  if (pay > (w.stats.best || 0)) w.stats.best = pay;
+  w.stats.earned = (w.stats.earned || 0) + Math.max(0, credited);
+  if (w.money > w.peak) w.peak = w.money;
+  pruneLosses(w);
+  return pay;
+}
+function slotPick() { let r = randFloat() * SLOT_W; for (const s of SLOT) { r -= s.w; if (r <= 0) return s.e; } return SLOT[0].e; }
+function slotMult(reels) {
+  if (reels[0] === reels[1] && reels[1] === reels[2]) { const s = SLOT.find(x => x.e === reels[0]); return s ? s.three : 0; }
+  for (const s of SLOT) { let c = 0; for (const x of reels) if (x === s.e) c++; if (c === 2) return s.pair; }
+  return 0;
+}
+function rouColor(n) { return n === 0 ? 'green' : (ROU_RED.has(n) ? 'red' : 'black'); }
+function newDeck() {
+  const d = [];
+  for (const s of ['♠', '♥', '♦', '♣']) for (const r of ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']) d.push({ r, s });
+  for (let i = d.length - 1; i > 0; i--) { const j = randInt(i + 1); const t = d[i]; d[i] = d[j]; d[j] = t; }
+  return d;
+}
+function bjVal(cards) {
+  let v = 0, a = 0;
+  for (const c of cards) { if (c.r === 'A') { v += 11; a++; } else if (c.r === 'J' || c.r === 'Q' || c.r === 'K') v += 10; else v += +c.r; }
+  while (v > 21 && a > 0) { v -= 10; a--; }
+  return v;
+}
+function bjOutcome(p, d) {
+  const pv = bjVal(p), dv = bjVal(d);
+  if (pv > 21) return { mult: 0, label: 'BUST ' + pv };
+  if (dv > 21) return { mult: 2, label: 'DEALER BUST!' };
+  if (pv > dv) return { mult: (p.length === 2 && pv === 21) ? 2.5 : 2, label: pv === 21 && p.length === 2 ? 'BLACKJACK!' : 'YOU WIN ' + pv + ' vs ' + dv };
+  if (pv === dv) return { mult: 1, label: 'PUSH ' + pv };
+  return { mult: 0, label: 'DEALER WINS ' + dv + ' vs ' + pv };
+}
+function dealerPlay(d, deck) { while (bjVal(d) < 17 && deck.length) d.push(deck.pop()); }
+
+/* ---------------- route handlers ---------------- */
+async function handleRegister(req, env, body) {
+  const name = String(body.username || '').trim();
+  const pass = String(body.password || '');
+  if (!USERNAME_RE.test(name)) return err('Name: 2 to 16 letters, numbers or _');
+  if (pass.length < 3) return err('Password: at least 3 characters');
+  const key = name.toLowerCase();
+  const exists = await env.DB.prepare('SELECT id FROM users WHERE username_lc = ?').bind(key).first();
+  if (exists) return err('That name already exists. Try sign in.');
+  const salt = randHex(16), iters = 100000;
+  const hash = await pbkdf2Hex(pass, salt, iters);
+  const t = nowMs();
+  const adminName = String(env.ADMIN_USERNAME || '').trim().toLowerCase();
+  const role = adminName && adminName === key ? 'admin' : 'user';
+  const res = await env.DB.prepare('INSERT INTO users (username, username_lc, pass_hash, salt, iters, role, created_at, last_login) VALUES (?,?,?,?,?,?,?,?)')
+    .bind(name, key, hash, salt, iters, role, t, t).run();
+  const userId = res.meta && res.meta.last_row_id ? res.meta.last_row_id : (await env.DB.prepare('SELECT id FROM users WHERE username_lc = ?').bind(key).first()).id;
+  let w = walletFromRow(null);
+  const guest = body.guest;
+  let merged = mergeGuestIntoWallet(w, guest);
+  // welcome top-up: new accounts start at $1000 total (guest money counts toward it)
+  if (w.money < 1000) { w.money = 1000; merged = true; }
+  await putWallet(env, userId, w);
+  // guest XP merge: keep the higher of guest XP / 0
+  let xp = 0;
+  if (guest && typeof guest === 'object') xp = clamp(int(guest.xp, 0), 0, 100000000);
+  await env.DB.prepare('INSERT INTO progress (user_id, xp, updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET xp = MAX(progress.xp, excluded.xp), updated_at = excluded.updated_at').bind(userId, xp, t).run();
+  const token = await createSession(env, userId);
+  const user = { id: userId, username: name, username_lc: key, role };
+  await logTx(env, userId, 'register', w.money, { merged: !!merged });
+  return json(await profileResponse(env, user, token));
+}
+async function handleLogin(req, env, body) {
+  const name = String(body.username || '').trim();
+  const pass = String(body.password || '');
+  const key = name.toLowerCase();
+  const u = await env.DB.prepare('SELECT * FROM users WHERE username_lc = ?').bind(key).first();
+  if (!u) return err('No account with that name.');
+  const hash = await pbkdf2Hex(pass, String(u.salt), int(u.iters, 100000));
+  if (hash !== u.pass_hash) return err('Wrong password.');
+  let w = await getWallet(env, u.id);
+  const merged = mergeGuestIntoWallet(w, body.guest);
+  if (merged) await putWallet(env, u.id, w);
+  const guestXp = body.guest && typeof body.guest === 'object' ? clamp(int(body.guest.xp, 0), 0, 100000000) : 0;
+  if (guestXp > 0) {
+    await env.DB.prepare('INSERT INTO progress (user_id, xp, updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET xp = MAX(progress.xp, excluded.xp), updated_at = excluded.updated_at').bind(u.id, guestXp, nowMs()).run();
+  }
+  await env.DB.prepare('UPDATE users SET last_login = ? WHERE id = ?').bind(nowMs(), u.id).run();
+  const token = await createSession(env, u.id);
+  return json(await profileResponse(env, u, token));
+}
+async function handleState(req, env, auth, body) {
+  const uid = auth.user.id;
+  const w = await getWallet(env, uid);
+  if (body.debt !== undefined) w.debt = clamp(int(body.debt, 0), 0, 100000000);
+  if (body.loanDue !== undefined) w.loanDue = int(body.loanDue, 0);
+  if (body.defaulted !== undefined) w.defaulted = !!body.defaulted;
+  if (body.penalty !== undefined) w.penalty = String(body.penalty || '').slice(0, 40);
+  if (Array.isArray(body.losses)) w.losses = body.losses.slice(-120);
+  if (body.meta && typeof body.meta === 'object') {
+    const bm = normMeta(body.meta), wm = normMeta(w.meta);
+    // additive unlock flags so a stale client/guest payload can never erase unlocked progress
+    w.meta = {
+      simDone: !!(wm.simDone || bm.simDone),
+      classicUI: (body.meta.classicUI !== undefined) ? !!bm.classicUI : wm.classicUI,
+      trophies: {
+        prophet: !!(wm.trophies.prophet || bm.trophies.prophet), d4: !!(wm.trophies.d4 || bm.trophies.d4),
+        sim: !!(wm.trophies.sim || bm.trophies.sim), jazzy: !!(wm.trophies.jazzy || bm.trophies.jazzy)
+      }
+    };
+  }
+  await putWallet(env, uid, w);
+  if (body.xp !== undefined) {
+    const xp = clamp(int(body.xp, 0), 0, 100000000);
+    await env.DB.prepare('INSERT INTO progress (user_id, xp, updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET xp = MAX(progress.xp, excluded.xp), updated_at = excluded.updated_at').bind(uid, xp, nowMs()).run();
+  }
+  return json({ ok: true, wallet: w, progress: await getProgress(env, uid) });
+}
+async function handleCredit(req, env, auth, body) {
+  const amt = int(body.amount, 0);
+  if (amt <= 0) return err('amount must be positive');
+  if (amt > 5000000) return err('amount too large');
+  const w = await getWallet(env, auth.user.id);
+  // loan/large admin-style credits shouldn't be skimmed
+  if (num(w.debt, 0) > 0 && body.reason !== 'loan') {
+    // keep client/server in sync: server doesn't skim activity coins; loan skim is applied on winnings in casino payouts
+  }
+  w.money += amt; if (w.money > w.peak) w.peak = w.money;
+  w.stats.earned = (w.stats.earned || 0) + amt;
+  await putWallet(env, auth.user.id, w);
+  await logTx(env, auth.user.id, 'credit:' + String(body.reason || 'activity').slice(0, 24), amt, {});
+  return json({ ok: true, wallet: w });
+}
+async function handleDebit(req, env, auth, body) {
+  const amt = int(body.amount, 0);
+  if (amt <= 0) return err('amount must be positive');
+  const w = await getWallet(env, auth.user.id);
+  if (w.money < amt) return err('Not enough money');
+  w.money -= amt;
+  await putWallet(env, auth.user.id, w);
+  await logTx(env, auth.user.id, 'debit:' + String(body.reason || 'spend').slice(0, 24), -amt, {});
+  return json({ ok: true, wallet: w });
+}
+async function handleDrugBuy(req, env, auth, body) {
+  const kind = String(body.kind || '').trim().toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(DRUGS, kind)) return err('bad drug');
+  const price = DRUGS[kind];
+  const w = await getWallet(env, auth.user.id);
+  if (w.money < price) return err('Not enough money');
+  w.money -= price;
+  w.drugs[kind] = clamp(int(w.drugs[kind], 0) + 1, 0, 999);
+  await putWallet(env, auth.user.id, w);
+  await logTx(env, auth.user.id, 'drug:buy:' + kind, -price, { kind });
+  return json({ ok: true, kind, wallet: w });
+}
+async function handleDrugUse(req, env, auth, body) {
+  const kind = String(body.kind || '').trim().toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(DRUGS, kind)) return err('bad drug');
+  const w = await getWallet(env, auth.user.id);
+  if (int(w.drugs[kind], 0) <= 0) return err('none in stash');
+  w.drugs[kind] = clamp(int(w.drugs[kind], 0) - 1, 0, 999);
+  await putWallet(env, auth.user.id, w);
+  await logTx(env, auth.user.id, 'drug:use:' + kind, 0, { kind });
+  return json({ ok: true, kind, wallet: w });
+}
+async function handleSlots(req, env, auth, body) {
+  const bet = int(body.bet, 0);
+  if (bet < 1 || bet > 100000000) return err('bad bet');
+  const w = await getWallet(env, auth.user.id);
+  if (w.money < bet) return err('Not enough money');
+  w.money -= bet;
+  const reels = [slotPick(), slotPick(), slotPick()];
+  const mult = slotMult(reels);
+  const pay = settleServer(w, bet, mult, 'slots', {});
+  await putWallet(env, auth.user.id, w);
+  await logTx(env, auth.user.id, 'slots', pay - bet, { bet, pay, mult, reels });
+  return json({ ok: true, reels, mult, pay, wallet: w });
+}
+async function handleRoulette(req, env, auth, body) {
+  const bet = int(body.bet, 0), pick = String(body.pick || '');
+  if (bet < 1 || bet > 100000000) return err('bad bet');
+  if (!['red', 'black', 'green', 'odd', 'even'].includes(pick)) return err('bad pick');
+  const w = await getWallet(env, auth.user.id);
+  if (w.money < bet) return err('Not enough money');
+  w.money -= bet;
+  const n = randInt(37), c = rouColor(n);
+  let mult = 0;
+  if (pick === 'red' && c === 'red') mult = 2; else if (pick === 'black' && c === 'black') mult = 2; else if (pick === 'green' && c === 'green') mult = 14;
+  else if (pick === 'odd' && n !== 0 && n % 2 === 1) mult = 2; else if (pick === 'even' && n !== 0 && n % 2 === 0) mult = 2;
+  const pay = settleServer(w, bet, mult, 'roulette', {});
+  await putWallet(env, auth.user.id, w);
+  await logTx(env, auth.user.id, 'roulette', pay - bet, { bet, pay, mult, pick, n });
+  return json({ ok: true, n, color: c, mult, pay, wallet: w });
+}
+async function handlePlinko(req, env, auth, body) {
+  const bet = int(body.bet, 0);
+  if (bet < 1 || bet > 100000000) return err('bad bet');
+  const w = await getWallet(env, auth.user.id);
+  if (w.money < bet) return err('Not enough money');
+  w.money -= bet;
+  const dirs = []; let k = 0;
+  for (let i = 0; i < PL_ROWS; i++) { const d = randInt(2); dirs.push(d); k += d; }
+  const mult = PL_MULT[k];
+  const pay = settleServer(w, bet, mult, 'plinko', {});
+  await putWallet(env, auth.user.id, w);
+  await logTx(env, auth.user.id, 'plinko', pay - bet, { bet, pay, mult, bucket: k });
+  return json({ ok: true, dirs, bucket: k, mult, pay, wallet: w });
+}
+async function handleBjStart(req, env, auth, body) {
+  const bet = int(body.bet, 0);
+  if (bet < 1 || bet > 100000000) return err('bad bet');
+  const w = await getWallet(env, auth.user.id);
+  if (w.money < bet) return err('Not enough money');
+  w.money -= bet;
+  const deck = newDeck();
+  const p = [deck.pop(), deck.pop()], d = [deck.pop(), deck.pop()];
+  const roundId = randHex(12);
+  const pv = bjVal(p), dv = bjVal(d);
+  let status = 'play', mult = 0, pay = 0, label = '';
+  if (pv === 21 || dv === 21) {
+    status = 'done'; const o = bjOutcome(p, d); mult = o.mult; label = o.label; pay = settleServer(w, bet, mult, 'blackjack', {});
+  }
+  await env.DB.prepare('INSERT INTO blackjack_rounds (id, user_id, bet, stake, deck_json, p_json, d_json, status, created_at) VALUES (?,?,?,?,?,?,?,?,?)')
+    .bind(roundId, auth.user.id, bet, bet, JSON.stringify(deck), JSON.stringify(p), JSON.stringify(d), status, nowMs()).run();
+  await putWallet(env, auth.user.id, w);
+  await logTx(env, auth.user.id, 'bj_start', status === 'done' ? pay - bet : -bet, { bet, pay, status });
+  return json({ ok: true, roundId, p, d, status, mult, pay, stake: bet, label, wallet: w });
+}
+async function handleBjAction(req, env, auth, body) {
+  const id = String(body.roundId || ''), action = String(body.action || '');
+  if (!id || !['hit', 'stand', 'double'].includes(action)) return err('bad action');
+  const row = await env.DB.prepare('SELECT * FROM blackjack_rounds WHERE id = ? AND user_id = ?').bind(id, auth.user.id).first();
+  if (!row) return err('round not found');
+  if (row.status !== 'play') return err('round finished');
+  const deck = parseJson(row.deck_json, []), p = parseJson(row.p_json, []), d = parseJson(row.d_json, []);
+  let stake = int(row.stake, row.bet), pay = 0, mult = 0, status = 'play', label = '';
+  const w = await getWallet(env, auth.user.id);
+  if (action === 'double') {
+    if (w.money < stake) return err('Not enough money');
+    w.money -= stake; stake *= 2;
+    p.push(deck.pop());
+    if (bjVal(p) > 21) { status = 'done'; const o = bjOutcome(p, d); mult = o.mult; label = o.label; pay = settleServer(w, stake, mult, 'blackjack', {}); }
+    else { dealerPlay(d, deck); status = 'done'; const o = bjOutcome(p, d); mult = o.mult; label = o.label; pay = settleServer(w, stake, mult, 'blackjack', {}); }
+  } else if (action === 'hit') {
+    p.push(deck.pop());
+    const v = bjVal(p);
+    if (v > 21) { status = 'done'; const o = bjOutcome(p, d); mult = o.mult; label = o.label; pay = settleServer(w, stake, mult, 'blackjack', {}); }
+    else if (v === 21) { dealerPlay(d, deck); status = 'done'; const o = bjOutcome(p, d); mult = o.mult; label = o.label; pay = settleServer(w, stake, mult, 'blackjack', {}); }
+  } else { // stand
+    dealerPlay(d, deck); status = 'done'; const o = bjOutcome(p, d); mult = o.mult; label = o.label; pay = settleServer(w, stake, mult, 'blackjack', {});
+  }
+  await env.DB.prepare('UPDATE blackjack_rounds SET deck_json=?, p_json=?, d_json=?, status=?, stake=? WHERE id=?')
+    .bind(JSON.stringify(deck), JSON.stringify(p), JSON.stringify(d), status, stake, id).run();
+  await putWallet(env, auth.user.id, w);
+  if (status === 'done') await logTx(env, auth.user.id, 'bj_' + action, pay - (action === 'double' ? row.stake * 1 + row.stake : row.stake), { pay, mult, label });
+  return json({ ok: true, p, d, status, mult, pay, label, stake, wallet: w });
+}
+async function handleShopBuy(req, env, auth, body) {
+  const id = String(body.itemId || '');
+  const it = SHOP[id];
+  if (!it) return err('No such item');
+  const w = await getWallet(env, auth.user.id);
+  if (it.kind === 'cos' && w.owned[id]) return err('Already owned');
+  if (it.kind === 'up' && (w.up[id] || 0) >= it.max) return err('Max level');
+  const price = it.kind === 'cos' ? it.price : Math.round(it.base * Math.pow(it.growth || 1.7, w.up[id] || 0));
+  if (w.money < price) return err('Not enough money');
+  w.money -= price;
+  if (it.kind === 'cos') w.owned[id] = true; else w.up[id] = (w.up[id] || 0) + 1;
+  await putWallet(env, auth.user.id, w);
+  await logTx(env, auth.user.id, 'shop:' + id, -price, { price, level: w.up[id] || 0 });
+  return json({ ok: true, price, wallet: w });
+}
+async function handleAdminUsers(req, env, auth) {
+  if (!auth || auth.user.role !== 'admin') return err('Admin only', 403);
+  const rows = await env.DB.prepare('SELECT id, username, role, created_at, last_login FROM users ORDER BY id LIMIT 500').all();
+  return json({ ok: true, users: (rows.results || []).map(r => ({ id: r.id, username: r.username, role: r.role, created: r.created_at, last: r.last_login })) });
+}
+async function handleAdminGrant(req, env, auth, body) {
+  if (!auth || auth.user.role !== 'admin') return err('Admin only', 403);
+  const name = String(body.username || '').trim().toLowerCase();
+  const role = body.role === 'user' ? 'user' : 'admin';
+  if (!name) return err('username required');
+  const u = await env.DB.prepare('SELECT id FROM users WHERE username_lc = ?').bind(name).first();
+  if (!u) return err('No such user');
+  await env.DB.prepare('UPDATE users SET role = ? WHERE id = ?').bind(role, u.id).run();
+  await logTx(env, auth.user.id, 'admin:role', 0, { target: name, role });
+  return json({ ok: true, username: name, role });
+}
+async function handleAdminMoney(req, env, auth, body) {
+  if (!auth || auth.user.role !== 'admin') return err('Admin only', 403);
+  const amt = clamp(int(body.amount, 10000), -10000000, 10000000);
+  let target = auth.user;
+  if (body.username) {
+    const t = await env.DB.prepare('SELECT * FROM users WHERE username_lc = ?').bind(String(body.username).trim().toLowerCase()).first();
+    if (!t) return err('No such user');
+    target = t;
+  }
+  const w = await getWallet(env, target.id);
+  w.money = Math.max(0, w.money + amt); if (w.money > w.peak) w.peak = w.money;
+  await putWallet(env, target.id, w);
+  await logTx(env, auth.user.id, 'admin:money', amt, { target: target.username_lc });
+  return json({ ok: true, wallet: w, target: target.username_lc });
+}
+
+/* ---------------- dispatcher ---------------- */
+export default {
+  async fetch(req, env) {
+    // tolerate both the canonical DB binding and the older "room-game-db" binding name in wrangler.toml
+    if (!env.DB && env['room-game-db']) env = Object.assign({}, env, { DB: env['room-game-db'] });
+    const cors = corsHeaders(req, env);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    const url = new URL(req.url);
+    let path = url.pathname.replace(/\/+$/, '');
+    if (path.startsWith('/api')) path = path.slice(4);
+    if (!path) path = '/';
+    const respond = (r) => { for (const [k, v] of Object.entries(cors)) { try { r.headers.set(k, v); } catch (e) { } } return r; };
+    try {
+      let body = {};
+      if (req.method === 'POST') {
+        try { body = await req.json(); } catch (e) { body = {}; }
+        if (!body || typeof body !== 'object') body = {};
+      }
+      if (path === '/health') return respond(json({ ok: true, service: 'room-game-api', time: nowMs() }));
+      if (path === '/auth/register' && req.method === 'POST') return respond(await handleRegister(req, env, body));
+      if (path === '/auth/login' && req.method === 'POST') return respond(await handleLogin(req, env, body));
+      if (path === '/auth/logout' && req.method === 'POST') {
+        const auth = await authUser(req, env);
+        if (auth) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(auth.tokenHash).run();
+        return respond(json({ ok: true }));
+      }
+      if (path === '/me' && req.method === 'GET') {
+        const auth = await authUser(req, env);
+        if (!auth) return respond(err('Not signed in', 401));
+        return respond(json(await profileResponse(env, auth.user, null)));
+      }
+      if (path === '/state' && req.method === 'POST') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handleState(req, env, auth, body));
+      }
+      if (path === '/wallet/credit' && req.method === 'POST') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handleCredit(req, env, auth, body));
+      }
+      if (path === '/wallet/debit' && req.method === 'POST') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handleDebit(req, env, auth, body));
+      }
+      if (path === '/casino/slots' && req.method === 'POST') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handleSlots(req, env, auth, body));
+      }
+      if (path === '/casino/roulette' && req.method === 'POST') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handleRoulette(req, env, auth, body));
+      }
+      if (path === '/casino/plinko' && req.method === 'POST') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handlePlinko(req, env, auth, body));
+      }
+      if (path === '/casino/blackjack/start' && req.method === 'POST') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handleBjStart(req, env, auth, body));
+      }
+      if (path === '/casino/blackjack/action' && req.method === 'POST') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handleBjAction(req, env, auth, body));
+      }
+      if (path === '/drugs/buy' && req.method === 'POST') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handleDrugBuy(req, env, auth, body));
+      }
+      if (path === '/drugs/use' && req.method === 'POST') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handleDrugUse(req, env, auth, body));
+      }
+      if (path === '/shop/buy' && req.method === 'POST') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handleShopBuy(req, env, auth, body));
+      }
+      if (path === '/admin/users' && req.method === 'GET') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handleAdminUsers(req, env, auth));
+      }
+      if (path === '/admin/grant' && req.method === 'POST') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handleAdminGrant(req, env, auth, body));
+      }
+      if (path === '/admin/money' && req.method === 'POST') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handleAdminMoney(req, env, auth, body));
+      }
+      return respond(err('Not found', 404));
+    } catch (e) {
+      return respond(err('Server error: ' + String(e && e.message || e).slice(0, 160), 500));
+    }
+  }
+};

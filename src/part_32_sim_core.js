@@ -1,187 +1,368 @@
-/* PART 32 — BREAK THE SIMULATION (assets): prebuilt white room, box-lid ceiling, two giant aliens, pedestal + REALITY.CABLE, still dog, glitch seam, lights, audio nodes */
+/* PART 32 — BREAK THE SIMULATION: white-void room, colossal grey aliens in starfield space, floating Jazzy, REALITY.CABLE + glass-door crack trigger */
 (() => {
   'use strict';
   const W = window, $s = (id) => document.getElementById(id);
+  const SMOOTH = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
   const S = {
-    phase: 'off', t: 0, speed: 1, seamGlitch: 0, saved: null, cache: null,
-    whiteOn: 0, lidK: 0, lookK: 0, shrugK: 0, promptOn: false, audioOk: false,
-    // void box
-    bx1: -3.55, bx2: 3.55, bz1: 2.65, bz2: 8.85, bh: 3.0, spawnX: 0, spawnZ: 7.0,
-    pedX: 0, pedZ: 5.15, dogX: 1.55, dogZ: 4.55, seamX: -3.70, seamY: 0.46, seamZ: 4.6
+    phase: 'off', t: 0, phaseT: 0, locked: false, role: 0, switched: false, switched2: false,
+    hits: 0, crackPulse: 0, crackCd: 0, promptOn: false, audioOk: false,
+    saved: null, colSaved: null, simCols: null, propVis: null, fanVis: undefined,
+    envSaved: null, houseLights: null, houseDimmed: false,
+    // huge pure-white void box (far apart walls, no shadows)
+    bx1: -36, bx2: 36, bz1: -30, bz2: 38, bh: 34, spawnX: 0, spawnZ: 11.2,
+    pedX: 0, pedZ: 6.2, dogX: 2.75, dogZ: 5.05, seamX: -3.70, seamY: 0.46, seamZ: 4.6,
+    // cutscene + cable state
+    cutActive: false, cutDone: false, cutT: 0, lidLift: 0, cutShrug: 0, cutSpace: false,
+    cableUnlocked: false, plugK: 0, spaceOn: false,
+    camFromX: 0, camFromY: 1.62, camFromZ: 11.2, cutCamK: 0
   };
   W.__sim = { S };
-  const R = (W.__sim.R = { simG: null, lid: null, aliens: [], ped: null, plug: null, socketGlow: null, seam: null, seamMat: null, simAmb: null, simSun: null, lights: [], meshes: [], meshVis: [], lightBase: [], audio: null });
+  const R = (W.__sim.R = {
+    simG: null, spaceG: null, stars: null, starPts: null, lid: null, lidG: null, aliens: [], alienBase: [],
+    alienMouths: [], hand: null, ped: null, plug: null, socketGlow: null, screenCanvas: null, screenTex: null,
+    simDogG: null, simDogNPC: null, simDogBaseY: 1.5, simDogYaw: 0, simDogFallback: null,
+    simAmb: null, simSun: null, simFill: null, lights: [], audio: null,
+    crackMat: null, crackTex: null, crackCanvas: null, crackSegs: [], crackMatches: [],
+    greySkin: null, mouthMat: null, whiteM: null, sampleAliens: null
+  });
 
-  /* ---------------- materials / helpers ---------------- */
-  function gridTex(size, line, bg, lw) {
-    const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d');
-    x.fillStyle = bg; x.fillRect(0, 0, size, size);
-    x.strokeStyle = line; x.lineWidth = lw || 2;
-    const step = size / 4;
-    for (let i = 0; i <= 4; i++) { x.beginPath(); x.moveTo(i * step, 0); x.lineTo(i * step, size); x.stroke(); x.beginPath(); x.moveTo(0, i * step); x.lineTo(size, i * step); x.stroke(); }
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
+  /* ---------------- small helpers ---------------- */
+  function labelTex(w, h, draw) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    draw(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
   }
-  function labelTex(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t; }
-  function sMesh(geo, mat, x, y, z, parent) { const m = new THREE.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0); m.castShadow = false; m.receiveShadow = false; (parent || R.simG).add(m); return m; }
-  function sMat(color, o) { return new THREE.MeshStandardMaterial(Object.assign({ color: color, roughness: 0.92, metalness: 0.02 }, o || {})); }
+  function sMesh(geo, mat, x, y, z, parent) {
+    const m = new THREE.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0);
+    m.castShadow = false; m.receiveShadow = false; (parent || R.simG).add(m); return m;
+  }
+  function sMat(color, o) { return new THREE.MeshStandardMaterial(Object.assign({ color: color, roughness: 0.9, metalness: 0.02 }, o || {})); }
   function sBasic(color, o) { return new THREE.MeshBasicMaterial(Object.assign({ color: color, toneMapped: false }, o || {})); }
 
-  /* ---------------- white room + lid + pedestal + dog + aliens ---------------- */
+  function drawPedScreen() {
+    if (!R.screenCanvas || !R.screenTex) return;
+    const c = R.screenCanvas, x = c.getContext('2d'), w = c.width, h = c.height;
+    x.fillStyle = '#05080c'; x.fillRect(0, 0, w, h);
+    const ok = S.cableUnlocked;
+    x.strokeStyle = ok ? '#4dff9e' : '#19e0ff'; x.lineWidth = 8; x.strokeRect(10, 10, w - 20, h - 20);
+    x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    x.font = 'bold 38px Consolas, monospace';
+    x.fillStyle = ok ? '#8dffbe' : '#7df3ff';
+    x.fillText(ok ? 'ERROR CLEARED' : 'ERROR 0x0000SIM', 32, 76);
+    x.font = 'bold 30px Consolas, monospace';
+    x.fillStyle = ok ? '#8dffbe' : '#ff5b7a';
+    x.fillText(ok ? 'REALITY.CABLE: READY' : 'REALITY.CABLE: LOCKED', 32, 132);
+    x.font = 'bold 26px Consolas, monospace';
+    x.fillStyle = '#9ff7c8';
+    x.fillText(ok ? '> plug in to reboot' : '> look up', 32, 190);
+    if (ok) x.fillText('> reality restored', 32, 232);
+    x.fillStyle = '#ffd75e';
+    x.fillText('_', 32 + ((Date.now() / 400 | 0) % 2) * 18, 292);
+    try { R.screenTex.needsUpdate = true; } catch (e) { }
+  }
+
+  /* ---------------- starfield sky ---------------- */
+  function buildSpace(g) {
+    const spaceG = new THREE.Group(); spaceG.visible = false; g.add(spaceG); R.spaceG = spaceG;
+    const starTex = labelTex(1024, 512, (x, w, h) => {
+      x.fillStyle = '#010206'; x.fillRect(0, 0, w, h);
+      // faint nebula wash
+      const neb = x.createRadialGradient(w * 0.72, h * 0.30, 12, w * 0.72, h * 0.30, w * 0.46);
+      neb.addColorStop(0, 'rgba(38,52,116,.18)'); neb.addColorStop(1, 'rgba(0,0,0,0)');
+      x.fillStyle = neb; x.fillRect(0, 0, w, h);
+      const neb2 = x.createRadialGradient(w * 0.2, h * 0.68, 8, w * 0.2, h * 0.68, w * 0.38);
+      neb2.addColorStop(0, 'rgba(76,36,108,.14)'); neb2.addColorStop(1, 'rgba(0,0,0,0)');
+      x.fillStyle = neb2; x.fillRect(0, 0, w, h);
+      let sd = 7771;
+      const rnd = () => { sd = (Math.imul(sd, 1664525) + 1013904223) | 0; return ((sd >>> 8) & 0xffffff) / 0x1000000; };
+      for (let i = 0; i < 1100; i++) {
+        const px = rnd() * w, py = rnd() * h, sr = 0.4 + rnd() * rnd() * 2.2;
+        const tint = rnd();
+        x.fillStyle = tint < 0.12 ? 'rgba(180,210,255,.96)' : (tint < 0.22 ? 'rgba(255,226,194,.92)' : 'rgba(255,255,255,.94)');
+        x.globalAlpha = 0.35 + rnd() * 0.65;
+        x.beginPath(); x.arc(px, py, sr, 0, 6.2832); x.fill();
+        if (sr > 1.5) { x.globalAlpha = 0.22; x.beginPath(); x.arc(px, py, sr * 3.2, 0, 6.2832); x.fill(); }
+      }
+      x.globalAlpha = 1;
+    });
+    try { starTex.encoding = THREE.sRGBEncoding; } catch (e) { }
+    starTex.wrapS = starTex.wrapT = THREE.RepeatWrapping;
+    const skyM = new THREE.MeshBasicMaterial({ map: starTex, side: THREE.BackSide, toneMapped: false, fog: false, depthWrite: false });
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 40, 24), skyM);
+    sky.position.set(0, 12, 4); sky.renderOrder = -10; sky.frustumCulled = false; spaceG.add(sky); R.stars = sky;
+    // sparse parallax point stars above the box
+    {
+      const N = 1000, pos = new Float32Array(N * 3); let sd = 99173;
+      const rnd = () => { sd = (Math.imul(sd, 1664525) + 1013904223) | 0; return ((sd >>> 8) & 0xffffff) / 0x1000000; };
+      for (let i = 0; i < N; i++) {
+        const a = rnd() * 6.2832, b = 0.12 + rnd() * 1.3, r = 110 + rnd() * 120;
+        pos[i * 3] = Math.cos(a) * Math.cos(b) * r;
+        pos[i * 3 + 1] = 24 + Math.sin(b) * r * 0.8;
+        pos[i * 3 + 2] = 4 + Math.sin(a) * Math.cos(b) * r;
+      }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const pm = new THREE.PointsMaterial({ color: 0xffffff, size: 1.15, sizeAttenuation: true, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false });
+      const pts = new THREE.Points(geo, pm); pts.frustumCulled = false; spaceG.add(pts); R.starPts = pts;
+    }
+  }
+
+  /* ---------------- colossal grey aliens (~20x, classic greys) ---------------- */
+  function buildGreyModel(mats, headTarget, dirX, dirZ, scale, opts) {
+    const A = new THREE.Group();
+    const core = new THREE.Group(); A.add(core); A.userData.core = core;
+    const add = (geo, mat, x, y, z, o) => {
+      const m = new THREE.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0);
+      if (o) {
+        if (o.rx) m.rotation.x = o.rx; if (o.ry) m.rotation.y = o.ry; if (o.rz) m.rotation.z = o.rz;
+        if (o.sc) m.scale.set(o.sc[0], o.sc[1], o.sc[2]);
+      }
+      m.castShadow = false; m.receiveShadow = false; ((o && o.parent) || core).add(m); return m;
+    };
+    const skin = mats.skin, shade = mats.shade, eyeM = mats.eye, glintM = mats.glint, mouthM = mats.mouth;
+    /* slim torso + narrow chest/shoulders + pelvis */
+    add(new THREE.SphereGeometry(0.52, 18, 14), skin, 0, 1.45, 0, { sc: [0.78, 1.22, 0.60] });
+    add(new THREE.SphereGeometry(0.46, 16, 12), skin, 0, 2.04, 0, { sc: [0.92, 0.80, 0.64] });
+    add(new THREE.CylinderGeometry(0.16, 0.25, 0.72, 14), shade, 0, 0.95, 0);
+    add(new THREE.SphereGeometry(0.27, 14, 10), skin, 0, 0.55, 0, { sc: [1.0, 0.8, 0.75] });
+    for (let i = 0; i < 3; i++) {
+      const r = add(new THREE.TorusGeometry(0.30 - i * 0.02, 0.018, 6, 20), shade, 0, 1.48 + i * 0.17, 0.01, { rx: Math.PI / 2 });
+      r.scale.set(0.78, 0.58, 1);
+    }
+    /* long thin neck + elongated cranium */
+    const neck = new THREE.Group(); neck.position.set(0, 2.42, 0); core.add(neck); A.userData.neck = neck;
+    add(new THREE.CylinderGeometry(0.075, 0.10, 0.95, 12), skin, 0, 0.46, 0, { parent: neck });
+    const head = new THREE.Group(); head.position.set(0, 0.96, 0.02); neck.add(head); A.userData.head = head;
+    const hpts = [[0.001, -0.64], [0.11, -0.60], [0.19, -0.48], [0.28, -0.28], [0.37, -0.06], [0.45, 0.19], [0.47, 0.40], [0.40, 0.58], [0.26, 0.70], [0.001, 0.77]];
+    const hm = add(new THREE.LatheGeometry(hpts.map(p => new THREE.Vector2(p[0], p[1])), 24), skin, 0, 0.06, 0, { parent: head });
+    hm.scale.set(0.88, 1, 1.05);
+    // cheek/brow contours
+    add(new THREE.SphereGeometry(0.28, 14, 10), skin, 0, 0.23, 0.22, { parent: head, sc: [1.0, 0.28, 0.46] });
+    add(new THREE.SphereGeometry(0.20, 12, 10), skin, 0, -0.38, 0.18, { parent: head, sc: [1.0, 0.62, 0.72] });
+    // tiny nose slits
+    add(new THREE.SphereGeometry(0.026, 8, 6), shade, -0.045, -0.11, 0.445, { parent: head, sc: [0.7, 1.25, 0.5] });
+    add(new THREE.SphereGeometry(0.026, 8, 6), shade, 0.045, -0.11, 0.445, { parent: head, sc: [0.7, 1.25, 0.5] });
+    // mouth slit (animated open/close while talking)
+    const mouth = add(new THREE.SphereGeometry(0.10, 12, 8), mouthM, 0, -0.30, 0.37, { parent: head, sc: [1.0, 0.16, 0.35] });
+    A.userData.mouth = mouth;
+    // huge glossy black almond eyes, angled \ / with small white glints
+    for (const sx of [-1, 1]) {
+      const eg = new THREE.Group(); eg.position.set(sx * 0.215, 0.075, 0.345); eg.rotation.set(-0.16, sx * 0.34, sx * -0.52); head.add(eg);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.205, 22, 16), eyeM); eye.scale.set(1.38, 0.62, 0.34); eg.add(eye);
+      const lid = new THREE.Mesh(new THREE.TorusGeometry(0.208, 0.017, 8, 24), shade); lid.rotation.x = Math.PI / 2; lid.scale.set(1.38, 0.62, 1); lid.position.z = -0.024; eg.add(lid);
+      const gl = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), glintM); gl.position.set(sx * -0.085, 0.06, 0.076); gl.scale.set(1.5, 0.72, 0.4); eg.add(gl);
+    }
+    /* long arms with elbow + hand + 3 long fingers + thumb (for reaching and shrugging) */
+    A.userData.arms = [];
+    for (const sx of [-1, 1]) {
+      const sh = new THREE.Group(); sh.position.set(sx * 0.52, 2.08, 0); core.add(sh);
+      add(new THREE.SphereGeometry(0.17, 12, 10), skin, 0, 0, 0, { parent: sh });
+      add(new THREE.CapsuleGeometry(0.085, 0.92, 5, 12), skin, 0, -0.50, 0, { parent: sh });
+      const el = new THREE.Group(); el.position.set(0, -1.00, 0); sh.add(el);
+      add(new THREE.SphereGeometry(0.092, 12, 9), skin, 0, 0, 0, { parent: el });
+      add(new THREE.CapsuleGeometry(0.07, 0.94, 5, 12), skin, 0, -0.50, 0.02, { parent: el });
+      const hd = new THREE.Group(); hd.position.set(0, -1.00, 0.03); el.add(hd);
+      add(new THREE.SphereGeometry(0.12, 12, 9), skin, 0, 0, 0, { parent: hd, sc: [0.85, 1.1, 0.55] });
+      for (let f = -1; f <= 1; f++) {
+        const fg = new THREE.Group(); fg.position.set(f * 0.052, -0.10, 0); fg.rotation.z = f * 0.2; fg.rotation.x = -0.08; hd.add(fg);
+        add(new THREE.CapsuleGeometry(0.025, 0.24, 4, 8), skin, 0, -0.14, 0, { parent: fg });
+        add(new THREE.CapsuleGeometry(0.019, 0.22, 4, 8), skin, 0, -0.36, 0.01, { parent: fg });
+      }
+      const th = new THREE.Group(); th.position.set(sx * 0.085, -0.03, 0.01); th.rotation.z = sx * 0.85; hd.add(th);
+      add(new THREE.CapsuleGeometry(0.027, 0.24, 4, 8), skin, 0, -0.14, 0, { parent: th });
+      A.userData.arms.push({ sh: sh, el: el, hand: hd, side: sx });
+    }
+    /* long thin legs trailing behind in space */
+    for (const sx of [-1, 1]) {
+      add(new THREE.CapsuleGeometry(0.10, 1.10, 5, 12), skin, sx * 0.20, 0.0, 0);
+      add(new THREE.SphereGeometry(0.10, 10, 8), shade, sx * 0.20, -0.66, 0);
+      add(new THREE.CapsuleGeometry(0.078, 1.12, 5, 12), skin, sx * 0.20, -1.28, 0.01);
+      add(new THREE.SphereGeometry(0.11, 10, 8), skin, sx * 0.20, -1.92, 0.06, { sc: [0.8, 0.5, 1.5] });
+    }
+    /* upright alien (body +Y up, face +Z toward the box); the caller places + yaws it outside the box walls */
+    const arms = A.userData.arms;
+    for (const a of arms) {
+      a.sh.rotation.x = 0.06; a.sh.rotation.z = -a.side * 0.08;
+      a.el.rotation.x = -0.22; a.hand.rotation.z = a.side * 0.12;
+    }
+    A.scale.setScalar(scale);
+    A.userData.base = { px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
+    A.userData.headPitch = 0.50;
+    A.userData.headBase = { rx: 0.50, ry: 0.0, rz: 0.0 };
+    A.frustumCulled = false; core.traverse(o => { o.frustumCulled = false; });
+    return A;
+  }
+  /* place an upright colossal alien outside the box wall with its head centre at headPos; it yaws to face the
+     box / camera and pitches its head down to peer inside. Parts below the wall top stay outside the room footprint. */
+  function placeUprightAlien(A, headPos, yaw, headPitch) {
+    A.rotation.set(0, yaw, 0);
+    A.scale.setScalar(20);
+    const off = new THREE.Vector3(0, 3.48, 0.06).applyEuler(A.rotation).multiplyScalar(20);
+    A.position.set(headPos[0] - off.x, headPos[1] - off.y, headPos[2] - off.z);
+    A.userData.headPitch = headPitch;
+    if (A.userData.head) A.userData.head.rotation.set(headPitch, 0, 0);
+    A.userData.base = { px: A.position.x, py: A.position.y, pz: A.position.z, qx: A.quaternion.x, qy: A.quaternion.y, qz: A.quaternion.z, qw: A.quaternion.w };
+    A.updateMatrixWorld(true);
+    return A;
+  }
+
+  /* ---------------- giant articulated alien hand that grips & lifts the lid ---------------- */
+  function buildLiftHand(mats) {
+    const G = new THREE.Group(); G.name = 'LiftHand';
+    const skin = mats.skin, shade = mats.shade;
+    const add = (geo, mat, x, y, z, o) => {
+      const m = new THREE.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0);
+      if (o) { if (o.rx) m.rotation.x = o.rx; if (o.ry) m.rotation.y = o.ry; if (o.rz) m.rotation.z = o.rz; if (o.sc) m.scale.set(o.sc[0], o.sc[1], o.sc[2]); }
+      m.castShadow = false; m.receiveShadow = false; G.add(m); return m;
+    };
+    // palm (metres: ~3.4m wide, 1m thick) resting on the lid top
+    add(new THREE.SphereGeometry(1.0, 22, 16), skin, 0, 0, 0, { sc: [1.7, 0.52, 1.6] });
+    add(new THREE.SphereGeometry(0.5, 14, 10), shade, 0.45, -0.02, 0, { sc: [1.2, 0.5, 1.4] });
+    // four massive fingers reaching +X then curling down over the lid edge
+    for (let i = 0; i < 4; i++) {
+      const z = -1.22 + i * 0.81;
+      const fg = new THREE.Group(); fg.position.set(0.9, 0.04, z); G.add(fg);
+      const base = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 2.3, 5, 12), skin);
+      base.rotation.z = -Math.PI / 2; base.position.set(1.45, 0, 0); base.castShadow = false; fg.add(base);
+      const kn = new THREE.Group(); kn.position.set(2.78, 0, 0); kn.rotation.z = -1.72; fg.add(kn);
+      const mid = new THREE.Mesh(new THREE.CapsuleGeometry(0.30, 2.0, 5, 12), skin);
+      mid.rotation.z = -Math.PI / 2; mid.position.set(1.24, 0, 0); mid.castShadow = false; kn.add(mid);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.31, 12, 10), shade);
+      tip.position.set(2.5, 0, 0); tip.scale.set(1.0, 0.85, 0.95); tip.castShadow = false; kn.add(tip);
+    }
+    // thumb
+    const th = new THREE.Group(); th.position.set(0.1, -0.05, -1.55); th.rotation.set(0.5, 0.3, 0.9); G.add(th);
+    const tm = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 1.7, 5, 12), skin); tm.rotation.z = -Math.PI / 2; tm.position.set(1.05, 0, 0); tm.castShadow = false; th.add(tm);
+    // giant forearm rising up into space
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.92, 11.5, 6, 16), skin);
+    arm.position.set(-2.6, 6.6, -1.1); arm.rotation.z = 0.34; arm.castShadow = false; G.add(arm);
+    const wrist = new THREE.Mesh(new THREE.SphereGeometry(1.05, 16, 12), skin); wrist.position.set(-0.9, 0.5, -0.55); wrist.scale.set(1.2, 0.9, 1.1); wrist.castShadow = false; G.add(wrist);
+    G.traverse(o => { o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; });
+    return G;
+  }
+
+  /* ---------------- build everything once ---------------- */
   function buildSim() {
     if (R.simG) return;
     const g = new THREE.Group(); g.visible = false; g.name = '__simRoom'; scene.add(g); R.simG = g;
-    const white = sMat(0xf7f7f5, { roughness: 0.98 }); const whiteWall = sMat(0xf2f2f0, { roughness: 0.98 });
-    const floorTex = gridTex(512, 'rgba(170,176,184,.42)', '#fbfbfa', 3); floorTex.repeat.set(3, 2.6);
-    const wallTex = gridTex(512, 'rgba(180,186,194,.34)', '#f6f6f4', 3); wallTex.repeat.set(3, 2.4);
-    const floorM = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.96, metalness: 0 });
-    const wallM = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.97, metalness: 0 });
-    const W = S.bx2 - S.bx1, D = S.bz2 - S.bz1, cx = (S.bx1 + S.bx2) / 2, cz = (S.bz1 + S.bz2) / 2;
-    // floor + walls + thin outer rim
-    const fl = sMesh(new THREE.PlaneGeometry(W + 0.1, D + 0.1), floorM, cx, 0.001, cz); fl.rotation.x = -Math.PI / 2;
-    const wN = sMesh(new THREE.PlaneGeometry(W + 0.1, S.bh), wallM, cx, S.bh / 2, S.bz1); wN.rotation.y = 0;
-    const wS = sMesh(new THREE.PlaneGeometry(W + 0.1, S.bh), wallM, cx, S.bh / 2, S.bz2); wS.rotation.y = Math.PI;
-    const wW = sMesh(new THREE.PlaneGeometry(D + 0.1, S.bh), wallM, S.bx1, S.bh / 2, cz); wW.rotation.y = Math.PI / 2;
-    const wE = sMesh(new THREE.PlaneGeometry(D + 0.1, S.bh), wallM, S.bx2, S.bh / 2, cz); wE.rotation.y = -Math.PI / 2;
-    // outer shell so nothing shows from outside gaps
-    const shell = sMesh(new THREE.BoxGeometry(W + 0.5, S.bh + 0.1, D + 0.5), white, cx, S.bh / 2, cz); shell.visible = false;
+    const V = S, Wd = V.bx2 - V.bx1, Dp = V.bz2 - V.bz1, cx = (V.bx1 + V.bx2) / 2, cz = (V.bz1 + V.bz2) / 2;
 
-    // ceiling lid (hinged at north edge)
-    const hinge = new THREE.Group(); hinge.position.set(cx, S.bh + 0.02, S.bz1 - 0.04); g.add(hinge); R.lid = hinge;
-    const lidM = sMat(0xf4f3ef, { roughness: 0.95 });
-    const slab = sMesh(new THREE.BoxGeometry(W + 0.5, 0.16, D + 0.4), lidM, 0, 0.08, D / 2 + 0.05, hinge);
-    // inner face grid + soft underside so it reads as a box lid
-    const lidTex = gridTex(512, 'rgba(178,184,192,.45)', '#fafaf8', 3); lidTex.repeat.set(3, 2.6);
-    const lidFace = sMesh(new THREE.PlaneGeometry(W + 0.2, D + 0.1), new THREE.MeshStandardMaterial({ map: lidTex, roughness: 0.97 }), 0, -0.005, D / 2 + 0.05, hinge);
-    lidFace.rotation.x = Math.PI / 2;
-    // lid outer edge strips (cardboard-box feel, still white)
-    const edgeM = sMat(0xe9e7e1, { roughness: 0.9 });
-    sMesh(new THREE.BoxGeometry(W + 0.56, 0.24, 0.12), edgeM, 0, 0.1, D + 0.31, hinge);
-    sMesh(new THREE.BoxGeometry(0.12, 0.24, D + 0.42), edgeM, cx - (W / 2 + 0.26) - cx, 0.1, D / 2 + 0.05, hinge);
-    sMesh(new THREE.BoxGeometry(0.12, 0.24, D + 0.42), edgeM, (W / 2 + 0.26), 0.1, D / 2 + 0.05, hinge);
+    /* ---- pure white seamless void: huge unlit white surfaces (no shading, no shadows, invisible corners) ---- */
+    const whiteM = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false });
+    R.whiteM = whiteM;
+    const whiteS = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false, side: THREE.DoubleSide });
+    const fl = sMesh(new THREE.PlaneGeometry(Wd + 120, Dp + 120), whiteM, cx, 0, cz); fl.rotation.x = -Math.PI / 2; fl.frustumCulled = false; fl.renderOrder = -2;
+    const wN = sMesh(new THREE.PlaneGeometry(Wd + 120, V.bh + 8), whiteS, cx, V.bh / 2, V.bz1); wN.frustumCulled = false;
+    const wS = sMesh(new THREE.PlaneGeometry(Wd + 120, V.bh + 8), whiteS, cx, V.bh / 2, V.bz2); wS.frustumCulled = false;
+    const wW = sMesh(new THREE.PlaneGeometry(Dp + 120, V.bh + 8), whiteS, V.bx1, V.bh / 2, cz); wW.frustumCulled = false;
+    const wE = sMesh(new THREE.PlaneGeometry(Dp + 120, V.bh + 8), whiteS, V.bx2, V.bh / 2, cz); wE.frustumCulled = false;
+
+    /* ---- black starfield space + colossal greys outside above the lid ---- */
+    buildSpace(g);
+    const lin = (h) => new THREE.Color(h).convertSRGBToLinear();
+    const mats = {
+      skin: new THREE.MeshStandardMaterial({ color: lin(0x565b62), roughness: 0.56, metalness: 0.04, emissive: lin(0x07090c), emissiveIntensity: 0.5, envMapIntensity: 0.35 }),
+      shade: new THREE.MeshStandardMaterial({ color: lin(0x3a3f46), roughness: 0.66, metalness: 0.02, envMapIntensity: 0.3 }),
+      eye: new THREE.MeshPhysicalMaterial({ color: 0x020307, roughness: 0.04, metalness: 0.12, clearcoat: 1.0, clearcoatRoughness: 0.03, envMapIntensity: 1.6 }),
+      glint: new THREE.MeshBasicMaterial({ color: 0xe4eeff, toneMapped: false, transparent: true, opacity: 0.9 }),
+      mouth: new THREE.MeshBasicMaterial({ color: 0x1b1d20, toneMapped: false })
+    };
+    R.greySkin = mats.skin; R.mouthMat = mats.mouth;
+    // two colossal UPRIGHT greys standing outside the box walls (x ~ -51 / +51) with their heads towering above
+    // the wall top in space, turned toward the box and looking down inside
+    const a1 = buildGreyModel(mats, null, 1, 0.18, 20, null);
+    placeUprightAlien(a1, [-50.3, 50.2, 5.0], 1.25, 0.52);
+    const a2 = buildGreyModel(mats, null, -1, -0.14, 20, null);
+    placeUprightAlien(a2, [50.3, 52.0, 3.0], -1.22, 0.50);
+    R.spaceG.add(a1); R.spaceG.add(a2);
+    R.aliens = [a1, a2]; R.alienBase = [a1.userData.base, a2.userData.base];
+    // the hand is parented to the lid so it travels with it
+    /* ---- the giant white lid (closed = seamless ceiling; lifted by the giant hand to reveal starfield space) ---- */
+    const lidG = new THREE.Group(); lidG.position.set(cx, V.bh, cz); g.add(lidG); R.lidG = lidG; R.lid = lidG;
+    const lidSlab = new THREE.Mesh(new THREE.BoxGeometry(Wd + 0.8, 1.1, Dp + 0.8), whiteM);
+    lidSlab.position.y = 0.55; lidSlab.castShadow = false; lidSlab.receiveShadow = false; lidSlab.frustumCulled = false; lidG.add(lidSlab);
+    // faint underside rim lip so the lid reads as a solid slab once lifted against space
+    const rimM = new THREE.MeshBasicMaterial({ color: 0xf1f4f8, toneMapped: false, fog: false });
+    const rimT = new THREE.Mesh(new THREE.BoxGeometry(Wd + 1.0, 0.22, 0.9), rimM); rimT.position.set(0, -0.08, -(Dp / 2 + 0.02)); lidG.add(rimT);
+    const rimB = new THREE.Mesh(new THREE.BoxGeometry(Wd + 1.0, 0.22, 0.9), rimM); rimB.position.set(0, -0.08, (Dp / 2 + 0.02)); lidG.add(rimB);
+    const rimL = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, Dp + 1.0), rimM); rimL.position.set(-(Wd / 2 + 0.02), -0.08, 0); lidG.add(rimL);
+    const rimR = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, Dp + 1.0), rimM); rimR.position.set((Wd / 2 + 0.02), -0.08, 0); lidG.add(rimR);
+    for (const o of [rimT, rimB, rimL, rimR]) { o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; }
+    const hand = buildLiftHand(mats);
+    hand.position.set(cx + (Wd / 2) - 9.2, 2.45, cz - 1.2);
+    hand.scale.setScalar(2.5);
+    hand.visible = false; lidG.add(hand); R.hand = hand;
 
     /* ---- pedestal terminal + REALITY.CABLE ---- */
-    const ped = new THREE.Group(); ped.position.set(S.pedX, 0, S.pedZ); g.add(ped); R.ped = ped;
-    const pedM = sMat(0xfdfdfd, { roughness: 0.55 }); const dark = sMat(0x111318, { roughness: 0.4, metalness: 0.4 });
-    sMesh(new THREE.CylinderGeometry(0.34, 0.42, 0.16, 20), pedM, 0, 0.08, 0, ped);
-    sMesh(new THREE.CylinderGeometry(0.2, 0.26, 0.78, 16), pedM, 0, 0.55, 0, ped);
-    sMesh(new THREE.BoxGeometry(0.62, 0.44, 0.2), dark, 0, 1.12, 0, ped).rotation.x = -0.42;
-    const scrTex = labelTex(512, 340, (x, w, h) => {
-      x.fillStyle = '#05080c'; x.fillRect(0, 0, w, h);
-      x.strokeStyle = '#19e0ff'; x.lineWidth = 6; x.strokeRect(8, 8, w - 16, h - 16);
-      x.font = 'bold 30px Consolas, monospace'; x.fillStyle = '#7df3ff'; x.textAlign = 'left';
-      x.fillText('ERROR 0x0000SIM', 28, 62);
-      x.fillStyle = '#ff5b7a'; x.fillText('REALITY.CABLE: UNPLUGGED', 28, 110);
-      x.fillStyle = '#9ff7c8'; x.fillText('> plug cable to reboot', 28, 160);
-      x.fillText('> do not look up', 28, 200);
-      x.fillStyle = '#ffd75e'; x.fillText('_', 28 + ((Date.now() / 400 | 0) % 2) * 16, 252);
-    });
-    const scr = sMesh(new THREE.PlaneGeometry(0.54, 0.36), new THREE.MeshBasicMaterial({ map: scrTex, toneMapped: false }), 0, 1.16, 0.115, ped);
-    scr.rotation.x = -0.42;
-    // floating label
-    const lbl = sMesh(new THREE.PlaneGeometry(1.42, 0.34), new THREE.MeshBasicMaterial({ map: labelTex(512, 120, (x, w, h) => {
-      x.fillStyle = 'rgba(8,10,14,.78)'; x.fillRect(0, 0, w, h); x.strokeStyle = '#19e0ff'; x.lineWidth = 6; x.strokeRect(4, 4, w - 8, h - 8);
+    const ped = new THREE.Group(); ped.position.set(V.pedX, 0, V.pedZ); g.add(ped); R.ped = ped;
+    const pedM = sMat(0xfafafa, { roughness: 0.42 }); const dark = sMat(0x111318, { roughness: 0.35, metalness: 0.4 });
+    sMesh(new THREE.CylinderGeometry(0.34, 0.44, 0.16, 24), pedM, 0, 0.08, 0, ped);
+    sMesh(new THREE.CylinderGeometry(0.19, 0.25, 0.78, 18), pedM, 0, 0.55, 0, ped);
+    sMesh(new THREE.TorusGeometry(0.27, 0.025, 8, 24), sBasic(0xbfeaff), 0, 0.17, 0, ped).rotation.x = Math.PI / 2;
+    const screenC = document.createElement('canvas'); screenC.width = 512; screenC.height = 340; R.screenCanvas = screenC;
+    const scrTex = new THREE.CanvasTexture(screenC); try { scrTex.encoding = THREE.sRGBEncoding; } catch (e) { }
+    R.screenTex = scrTex;
+    sMesh(new THREE.BoxGeometry(0.64, 0.46, 0.2), dark, 0, 1.12, 0, ped).rotation.x = -0.42;
+    const scr = sMesh(new THREE.PlaneGeometry(0.54, 0.36), new THREE.MeshBasicMaterial({ map: scrTex, toneMapped: false }), 0, 1.16, 0.115, ped); scr.rotation.x = -0.42;
+    const lblTex = labelTex(512, 120, (x, w, h) => {
+      x.fillStyle = 'rgba(8,10,14,.82)'; x.fillRect(0, 0, w, h); x.strokeStyle = '#19e0ff'; x.lineWidth = 6; x.strokeRect(4, 4, w - 8, h - 8);
       x.font = '900 52px Consolas, monospace'; x.fillStyle = '#b9f7ff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.shadowColor = '#19e0ff'; x.shadowBlur = 18;
       x.fillText('REALITY.CABLE', w / 2, h / 2 + 4);
-    }), transparent: true, toneMapped: false, side: THREE.DoubleSide }), 0, 1.86, 0.02, ped);
-    // socket + plug + cable
-    const sock = sMesh(new THREE.BoxGeometry(0.2, 0.14, 0.06), dark, 0.12, 0.86, 0.235, ped);
+    });
+    sMesh(new THREE.PlaneGeometry(1.42, 0.34), new THREE.MeshBasicMaterial({ map: lblTex, transparent: true, toneMapped: false, side: THREE.DoubleSide }), 0, 1.9, 0.02, ped);
+    sMesh(new THREE.BoxGeometry(0.2, 0.14, 0.06), dark, 0.12, 0.86, 0.235, ped);
     R.socketGlow = sMesh(new THREE.PlaneGeometry(0.15, 0.09), sBasic(0xff2b55), 0.12, 0.86, 0.268, ped);
     const plug = new THREE.Group(); plug.position.set(0.42, 0.72, 0.36); ped.add(plug); R.plug = plug;
     const plugM = sMat(0x1a1d24, { roughness: 0.4, metalness: 0.5 });
     sMesh(new THREE.BoxGeometry(0.14, 0.11, 0.16), plugM, 0, 0, 0, plug);
     sMesh(new THREE.CylinderGeometry(0.016, 0.016, 0.09, 8), sMat(0xd9d9de, { metalness: 0.9, roughness: 0.2 }), -0.035, 0, -0.1, plug).rotation.x = Math.PI / 2;
     sMesh(new THREE.CylinderGeometry(0.016, 0.016, 0.09, 8), sMat(0xd9d9de, { metalness: 0.9, roughness: 0.2 }), 0.035, 0, -0.1, plug).rotation.x = Math.PI / 2;
-    // cable: a curved tube from plug, hanging off the pedestal
-    const curve = new THREE.CatmullRomCurve3([
+    const cableCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 0, 0.06), new THREE.Vector3(0.12, -0.22, 0.2), new THREE.Vector3(0.1, -0.52, 0.34),
       new THREE.Vector3(-0.12, -0.56, 0.42), new THREE.Vector3(-0.32, -0.3, 0.3), new THREE.Vector3(-0.3, 0.02, 0.2)
     ]);
-    sMesh(new THREE.TubeGeometry(curve, 28, 0.022, 8, false), sBasic(0x19e0ff), 0, 0, 0, plug);
+    sMesh(new THREE.TubeGeometry(cableCurve, 28, 0.022, 8, false), sBasic(0x19e0ff), 0, 0, 0, plug);
+    R.plugHome = { x: 0.42, y: 0.72, z: 0.36 };
 
-    /* ---- the Dog, completely still, staring at the player ---- */
-    const dogG = new THREE.Group(); dogG.position.set(S.dogX, 0, S.dogZ); g.add(dogG);
+    /* ---- stationary floating Jazzy (real GLB costume; primitive fallback) ---- */
+    const dogG = new THREE.Group();
+    const ddx = S.spawnX - S.dogX, ddz = S.spawnZ - S.dogZ;
+    const dyaw = Math.atan2(-ddx, -ddz);
+    dogG.position.set(S.dogX, R.simDogBaseY, S.dogZ); dogG.rotation.y = dyaw;
+    g.add(dogG); R.simDogG = dogG; R.simDogYaw = dyaw;
     let dogOk = false;
     try {
-      if (typeof DOG !== 'undefined' && DOG && DOG.glb && DOG.rig && DOG.rig.glb) {
-        const clone = DOG.rig.glb.clone(true);
-        clone.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
-        const wrap = new THREE.Group(); wrap.rotation.y = -Math.PI / 2; wrap.scale.setScalar(1.05); wrap.add(clone); dogG.add(wrap); dogOk = true;
+      if (typeof chBuildJazzyNPC === 'function') {
+        const npc = chBuildJazzyNPC({ scale: 1.12, name: 'SimJazzy', cast: false });
+        if (npc && npc.root) { dogG.add(npc.root); R.simDogNPC = npc; dogOk = true; }
       }
     } catch (e) { dogOk = false; }
     if (!dogOk) {
-      const fur = sMat(0x8a5a33, { roughness: 0.85 }), furL = sMat(0xc99a63, { roughness: 0.85 }), dk = sMat(0x101014, { roughness: 0.4 });
-      sMesh(new THREE.SphereGeometry(0.3, 16, 12), fur, 0, 0.5, 0, dogG).scale.set(0.72, 0.8, 1.15);
-      sMesh(new THREE.SphereGeometry(0.24, 16, 12), fur, 0, 0.84, 0.22, dogG);
-      sMesh(new THREE.SphereGeometry(0.15, 14, 10), furL, 0, 0.79, 0.4, dogG).scale.set(1, 0.75, 1.1);
-      sMesh(new THREE.SphereGeometry(0.05, 10, 8), dk, 0, 0.82, 0.55, dogG);
-      for (const sx of [-1, 1]) { sMesh(new THREE.SphereGeometry(0.09, 10, 8), fur, sx * 0.19, 0.99, 0.17, dogG).scale.set(0.5, 1.2, 0.8); sMesh(new THREE.SphereGeometry(0.048, 10, 8), dk, sx * 0.1, 0.9, 0.42, dogG); }
-      for (const sx of [-1, 1]) for (const sz of [0.16, -0.18]) sMesh(new THREE.CylinderGeometry(0.06, 0.055, 0.34, 10), fur, sx * 0.16, 0.17, sz, dogG);
-    }
-    // glowing, unblinking eyes (tiny basic spheres, always facing the player)
-    R.dogEyes = [];
-    for (const sx of [-1, 1]) { const e = sMesh(new THREE.SphereGeometry(0.022, 8, 6), sBasic(0xffffff), 0, 0.47, 0, dogG); e.userData.sx = sx; R.dogEyes.push(e); }
-
-    /* ---- two colossal aliens ---- */
-    R.aliens = [];
-    function buildAlien(x, y, z, tint) {
-      const a = new THREE.Group(); a.position.set(x, y, z); a.scale.setScalar(1.0); g.add(a);
-      const skin = sMat(tint, { roughness: 0.7, metalness: 0.05, emissive: tint, emissiveIntensity: 0.10 });
-      const dark = sMat(0x080a0c, { roughness: 0.3, metalness: 0.3 });
-      // long neck + torso
-      const body = new THREE.Group(); a.add(body);
-      sMesh(new THREE.SphereGeometry(1.05, 18, 14), skin, 0, 1.5, 0, body).scale.set(0.82, 1.35, 0.68);
-      sMesh(new THREE.CylinderGeometry(0.3, 0.42, 1.5, 12), skin, 0, 3.1, 0.05, body);
-      // arms (for the shrug)
-      const arms = [];
+      const fb = new THREE.Group(); R.simDogFallback = fb; dogG.add(fb);
+      const fur = sMat(0x6d3a1f, { roughness: 0.85 }), furL = sMat(0xa66a3a, { roughness: 0.85 }), dk = sMat(0x101014, { roughness: 0.4 });
+      sMesh(new THREE.SphereGeometry(0.3, 16, 12), fur, 0, 0.5, 0, fb).scale.set(0.72, 0.8, 1.15);
+      sMesh(new THREE.SphereGeometry(0.24, 16, 12), fur, 0, 0.84, 0.22, fb);
+      sMesh(new THREE.SphereGeometry(0.15, 14, 10), furL, 0, 0.79, 0.4, fb).scale.set(1, 0.75, 1.1);
+      sMesh(new THREE.SphereGeometry(0.05, 10, 8), dk, 0, 0.82, 0.55, fb);
       for (const sx of [-1, 1]) {
-        const ag = new THREE.Group(); ag.position.set(sx * 0.78, 2.45, 0.02); body.add(ag);
-        sMesh(new THREE.SphereGeometry(0.36, 12, 10), skin, 0, 0, 0, ag);
-        const upper = sMesh(new THREE.CylinderGeometry(0.15, 0.2, 1.45, 10), skin, 0, -0.72, 0.05, ag);
-        const fore = new THREE.Group(); fore.position.set(0, -1.42, 0.05); ag.add(fore);
-        sMesh(new THREE.CylinderGeometry(0.11, 0.15, 1.2, 10), skin, 0, -0.6, 0, fore);
-        sMesh(new THREE.SphereGeometry(0.17, 10, 8), skin, 0, -1.25, 0, fore).scale.set(0.9, 1.2, 0.7);
-        ag.rotation.z = sx * -0.16; ag.userData.sx = sx; arms.push(ag);
+        sMesh(new THREE.SphereGeometry(0.09, 10, 8), fur, sx * 0.19, 0.99, 0.17, fb).scale.set(0.5, 1.2, 0.8);
+        sMesh(new THREE.SphereGeometry(0.048, 10, 8), dk, sx * 0.1, 0.9, 0.42, fb);
       }
-      // head group (turns to look at the other alien, tilts down at players)
-      const head = new THREE.Group(); head.position.set(0, 3.95, 0.06); body.add(head);
-      sMesh(new THREE.SphereGeometry(0.82, 22, 16), skin, 0, 0.1, 0, head).scale.set(0.92, 1.18, 1.0);
-      sMesh(new THREE.SphereGeometry(0.62, 18, 12), skin, 0, -0.35, 0.22, head).scale.set(0.95, 0.6, 0.9);
-      for (const sx of [-1, 1]) {
-        const eye = sMesh(new THREE.SphereGeometry(0.32, 16, 12), dark, sx * 0.34, 0.12, 0.66, head); eye.scale.set(0.85, 1.35, 0.35); eye.rotation.z = sx * 0.42;
-        const gl = sMesh(new THREE.SphereGeometry(0.06, 8, 6), sBasic(0xdff7ff), sx * 0.3, 0.2, 0.82, head); gl.scale.set(1, 1.3, 0.4);
-      }
-      // antennae
-      for (const sx of [-1, 1]) { sMesh(new THREE.CylinderGeometry(0.03, 0.045, 0.62, 6), skin, sx * 0.22, 1.05, 0, head).rotation.z = sx * -0.3; sMesh(new THREE.SphereGeometry(0.09, 8, 6), sBasic(0x9fffd0), sx * 0.32, 1.34, 0, head); }
-      a.userData = { body: body, head: head, arms: arms };
-      R.aliens.push(a); return a;
+      for (const sx of [-1, 1]) for (const sz of [0.16, -0.18]) sMesh(new THREE.CylinderGeometry(0.06, 0.055, 0.34, 10), fur, sx * 0.16, 0.17, sz, fb);
     }
-    buildAlien(-2.5, 7.0, -1.4, 0xa9c4b4);
-    buildAlien(2.6, 7.35, -0.9, 0xb7c9d8);
-    // ground shadow / staging hint (white plane far below aliens not needed)
-
-    R.simG.traverse(o => { if (o.isMesh) { o.frustumCulled = true; } });
+    drawPedScreen();
+    g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
   }
 
-  /* ---------------- glitch seam (in the normal room) ---------------- */
-  function buildSeam() {
-    if (R.seam) return;
-    const g = new THREE.Group(); g.position.set(S.seamX, S.seamY, S.seamZ); scene.add(g); R.seam = g;
-    const seamM = sBasic(0x1a2b3a); R.seamMat = seamM;
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.16, 0.26), sMat(0xe8e6e0, { roughness: 0.6 })); plate.position.set(0.02, 0, 0); g.add(plate);
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.2, 0.3), seamM); panel.position.set(0.04, 0, 0); g.add(panel);
-    R.seamGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.045, 0.24), sBasic(0x35f0ff)); R.seamGlow.position.set(0.068, 0, 0); R.seamGlow.rotation.y = Math.PI / 2; g.add(R.seamGlow);
-    // small dark seam line up the wall
-    const line = new THREE.Mesh(new THREE.BoxGeometry(0.02, 1.4, 0.025), sBasic(0x14171c)); line.position.set(0.055, 0.7, 0.02); g.add(line);
-  }
-
-  /* ---------------- lights (always in scene, intensity only) ---------------- */
+  /* ---------------- lights (always in scene; intensity only) ---------------- */
   function buildLights() {
+    if (R.simAmb) return;
     R.simAmb = new THREE.AmbientLight(0xffffff, 0); scene.add(R.simAmb);
-    R.simSun = new THREE.DirectionalLight(0xffffff, 0); R.simSun.position.set(0.4, 14, 6); scene.add(R.simSun);
-    R.simFill = new THREE.PointLight(0xffffff, 0, 22, 1); R.simFill.position.set(0, 2.6, 6); scene.add(R.simFill);
+    R.simSun = new THREE.DirectionalLight(0xffffff, 0); R.simSun.position.set(-8, 30, 18); scene.add(R.simSun);
+    R.simFill = new THREE.PointLight(0xffffff, 0, 48, 1); R.simFill.position.set(0, 3.2, 9.5); scene.add(R.simFill);
+    R.lights = [R.simAmb, R.simSun, R.simFill];
   }
 
-  /* ---------------- audio nodes (prebuilt) ---------------- */
+  /* ---------------- audio nodes (prebuilt, quiet & ear-safe: low sines/triangles only) ---------------- */
   function simAudio() {
     if (R.audio && R.audio.ctx) return R.audio;
     let ctx = null; try { ctx = (typeof audioCtx === 'function') ? audioCtx() : null; } catch (e) { ctx = null; }
@@ -189,70 +370,786 @@
     const master = (typeof AUDIO !== 'undefined' && AUDIO && AUDIO.master) ? AUDIO.master : ctx.destination;
     const A = { ctx: ctx, master: master, n: {} };
     const G = (v) => { const g = ctx.createGain(); g.gain.value = v == null ? 0 : v; g.connect(master); return g; };
-    const N = (dur, brown) => { const len = Math.floor(ctx.sampleRate * (dur || 2)); const b = ctx.createBuffer(1, len, ctx.sampleRate); const d = b.getChannelData(0); let last = 0; for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; if (brown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.2; } else d[i] = w; } return b; };
-    const noiseBuf = N(2.4, false); A.noiseBuf = noiseBuf;
-    function loopNoise() { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.start(); return s; }
-    function osc(type, f) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; }
-    // hum: 60 Hz saw + 120 Hz sine through lowpass
-    A.n.humG = G(0); const humLP = ctx.createBiquadFilter(); humLP.type = 'lowpass'; humLP.frequency.value = 230; humLP.Q.value = 0.8; humLP.connect(A.n.humG);
-    const h1 = osc('sawtooth', 60); const h1g = ctx.createGain(); h1g.gain.value = 0.32; h1.connect(h1g); h1g.connect(humLP);
-    const h2 = osc('sine', 120); const h2g = ctx.createGain(); h2g.gain.value = 0.5; h2.connect(h2g); h2g.connect(humLP);
-    const h3 = osc('sine', 59.2); const h3g = ctx.createGain(); h3g.gain.value = 0.22; h3.connect(h3g); h3g.connect(humLP);
-    // static burst
-    A.n.staticG = G(0); const stHP = ctx.createBiquadFilter(); stHP.type = 'highpass'; stHP.frequency.value = 1400; stHP.connect(A.n.staticG); loopNoise().connect(stHP);
-    const stOsc = osc('square', 72); const stOg = ctx.createGain(); stOg.gain.value = 0.18; stOsc.connect(stOg); stOg.connect(A.n.staticG); A.n.staticOsc = stOsc;
-    // low alien bass drone
-    A.n.droneG = G(0); const drLP = ctx.createBiquadFilter(); drLP.type = 'lowpass'; drLP.frequency.value = 180; drLP.connect(A.n.droneG);
-    const d1 = osc('sine', 38); const d1g = ctx.createGain(); d1g.gain.value = 0.7; d1.connect(d1g); d1g.connect(drLP);
-    const d2 = osc('triangle', 57); const d2g = ctx.createGain(); d2g.gain.value = 0.4; d2.connect(d2g); d2g.connect(drLP);
-    const d3 = osc('sine', 76.5); const d3g = ctx.createGain(); d3g.gain.value = 0.2; d3.connect(d3g); d3g.connect(drLP);
-    // alien mutter (wobbly triangle through bandpass + slow AM)
-    A.n.mutterG = G(0); const mtBP = ctx.createBiquadFilter(); mtBP.type = 'bandpass'; mtBP.frequency.value = 300; mtBP.Q.value = 2.5; mtBP.connect(A.n.mutterG);
-    const mtOsc = osc('triangle', 92); const mtLfo = osc('sine', 5.2); const mtLg = ctx.createGain(); mtLg.gain.value = 22; mtLfo.connect(mtLg); mtLg.connect(mtOsc.frequency);
-    const mtAm = osc('sine', 3.1); const mtAmG = ctx.createGain(); mtAmG.gain.value = 0.35; const mtOscG = ctx.createGain(); mtOscG.gain.value = 0.55; mtAm.connect(mtAmG); mtAmG.connect(mtOscG.gain);
-    mtOsc.connect(mtOscG); mtOscG.connect(mtBP);
-    // lid creak (filtered noise)
-    A.n.creakG = G(0); const crBP = ctx.createBiquadFilter(); crBP.type = 'bandpass'; crBP.frequency.value = 520; crBP.Q.value = 7; const crShaperG = ctx.createGain(); crBP.connect(crShaperG); crShaperG.connect(A.n.creakG); loopNoise().connect(crBP);
-    const crLfo = osc('sawtooth', 7.5); const crLfoG = ctx.createGain(); crLfoG.gain.value = 180; crLfo.connect(crLfoG); crLfoG.connect(crBP.frequency);
-    // cardboard thud
-    A.n.thudG = G(0); const thOsc = osc('sine', 62); thOsc.connect(A.n.thudG); A.n.thOsc = thOsc;
-    // power surge / bass drop
-    A.n.surgeG = G(0); const suOsc = osc('sawtooth', 46); const suLP = ctx.createBiquadFilter(); suLP.type = 'lowpass'; suLP.frequency.value = 480; suOsc.connect(suLP); suLP.connect(A.n.surgeG); A.n.suOsc = suOsc;
-    const suOsc2 = osc('square', 23); const su2g = ctx.createGain(); su2g.gain.value = 0.5; suOsc2.connect(su2g); su2g.connect(A.n.surgeG);
-    // footstep echo: click noise → bandpass → gain → delay feedback
-    A.n.echoG = G(0); const ecBP = ctx.createBiquadFilter(); ecBP.type = 'bandpass'; ecBP.frequency.value = 1050; ecBP.Q.value = 2.5; ecBP.connect(A.n.echoG);
-    const ecSrc = ctx.createGain(); ecSrc.gain.value = 0.0; loopNoise().connect(ecSrc); ecSrc.connect(ecBP); A.n.echoSrc = ecSrc;
-    const dly = ctx.createDelay(1.0); dly.delayTime.value = 0.26; const fb = ctx.createGain(); fb.gain.value = 0.42; const wet = ctx.createGain(); wet.gain.value = 0.55;
-    A.n.echoG.connect(master); A.n.echoG.connect(dly); dly.connect(fb); fb.connect(dly); dly.connect(wet); wet.connect(master);
+    const osc = (type, f, gain, dest) => {
+      const o = ctx.createOscillator(); o.type = type; o.frequency.value = f;
+      const g = ctx.createGain(); g.gain.value = gain; o.connect(g); g.connect(dest); o.start(); return o;
+    };
+    // soft low room hum (well-filtered, quiet)
+    A.n.humG = G(0);
+    const humLP = ctx.createBiquadFilter(); humLP.type = 'lowpass'; humLP.frequency.value = 190; humLP.Q.value = 0.5; humLP.connect(A.n.humG);
+    osc('sine', 54, 0.55, humLP); osc('sine', 108, 0.22, humLP);
+    // low alien-space drone
+    A.n.droneG = G(0);
+    const drLP = ctx.createBiquadFilter(); drLP.type = 'lowpass'; drLP.frequency.value = 140; drLP.Q.value = 0.5; drLP.connect(A.n.droneG);
+    osc('sine', 38, 0.6, drLP); osc('triangle', 57, 0.2, drLP);
+    // lid rumble: brown noise lowpassed (smooth, no hiss)
+    A.n.lidG = G(0);
+    const lidLP = ctx.createBiquadFilter(); lidLP.type = 'lowpass'; lidLP.frequency.value = 105; lidLP.Q.value = 0.4; lidLP.connect(A.n.lidG);
+    try {
+      const len = Math.floor(ctx.sampleRate * 2.4), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0); let last = 0;
+      for (let i = 0; i < len; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.0; }
+      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.connect(lidLP); src.start();
+    } catch (e) { }
+    // gentle cable-ready confirmation chime (reuses a tiny gain bus; triggered on unlock)
     R.audio = A; S.audioOk = true; return A;
   }
   function simSet(key, v, tc) {
     const A = R.audio; if (!A || !A.n[key]) return;
-    try { const p = A.n[key].gain; const t = A.ctx.currentTime; p.cancelScheduledValues(t); p.setTargetAtTime(v, t, tc == null ? 0.02 : tc); } catch (e) { }
+    try { const p = A.n[key].gain, t = A.ctx.currentTime; p.cancelScheduledValues(t); p.setTargetAtTime(Math.max(0, v || 0), t, tc == null ? 0.05 : tc); } catch (e) { }
   }
-  function simImpulse(key, peak, decay, when) {
-    const A = R.audio; if (!A || !A.n[key]) return;
-    try { const p = A.n[key].gain, t = A.ctx.currentTime + (when || 0); p.cancelScheduledValues(t); p.setValueAtTime(Math.max(0.0001, peak), t); p.exponentialRampToValueAtTime(0.0001, t + decay); } catch (e) { }
+  function simStopLoops(tc) {
+    for (const k in (R.audio ? R.audio.n : {})) simSet(k, 0, tc == null ? 0.12 : tc);
   }
-  function simThud(vol) {
-    const A = R.audio; if (!A || !A.n.thOsc) return;
-    try { const t = A.ctx.currentTime; const o = A.n.thOsc.frequency; o.cancelScheduledValues(t); o.setValueAtTime(78, t); o.exponentialRampToValueAtTime(28, t + 0.32); } catch (e) { }
-    simImpulse('thudG', vol == null ? 0.95 : vol, 0.42);
+  /* one low humming "alien word": soft hoots made of low sines + triangles through lowpass/bandpass, quiet */
+  function simHoot(who, when, dur, f0, f1) {
+    const A = R.audio; if (!A || !A.ctx) return;
+    try {
+      const ctx = A.ctx, t0 = ctx.currentTime + Math.max(0, when || 0);
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.095, t0 + Math.min(0.10, dur * 0.32));
+      g.gain.setValueAtTime(0.075, t0 + Math.max(0.11, dur * 0.72));
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      g.connect(A.master);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380; lp.Q.value = 0.9; lp.connect(g);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 230 + (Math.abs(f0) % 70); bp.Q.value = 2.4;
+      const bpg = ctx.createGain(); bpg.gain.value = 0.45; bp.connect(bpg); bpg.connect(g);
+      const voices = [[1, 0.55, 'sine'], [2, 0.16, 'triangle'], [1.5, 0.08, 'sine']];
+      for (const vv of voices) {
+        const o = ctx.createOscillator(); o.type = vv[2];
+        const fo = (who ? 1.27 : 0.84) * vv[0];
+        o.frequency.setValueAtTime(f0 * fo, t0);
+        o.frequency.linearRampToValueAtTime(f1 * fo, t0 + dur * 0.55);
+        o.frequency.linearRampToValueAtTime((f0 * 0.94) * fo, t0 + dur);
+        const vib = ctx.createOscillator(); vib.type = 'sine'; vib.frequency.value = 4.6 + (who ? 0.5 : 0);
+        const vg = ctx.createGain(); vg.gain.value = 2.4 * vv[0]; vib.connect(vg); vg.connect(o.frequency);
+        vib.start(t0); vib.stop(t0 + dur + 0.06);
+        const og = ctx.createGain(); og.gain.value = vv[1]; o.connect(og); og.connect(lp); og.connect(bp);
+        o.start(t0); o.stop(t0 + dur + 0.06);
+      }
+      setTimeout(() => { try { g.disconnect(); lp.disconnect(); bp.disconnect(); bpg.disconnect(); } catch (e) { } }, Math.max(500, ((when || 0) + dur + 0.6) * 1000));
+    } catch (e) { }
   }
-  function simSurge(vol) {
-    const A = R.audio; if (!A || !A.n.suOsc) return;
-    try { const t = A.ctx.currentTime; const o = A.n.suOsc.frequency; o.cancelScheduledValues(t); o.setValueAtTime(46, t); o.exponentialRampToValueAtTime(190, t + 0.55); o.exponentialRampToValueAtTime(60, t + 1.1); } catch (e) { }
-    simImpulse('surgeG', vol == null ? 0.6 : vol, 0.95);
+  /* low-pitched alien conversation (alternating two speakers, gentle hooting hums) */
+  function simAlienConversation(delay) {
+    const d = R.audio; if (!d) return;
+    const at = delay || 0;
+    // alien 1 asks (lower)
+    simHoot(0, at + 0.00, 0.22, 78, 88);
+    simHoot(0, at + 0.28, 0.16, 92, 100);
+    simHoot(0, at + 0.50, 0.34, 74, 82);
+    // alien 2 replies (higher)
+    simHoot(1, at + 1.12, 0.26, 96, 108);
+    simHoot(1, at + 1.44, 0.18, 110, 118);
+    simHoot(1, at + 1.68, 0.40, 90, 102);
+    // alien 1 mutters agreement
+    simHoot(0, at + 2.42, 0.20, 80, 90);
+    simHoot(0, at + 2.68, 0.55, 72, 78);
+    // both shrug: low "humph" from alien 2
+    simHoot(1, at + 3.38, 0.48, 84, 74);
   }
-  function simEchoStep() {
-    const A = R.audio; if (!A || !A.n.echoSrc) return;
-    try { const t = A.ctx.currentTime, p = A.n.echoSrc.gain; p.cancelScheduledValues(t); p.setValueAtTime(0.75, t); p.exponentialRampToValueAtTime(0.001, t + 0.09); } catch (e) { }
+  /* gentle cable-ready confirm (short, very quiet) */
+  function simReadyChime() {
+    const A = R.audio; if (!A || !A.ctx) return;
+    try {
+      const ctx = A.ctx, t0 = ctx.currentTime;
+      [392, 523.25, 659.25].forEach((f, i) => {
+        const o = ctx.createOscillator(); o.type = 'sine'; const st = t0 + i * 0.11;
+        o.frequency.value = f;
+        const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(0.026, st + 0.04); g.gain.exponentialRampToValueAtTime(0.0001, st + 0.42);
+        o.connect(g); g.connect(A.master); o.start(st); o.stop(st + 0.48);
+      });
+    } catch (e) { }
   }
+  /* plug-in reboot tone: gentle, low-passed, QUIET, and only 3 seconds long */
+  function simQuietPlugSfx() {
+    const A = R.audio; if (!A || !A.ctx) return;
+    try {
+      const ctx = A.ctx, t0 = ctx.currentTime;
+      const out = ctx.createGain(); out.gain.value = 1; out.connect(A.master);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(200, t0); lp.frequency.linearRampToValueAtTime(460, t0 + 1.5); lp.frequency.linearRampToValueAtTime(220, t0 + 3.0); lp.Q.value = 0.5;
+      lp.connect(out);
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.exponentialRampToValueAtTime(0.036, t0 + 0.40);
+      env.gain.setValueAtTime(0.036, t0 + 2.15);
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + 3.0);
+      env.connect(lp);
+      const tones = [[98, 0], [147, 0.05], [196, 0.10], [196, 0.15]];
+      for (const tn of tones) {
+        const o = ctx.createOscillator(); o.type = 'sine';
+        o.frequency.setValueAtTime(tn[0], t0 + tn[1]);
+        o.frequency.linearRampToValueAtTime(tn[0] * 1.05, t0 + 3.0);
+        const g = ctx.createGain(); g.gain.value = 0.4; o.connect(g); g.connect(env);
+        o.start(t0 + tn[1]); o.stop(t0 + 3.02);
+      }
+      for (let i = 0; i < 3; i++) {
+        const st = t0 + 0.55 + i * 0.45;
+        const o = ctx.createOscillator(); o.type = 'sine';
+        o.frequency.setValueAtTime(294 + i * 98, st); o.frequency.exponentialRampToValueAtTime(392 + i * 98, st + 0.2);
+        const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(0.024, st + 0.04); g.gain.exponentialRampToValueAtTime(0.0001, st + 0.28);
+        o.connect(g); g.connect(A.master); o.start(st); o.stop(st + 0.34);
+      }
+      setTimeout(() => { try { out.disconnect(); lp.disconnect(); env.disconnect(); } catch (e) { } }, 3500);
+    } catch (e) { }
+  }
+
+  /* ================================================================================================
+     GLASS-DOOR TRIGGER + SIM EVENT DRIVER
+     Hit the living-room sliding glass door 5 times: the glass cracks progressively with glowing cracks.
+     The 5th hit shatters it and pulls the player into a huge pure-white void room. Looking up plays the
+     alien cutscene (giant grey aliens in black starfield space; one giant hand lifts the lid off, they
+     observe, talk in low humming alien language, shrug and put the lid back) which unlocks REALITY.CABLE.
+     Plugging the cable reboots you back to the living room.
+     ================================================================================================ */
+  const FLASH = document.createElement('div');
+  FLASH.id = 'sim-flash';
+  FLASH.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:64;opacity:0;background:radial-gradient(ellipse at 50% 50%,#ffffff 0%,#f2fbff 50%,#d9f2ff 100%);will-change:opacity';
+  try { document.body.appendChild(FLASH); } catch (e) { }
+  function simUiFlash(v) { S.flash = v; if (FLASH) FLASH.style.opacity = String(v); }
+  function simPromptEl() { return document.getElementById('prompt'); }
+  let simPromptShown = '';
+  function simSetPrompt(txt) {
+    if (simPromptShown === txt) return;
+    simPromptShown = txt; promptText = txt || '';
+    const el = simPromptEl();
+    if (el) { el.textContent = txt || ''; el.classList.toggle('show', !!txt); }
+  }
+  function simClearPrompt() {
+    if (simPromptShown === '' && promptText === '') return;
+    simPromptShown = ''; promptText = '';
+    const el = simPromptEl(); if (el && el.classList.contains('show')) el.classList.remove('show');
+  }
+
+  function buildDoorCracks() {
+    if (R.crackMat) return;
+    const c = document.createElement('canvas'); c.width = 320; c.height = 960;
+    const tex = new THREE.CanvasTexture(c); tex.anisotropy = 4;
+    try { tex.encoding = THREE.sRGBEncoding; } catch (e) { }
+    R.crackTex = tex; R.crackCanvas = c;
+    let seed = 0x51f15e;
+    const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) | 0; return ((seed >>> 8) & 0xffffff) / 0x1000000; };
+    const segs = R.crackSegs;
+    const grow = (stage, x, y, ang, len, w, depth) => {
+      let cx = x, cy = y, a = ang;
+      const steps = depth > 2 ? 1 : (1 + ((rnd() * 3) | 0));
+      for (let i = 0; i < steps; i++) {
+        const sl = len * (0.26 + rnd() * 0.30) * (1 - 0.16 * i);
+        const nx = Math.max(2, Math.min(c.width - 2, cx + Math.cos(a) * sl));
+        const ny = Math.max(2, Math.min(c.height - 2, cy + Math.sin(a) * sl));
+        segs.push({ stage: stage, x1: cx, y1: cy, x2: nx, y2: ny, w: Math.max(0.65, w * (1 - 0.14 * i)) });
+        if (depth < 2 && rnd() < (depth === 0 ? 0.62 : 0.36)) {
+          const ba = a + (rnd() < 0.5 ? 1 : -1) * (0.42 + rnd() * 0.75);
+          const bx = cx + (nx - cx) * (0.25 + rnd() * 0.55), by = cy + (ny - cy) * (0.25 + rnd() * 0.55);
+          grow(stage, bx, by, ba, len * 0.42, Math.max(0.6, w * 0.62), depth + 1);
+        }
+        cx = nx; cy = ny; a += (rnd() - 0.5) * 0.85;
+      }
+    };
+    const impacts = [
+      { stage: 1, x: 162, y: 430, rays: 6, len: 185, w: 1.5 },
+      { stage: 2, x: 118, y: 585, rays: 6, len: 175, w: 1.5 },
+      { stage: 3, x: 216, y: 308, rays: 6, len: 180, w: 1.5 },
+      { stage: 4, x: 178, y: 730, rays: 7, len: 190, w: 1.6 },
+      { stage: 5, x: 152, y: 500, rays: 10, len: 300, w: 2.0 }
+    ];
+    for (const im of impacts) {
+      R.crackMatches.push({ stage: im.stage, x: im.x, y: im.y });
+      for (let i = 0; i < im.rays; i++) { const a = (i / im.rays) * Math.PI * 2 + (rnd() - 0.5) * 0.55; grow(im.stage, im.x, im.y, a, im.len * (0.72 + rnd() * 0.5), im.w, 0); }
+      for (let i = 0; i < 9; i++) { const a = rnd() * Math.PI * 2, r = 10 + rnd() * 34; segs.push({ stage: im.stage, x1: im.x + Math.cos(a) * 3, y1: im.y + Math.sin(a) * 3, x2: im.x + Math.cos(a) * r, y2: im.y + Math.sin(a) * r, w: 1.1 }); }
+    }
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, fog: false });
+    R.crackMat = mat;
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 2.0), mat);
+    pl.position.set(0.85, 1.07, 7.132); pl.rotation.y = Math.PI; pl.renderOrder = 4; pl.frustumCulled = false;
+    if (typeof livingG !== 'undefined' && livingG) livingG.add(pl); else scene.add(pl);
+    R.crackPlane = pl;
+  }
+  function drawDoorCracks() {
+    if (!R.crackCanvas) return;
+    const c = R.crackCanvas, x = c.getContext('2d');
+    x.clearRect(0, 0, c.width, c.height);
+    if (S.hits <= 0) { if (R.crackTex) R.crackTex.needsUpdate = true; return; }
+    x.globalCompositeOperation = 'lighter'; x.lineCap = 'round';
+    for (let i = 0; i < R.crackSegs.length; i++) {
+      const sg = R.crackSegs[i]; if (sg.stage > S.hits) continue;
+      x.strokeStyle = 'rgba(110,215,255,0.22)'; x.lineWidth = sg.w * 5 + 2.5;
+      x.beginPath(); x.moveTo(sg.x1, sg.y1); x.lineTo(sg.x2, sg.y2); x.stroke();
+    }
+    for (let i = 0; i < R.crackSegs.length; i++) {
+      const sg = R.crackSegs[i]; if (sg.stage > S.hits) continue;
+      x.strokeStyle = sg.stage === S.hits ? 'rgba(255,255,255,0.98)' : 'rgba(210,246,255,0.86)';
+      x.lineWidth = sg.w; x.beginPath(); x.moveTo(sg.x1, sg.y1); x.lineTo(sg.x2, sg.y2); x.stroke();
+    }
+    for (const m of R.crackMatches) {
+      if (m.stage > S.hits) continue;
+      const gr = x.createRadialGradient(m.x, m.y, 0, m.x, m.y, 46);
+      gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.35, 'rgba(150,230,255,0.55)'); gr.addColorStop(1, 'rgba(80,180,255,0)');
+      x.fillStyle = gr; x.beginPath(); x.arc(m.x, m.y, 46, 0, 7); x.fill();
+    }
+    x.globalCompositeOperation = 'source-over';
+    if (R.crackTex) R.crackTex.needsUpdate = true;
+  }
+
+  /* ---------------- glass door trigger ---------------- */
+  function simNetOn() { try { return typeof mpNetActive === 'function' && mpNetActive(); } catch (e) { return false; } }
+  function simInOtherStage() {
+    try { const CS = W.__casino && W.__casino.CS; if (CS && (CS.inCasino || CS.inMine || CS.modal)) return true; } catch (e) { }
+    try { if (W.__bossStage && W.__bossStage.active) return true; } catch (e) { }
+    try { if (W.__d4Stage && W.__d4Stage.active) return true; } catch (e) { }
+    try { if (W.__cutscene && W.__cutscene.active) return true; } catch (e) { }
+    try { const jb = W.__jazzyBoss; if (jb && jb.state && jb.state().active) return true; } catch (e) { }
+    return false;
+  }
+  function simNearDoor(aim) {
+    const ws = (typeof WORLD_SCALE !== 'undefined') ? WORLD_SCALE : 1.25;
+    const wx = 0.85 * ws, wy = 1.07 * ws, wz = 7.14 * ws;
+    if (player.z < 6.2 || player.z > 9.3) return false;
+    if (Math.abs(player.x - wx) > 1.15) return false;
+    if (Math.hypot(player.x - wx, player.z - wz) > 2.25) return false;
+    if (aim && typeof lookingAt === 'function' && !lookingAt(wx, wy, wz, 0.58)) return false;
+    return true;
+  }
+  function simDoorHit(action) {
+    if (S.phase !== 'off' || S.crackCd > 0) return false;
+    if (simInOtherStage()) return false;
+    if (!simNearDoor(true)) return false;
+    buildDoorCracks();
+    S.hits = Math.min(5, S.hits + 1); S.crackPulse = 1;
+    drawDoorCracks(); if (R.crackMat) R.crackMat.opacity = 1;
+    try { if (typeof camShake === 'number') camShake = Math.max(camShake, action === 'heavy' ? 0.55 : 0.32); } catch (e) { }
+    try { if (typeof impactFrame === 'function' && action === 'heavy') impactFrame(0.75); } catch (e) { }
+    try { if (typeof sfx === 'function') { sfx('clat_glass', 0.9); if (S.hits >= 5) sfx('impact', 1); } } catch (e) { }
+    try { if (typeof haptic === 'function') haptic(S.hits >= 5 ? 'strong' : 'medium'); } catch (e) { }
+    if (S.hits >= 5) {
+      try { if (typeof showToast === 'function') showToast('THE GLASS SHATTERS — REALITY CRACKS OPEN', true, true); } catch (e) { }
+      simEnter(1);
+    } else {
+      try { if (typeof showToast === 'function') showToast('THE BALCONY GLASS CRACKS · ' + S.hits + '/5', S.hits >= 3); } catch (e) { }
+    }
+    return true;
+  }
+
+  function simUpgradeDog() {
+    if (!R.simDogG || R.simDogNPC) return;
+    if (typeof chBuildJazzyNPC !== 'function') return;
+    if (!(window.__dog && window.__dog.state && window.__dog.state().glb)) return;
+    const npc = chBuildJazzyNPC({ scale: 1.12, name: 'SimJazzy', cast: false });
+    if (!npc || !npc.root) return;
+    try { if (R.simDogFallback) R.simDogG.remove(R.simDogFallback); } catch (e) { }
+    R.simDogFallback = null;
+    while (R.simDogG.children.length) R.simDogG.remove(R.simDogG.children[0]);
+    R.simDogG.add(npc.root);
+    R.simDogG.rotation.y = R.simDogYaw || 0;
+    R.simDogNPC = npc;
+  }
+  function simColliders() {
+    return [
+      { x1: S.pedX - 0.50, x2: S.pedX + 0.50, z1: S.pedZ - 0.50, z2: S.pedZ + 0.50, top: 1.6, off: 0 },
+      { x1: S.dogX - 0.48, x2: S.dogX + 0.48, z1: S.dogZ - 0.38, z2: S.dogZ + 0.38, top: 2.6, off: 0 }
+    ];
+  }
+  function simSpaceActive() {
+    return S.phase === 'idle' || (S.phase === 'enter' && S.switched) || (S.phase === 'exit' && !S.switched2);
+  }
+
+  /* ---------------- house dim / restore ---------------- */
+  function simSaveHouse() {
+    buildLights();
+    const saved = [];
+    scene.traverse(o => { if (o.isLight && R.lights.indexOf(o) < 0) saved.push({ l: o, i: o.intensity }); });
+    S.houseSaved = saved;
+    S.envSaved = {
+      bg: scene.background, fog: scene.fog, far: camera.far,
+      env: (scene.environment !== undefined ? scene.environment : null),
+      shadow: (renderer && renderer.shadowMap) ? renderer.shadowMap.enabled : false
+    };
+    try { renderer.shadowMap.enabled = false; } catch (e) { }
+    try { scene.environment = null; } catch (e) { }
+    scene.background = new THREE.Color(0xffffff); scene.fog = null;
+    camera.far = 700; camera.updateProjectionMatrix();
+  }
+  function simDimHouseFrame() {
+    if (!S.houseSaved) return;
+    for (let i = 0; i < S.houseSaved.length; i++) { const e = S.houseSaved[i]; if (e.l.intensity !== 0) e.l.intensity = 0; }
+  }
+  function simRestoreHouse() {
+    if (S.houseSaved) { for (let i = 0; i < S.houseSaved.length; i++) { try { S.houseSaved[i].l.intensity = S.houseSaved[i].i; } catch (e) { } } S.houseSaved = null; }
+    const E = S.envSaved;
+    if (E) {
+      scene.background = E.bg; scene.fog = E.fog; camera.far = E.far; camera.updateProjectionMatrix();
+      try { if (E.env !== undefined) scene.environment = E.env; } catch (e) { }
+      try { if (renderer && renderer.shadowMap) renderer.shadowMap.enabled = E.shadow; } catch (e) { }
+      S.envSaved = null;
+    }
+  }
+
+  /* ---------------- lid / alien cutscene helpers ---------------- */
+  function applyLidPose(k) {
+    if (!R.lidG) return;
+    const e = Math.max(0, Math.min(1, k));
+    const cx = (S.bx1 + S.bx2) / 2, cz = (S.bz1 + S.bz2) / 2, Wd = S.bx2 - S.bx1;
+    R.lidG.position.set(cx - Wd * 1.55 * e, S.bh + 21 * e, cz - 4 * e);
+    R.lidG.rotation.set(-0.10 * e, 0, 0.16 * e);
+  }
+  function simResetAliens() {
+    for (let i = 0; i < R.aliens.length; i++) {
+      const a = R.aliens[i], base = R.alienBase[i], ud = a.userData;
+      if (!base || !ud) continue;
+      a.position.set(base.px, base.py, base.pz);
+      a.quaternion.set(base.qx, base.qy, base.qz, base.qw);
+      if (ud.head) ud.head.rotation.set(ud.headPitch != null ? ud.headPitch : 0.48, 0, 0);
+      if (ud.mouth) ud.mouth.scale.set(1.0, 0.16, 0.35);
+      if (ud.arms) for (const arm of ud.arms) {
+        arm.sh.rotation.set(0.06, 0, -arm.side * 0.08);
+        arm.el.rotation.set(-0.22, 0, 0);
+        arm.hand.rotation.set(0, 0, arm.side * 0.12);
+      }
+      if (ud.core) ud.core.rotation.set(0, 0, 0);
+    }
+  }
+  const simClamp01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x);
+  function simStartCutscene() {
+    if (S.cutActive || S.cutDone) return false;
+    S.cutActive = true; S.cutT = 0; S.lidLift = 0; S.cutShrug = 0; S.cutSpace = false;
+    S.cableUnlocked = false; S.cutCamK = 0;
+    S.locked = true;
+    S.camFromX = camera.position.x; S.camFromY = camera.position.y; S.camFromZ = camera.position.z;
+    simClearPrompt();
+    try { if (typeof viewG !== 'undefined' && viewG) viewG.visible = false; } catch (e) { }
+    try {
+      const A = simAudio();
+      if (A) {
+        simSet('humG', 0.04, 0.2); simSet('droneG', 0.055, 0.5); simSet('lidG', 0, 0.05);
+        simAlienConversation(3.55);
+      }
+    } catch (e) { }
+    applyLidPose(0);
+    if (R.hand) R.hand.visible = false;
+    if (R.spaceG) R.spaceG.visible = true;
+    simResetAliens();
+    return true;
+  }
+  function simEndCutscene() {
+    S.cutActive = false; S.cutDone = true; S.cableUnlocked = true; S.lidLift = 0; S.cutShrug = 0;
+    applyLidPose(0);
+    if (R.hand) R.hand.visible = false;
+    if (R.spaceG) R.spaceG.visible = false;
+    simResetAliens();
+    if (R.socketGlow && R.socketGlow.material && R.socketGlow.material.color) R.socketGlow.material.color.setHex(0x4dff9e);
+    drawPedScreen();
+    S.locked = false;
+    try { if (typeof viewG !== 'undefined' && viewG) viewG.visible = true; } catch (e) { }
+    try {
+      const A = R.audio;
+      if (A) { simSet('humG', 0.05, 0.3); simSet('droneG', 0.03, 0.5); simSet('lidG', 0, 0.2); simReadyChime(); }
+    } catch (e) { }
+    try { if (typeof showToast === 'function') showToast('THE ALIENS PUT THE LID BACK — REALITY.CABLE UNLOCKED', true); } catch (e) { }
+    try { if (typeof haptic === 'function') haptic('light'); } catch (e) { }
+  }
+  function simCutTick(dt) {
+    const t = (S.cutT += dt);
+    /* cinematic upward camera (eases from the player's last eye position to a fixed spot in the void) */
+    S.cutCamK = Math.min(1, S.cutCamK + dt / 0.8);
+    const ck = SMOOTH(S.cutCamK);
+    const cX = S.camFromX + (0 - S.camFromX) * ck;
+    const cY = S.camFromY + (2.2 - S.camFromY) * ck;
+    const cZ = S.camFromZ + (18.5 - S.camFromZ) * ck;
+    camera.position.set(cX, cY, cZ);
+    const lk = SMOOTH(simClamp01((t - 0.10) / 2.3));
+    const tx = Math.sin(t * 0.5) * 1.6 * SMOOTH(simClamp01((t - 2.3) / 1.8));
+    const ty = 35.0 + (47.0 - 35.0) * lk + Math.sin(t * 0.8) * 0.25;
+    const tz = 4.0 + (0.5 - 4.0) * lk;
+    camera.lookAt(tx, ty, tz);
+    camera.updateMatrixWorld(true);
+
+    /* lid lift keyframes: up+aside (0.25..2.4), hold open, replaced (6.2..8.4) */
+    let k = 0;
+    if (t >= 0.25 && t < 2.4) k = SMOOTH((t - 0.25) / 2.15);
+    else if (t >= 2.4 && t < 6.2) k = 1;
+    else if (t >= 6.2 && t < 8.4) k = 1 - SMOOTH((t - 6.2) / 2.2);
+    else if (t >= 8.4) k = 0;
+    S.lidLift = k;
+    applyLidPose(k);
+    if (R.hand) R.hand.visible = k > 0.004;
+    const spaceOn = k > 0.002 || t < 8.6;
+    if (R.spaceG && R.spaceG.visible !== spaceOn) R.spaceG.visible = spaceOn;
+
+    /* animation envelopes */
+    const observe = SMOOTH(simClamp01((t - 2.2) / 0.9)) * (1 - SMOOTH(simClamp01((t - 6.3) / 0.9)));
+    const talk = SMOOTH(simClamp01((t - 3.65) / 0.45)) * (1 - SMOOTH(simClamp01((t - 5.55) / 0.45)));
+    const shrug = SMOOTH(simClamp01((t - 5.35) / 0.45)) * (1 - SMOOTH(simClamp01((t - 6.55) / 0.6)));
+    for (let i = 0; i < R.aliens.length; i++) {
+      const a = R.aliens[i], ud = a.userData, base = R.alienBase[i];
+      if (!base || !ud) continue;
+      const ph = t * 0.8 + i * 1.85;
+      /* hover in space, lean closer while observing, small bob */
+      a.position.set(
+        base.px + Math.sin(ph * 0.55) * 0.8,
+        base.py + Math.sin(ph) * 0.45 - observe * 1.2 + shrug * 0.35,
+        base.pz + Math.cos(ph * 0.48) * 0.5 + observe * 0.9
+      );
+      const roll = Math.sin(t * 0.6 + i * 1.5) * 0.05 * observe + (i ? 1 : -1) * 0.04 * shrug + Math.sin(t * 0.9 + i) * 0.012;
+      a.quaternion.set(base.qx, base.qy, base.qz, base.qw);
+      const qoff = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), roll);
+      a.quaternion.multiply(qoff);
+      const hd = ud.head, hBase = (ud.headPitch != null) ? ud.headPitch : 0.48;
+      if (hd) {
+        hd.rotation.x = hBase + observe * Math.sin(t * 0.72 + i * 2.15) * 0.10 + (i ? 0.05 : -0.05) * shrug + talk * Math.sin(t * 8.0 + i * 2.2) * 0.035;
+        hd.rotation.y = talk * Math.sin(t * 5.4 + i * 1.7) * 0.12 + observe * 0.05 * Math.sin(t * 0.9 + i);
+        hd.rotation.z = observe * Math.sin(t * 0.82 + i * 1.65) * 0.20 + (i ? 1 : -1) * shrug * 0.10 + talk * Math.sin(t * 6.4 + i * 2.0) * 0.05;
+      }
+      if (ud.mouth) {
+        const open = talk * (0.55 + 0.45 * Math.abs(Math.sin(t * 8.6 + i * 2.7)));
+        ud.mouth.scale.set(1.0, 0.16 + open * 0.72, 0.35);
+      }
+      if (ud.arms) for (const arm of ud.arms) {
+        const sd = arm.side;
+        arm.sh.rotation.x = 0.06 + observe * Math.sin(t * 1.1 + i + sd) * 0.07 - shrug * 0.72;
+        arm.sh.rotation.y = 0;
+        arm.sh.rotation.z = -sd * (0.08 + shrug * 0.04);
+        arm.el.rotation.x = -0.22 - shrug * 0.42;
+        arm.el.rotation.z = 0;
+        arm.hand.rotation.z = sd * (0.12 + shrug * 0.32);
+        arm.hand.rotation.x = talk * Math.sin(t * 4.2 + i * 1.3 + sd) * 0.18;
+      }
+      if (ud.core) ud.core.rotation.set(observe * Math.sin(t * 0.5 + i * 1.1) * 0.03, 0, 0);
+    }
+    /* audio: quiet lid rumble while moving, gentle alien drone while open */
+    try {
+      const A = R.audio;
+      if (A) {
+        const moving = (t >= 0.25 && t < 2.4) || (t >= 6.2 && t < 8.4);
+        simSet('lidG', moving ? 0.16 : 0, 0.12);
+        simSet('droneG', 0.055 + 0.02 * observe, 0.35);
+        simSet('humG', 0.035, 0.25);
+      }
+    } catch (e) { }
+    if (t >= 8.95) simEndCutscene();
+  }
+
+  /* ---------------- enter / idle / exit phase ticks ---------------- */
+  function simEnter(role) {
+    if (S.phase !== 'off') return false;
+    buildSim(); buildLights(); buildDoorCracks(); simUpgradeDog();
+    S.phase = 'enter'; S.t = 0; S.phaseT = 0; S.locked = true; S.role = role || 1; S.switched = false;
+    S.saved = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch };
+    S.cutActive = false; S.cutDone = false; S.cutT = 0; S.lidLift = 0; S.cutShrug = 0; S.cableUnlocked = false; S.plugK = 0;
+    S.hits = 5; drawDoorCracks(); if (R.crackMat) R.crackMat.opacity = 1;
+    if (R.simAmb) R.simAmb.intensity = 0; if (R.simSun) R.simSun.intensity = 0; if (R.simFill) R.simFill.intensity = 0;
+    applyLidPose(0);
+    if (R.hand) R.hand.visible = false;
+    if (R.spaceG) R.spaceG.visible = false;
+    if (R.plug) { R.plug.position.set(R.plugHome.x, R.plugHome.y, R.plugHome.z); R.plug.rotation.x = 0; }
+    if (R.socketGlow && R.socketGlow.material && R.socketGlow.material.color) R.socketGlow.material.color.setHex(0xff2b55);
+    simResetAliens(); drawPedScreen();
+    try { if (typeof viewG !== 'undefined' && viewG) viewG.visible = false; } catch (e) { }
+    try {
+      const A = simAudio();
+      if (A) {
+        simStopLoops(0.05);
+        simSet('humG', 0.05, 0.3); simSet('droneG', 0.03, 0.5);
+      }
+    } catch (e) { }
+    if (S.role === 1 && simNetOn()) { try { if (typeof extraSend === 'function') extraSend({ t: 'sim', act: 'enter', i: (typeof MP !== 'undefined' && MP && MP.myId) || '' }); } catch (e) { } }
+    try { if (typeof haptic === 'function') haptic('medium'); } catch (e) { }
+    return true;
+  }
+  function simEnterTick(dt) {
+    const t = (S.t += dt);
+    if (!S.switched && t >= 0.48) {
+      S.switched = true;
+      S.colSaved = colliders.map(c => ({ c, off: c.off }));
+      for (const e of S.colSaved) e.c.off = 1;
+      S.simCols = simColliders(); for (const c of S.simCols) colliders.push(c);
+      worldRoot.visible = false; R.simG.visible = true; R.spaceG.visible = false;
+      simSaveHouse();
+      simDimHouseFrame();
+      player.x = S.spawnX; player.y = 0; player.z = S.spawnZ; player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = true; player.yaw = 0; player.pitch = 0.03;
+      try { if (typeof viewG !== 'undefined' && viewG) viewG.visible = false; } catch (e) { }
+      try {
+        const PR = W.__props;
+        if (PR && PR.list) { S.propVis = PR.list.map(p => ({ g: p.g, v: p.g.visible })); for (const e of S.propVis) e.g.visible = false; }
+        if (PR && PR.FAN && PR.FAN.g) { S.fanVis = PR.FAN.g.visible; PR.FAN.g.visible = false; }
+      } catch (e) { }
+      try { if (typeof chSetDogHidden === 'function') chSetDogHidden(true); } catch (e) { }
+      try { const A = R.audio; if (A) { simSet('humG', 0.05, 0.35); simSet('droneG', 0.03, 0.5); simSet('lidG', 0, 0.1); } } catch (e) { }
+    }
+    if (!S.switched) {
+      const k = SMOOTH(Math.min(1, t / 0.48));
+      const ex = S.saved ? S.saved.x : player.x, ez = S.saved ? S.saved.z : player.z;
+      const ws = (typeof WORLD_SCALE !== 'undefined') ? WORLD_SCALE : 1.25;
+      const dxw = 0.85 * ws, dyw = 1.07 * ws, dzw = 7.14 * ws;
+      const eyeY = (S.saved ? (S.saved.y || 0) : 0) + 1.62;
+      const px = ex + (dxw - ex) * k * 0.72, py = eyeY + (dyw - eyeY) * k * 0.55 + Math.sin(t * 55) * 0.015 * k, pz = ez + (dzw - 0.42 - ez) * k * 0.85;
+      camera.position.set(px, py, pz);
+      camera.lookAt(dxw, dyw, dzw);
+      simUiFlash(Math.max(0, Math.min(1, (t - 0.10) / 0.34)));
+      return;
+    }
+    const lt = t - 0.48;
+    const rk = SMOOTH(Math.min(1, lt / 0.9));
+    if (R.simAmb) R.simAmb.intensity = 0.62 * rk;
+    if (R.simSun) R.simSun.intensity = 0.9 * rk;
+    if (R.simFill) R.simFill.intensity = 0.28 * rk;
+    const camK = SMOOTH(Math.min(1, lt / 1.45));
+    const px = 0.9 + (S.spawnX - 0.9) * camK, py = 1.95 + (1.62 - 1.95) * camK, pz = 12.7 + (S.spawnZ - 12.7) * camK;
+    camera.position.set(px, py, pz + Math.sin(t * 42) * 0.004 * (1 - camK));
+    camera.lookAt(0, 1.35 + 0.25 * (1 - camK), 5.4 + 0.6 * camK);
+    const w = t < 0.60 ? 1 : Math.max(0, 1 - (t - 0.60) / 0.95);
+    simUiFlash(w);
+    if (t >= 2.05) {
+      S.phase = 'idle'; S.t = 0; S.phaseT = 0; S.locked = false; simUiFlash(0);
+      try { if (typeof viewG !== 'undefined' && viewG) viewG.visible = true; } catch (e) { }
+      try { if (typeof showToast === 'function') showToast('YOU ARE INSIDE THE SIMULATION — LOOK UP', true); } catch (e) { }
+    }
+  }
+  function simIdleTick(dt) {
+    if (S.cutActive) { simCutTick(dt); return; }
+    /* stationary floating Jazzy: fixed spot, fixed facing, slow hover bob only */
+    if (R.simDogG) {
+      R.simDogG.position.set(S.dogX, R.simDogBaseY + Math.sin(S.phaseT * 1.2) * 0.06, S.dogZ);
+      R.simDogG.rotation.set(0, R.simDogYaw || 0, 0);
+    }
+    if (R.audio) { simSet('humG', 0.045, 0.3); simSet('droneG', 0.03, 0.45); simSet('lidG', 0, 0.25); }
+    if (!S.cutDone && !S.locked && playing) {
+      if (player.pitch > 0.38) { simStartCutscene(); return; }
+    }
+    if (S.locked) { simClearPrompt(); return; }
+    const nearPed = Math.hypot(player.x - S.pedX, player.z - S.pedZ) < 2.05 && player.y < 1.4 && (!(typeof lookingAt === 'function') || lookingAt(S.pedX, 1.15, S.pedZ, 0.52));
+    if (nearPed) {
+      const pre = (typeof IS_MOBILE !== 'undefined' && IS_MOBILE) ? 'TAP USE — ' : 'E — ';
+      simSetPrompt(S.cableUnlocked ? (pre + 'PLUG IN REALITY.CABLE') : 'REALITY.CABLE LOCKED — LOOK UP');
+    } else {
+      simClearPrompt();
+    }
+  }
+  function simStartExit(local) {
+    if (S.phase !== 'idle' || S.cutActive) return false;
+    if (local && !S.cableUnlocked) {
+      try { if (typeof showToast === 'function') showToast('THE CABLE IS LOCKED — LOOK UP', false); } catch (e) { }
+      return false;
+    }
+    S.phase = 'exit'; S.t = 0; S.phaseT = 0; S.locked = true; S.role = local ? 1 : 2; S.switched2 = false; S.plugK = 0;
+    simClearPrompt();
+    try { if (typeof viewG !== 'undefined' && viewG) viewG.visible = false; } catch (e) { }
+    if (R.socketGlow && R.socketGlow.material && R.socketGlow.material.color) R.socketGlow.material.color.setHex(0x4dff9e);
+    try {
+      const A = simAudio();
+      if (A) {
+        simSet('humG', 0.02, 0.15); simSet('droneG', 0.02, 0.15); simSet('lidG', 0, 0.1);
+        simQuietPlugSfx();
+      }
+    } catch (e) { }
+    if (local && simNetOn()) { try { if (typeof extraSend === 'function') extraSend({ t: 'sim', act: 'exit', i: (typeof MP !== 'undefined' && MP && MP.myId) || '' }); } catch (e) { } }
+    try { if (typeof haptic === 'function') haptic('light'); } catch (e) { }
+    return true;
+  }
+  function simExitTick(dt) {
+    const t = (S.t += dt);
+    /* plug slides into the socket */
+    S.plugK = SMOOTH(Math.min(1, t / 0.34));
+    if (R.plug) {
+      const k = S.plugK;
+      R.plug.position.set(0.42 + (0.12 - 0.42) * k, 0.72 + (0.86 - 0.72) * k, 0.36 + (0.27 - 0.36) * k);
+      R.plug.rotation.x = -0.35 * k;
+    }
+    applyLidPose(0);
+    if (R.hand) R.hand.visible = false;
+    if (R.spaceG) R.spaceG.visible = false;
+    try {
+      const A = R.audio;
+      if (A) { simSet('humG', 0.015, 0.2); simSet('droneG', 0.015, 0.2); simSet('lidG', 0, 0.2); }
+    } catch (e) { }
+    const w = Math.max(0, Math.min(1, (t - 0.45) / 0.38));
+    if (!S.switched2) simUiFlash(w);
+    if (!S.switched2 && t >= 0.95) {
+      S.switched2 = true;
+      if (R.simG) R.simG.visible = false;
+      worldRoot.visible = true;
+      if (S.simCols) { for (let i = colliders.length - 1; i >= 0; i--) if (S.simCols.indexOf(colliders[i]) >= 0) colliders.splice(i, 1); }
+      if (S.colSaved) { for (const e of S.colSaved) e.c.off = e.off; }
+      S.simCols = null; S.colSaved = null;
+      simRestoreHouse();
+      if (R.simAmb) R.simAmb.intensity = 0; if (R.simSun) R.simSun.intensity = 0; if (R.simFill) R.simFill.intensity = 0;
+      // after the simulation encounter ends, spawn back in the main room (bedroom start), not at the glass door
+      {
+        const hs = (typeof START !== 'undefined' && START) ? START : { x: -0.58 * (typeof WORLD_SCALE !== 'undefined' ? WORLD_SCALE : 1.25), z: 0.46 * (typeof WORLD_SCALE !== 'undefined' ? WORLD_SCALE : 1.25), yaw: -0.24, pitch: -0.04 };
+        player.x = hs.x; player.y = 0; player.z = hs.z; player.yaw = hs.yaw; player.pitch = hs.pitch;
+      }
+      player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = true;
+      applyLidPose(0); S.lidLift = 0;
+      if (R.hand) R.hand.visible = false;
+      if (R.spaceG) R.spaceG.visible = false;
+      if (R.plug) { R.plug.position.set(R.plugHome.x, R.plugHome.y, R.plugHome.z); R.plug.rotation.x = 0; }
+      if (R.socketGlow && R.socketGlow.material && R.socketGlow.material.color) R.socketGlow.material.color.setHex(0xff2b55);
+      try { if (S.propVis) { for (const e of S.propVis) e.g.visible = e.v; } S.propVis = null; } catch (e) { }
+      try { const PR = W.__props; if (PR && PR.FAN && PR.FAN.g && S.fanVis !== undefined) PR.FAN.g.visible = S.fanVis; } catch (e) { }
+      try { if (typeof chSetDogHidden === 'function') chSetDogHidden(false); } catch (e) { }
+      S.locked = false;
+      try { if (typeof viewG !== 'undefined' && viewG) viewG.visible = true; } catch (e) { }
+      try { if (typeof showToast === 'function') showToast('REALITY RESTORED', true); } catch (e) { }
+      S.hits = 0; drawDoorCracks(); if (R.crackMat) R.crackMat.opacity = 0; S.crackCd = 2.5;
+      S.cableUnlocked = false; S.cutDone = false; S.cutActive = false;
+      simClearPrompt();
+    }
+    if (t >= 0.95) {
+      const fo = Math.max(0, 1 - (t - 0.95) / 0.75);
+      simUiFlash(fo);
+      if (t >= 1.7) {
+        const wasPhase = S.phase;
+        S.phase = 'off'; S.t = 0; simUiFlash(0); S.saved = null;
+        try { simStopLoops(0.08); } catch (e) { }
+        if (wasPhase !== 'off') {
+          try { if (typeof window.__onSimEncounterDone === 'function') window.__onSimEncounterDone(); } catch (e) { }
+          try { window.dispatchEvent(new CustomEvent('sim-encounter-done')); } catch (e) { }
+        }
+      }
+    }
+  }
+
+  /* ---------- hooks ---------- */
+  frameHooks.push(function simFrame(dt) {
+    if (!(dt > 0)) dt = 0.016; if (dt > 0.05) dt = 0.05;
+    if (R.crackMat && S.hits > 0) {
+      S.crackPulse = Math.max(0, S.crackPulse - dt * 2.2);
+      R.crackMat.opacity = Math.max(0, 0.8 + S.crackPulse * 0.2 * Math.sin(S.phaseT * 34 + S.crackPulse * 10));
+    }
+    if (S.crackCd > 0) S.crackCd = Math.max(0, S.crackCd - dt);
+    if (S.phase === 'off') return;
+    S.phaseT += dt;
+    simDimHouseFrame();
+    if (S.locked) {
+      try { for (const k in keys) keys[k] = false; } catch (e) { }
+      player.vx = 0; player.vz = 0;
+      if (S.phase === 'enter' || S.phase === 'exit') { player.vy = 0; player.y = 0; player.onGround = true; }
+      try { if (typeof MOVE !== 'undefined' && MOVE) { MOVE.blocking = false; if (MOVE.rollT > 0) MOVE.rollT = 0; } } catch (e) { }
+      try { if (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.atk && FIGHT.atk.on) FIGHT.atk.on = false; } catch (e) { }
+    }
+    if (S.phase === 'enter') simEnterTick(dt);
+    else if (S.phase === 'idle') simIdleTick(dt);
+    else if (S.phase === 'exit') simExitTick(dt);
+  });
+  /* sim-space world bounds while the player is inside the void room */
+  try {
+    const simPrevInWorld = inWorld;
+    inWorld = function (x, z, m) {
+      if (simSpaceActive()) {
+        const r = m || 0;
+        return x > S.bx1 + r && x < S.bx2 - r && z > S.bz1 + r && z < S.bz2 - r;
+      }
+      return simPrevInWorld(x, z, m);
+    };
+  } catch (e) { }
+  try {
+    const simOrigAttack = (typeof triggerAttack === 'function') ? triggerAttack : null;
+    if (simOrigAttack) {
+      triggerAttack = function (action) {
+        const wasOn = (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.atk) ? FIGHT.atk.on : false;
+        const r = simOrigAttack.apply(this, arguments);
+        try { if (S.phase === 'off' && !wasOn && FIGHT && FIGHT.atk && FIGHT.atk.on) simDoorHit(action || 'light'); } catch (e) { }
+        return r;
+      };
+      if (W.__room) W.__room.attack = triggerAttack;
+      if (W.__fight) W.__fight.attack = triggerAttack;
+    }
+  } catch (e) { }
+  try {
+    const simOrigUse = doUse;
+    doUse = function () {
+      if (S.phase === 'enter' || (S.phase === 'exit' && S.locked)) return true;
+      if (S.phase === 'idle') {
+        if (S.cutActive) return true;
+        const nearPed = Math.hypot(player.x - S.pedX, player.z - S.pedZ) < 2.15 && player.y < 1.4 && (!(typeof lookingAt === 'function') || lookingAt(S.pedX, 1.15, S.pedZ, 0.35));
+        if (nearPed) {
+          if (S.cableUnlocked) simStartExit(true);
+          else {
+            try { if (typeof showToast === 'function') showToast('THE CABLE IS LOCKED — LOOK UP', false); } catch (e) { }
+          }
+        }
+        return true;
+      }
+      return simOrigUse ? simOrigUse() : false;
+    };
+    if (W.__room) W.__room.use = doUse;
+  } catch (e) { }
+  try {
+    const simPrevExtra = (typeof handleExtraMsg === 'function') ? handleExtraMsg : null;
+    handleExtraMsg = function (d) {
+      if (d && d.t === 'sim') {
+        try {
+          if (d.act === 'enter') { if (S.phase === 'off') simEnter(2); }
+          else if (d.act === 'exit') { if (S.phase === 'idle') simStartExit(false); }
+        } catch (e) { }
+        return true;
+      }
+      return simPrevExtra ? simPrevExtra(d) : false;
+    };
+  } catch (e) { }
 
   /* ---------------- boot build ---------------- */
-  buildSim(); buildSeam(); buildLights();
+  buildSim(); buildLights(); buildDoorCracks();
   try { simAudio(); } catch (e) { S.audioOk = false; }
 
-  Object.assign(R, { simAudio, simSet, simImpulse, simThud, simSurge, simEchoStep });
+  Object.assign(R, {
+    simAudio, simSet, simImpulse: function () { }, simThud: function () { }, simSurge: function () { }, simEchoStep: function () { },
+    simEnter, simStartExit, simDoorHit, simNearDoor, buildDoorCracks, simUpgradeDog, simStartCutscene,
+    simSpaceActive, simRestoreHouse
+  });
   W.__sim.R = R;
+  W.__sim.enter = simEnter; W.__sim.exit = () => simStartExit(true); W.__sim.hit = () => simDoorHit('light'); W.__sim.door = simNearDoor;
+  W.__sim.cutscene = simStartCutscene;
+  W.__sim.state = () => ({
+    phase: S.phase, locked: S.locked, cutActive: S.cutActive, cutDone: S.cutDone, cableUnlocked: S.cableUnlocked,
+    lidLift: S.lidLift, hits: S.hits, spaceOn: !!(R.spaceG && R.spaceG.visible), alienCount: R.aliens.length,
+    alienScale: R.aliens.length ? R.aliens[0].scale.x : 0, dogFloatingY: R.simDogG ? R.simDogG.position.y : 0,
+    dogNPC: !!R.simDogNPC, camFar: camera.far, shadows: !!(renderer && renderer.shadowMap && renderer.shadowMap.enabled),
+    player: { x: +player.x.toFixed(2), y: +player.y.toFixed(2), z: +player.z.toFixed(2), pitch: +player.pitch.toFixed(2) },
+    room: { w: S.bx2 - S.bx1, d: S.bz2 - S.bz1, h: S.bh }, plugs: S.plugK
+  });
+
+  /* ---------------- warm-up task (compiles white void + aliens + hand in the loader) ---------------- */
+  try {
+    if (W.__prewarm) {
+      const PW32 = { snapped: false, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 0, worldVis: true, bg: null, fog: null, far: 700, env: null, shadow: true, lights: [] };
+      W.__prewarm.push({
+        run: async () => {
+          try { if (typeof chWaitForDog === 'function') await chWaitForDog(3500); } catch (e) { }
+          try { buildSim(); buildLights(); buildDoorCracks(); simUpgradeDog(); } catch (e) { }
+        },
+        show: () => {
+          if (!R.simG || S.phase !== 'off' || PW32.snapped) return;
+          PW32.snapped = true;
+          PW32.pos.copy(camera.position); PW32.quat.copy(camera.quaternion); PW32.fov = camera.fov;
+          PW32.worldVis = worldRoot.visible; PW32.bg = scene.background; PW32.fog = scene.fog; PW32.far = camera.far;
+          PW32.env = scene.environment; PW32.shadow = (renderer && renderer.shadowMap) ? renderer.shadowMap.enabled : true;
+          PW32.lights = [];
+          for (let i = 0; i < R.lights.length; i++) PW32.lights.push({ l: R.lights[i], i: R.lights[i].intensity });
+          scene.traverse(o => { if (o.isLight && R.lights.indexOf(o) < 0) PW32.lights.push({ l: o, i: o.intensity }); });
+          for (const e of PW32.lights) e.l.intensity = 0;
+          try { renderer.shadowMap.enabled = false; } catch (e) { }
+          scene.environment = null; scene.background = new THREE.Color(0xffffff); scene.fog = null;
+          camera.far = 700; camera.updateProjectionMatrix();
+          worldRoot.visible = false; R.simG.visible = true; if (R.spaceG) R.spaceG.visible = true;
+          if (R.simAmb) R.simAmb.intensity = 0.62; if (R.simSun) R.simSun.intensity = 0.9; if (R.simFill) R.simFill.intensity = 0.28;
+          applyLidPose(1); if (R.hand) R.hand.visible = true;
+          camera.position.set(0, 1.85, 13.6); camera.lookAt(0, 46.2, 5.6); camera.updateMatrixWorld(true);
+        },
+        hide: () => {
+          if (!PW32.snapped) return;
+          PW32.snapped = false;
+          applyLidPose(0); if (R.hand) R.hand.visible = false;
+          if (R.spaceG) R.spaceG.visible = false;
+          R.simG.visible = false; worldRoot.visible = PW32.worldVis;
+          scene.background = PW32.bg; scene.fog = PW32.fog; camera.far = PW32.far;
+          try { scene.environment = PW32.env; } catch (e) { }
+          try { if (renderer && renderer.shadowMap) renderer.shadowMap.enabled = PW32.shadow; } catch (e) { }
+          for (const e of PW32.lights) { try { e.l.intensity = e.i; } catch (er) { } }
+          if (R.simAmb) R.simAmb.intensity = 0; if (R.simSun) R.simSun.intensity = 0; if (R.simFill) R.simFill.intensity = 0;
+          camera.position.copy(PW32.pos); camera.quaternion.copy(PW32.quat); camera.fov = PW32.fov;
+          camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
+        }
+      });
+    }
+  } catch (e) { }
 })();

@@ -1,7 +1,7 @@
 /* ================= PLAYER SETTINGS + LOADING FEEDBACK (sensitivity, FOV, volume/mute, quality, boot screen) ================= */
 const SET = {
   KEY: 'room3d-settings',
-  v: { sens: 1.0, fov: 72, vol: 0.9, muted: false, vibrate: true, lockOn: true, autoQuality: true, qualityLevel: 0, qualityOverride: false, ultra: false },
+  v: { sens: 1.0, fov: 72, vol: 0.9, muted: false, vibrate: true, lockOn: true, autoQuality: true, qualityLevel: 0, qualityOverride: false, ultra: false, lockKeys: false },
   open: false, el: null
 };
 (function () {
@@ -18,9 +18,11 @@ const SET = {
       if (typeof raw.qualityLevel === 'number' && raw.qualityLevel >= 1 && raw.qualityLevel <= 10) SET.v.qualityLevel = Math.round(raw.qualityLevel);
       SET.v.qualityOverride = !!raw.qualityOverride && SET.v.qualityLevel >= 1;
       SET.v.ultra = !!raw.ultra;
+      if (typeof raw.lockKeys === 'boolean') SET.v.lockKeys = raw.lockKeys;
     }
   } catch (e) { }
 })();
+try { if (typeof window !== 'undefined' && window.__fpsguard && window.__fpsguard.setAuto) window.__fpsguard.setAuto(SET.v.autoQuality); } catch (e) { }
 function set17Save() { try { localStorage.setItem(SET.KEY, JSON.stringify(SET.v)); } catch (e) { } }
 /* hooks read by part_03 (movement look + camera FOV) */
 function sensMul() { try { return SET.v.sens; } catch (e) { return 1; } }
@@ -75,7 +77,8 @@ function set17BuildModal() {
           <button id="set-autoq" class="ghost-btn">AUTO QUALITY · ON</button>
         </div>
         <div class="set-row set-btns">
-          <button id="set-ultra" class="ghost-btn" style="border-color:rgba(255,150,80,.7)">⚠ ULTRA+ · OFF</button>
+          <button id="set-ultra" class="ghost-btn" style="border-color:rgba(255,255,255,.75)">⚠ ULTRA+ · OFF</button>
+          <button id="set-lockkeys" class="ghost-btn">TAB-KEY LOCK · OFF</button>
         </div>
         <div class="set-note">Sensitivity and FOV apply instantly. Volume / mute (also F8) controls all game audio. Vibration: light haptics on mobile for hits, crits, parries and button taps. Smart Lock: soft camera assist that keeps the opponent framed (also V). Auto Quality: steps pixel ratio / shadows down automatically if frame times drop. Quality 1-10 scales pixel ratio, MSAA anti-aliasing (2x at 5-6, 4x at 7+), shadows, bloom and SSAO ambient occlusion (half-res AO at 6-7, full-res at 8-9, 10 = ULTRA+). O opens this panel.</div>
       </div>
@@ -85,12 +88,12 @@ function set17BuildModal() {
   const st = document.createElement('style');
   st.textContent = `.set-card{width:min(520px,94vw)}
     .set-body{display:flex;flex-direction:column;gap:10px;position:relative;z-index:1}
-    .set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:11px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.09);font-size:9.5px;letter-spacing:.15em;color:#c9c0d9;font-weight:700}
-    .set-row input[type=range]{flex:1;accent-color:#ff7a52;height:4px;cursor:pointer;background:transparent}
-    .set-row b{min-width:44px;text-align:right;color:#ffe2c9;font-size:11px;letter-spacing:.02em}
+    .set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:2px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.2);font-size:9.5px;letter-spacing:.15em;color:#cfcfcf;font-weight:700}
+    .set-row input[type=range]{flex:1;accent-color:#fff;height:4px;cursor:pointer;background:transparent}
+    .set-row b{min-width:44px;text-align:right;color:#fff;font-size:11px;letter-spacing:.02em}
     .set-btns{gap:8px;justify-content:flex-start;background:transparent;border:0;padding:0}
     .set-btns button{flex:1;height:36px}
-    .set-note{font-size:10px;line-height:1.45;color:#9188a5}`;
+    .set-note{font-size:10px;line-height:1.45;color:#9a9a9a}`;
   document.head.appendChild(st);
   SET.el = wrap;
   const q = id => wrap.querySelector(id);
@@ -116,7 +119,16 @@ function set17BuildModal() {
     const uOn = !!(SET.v.ultra && typeof window !== 'undefined' && window.__ultra && window.__ultra.on);
     q('#set-ultra').textContent = uOn ? '⚠ ULTRA+ · ON' : '⚠ ULTRA+ · OFF';
     q('#set-ultra').style.opacity = uOn ? '1' : '0.8';
-    q('#set-ultra').style.background = uOn ? 'rgba(255,130,50,.28)' : '';
+    q('#set-ultra').style.background = uOn ? '#fff' : '';
+    q('#set-ultra').style.color = uOn ? '#000' : '';
+    const lk = q('#set-lockkeys');
+    if (lk) {
+      const onLk = !!SET.v.lockKeys;
+      lk.textContent = 'TAB-KEY LOCK · ' + (onLk ? 'ON' : 'OFF');
+      lk.style.opacity = onLk ? '1' : '0.65';
+      const mk = document.getElementById('mp-keylock');
+      if (mk) mk.textContent = onLk ? 'FULLSCREEN · KEY LOCK ON' : 'FULLSCREEN · KEY LOCK OFF';
+    }
   };
   SET.sync = sync;
   sS.addEventListener('input', () => { SET.v.sens = parseFloat(sS.value); set17Save(); sync(); });
@@ -135,6 +147,7 @@ function set17BuildModal() {
   q('#set-lock').addEventListener('click', (e) => { e.stopPropagation(); SET.v.lockOn = !SET.v.lockOn; set17Save(); sync(); if (window.__lockon && window.__lockon.refresh) window.__lockon.refresh(); if (typeof showToast === 'function') showToast('SMART CAMERA LOCK ' + (SET.v.lockOn ? 'ON' : 'OFF'), false); });
   q('#set-autoq').addEventListener('click', (e) => { e.stopPropagation(); SET.v.autoQuality = !SET.v.autoQuality; set17Save(); sync(); if (window.__fpsguard && window.__fpsguard.setAuto) window.__fpsguard.setAuto(SET.v.autoQuality); if (typeof showToast === 'function') showToast('AUTO QUALITY ' + (SET.v.autoQuality ? 'ON' : 'OFF'), false); });
   q('#set-ultra').addEventListener('click', (e) => { e.stopPropagation(); set17Ultra(!SET.v.ultra); });
+  q('#set-lockkeys').addEventListener('click', (e) => { e.stopPropagation(); set17KeyLock(!SET.v.lockKeys); });
   q('#set-close').addEventListener('click', set17Close);
   q('#set-done').addEventListener('click', set17Close);
   wrap.addEventListener('pointerdown', e => { if (e.target === wrap) set17Close(); });
@@ -172,6 +185,64 @@ function set17Ultra(v) {
 }
 window.__settingsRefresh = function () { if (SET.open && SET.sync) SET.sync(); };
 
+/* ---------- opt-in fullscreen keyboard lock (stops Ctrl+W / Ctrl+T / Ctrl+N closing the tab) ----------
+   Browsers only let a page capture these shortcuts through the Keyboard Lock API, and only while the page is
+   fullscreen (Chrome/Edge desktop). The toggle requests fullscreen + locks the keys; exiting fullscreen unlocks. */
+const KEYLOCK_CODES = ['KeyW', 'KeyT', 'KeyN', 'KeyR', 'F5', 'Tab'];
+async function set17KeyLock(on) {
+  on = on === undefined ? !SET.v.lockKeys : !!on;
+  if (on && (typeof IS_MOBILE !== 'undefined' && IS_MOBILE)) {
+    if (typeof showToast === 'function') showToast('KEYBOARD LOCK IS DESKTOP ONLY', false);
+    return false;
+  }
+  if (on) {
+    if (!(navigator.keyboard && typeof navigator.keyboard.lock === 'function')) {
+      SET.v.lockKeys = false; set17Save(); if (SET.sync) SET.sync();
+      if (typeof showToast === 'function') showToast('KEY LOCK NOT SUPPORTED IN THIS BROWSER', false);
+      return false;
+    }
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      }
+    } catch (e) { }
+    let ok = false;
+    try { await navigator.keyboard.lock(KEYLOCK_CODES); ok = true; } catch (e) { ok = false; }
+    SET.v.lockKeys = ok;
+    if (typeof showToast === 'function') showToast(ok ? 'CTRL+W / CTRL+T / CTRL+N LOCKED IN FULLSCREEN' : 'KEY LOCK NEEDS FULLSCREEN (PRESS AGAIN)', ok);
+  } else {
+    try { if (navigator.keyboard && typeof navigator.keyboard.unlock === 'function') navigator.keyboard.unlock(); } catch (e) { }
+    try { if (document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen(); } catch (e) { }
+    SET.v.lockKeys = false;
+    if (typeof showToast === 'function') showToast('KEY LOCK OFF', false);
+  }
+  set17Save();
+  if (SET.open && SET.sync) SET.sync();
+  return SET.v.lockKeys;
+}
+window.addEventListener('keydown', (e) => {
+  if (!SET.v.lockKeys || !e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.code === 'KeyW' || e.code === 'KeyT' || e.code === 'KeyN' || e.code === 'KeyR' || e.code === 'F5') {
+    e.preventDefault(); e.stopImmediatePropagation();
+  }
+}, true);
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && SET.v.lockKeys) {
+    try { if (navigator.keyboard && typeof navigator.keyboard.unlock === 'function') navigator.keyboard.unlock(); } catch (e) { }
+    SET.v.lockKeys = false; set17Save();
+    if (SET.open && SET.sync) SET.sync();
+  }
+});
+/* leave-site confirmation while a game is in progress (prevents accidental instant tab close) */
+window.addEventListener('beforeunload', (e) => {
+  try {
+    if (document.body.classList.contains('playing') && !(window.__intentionalLeave)) {
+      e.preventDefault(); e.returnValue = '';
+      return '';
+    }
+  } catch (err) { }
+});
+
 /* key bindings: O settings, F8 mute */
 addEventListener('keydown', e => {
   const tag = (e.target && e.target.tagName) || '';
@@ -192,9 +263,14 @@ addEventListener('keydown', e => { if (SET.open && e.key === 'Escape') { set17Cl
   const linkRow = document.querySelector('#mp-link');
   if (!linkRow) return;
   const row = linkRow.closest('.mp-row');
-  if (row) row.insertAdjacentHTML('afterend', '<div class="mp-row"><button id="mp-settings" class="mp-half">SETTINGS · O</button><button id="mp-mute" class="mp-half">SOUND</button></div>');
-  const sb = document.getElementById('mp-settings'), mb = document.getElementById('mp-mute');
+  if (row) row.insertAdjacentHTML('afterend', '<div class="mp-row"><button id="mp-settings" class="mp-half">SETTINGS · O</button><button id="mp-mute" class="mp-half">SOUND</button></div>' +
+    '<div class="mp-row"><button id="mp-keylock" class="mp-wide">FULLSCREEN · KEY LOCK OFF</button></div>');
+  const sb = document.getElementById('mp-settings'), mb = document.getElementById('mp-mute'), mk = document.getElementById('mp-keylock');
   if (sb) sb.addEventListener('click', e => { e.stopPropagation(); set17Toggle(); });
+  if (mk) {
+    if (typeof IS_MOBILE !== 'undefined' && IS_MOBILE) mk.style.display = 'none';
+    mk.addEventListener('click', e => { e.stopPropagation(); set17KeyLock(!SET.v.lockKeys); });
+  }
   if (mb) mb.addEventListener('click', e => { e.stopPropagation(); SET.v.muted = !SET.v.muted; set17ApplyAudio(); set17Save(); if (SET.open && SET.sync) SET.sync(); if (typeof showToast === 'function') showToast(SET.v.muted ? 'SOUND MUTED' : 'SOUND ON', false); });
 })();
 
@@ -219,7 +295,7 @@ requestAnimationFrame(() => { requestAnimationFrame(() => set17HideBoot()); });
 window.__settings = {
   SET, open: set17Open, close: set17Close, toggle: set17Toggle,
   state: () => ({ sens: SET.v.sens, fov: SET.v.fov, vol: SET.v.vol, muted: SET.v.muted, vibrate: SET.v.vibrate, lockOn: SET.v.lockOn, autoQuality: SET.v.autoQuality, qualityLevel: (typeof window !== 'undefined' && window.__qlevel) ? window.__qlevel.level : SET.v.qualityLevel, qualityAuto: (typeof window !== 'undefined' && window.__qlevel) ? window.__qlevel.auto : null, qualityOverride: SET.v.qualityOverride, ultra: SET.v.ultra, ultraState: (typeof window !== 'undefined' && window.__ultra) ? window.__ultra.state() : null, open: SET.open, quality: (typeof QUALITY !== 'undefined') ? QUALITY.high : null, msaa: (typeof window !== 'undefined' && window.__post) ? window.__post.msaa : null, ssaoScale: (typeof window !== 'undefined' && window.__post) ? window.__post.ssaoScale : null }),
-  haptic, ultra: set17Ultra, setQuality: (l) => { SET.v.qualityLevel = Math.max(1, Math.min(10, Math.round(l))); SET.v.qualityOverride = true; set17Save(); if (window.__qlevel && window.__qlevel.set) window.__qlevel.set(SET.v.qualityLevel, true); if (SET.open && SET.sync) SET.sync(); },
+  haptic, ultra: set17Ultra, keyLock: set17KeyLock, setQuality: (l) => { SET.v.qualityLevel = Math.max(1, Math.min(10, Math.round(l))); SET.v.qualityOverride = true; set17Save(); if (window.__qlevel && window.__qlevel.set) window.__qlevel.set(SET.v.qualityLevel, true); if (SET.open && SET.sync) SET.sync(); },
   set: (o) => {
     Object.assign(SET.v, o || {}); set17ApplyAudio(); set17Save();
     if (window.__lockon && window.__lockon.refresh) window.__lockon.refresh();

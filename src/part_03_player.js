@@ -308,8 +308,8 @@ function toggleLockOn(v) {
   if (!IS_MOBILE) return;
   lockBtn = document.createElement('button'); lockBtn.id = 'lock-btn'; lockBtn.textContent = '◎'; lockBtn.title = 'Smart camera lock';
   const st = document.createElement('style');
-  st.textContent = '#lock-btn{position:fixed;top:calc(112px + env(safe-area-inset-top,0px));right:calc(10px + env(safe-area-inset-right,0px));z-index:16;width:40px;height:40px;border-radius:50%;border:1px solid rgba(255,255,255,.26);background:rgba(11,10,16,.6);color:#e8e3f2;font-size:17px;line-height:1;touch-action:none;user-select:none;-webkit-user-select:none;backdrop-filter:blur(6px);pointer-events:auto;opacity:.55}' +
-    '#lock-btn.on{opacity:1;color:#ffd08a;border-color:rgba(255,180,90,.9);background:rgba(255,150,60,.26);box-shadow:0 0 14px rgba(255,160,70,.4)}' +
+  st.textContent = '#lock-btn{position:fixed;top:calc(112px + env(safe-area-inset-top,0px));right:calc(10px + env(safe-area-inset-right,0px));z-index:16;width:40px;height:40px;border-radius:3px;border:1px solid rgba(255,255,255,.45);background:rgba(0,0,0,.88);color:#fff;font-size:17px;line-height:1;touch-action:none;user-select:none;-webkit-user-select:none;backdrop-filter:blur(6px);pointer-events:auto;opacity:.55}' +
+    '#lock-btn.on{opacity:1;color:#000;border-color:#fff;background:#fff;box-shadow:0 0 14px rgba(255,255,255,.35)}' +
     'body:not(.playing) #lock-btn{display:none}';
   document.head.appendChild(st);
   lockBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); toggleLockOn(); });
@@ -321,11 +321,17 @@ function toggleLockOn(v) {
 const FPSG = { ema: 1 / 60, slowT: 0, fastT: 0, coolT: 0, step: 0, basePR: 1, shadowLow: false, auto: true, warm: 0, steps: [1, 1, 1, 1] };
 (function initFpsGuard() {
   try {
-    FPSG.basePR = Math.min(2, window.devicePixelRatio || 1);
-    if (renderer && renderer.getPixelRatio) FPSG.basePR = Math.max(FPSG.basePR, renderer.getPixelRatio());
+    // base pixel ratio = what is actually drawn (renderer pixel ratio), never the raw quality cap
+    FPSG.basePR = (renderer && renderer.getPixelRatio) ? renderer.getPixelRatio() : Math.min(2, window.devicePixelRatio || 1);
+    if (!(FPSG.basePR > 0)) FPSG.basePR = 1;
   } catch (e) { }
   FPSG.steps = [FPSG.basePR, FPSG.basePR * 0.86, FPSG.basePR * 0.72, FPSG.basePR * 0.58];
-  try { FPSG.auto = !!(typeof SET !== 'undefined' && SET.v.autoQuality); } catch (e) { }
+  // SET is declared later in the closure (part_17); reading it here used to throw in the TDZ and silently
+  // ignore a saved "AUTO QUALITY · OFF" setting. Read the persisted value directly instead.
+  try {
+    const raw = JSON.parse(localStorage.getItem('room3d-settings') || 'null');
+    if (raw && typeof raw.autoQuality === 'boolean') FPSG.auto = raw.autoQuality;
+  } catch (e) { }
 })();
 function fpsGuardSetAuto(v) {
   FPSG.auto = v === undefined ? !FPSG.auto : !!v;
@@ -334,7 +340,7 @@ function fpsGuardSetAuto(v) {
 }
 function fpsGuardApply() {
   try {
-    const pr = FPSG.steps[FPSG.step] || FPSG.basePR;
+    const pr = Math.min(FPSG.basePR || 1, FPSG.steps[FPSG.step] || FPSG.basePR || 1);
     if (renderer && renderer.setPixelRatio) renderer.setPixelRatio(pr);
     // resize the post chain to the DRAWING BUFFER (not CSS px): __post.resize() → sizePost() reads getDrawingBufferSize()
     if (typeof window !== 'undefined' && window.__post && typeof window.__post.resize === 'function') window.__post.resize();
@@ -512,6 +518,7 @@ if (IS_MOBILE) {
       else if (act === 'block') keys.KeyQ = true;
       else if (act === 'run') TOUCH.run = true;
       else if (act === 'talk') voiceTalk(true);
+      else if (act === 'reset') { if (typeof reviveAtSpawn === 'function') reviveAtSpawn(); }
     });
     btn.addEventListener('pointerup', release); btn.addEventListener('pointercancel', release); btn.addEventListener('lostpointercapture', release);
   });
@@ -557,7 +564,7 @@ function setRed(on) {
   for (let i = 0; i < redLights.length; i++) if (!redLights[i].visible) redLights[i].visible = true;
 }
 function setLamp(on) {
-  lamp.visible = on; lampMat.color.set(on ? 0xffe6d8 : 0x2a2626);
+  lamp.visible = on; lampMat.color.set(on ? 0xe8c6b6 : 0x2a2626);
   if (lampLight && !lampLight.visible) lampLight.visible = true;
   if (typeof lampSpot !== 'undefined' && lampSpot && !lampSpot.visible) lampSpot.visible = true;
 }
@@ -600,31 +607,35 @@ function mmBakeStatic() {
   drawRoom(HALL.x1, HALL.z1, HALL.x2, HALL.z2);
   drawRoom(BATH.x1, BATH.z1, BATH.x2, BATH.z2);
   drawRoom(SPARE.x1, SPARE.z1, SPARE.x2, SPARE.z2);
-  // spare game room door gap in the hall south wall (amber mark like the cream door)
-  m.strokeStyle = '#ffd9a0'; m.lineWidth = 6; m.beginPath(); m.moveTo(X(SPARE_WAY.x1), Z(SPARE.z1)); m.lineTo(X(SPARE_WAY.x2), Z(SPARE.z1)); m.stroke();
-  // portal doors: bedroom bathroom door + bathroom return door (amber marks)
-  m.strokeStyle = '#d9a56a'; m.lineWidth = 6; m.beginPath(); m.moveTo(X(0.84 * K), Z(ROOM.hd)); m.lineTo(X(1.68 * K), Z(ROOM.hd)); m.moveTo(X(8.66 * K), Z(BATH.z2)); m.lineTo(X(9.44 * K), Z(BATH.z2)); m.stroke();
+  // spare game room door gap in the hall south wall (light mark like the cream door)
+  m.strokeStyle = '#e6e6e6'; m.lineWidth = 6; m.beginPath(); m.moveTo(X(SPARE_WAY.x1), Z(SPARE.z1)); m.lineTo(X(SPARE_WAY.x2), Z(SPARE.z1)); m.stroke();
+  // portal doors: bedroom bathroom door + bathroom return door (grey marks)
+  m.strokeStyle = '#a8a8a8'; m.lineWidth = 6; m.beginPath(); m.moveTo(X(0.84 * K), Z(ROOM.hd)); m.lineTo(X(1.68 * K), Z(ROOM.hd)); m.moveTo(X(8.66 * K), Z(BATH.z2)); m.lineTo(X(9.44 * K), Z(BATH.z2)); m.stroke();
   // doorway gap on the shared wall
-  m.strokeStyle = 'rgba(255,255,255,.12)'; m.lineWidth = 3; m.beginPath(); m.moveTo(X(-ROOM.hw), Z(ROOM.hd)); m.lineTo(X(DOOR_WAY.x1), Z(ROOM.hd)); m.moveTo(X(DOOR_WAY.x2), Z(ROOM.hd)); m.lineTo(X(ROOM.hw), Z(ROOM.hd)); m.stroke();
-  m.strokeStyle = '#8fd0ff'; m.lineWidth = 7; m.beginPath(); m.moveTo(X(-1.06 * K), Z(-ROOM.hd)); m.lineTo(X(0.36 * K), Z(-ROOM.hd)); m.stroke();
-  m.strokeStyle = '#ffd9a0'; m.lineWidth = 6; m.beginPath(); m.moveTo(X(-1.23 * K), Z(ROOM.hd)); m.lineTo(X(-0.24 * K), Z(ROOM.hd)); m.stroke();
-  const cols = ['#7e6a58', '#6a6f7e', '#585d68', '#8c7f6a', '#5e6a5a', '#6e5a48'];
+  m.strokeStyle = 'rgba(255,255,255,.25)'; m.lineWidth = 3; m.beginPath(); m.moveTo(X(-ROOM.hw), Z(ROOM.hd)); m.lineTo(X(DOOR_WAY.x1), Z(ROOM.hd)); m.moveTo(X(DOOR_WAY.x2), Z(ROOM.hd)); m.lineTo(X(ROOM.hw), Z(ROOM.hd)); m.stroke();
+  m.strokeStyle = '#cfcfcf'; m.lineWidth = 7; m.beginPath(); m.moveTo(X(-1.06 * K), Z(-ROOM.hd)); m.lineTo(X(0.36 * K), Z(-ROOM.hd)); m.stroke();
+  m.strokeStyle = '#e6e6e6'; m.lineWidth = 6; m.beginPath(); m.moveTo(X(-1.23 * K), Z(ROOM.hd)); m.lineTo(X(-0.24 * K), Z(ROOM.hd)); m.stroke();
+  const cols = ['#5a5a5a', '#4e4e4e', '#666666', '#525252', '#606060', '#484848'];
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
     if (c.off) continue;
-    m.fillStyle = cols[i % cols.length]; m.globalAlpha = 0.8;
+    m.fillStyle = cols[i % cols.length]; m.globalAlpha = 0.85;
     m.beginPath(); m.roundRect(X(c.x1), Z(c.z1), (c.x2 - c.x1) * sc, (c.z2 - c.z1) * sc, 5); m.fill();
   }
   m.globalAlpha = 1;
-  m.fillStyle = 'rgba(255,255,255,.5)'; m.font = '600 14px "Segoe UI",Arial'; m.textAlign = 'center';
+  m.fillStyle = 'rgba(255,255,255,.7)'; m.font = '600 14px "Segoe UI",Arial'; m.textAlign = 'center';
   m.fillText('ROOM', X(-0.35 * K), Z(-ROOM.hd) - 6);
   m.fillText('LIVING / KITCHEN', X(0 * K), Z(7.25 * K) + 14);
   m.fillText('HALL', X((HALL.x1 + HALL.x2) / 2), Z(HALL.z1) - 6);
   m.fillText('BATH', X(BATH.cx), Z(BATH.z1) - 6);
   m.fillText('GAME ROOM', X((SPARE.x1 + SPARE.x2) / 2), Z(SPARE.z2) + 14);
 }
+let mmLastDraw = 0;
 function drawMinimap() {
   if (!mmOn) return;
+  const nowMs = performance.now();
+  if (nowMs - mmLastDraw < 45) return;      // ~22 Hz is plenty for the minimap and saves per-frame canvas work
+  mmLastDraw = nowMs;
   const h = mmColliderHash();
   if (h !== mmHash) { mmHash = h; mmBakeStatic(); }
   const X = mmGeo.X, Z = mmGeo.Z, sc = mmGeo.sc;
@@ -633,8 +644,8 @@ function drawMinimap() {
   if (typeof drawMinimapExtras === 'function') drawMinimapExtras(mctx, X, Z, sc);
   const px = X(player.x), pz = Z(player.z);
   mctx.save(); mctx.translate(px, pz); mctx.rotate(-player.yaw);
-  mctx.fillStyle = '#ff5a40'; mctx.beginPath(); mctx.moveTo(0, -14); mctx.lineTo(10, 11); mctx.lineTo(0, 5); mctx.lineTo(-10, 11); mctx.closePath(); mctx.fill();
-  mctx.fillStyle = 'rgba(255,90,64,.25)'; mctx.beginPath(); mctx.moveTo(0, 0); mctx.arc(0, 0, 46, -Math.PI / 2 - 0.6, -Math.PI / 2 + 0.6); mctx.closePath(); mctx.fill();
+  mctx.fillStyle = '#ffffff'; mctx.beginPath(); mctx.moveTo(0, -14); mctx.lineTo(10, 11); mctx.lineTo(0, 5); mctx.lineTo(-10, 11); mctx.closePath(); mctx.fill();
+  mctx.fillStyle = 'rgba(255,255,255,.22)'; mctx.beginPath(); mctx.moveTo(0, 0); mctx.arc(0, 0, 46, -Math.PI / 2 - 0.6, -Math.PI / 2 + 0.6); mctx.closePath(); mctx.fill();
   mctx.restore();
 }
 
@@ -786,9 +797,9 @@ function frame(now) {
   if (redLights.length) {
     let fl = 0.94 + 0.06 * Math.sin(totalT * 7.3) * Math.sin(totalT * 1.7);
     if (!redOn) fl = 0;
-    for (let i = 0; i < redLights.length; i++) redLights[i].intensity = (0.95 + 0.07 * Math.sin(totalT * 2 + i)) * fl;
+    for (let i = 0; i < redLights.length; i++) redLights[i].intensity = (0.64 + 0.05 * Math.sin(totalT * 2 + i)) * fl;
   }
-  if (lampOn) { lampLight.intensity = 0.16 + 0.008 * Math.sin(totalT * 31); if (typeof lampSpot !== 'undefined' && lampSpot) lampSpot.intensity = 0.95 + 0.02 * Math.sin(totalT * 31); }
+  if (lampOn) { lampLight.intensity = 0.11 + 0.006 * Math.sin(totalT * 31); if (typeof lampSpot !== 'undefined' && lampSpot) lampSpot.intensity = 0.78 + 0.015 * Math.sin(totalT * 31); }
   else { lampLight.intensity = 0; }
   if (typeof updateAtmosphere === 'function') updateAtmosphere(dt, totalT);
   if (typeof updateLivingDust === 'function') updateLivingDust(totalT);

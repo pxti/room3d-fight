@@ -8,4 +8,8 @@ __pycache__/
 # keep reference photos out of the published repo
 analysis/
 photos/
+.cloud-attachments/
 capserv.py
+
+# local Cloudflare Wrangler cache (account/token cache)
+server/.wrangler/

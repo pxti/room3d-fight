@@ -79,9 +79,9 @@
     const refund = Math.floor((loss || CS.casRecentLoss()) * MINE_REFUND);
     const card = CS.casOpenModal(
       '<div class="cas-head"><h3 class="cas-title">⛏ COAL MINE OFFER</h3><button class="cas-x" id="cas-x">✕</button></div>' +
-      '<div style="text-align:center;font-size:15px;line-height:1.55;padding:6px 4px">You lost almost all your money.<br>Work a <b style="color:#ffe27a">2 minute</b> shift in the coal mine.<br>In return, you get back <b style="color:#8dffb8">30% of what you lost in the last 10 minutes</b>.</div>' +
+      '<div style="text-align:center;font-size:15px;line-height:1.55;padding:6px 4px">You lost almost all your money.<br>Work a <b style="color:#fff">2 minute</b> shift in the coal mine.<br>In return, you get back <b style="color:#d8d8d8">30% of what you lost in the last 10 minutes</b>.</div>' +
       '<div class="cas-bal"><span>LOST IN THE LAST 10 MINUTES</span><b>' + fmt(loss || CS.casRecentLoss()) + '</b></div>' +
-      '<div class="cas-bal"><span>YOUR REFUND AFTER THE SHIFT</span><b style="color:#8dffb8">' + fmt(refund) + '</b></div>' +
+      '<div class="cas-bal"><span>YOUR REFUND AFTER THE SHIFT</span><b style="color:#fff">' + fmt(refund) + '</b></div>' +
       '<div class="cas-row center" style="margin-top:12px"><button class="cas-btn" id="cas-mine-accept">⛏ GO MINING</button><button class="cas-btn ghost" id="cas-mine-no">NOT NOW</button></div>' +
       '<div class="cas-note">You stay in the mine for the full 2 minutes. The refund is paid when the shift ends.</div>');
     $c('cas-mine-accept').onclick = () => { CS.casSfx('dig', 1); casStartMine(); };
@@ -135,8 +135,8 @@
     CS.casHud();
     const card = CS.casOpenModal(
       '<div class="cas-head"><h3 class="cas-title">⛏ SHIFT COMPLETE</h3><button class="cas-x" id="cas-x">✕</button></div>' +
-      '<div style="text-align:center;font-size:15px;line-height:1.6;padding:6px 4px">You mined <b style="color:#ffe27a">' + mn.coal + '</b> coal in 2 minutes.<br>Jazzy pays your refund:</div>' +
-      '<div class="cas-bal"><span>30% OF YOUR LAST 10 MINUTE LOSSES (' + fmt(loss) + ')</span><b style="color:#8dffb8;font-size:22px">+' + fmt(refund) + '</b></div>' +
+      '<div style="text-align:center;font-size:15px;line-height:1.6;padding:6px 4px">You mined <b style="color:#fff">' + mn.coal + '</b> coal in 2 minutes.<br>Jazzy pays your refund:</div>' +
+      '<div class="cas-bal"><span>30% OF YOUR LAST 10 MINUTE LOSSES (' + fmt(loss) + ')</span><b style="color:#fff;font-size:22px">+' + fmt(refund) + '</b></div>' +
       '<div class="cas-row center" style="margin-top:12px"><button class="cas-btn" id="cas-mine-back">BACK TO THE LUCKY ROOM</button></div>');
     $c('cas-mine-back').onclick = () => CS.casCloseModal();
     CS.casReleaseCursor();
@@ -162,7 +162,7 @@
       player.x = 0; player.z = MZ + 2.6; if (player.vx != null) { player.vx = 0; player.vz = 0; }
       const now = Date.now(), left = Math.max(0, mn.end - now);
       const s = Math.ceil(left / 1000), mm = Math.floor(s / 60), ss = s % 60;
-      const tEl = $c('cas-mine-time'); if (tEl) { const txt = mm + ':' + (ss < 10 ? '0' : '') + ss; tEl.textContent = txt; tEl.style.color = left < 10000 ? '#ff7b8a' : '#ffe27a'; }
+      const tEl = $c('cas-mine-time'); if (tEl) { const txt = mm + ':' + (ss < 10 ? '0' : '') + ss; tEl.textContent = txt; tEl.style.color = left < 10000 ? '#b8b8b8' : '#ffffff'; }
       const bEl = $c('cas-mine-bar'); if (bEl) bEl.style.width = Math.min(100, (1 - left / mn.dur) * 100) + '%';
       mineT += dt;
       // pickaxe swing + rock shake

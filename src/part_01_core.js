@@ -7,7 +7,7 @@ ui.innerHTML = `
 <div id="prompt"></div>
 <canvas id="minimap" width="340" height="340"></canvas>
 <div id="fps"></div>
-<div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>LMB</b> light attack</span><span><b>RMB</b> heavy attack</span><span><b>Q</b> block</span><span><b>V</b> kick</span><span><b>X</b> dodge</span><span><b>Space</b> jump</span><span><b>Shift</b> sprint</span><span><b>T</b> third person</span><span><b>N</b> talk</span><span><b>B</b> emotes</span><span><b>K</b> cam lock</span><span><b>Enter</b> chat</span><span><b>E</b> use</span><span><b>C</b> crouch</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
+<div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>LMB</b> light attack</span><span><b>RMB</b> heavy attack</span><span><b>Q</b> block</span><span><b>V</b> kick</span><span><b>X</b> dodge</span><span><b>Space</b> jump</span><span><b>Shift</b> sprint</span><span><b>T</b> third person</span><span><b>G</b> drop</span><span><b>H</b> throw</span><span><b>N</b> talk</span><span><b>B</b> emotes</span><span><b>K</b> cam lock</span><span><b>Enter</b> chat</span><span><b>E</b> use</span><span><b>C</b> crouch</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
 <div id="overlay">
   <div class="ui-menu" id="ui-menu">
     <div class="um-kicker"><span></span>1V1 DEATH BATTLE · BEDROOM ARENA<span></span></div>
@@ -19,6 +19,7 @@ ui.innerHTML = `
       <button class="um-btn" id="um-customize" type="button"><i>🎨</i> CUSTOMIZE</button>
       <button class="um-btn" id="um-levels" type="button"><i>🏆</i> PROGRESS</button>
       <button class="um-btn" id="um-quality" type="button"><i>✦</i> QUALITY</button>
+      <button class="um-btn" id="um-bots" type="button"><i>🤖</i> BOTS · OFF</button>
     </div>
     <div class="um-guide">
       <div class="um-grp"><div class="um-gh">MOVE</div>
@@ -38,6 +39,7 @@ ui.innerHTML = `
         <div class="um-k"><kbd>N</kbd><span>Talk</span></div>
         <div class="um-k"><kbd>B</kbd><span>Emotes</span></div>
         <div class="um-k"><kbd>T</kbd><span>Third person</span></div>
+        <div class="um-k"><kbd>G</kbd><span>Drop weapon</span><kbd>H</kbd><span>Throw weapon</span></div>
         <div class="um-k"><kbd>Tab</kbd><span>Room menu</span></div>
         <div class="um-k"><kbd>Esc</kbd><span>Pause</span><kbd>O</kbd><span>Options</span></div></div>
     </div>
@@ -56,6 +58,7 @@ ui.innerHTML = `
       <button data-act="run">RUN</button>
       <button data-act="crouch">CROUCH</button>
       <button data-act="talk">TALK</button>
+      <button data-act="reset" id="m-reset">RESET</button>
     </div>
     <div id="m-grid">
       <button data-act="light">LIGHT</button>
@@ -89,7 +92,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const TONE_EXPOSURE = 1.04;                             // single source of truth for exposure (the post grade pass reads this too)
 let ENV_INTENSITY_SCALE = 1;                            // 1 across the closure; part_04 lowers it when the IBL cube is captured without ACES tone mapping
-const ENV_METAL = 1.35, ENV_DIELECTRIC = 0.62;          // IBL reflection strengths (mat() + part_04 buildIBL share these)
+const ENV_METAL = 1.18, ENV_DIELECTRIC = 0.48;          // IBL reflection strengths (mat() + part_04 buildIBL share these)
 // antialias: true covers the no-post (low quality) path with the canvas' own MSAA; the post path uses multisampled render targets (part_04)
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', stencil: false });
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, IS_MOBILE ? 1.25 : 1.75));
@@ -107,7 +110,7 @@ scene.fog = new THREE.FogExp2(0x0b0a10, 0.028);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.03, 60);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
-camera.add(new THREE.PointLight(0xfff0e0, 0.08, 2.2, 2)); // subtle "you are here" fill
+camera.add(new THREE.PointLight(0xfff0e0, 0.05, 2.2, 2)); // subtle "you are here" fill
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
@@ -437,8 +440,8 @@ const darkSteel = mat({ color: 0x2c2d31, roughness: 0.42, metalness: 0.68 });
 const chrome = mat({ color: 0xd8dce4, roughness: 0.14, metalness: 0.96 });
 const glassM = new THREE.MeshPhysicalMaterial({ color: 0xd2dde0, roughness: 0.08, metalness: 0.1, clearcoat: 1.0, clearcoatRoughness: 0.05, transparent: true, opacity: 0.12 });
 const redGlow = new THREE.MeshBasicMaterial({ color: 0xff3014 });
-// HDR boost on the LED strip so only it crosses the bloom threshold (> 1.0)
-const LED_HDR = new THREE.Color(3.4, 3.4, 3.4);
+// HDR boost on the LED strip so only it crosses the bloom threshold (kept just above the raised post threshold)
+const LED_HDR = new THREE.Color(2.15, 2.15, 2.15);
 const ledStripMat = new THREE.MeshBasicMaterial({ map: ledTex, color: LED_HDR });
 const ledStripMat2 = new THREE.MeshBasicMaterial({ map: ledTex, color: LED_HDR });
 
@@ -557,7 +560,7 @@ const shutTex = canvasTex(512, 512, (g, w, h) => {
     }
   }
 });
-const shutB = mesh(new THREE.PlaneGeometry(wW - 0.12, wH * 0.60), mat({ map: shutTex, roughness: 0.72, emissive: 0x3b362e, emissiveMap: shutTex, emissiveIntensity: 0.42 }), wcx, WIN.y2 - wH * 0.30 - 0.02, -R.hd - 0.012, { parent: winG, cast: false, recv: false });
+const shutB = mesh(new THREE.PlaneGeometry(wW - 0.12, wH * 0.60), mat({ map: shutTex, roughness: 0.72, emissive: 0x3b362e, emissiveMap: shutTex, emissiveIntensity: 0.24 }), wcx, WIN.y2 - wH * 0.30 - 0.02, -R.hd - 0.012, { parent: winG, cast: false, recv: false });
 // shutter cassette
 box(wW - 0.08, 0.07, 0.09, mat({ color: 0xd8d4c8, roughness: 0.7 }), wcx, WIN.y2 - 0.035, -R.hd + 0.01, { parent: winG, cast: false });
 // soft daylight shaft through lower window opening
@@ -571,12 +574,12 @@ const beamTex = canvasTex(64, 128, (g, w, h) => {
   hg.addColorStop(0, 'rgba(0,0,0,0)'); hg.addColorStop(0.3, 'rgba(0,0,0,1)'); hg.addColorStop(0.7, 'rgba(0,0,0,1)'); hg.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = hg; g.fillRect(0, 0, w, h);
 });
-const winBeam = mesh(new THREE.PlaneGeometry(wW * 0.92, 2.0), new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), wcx, 0.95, -R.hd + 0.72, { parent: winG, rx: -0.92, cast: false, recv: false });
+const winBeam = mesh(new THREE.PlaneGeometry(wW * 0.92, 2.0), new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), wcx, 0.95, -R.hd + 0.72, { parent: winG, rx: -0.92, cast: false, recv: false });
 
 // outside view: bright hazy daytime courtyard — long low garage block with roller shutters, dry-grass yard (image backdrop, fills the window)
 const outsideTex = imgTex('fl_city_evening');
 const backdrop = mesh(new THREE.PlaneGeometry(4.6, 2.9), new THREE.MeshBasicMaterial({ map: outsideTex, fog: false, toneMapped: false }), -0.45, 1.62, -4.2, { cast: false, recv: false });
-backdrop.material.color.setScalar(1.0);
+backdrop.material.color.setScalar(0.82);
 
 /* ---------- curtain (dark olive-charcoal drape on full rod above window) ---------- */
 const curtainMat = mat({ color: 0x2c302c, roughness: 0.94, bumpMap: fabricBump, bumpScale: 0.015, side: THREE.DoubleSide });
@@ -605,7 +608,7 @@ ledEdge(R.hw - LI, -R.hd + LI, R.hw - LI, R.hd - LI);
 ledEdge(R.hw - LI, R.hd - LI, -R.hw + LI, R.hd - LI);
 ledEdge(-R.hw + LI, R.hd - LI, -R.hw + LI, -R.hd + LI);
 // soft glow strips on ceiling/walls near the strip (cheap bloom substitute)
-const glowMat = new THREE.MeshBasicMaterial({ color: 0xff2a12, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+const glowMat = new THREE.MeshBasicMaterial({ color: 0xff2a12, transparent: true, opacity: 0.075, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
 (() => {
   const gw = 2 * R.hw - 0.08, gd = 2 * R.hd - 0.08, dep = 0.36;
   const mk = (w, x, z, ry) => { const grp = new THREE.Group(); grp.position.set(x, R.h - 0.018, z); grp.rotation.y = ry || 0; scene.add(grp); ledGroup.add(grp); plane(w, dep, glowMat, 0, 0, 0, { rx: -Math.PI / 2, cast: false, recv: false, parent: grp }); };
@@ -615,39 +618,39 @@ const glowMat = new THREE.MeshBasicMaterial({ color: 0xff2a12, transparent: true
   mk(gd, R.hw - dep / 2, 0, Math.PI / 2);
 })();
 
-const lampMat = new THREE.MeshBasicMaterial({ color: 0xffd8c8, fog: false });
+const lampMat = new THREE.MeshBasicMaterial({ color: 0xe8c6b6, fog: false });
 const lamp = mesh(new THREE.BoxGeometry(0.44, 0.03, 0.44), lampMat, 0, R.h - 0.02, 0.1, { parent: scene, cast: false, recv: false });
 box(0.5, 0.012, 0.5, mat({ color: 0xcfc9c4, roughness: 0.6 }), 0, R.h - 0.04, 0.1, { cast: false });
 
 /* ---------- lights: cool window key + warm lamp/LED accent + fill/rim (2 shadow maps total: sun + lamp spot) ---------- */
 // cool sky / warm ground hemisphere + a touch less flat ambient = deeper form shading (kept below the "pastel" threshold)
-scene.add(new THREE.HemisphereLight(0x929bc4, 0x2f2723, 0.18));
-scene.add(new THREE.AmbientLight(0x2a2c38, 0.075));
+scene.add(new THREE.HemisphereLight(0x929bc4, 0x2f2723, 0.15));
+scene.add(new THREE.AmbientLight(0x2a2c38, 0.055));
 
-const sun = new THREE.DirectionalLight(0xe2edff, 1.03);
+const sun = new THREE.DirectionalLight(0xe2edff, 0.96);
 sun.position.set(-0.45, 4.4, -5.0); sun.target.position.set(-0.28, 0.05, 0.42); scene.add(sun); scene.add(sun.target);
 sun.castShadow = true; { const sm = IS_MOBILE ? 1024 : 2048; sun.shadow.mapSize.set(sm, sm); } sun.shadow.radius = 3.0;
 sun.shadow.camera.left = -3.6; sun.shadow.camera.right = 3.6; sun.shadow.camera.top = 9.4; sun.shadow.camera.bottom = -3.0;
 sun.shadow.camera.near = 1.5; sun.shadow.camera.far = 22; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035;
 
 // warm bounce / rim from the desk + LED side so furniture fronts and characters separate from the dark walls
-const bounce = new THREE.DirectionalLight(0xffcf9e, 0.19);
+const bounce = new THREE.DirectionalLight(0xffcf9e, 0.15);
 bounce.position.set(0.75, 2.0, 1.85); bounce.target.position.set(0, 0.85, -0.55); scene.add(bounce); scene.add(bounce.target);
 // faint cool rim from the window side: grazing light that lifts silhouettes off the walls (no shadow)
-const rimLight = new THREE.DirectionalLight(0xb8ccff, 0.15);
+const rimLight = new THREE.DirectionalLight(0xb8ccff, 0.12);
 rimLight.position.set(-0.55, 2.7, -3.4); rimLight.target.position.set(0.05, 0.95, 0.75); scene.add(rimLight); scene.add(rimLight.target);
 
-const winFill = new THREE.PointLight(0xeef1ec, 0.34, 4.2, 2); winFill.position.set(-0.35, 1.62, -1.28); scene.add(winFill);
+const winFill = new THREE.PointLight(0xeef1ec, 0.25, 4.2, 2); winFill.position.set(-0.35, 1.62, -1.28); scene.add(winFill);
 // soft daylight shaft from the bedroom window (no shadow map of its own — the sun already casts the window/mullion shadows)
-const winSpot = new THREE.SpotLight(0xf4f3ea, 1.06, 9.5, 0.86, 0.72, 1.5);
+const winSpot = new THREE.SpotLight(0xf4f3ea, 0.82, 9.5, 0.86, 0.72, 1.5);
 winSpot.position.set(-0.35, 1.85, -1.72); winSpot.target.position.set(-0.05, 0.15, 1.0); scene.add(winSpot); scene.add(winSpot.target);
 
 const redLights = [];
 [[-1.1, -1.5], [0.7, -1.5], [1.5, -0.8], [1.5, 0.6], [0.75, 1.5], [-0.5, 1.5], [-1.5, 1.05], [-1.5, -0.35]].forEach(([x, z]) => {
-  const l = new THREE.PointLight(0xff2208, 0.85, 1.75, 2); l.position.set(x * 0.93, 2.5, z * 0.93); scene.add(l); redLights.push(l);
+  const l = new THREE.PointLight(0xff2208, 0.62, 1.75, 2); l.position.set(x * 0.93, 2.5, z * 0.93); scene.add(l); redLights.push(l);
 });
-const lampLight = new THREE.PointLight(0xffe6d8, 0.10, 4.2, 2); lampLight.position.set(0, 2.2, 0.1); scene.add(lampLight);
+const lampLight = new THREE.PointLight(0xffe6d8, 0.08, 4.2, 2); lampLight.position.set(0, 2.2, 0.1); scene.add(lampLight);
 // ceiling lamp as the warm shadow-casting accent (casts furniture + character shadows on the floor)
-const lampSpot = new THREE.SpotLight(0xffe2cc, 0.95, 7.5, 1.0, 0.85, 1.6);
+const lampSpot = new THREE.SpotLight(0xffe2cc, 0.78, 7.5, 1.0, 0.85, 1.6);
 lampSpot.position.set(0, 2.52, 0.1); lampSpot.target.position.set(0, 0, 0.1); scene.add(lampSpot); scene.add(lampSpot.target);
 lampSpot.castShadow = !IS_MOBILE; lampSpot.shadow.mapSize.set(1024, 1024); lampSpot.shadow.camera.near = 0.25; lampSpot.shadow.camera.far = 7.5; lampSpot.shadow.bias = -0.0004; lampSpot.shadow.normalBias = 0.03; lampSpot.shadow.radius = 3.0;

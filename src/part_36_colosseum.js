@@ -97,42 +97,57 @@
     handleExtraMsg = function (d) { if (handleArenaMsg(d)) return true; return prev ? prev(d) : false; };
   } catch (e) { }
 
-  /* ---------------- radial interaction menu ---------------- */
+  /* ---------------- clean monochrome interaction panel ---------------- */
+  try {
+    const st = document.createElement('style'); st.id = 'col-style';
+    st.textContent =
+      '#interact-btn{position:fixed;left:50%;bottom:calc(118px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:99990;display:none;padding:8px 13px;background:rgba(0,0,0,.9);color:#fff;border:1.5px solid #fff;border-radius:2px;font-family:inherit;font-weight:900;font-size:11px;letter-spacing:.14em;text-transform:uppercase;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.55);backdrop-filter:blur(4px);white-space:nowrap}' +
+      '#interact-btn:hover{background:#fff;color:#000}' +
+      '#radial-menu{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:99999;display:none;pointer-events:auto;font-family:inherit;user-select:none;-webkit-user-select:none}' +
+      '.rp-card{width:min(292px,78vw);background:rgba(6,6,8,.96);border:2px solid #fff;border-radius:3px;padding:12px 12px 11px;color:#fff;box-shadow:0 18px 60px rgba(0,0,0,.72),0 0 0 1px rgba(0,0,0,.8);backdrop-filter:blur(6px)}' +
+      '.rp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:9px}' +
+      '.rp-kicker{font-size:9px;letter-spacing:.22em;text-transform:uppercase;opacity:.55;font-weight:800;line-height:1.2}' +
+      '.rp-name{font-size:15px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;line-height:1.25;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px}' +
+      '.rp-x{width:24px;height:24px;flex:none;border:1px solid rgba(255,255,255,.55);background:transparent;color:#fff;font-weight:900;font-size:12px;line-height:1;cursor:pointer;border-radius:2px;padding:0}' +
+      '.rp-x:hover{background:#fff;color:#000}' +
+      '.rp-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}' +
+      '.rp-btn{appearance:none;border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;font-family:inherit;font-weight:900;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;padding:9px 6px;border-radius:2px;cursor:pointer;transition:background .1s,color .1s}' +
+      '.rp-btn:hover,.rp-btn:focus-visible{background:#fff;color:#000;outline:none}' +
+      '.rp-btn.wide{grid-column:1/-1}' +
+      '.rp-btn.primary{border-color:#fff;background:#fff;color:#000}' +
+      '.rp-btn.primary:hover{background:#000;color:#fff}' +
+      '.rp-foot{font-size:9px;letter-spacing:.12em;opacity:.45;text-align:center;margin-top:9px;font-weight:700;text-transform:uppercase}';
+    document.head.appendChild(st);
+  } catch (e) { }
+
   const radial = document.createElement('div');
   radial.id = 'radial-menu';
-  radial.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:99999;display:none;pointer-events:auto;';
   document.body.appendChild(radial);
 
   let radialTarget = null, radialOpen = false;
-  const radialItems = [
-    { id: 'arena', icon: '⚔️', label: 'CHALLENGE' },
-    { id: 'wave',  icon: '👋', label: 'WAVE' },
-    { id: 'laugh', icon: '😂', label: 'LAUGH' },
-    { id: 'dance', icon: '💃', label: 'DANCE' },
-    { id: 'point', icon: '👉', label: 'POINT' },
-    { id: 'taunt', icon: '😤', label: 'TAUNT' },
-    { id: 'gg',    icon: '🤝', label: 'GG' },
-    { id: 'close', icon: '✕',  label: 'CLOSE' }
-  ];
-
   function openRadial(targetId) {
+    if (!targetId) return;
+    const r = (typeof MP !== 'undefined' && MP && MP.remotes && MP.remotes.get) ? MP.remotes.get(targetId) : null;
+    const isBot = !!(r && r.isBot);
+    const safeName = String((r && r.name) ? r.name : 'PLAYER').replace(/[<>&"]/g, '').slice(0, 24);
     radialTarget = targetId;
     radialOpen = true;
     radial.style.display = 'block';
-    // build wedges
-    const n = radialItems.length;
-    let html = '<div style="position:relative;width:260px;height:260px;">';
-    radialItems.forEach((it, i) => {
-      const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-      const x = Math.cos(a) * 95, y = Math.sin(a) * 95;
-      html += '<button class="radial-btn" data-act="' + it.id + '" style="position:absolute;left:50%;top:50%;transform:translate(calc(-50% + ' + x + 'px),calc(-50% + ' + y + 'px));width:62px;height:62px;border-radius:50%;background:rgba(20,16,30,0.9);border:1px solid #ff2fd0;color:#fff;cursor:pointer;font-size:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;">' +
-        '<span style="font-size:22px;">' + it.icon + '</span><span style="font-size:9px;">' + it.label + '</span></button>';
-    });
-    html += '</div>';
-    radial.innerHTML = html;
-    radial.querySelectorAll('.radial-btn').forEach(b => {
+    radial.innerHTML = '<div class="rp-card">' +
+      '<div class="rp-head"><div><div class="rp-kicker">' + (isBot ? 'INTERACT ? BOT' : 'INTERACT ? PLAYER') + '</div><div class="rp-name">' + safeName + '</div></div><button class="rp-x" id="rp-close" type="button" aria-label="Close">?</button></div>' +
+      '<div class="rp-grid">' +
+      (isBot ? '' : '<button class="rp-btn primary wide" type="button" data-act="arena">CHALLENGE TO ARENA</button>') +
+      '<button class="rp-btn" type="button" data-act="wave">WAVE</button>' +
+      '<button class="rp-btn" type="button" data-act="laugh">LAUGH</button>' +
+      '<button class="rp-btn" type="button" data-act="dance">DANCE</button>' +
+      '<button class="rp-btn" type="button" data-act="point">POINT</button>' +
+      '<button class="rp-btn" type="button" data-act="taunt">TAUNT</button>' +
+      '<button class="rp-btn" type="button" data-act="gg">GG</button>' +
+      '</div><div class="rp-foot">ESC / F TO CLOSE</div></div>';
+    radial.querySelectorAll('.rp-btn').forEach(b => {
       b.onclick = (e) => { e.stopPropagation(); handleRadial(b.dataset.act); };
     });
+    const xb = radial.querySelector('#rp-close'); if (xb) xb.onclick = (e) => { e.stopPropagation(); closeRadial(); };
   }
   function closeRadial() { radialOpen = false; radial.style.display = 'none'; radialTarget = null; }
 
@@ -147,46 +162,75 @@
     closeRadial();
   }
 
-  // nearby player detection -> show interact button
+  /* nearest friendly target (remote player or bot) ? close proximity + roughly in view only */
+  function nearestInteractTarget() {
+    try {
+      if (typeof playing !== 'undefined' && !playing) return null;
+      if (typeof CS !== 'undefined' && CS && CS.modal) return null;
+      if (typeof seated !== 'undefined' && seated) return null;
+      if (window.__cutscene && window.__cutscene.active) return null;
+      if (typeof MP === 'undefined' || !MP || !MP.remotes) return null;
+      let bestId = null, bestD = 1.9;   // was 4 m ? only when actually next to them
+      for (const [id, r] of MP.remotes) {
+        if (!r) continue;
+        const rx = (r.cur ? r.cur.x : r.x), rz = (r.cur ? r.cur.z : r.z);
+        if (!isFinite(rx) || !isFinite(rz)) continue;
+        if (r.tgt && (r.tgt.dead || r.tgt.downed)) continue;
+        const dx = rx - player.x, dz = rz - player.z, d = Math.hypot(dx, dz);
+        if (d > bestD || d < 0.01) continue;
+        let dot = 1;
+        try { if (typeof aimDotTo === 'function') dot = aimDotTo(rx, (player.y || 0) + 1.05, rz); } catch (e) { dot = 1; }
+        if (d > 0.75 && dot < 0.12) continue;   // don't pop up for someone behind the camera
+        bestD = d; bestId = id;
+      }
+      return bestId;
+    } catch (e) { return null; }
+  }
+  function targetStillNear(id) {
+    if (!id || typeof MP === 'undefined' || !MP || !MP.remotes) return false;
+    const r = MP.remotes.get(id); if (!r) return false;
+    const rx = (r.cur ? r.cur.x : r.x), rz = (r.cur ? r.cur.z : r.z);
+    if (!isFinite(rx) || !isFinite(rz)) return false;
+    if (r.tgt && (r.tgt.dead || r.tgt.downed)) return false;
+    return Math.hypot(rx - player.x, rz - player.z) < 2.45;
+  }
+
+  // compact interaction button near the bottom (opens the panel for the nearest nearby target)
   const interactBtn = document.createElement('button');
   interactBtn.id = 'interact-btn';
-  interactBtn.textContent = 'INTERACT';
-  interactBtn.style.cssText = 'position:fixed;left:50%;top:60%;transform:translate(-50%,-50%);z-index:99990;display:none;padding:10px 16px;background:#ff2fd0;color:#fff;border:none;border-radius:8px;font-weight:bold;cursor:pointer;';
+  interactBtn.type = 'button';
+  interactBtn.textContent = 'INTERACT [F]';
   document.body.appendChild(interactBtn);
-  interactBtn.onclick = () => {
-    // find nearest remote
-    let near = null, best = 4;
-    if (typeof MP !== 'undefined' && MP.remotes) {
-      for (const [id, r] of MP.remotes) {
-        const dx = (r.cur ? r.cur.x : r.x) - player.x;
-        const dz = (r.cur ? r.cur.z : r.z) - player.z;
-        const d = Math.hypot(dx, dz);
-        if (d < best) { best = d; near = id; }
-      }
-    }
-    if (near) openRadial(near);
-  };
+  interactBtn.onclick = () => { const id = nearestInteractTarget(); if (id) openRadial(id); };
 
-  let nearT = 0;
+  let nearT = 0, nearShown = false, nearSig = '';
   frameHooks.push(function (dt) {
-    // exit arena with R? manual
-    // show interact button when near a player
+    if (radialOpen) { if (!targetStillNear(radialTarget)) closeRadial(); }
     nearT += dt;
-    let near = false;
-    if (typeof MP !== 'undefined' && MP.remotes) {
-      for (const [id, r] of MP.remotes) {
-        const dx = (r.cur ? r.cur.x : r.x) - player.x;
-        const dz = (r.cur ? r.cur.z : r.z) - player.z;
-        if (Math.hypot(dx, dz) < 4) { near = true; break; }
-      }
-    }
-    interactBtn.style.display = near && !radialOpen ? 'block' : 'none';
-    // arena: if active and opponent dead? exit on K? manual via admin? Let's allow exit when far? no.
+    if (nearT < 0.08) return;
+    nearT = 0;
+    const id = nearestInteractTarget();
+    const show = !!(id && !radialOpen);
+    if (show !== nearShown) { nearShown = show; interactBtn.style.display = show ? 'block' : 'none'; }
+    if (show && id) {
+      const r = MP.remotes.get(id);
+      const nm = String((r && r.name) ? r.name : 'PLAYER').replace(/[<>&"]/g, '').slice(0, 18);
+      const sig = id + '|' + nm;
+      if (sig !== nearSig) { nearSig = sig; interactBtn.innerHTML = 'INTERACT <span style="opacity:.65">? ' + nm + ' [F]</span>'; }
+    } else if (!show) nearSig = '';
   });
 
-  // keybind: K to exit arena? Use 'KeyK'
+  // keybinds: K to exit arena, F / Esc for the clean interaction panel
   W.addEventListener('keydown', (e) => {
-    if (e.code === 'KeyK' && arenaActive) { e.preventDefault(); exitArena(); }
+    if (e.code === 'KeyK' && arenaActive) { e.preventDefault(); exitArena(); return; }
+    if (e.code === 'Escape' && radialOpen) { e.preventDefault(); closeRadial(); return; }
+    if (e.code === 'KeyF' && !e.repeat) {
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (radialOpen) { e.preventDefault(); closeRadial(); return; }
+      const id = nearestInteractTarget();
+      if (id) { e.preventDefault(); openRadial(id); }
+    }
   }, true);
 
   W.__colosseum = { build: buildColosseum, enter: enterArena, exit: exitArena, openRadial, closeRadial };

@@ -106,13 +106,13 @@ V2.listenerRoom = roomOf(player.x, player.z);
   const st = document.createElement('style');
   st.id = 'v2-style';
   st.textContent =
-    '#mp-chatlog div.v2-sys{color:#8fd0c8;font-style:italic}' +
-    '#mp-chatlog div.v2-sys:last-child{color:#8fd0c8}';
+    '#mp-chatlog div.v2-sys{color:#c8c8c8;font-style:italic}' +
+    '#mp-chatlog div.v2-sys:last-child{color:#c8c8c8}';
   document.head.appendChild(st);
 })();
 
 /* ---------- radial emote wheel (preallocated DOM, built once) + HUD smiley button ---------- */
-const V2_EMOTE_COL = ['#5fd8ff', '#ffd166', '#ff6b5c', '#c58bff', '#72e6a1', '#ffa94d'];
+const V2_EMOTE_COL = ['#ffffff', '#d0d0d0', '#e4e4e4', '#b8b8b8', '#f0f0f0', '#a4a4a4'];
 const EW = {
   open: false, hot: -1, lastId: '', lastAt: -99, cd: 0.4,
   pointerId: null, keyHeld: false, cancelHot: false,

@@ -2,49 +2,44 @@
 (() => {
   'use strict';
   const W = window, $c = (id) => document.getElementById(id);
-  const ADMIN_KEY = 'adminList_v1';
-  let adminList = [];
-  try { adminList = JSON.parse(localStorage.getItem(ADMIN_KEY) || '[]'); } catch (e) { adminList = []; }
-  if (!Array.isArray(adminList)) adminList = [];
 
-  const selfId = () => (typeof MP !== 'undefined' && MP.myId) ? MP.myId : 'local';
-  const selfName = () => (typeof MP !== 'undefined' && MP.myName) ? MP.myName : (W.__playerName || 'Player');
-  function selfIds() { const ids = ['local', selfId(), selfName()]; return ids.filter(Boolean); }
+  /* Admin permission comes ONLY from the server account role (users.role = 'admin').
+     No localStorage self-bootstrap, no 'local' wildcard, no keyboard self-grant, and peers cannot overwrite the list. */
+  const selfId = () => (typeof MP !== 'undefined' && MP.myId) ? MP.myId : '';
+  const selfName = () => (typeof MP !== 'undefined' && MP.name) ? MP.name : '';
   function isAdmin(id) {
-    if (id == null) return selfIds().some(x => adminList.indexOf(String(x)) >= 0);
-    return adminList.indexOf(String(id)) >= 0;
+    // id argument kept for API compatibility: remote ids are never trusted as admin
+    if (id != null) return false;
+    try { const CS = W.__casino && W.__casino.CS; return !!(CS && CS.user && CS.role === 'admin'); } catch (e) { return false; }
   }
-
-
-  function grant(id) { id = String(id); if (adminList.indexOf(id) < 0) { adminList.push(id); save(); } broadcastAdmins(); }
-  function revoke(id) { id = String(id); adminList = adminList.filter(x => x !== id); save(); broadcastAdmins(); }
-  function save() { try { localStorage.setItem(ADMIN_KEY, JSON.stringify(adminList)); } catch (e) { } }
-  function list() { return adminList.slice(); }
-
-  // bootstrap: if empty, make self admin
-  if (adminList.length === 0) { adminList.push(String(selfId())); save(); }
-
-  function broadcastAdmins() {
-    try { extraSend({ t: 'admin', act: 'admins', list: adminList }); } catch (e) { }
+  function casApi() { try { return W.__casino && W.__casino.CS && W.__casino.CS.api; } catch (e) { return null; } }
+  function serverOn() { const a = casApi(); return !!(a && a.enabled && a.enabled()); }
+  async function grant(id) {
+    id = String(id || '').trim().replace(/^@/, '');
+    if (!serverOn()) { if (typeof showToast === 'function') showToast('ADMIN REQUIRES A SERVER ACCOUNT', false); return false; }
+    const rr = await casApi().req('POST', '/admin/grant', { username: id, role: 'admin' });
+    if (!rr.ok) { if (typeof showToast === 'function') showToast((rr.err || 'GRANT FAILED').toUpperCase(), false); return false; }
+    if (typeof showToast === 'function') showToast('GRANTED: ' + id, true);
+    return true;
   }
+  async function revoke(id) {
+    id = String(id || '').trim().replace(/^@/, '');
+    if (!serverOn()) return false;
+    const rr = await casApi().req('POST', '/admin/grant', { username: id, role: 'user' });
+    if (!rr.ok) { if (typeof showToast === 'function') showToast((rr.err || 'REVOKE FAILED').toUpperCase(), false); return false; }
+    return true;
+  }
+  function list() { try { const CS = W.__casino && W.__casino.CS; return CS && CS.user && CS.role === 'admin' ? [CS.user] : []; } catch (e) { return []; } }
 
   /* ---------------- handleExtraMsg wrapper ---------------- */
   function handleAdminMsg(d) {
     if (!d || d.t !== 'admin') return false;
-    if (d.act === 'admins') { adminList = Array.isArray(d.list) ? d.list.slice() : adminList; save(); updateMenuVisibility(); return true; }
+    // admin list sync / stun / kick packets from peers are ignored — they were spoofable
     if (d.act === 'haki') {
-      // receive wave
       try { applyHakiWave(d.x, d.z, d.r || 30, d.from); } catch (e) { }
       return true;
     }
-    if (d.act === 'stun') {
-      if (d.target === selfId()) { stunPlayer(d.dur || 3); }
-      return true;
-    }
-    if (d.act === 'kick') {
-      if (d.target === selfId()) { try { if (typeof showToast === 'function') showToast('KICKED BY ADMIN', true, true); } catch (e) { } }
-      return true;
-    }
+    if (d.act === 'admins' || d.act === 'stun' || d.act === 'kick') return true;
     return true;
   }
   try {
@@ -120,20 +115,8 @@
     } catch (e) { }
     // camera shake
     try { if (typeof camShake !== 'undefined') camShake = Math.max(camShake || 0, 1.6); } catch (e) { }
-    // broadcast
+    // broadcast visual wave only (no remote stun/kick packets — peers cannot verify sender permissions)
     try { extraSend({ t: 'admin', act: 'haki', from: selfId(), x: player.x, z: player.z, r: 30 }); } catch (e) { }
-    // local knockouts: apply to remotes in radius by sending stun
-    try {
-      if (typeof MP !== 'undefined' && MP.remotes) {
-        for (const [id, r] of MP.remotes) {
-          const dx = (r.x || 0) - player.x, dz = (r.z || 0) - player.z;
-          if (Math.hypot(dx, dz) <= 30) {
-            extraSend({ t: 'admin', act: 'stun', target: id, dur: 4 });
-          }
-        }
-      }
-    } catch (e) { }
-    // also stun npcs? no
   }
 
   function applyHakiWave(x, z, r, from) {
@@ -145,40 +128,36 @@
     fx.g.visible = true;
     fx.inner.material.opacity = 0.6;
     fx.outer.material.opacity = 0.35;
-    // if self in radius and not the caster, stun
-    if (from !== selfId()) {
-      const dx = player.x - x, dz = player.z - z;
-      if (Math.hypot(dx, dz) <= r) stunPlayer(4);
-    }
+    // visual wave only: no automatic stun from untrusted peer packets
   }
 
   /* ---------------- admin menu UI ---------------- */
   const menu = document.createElement('div');
   menu.id = 'admin-menu';
-  menu.style.cssText = 'position:fixed;top:10px;right:10px;z-index:99999;display:none;flex-direction:column;gap:6px;padding:10px;background:rgba(10,8,18,0.92);border:1px solid #ff2fd0;border-radius:10px;box-shadow:0 0 24px rgba(255,47,208,0.4);max-width:260px;max-height:80vh;overflow:auto;font-family:monospace;color:#fff;';
-  menu.innerHTML = '<div style="font-weight:bold;color:#ff2fd0;margin-bottom:6px;">ADMIN MENU</div>' +
+  menu.style.cssText = 'position:fixed;top:10px;right:10px;z-index:99999;display:none;flex-direction:column;gap:6px;padding:10px;background:rgba(0,0,0,0.94);border:1px solid rgba(255,255,255,0.75);border-radius:4px;box-shadow:0 12px 34px rgba(0,0,0,0.65);max-width:260px;max-height:80vh;overflow:auto;font-family:monospace;color:#fff;';
+  menu.innerHTML = '<div style="font-weight:bold;color:#fff;margin-bottom:6px;letter-spacing:.12em;">ADMIN MENU</div>' +
     '<button class="adm-btn" data-act="haki">🌊 CONQUEROR\'S HAKI</button>' +
     '<button class="adm-btn" data-act="god">🛡 GOD MODE TOGGLE</button>' +
     '<button class="adm-btn" data-act="fly">🪽 FLY TOGGLE</button>' +
     '<button class="adm-btn" data-act="money">💰 GIVE $10000</button>' +
     '<button class="adm-btn" data-act="heal">❤️ HEAL TO FULL</button>' +
-    '<button class="adm-btn" data-act="dealer"> cynic DEALER SPAWN</button>' +
+    '<button class="adm-btn" data-act="dealer">🕶 DEALER SPAWN</button>' +
     '<button class="adm-btn" data-act="jackpot">🎰 TRIGGER JACKPOT FX</button>' +
     '<button class="adm-btn" data-act="teleport">📍 TELEPORT TO 0,0</button>' +
-    '<div style="margin-top:8px;font-size:11px;color:#aaa;">Grant admin: /grant name</div>' +
-    '<input id="adm-grant" placeholder="player name/id" style="width:100%;padding:4px;background:#111;color:#fff;border:1px solid #444;border-radius:4px;" />' +
+    '<div style="margin-top:8px;font-size:11px;color:#bdbdbd;">Grant admin (server account):</div>' +
+    '<input id="adm-grant" placeholder="player name/id" style="width:100%;padding:4px;background:#000;color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:2px;" />' +
     '<button class="adm-btn" data-act="grant">GRANT ADMIN</button>' +
     '<button class="adm-btn" data-act="close">CLOSE</button>';
   document.body.appendChild(menu);
   // styles
   const st = document.createElement('style');
-  st.textContent = '.adm-btn{background:#1a1428;color:#fff;border:1px solid #555;border-radius:6px;padding:6px 8px;cursor:pointer;text-align:left;font-size:12px;} .adm-btn:hover{background:#2a1f40;border-color:#ff2fd0;}';
+  st.textContent = '.adm-btn{background:rgba(0,0,0,.5);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:2px;padding:6px 8px;cursor:pointer;text-align:left;font-size:12px;} .adm-btn:hover{background:#fff;color:#000;border-color:#fff;}';
   document.head.appendChild(st);
 
   const toggleBtn = document.createElement('button');
   toggleBtn.id = 'admin-toggle';
   toggleBtn.textContent = '⚙ ADMIN';
-  toggleBtn.style.cssText = 'position:fixed;bottom:10px;right:10px;z-index:99998;display:none;padding:8px 12px;background:#ff2fd0;color:#fff;border:none;border-radius:8px;font-weight:bold;cursor:pointer;box-shadow:0 0 12px rgba(255,47,208,0.6);';
+  toggleBtn.style.cssText = 'position:fixed;bottom:10px;right:10px;z-index:99998;display:none;padding:8px 12px;background:#fff;color:#000;border:1px solid #fff;border-radius:3px;font-weight:bold;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,0.5);';
   document.body.appendChild(toggleBtn);
 
   function updateMenuVisibility() {
@@ -196,37 +175,35 @@
     if (act === 'haki') { triggerHaki(); menu.style.display = 'none'; return; }
     if (act === 'god') { W.__godMode = !W.__godMode; try { if (typeof showToast === 'function') showToast('GOD MODE ' + (W.__godMode ? 'ON' : 'OFF'), true); } catch (e) { } return; }
     if (act === 'fly') { W.__flyMode = !W.__flyMode; try { if (typeof showToast === 'function') showToast('FLY ' + (W.__flyMode ? 'ON' : 'OFF'), true); } catch (e) { } return; }
-    if (act === 'money') { try { if (typeof casAddMoney === 'function') casAddMoney(10000); else if (W.__casino && W.__casino.CS) W.__casino.CS.casAddMoney(10000); } catch (e) { } return; }
-    if (act === 'heal') { try { player.hp = player.maxHp || 100; } catch (e) { } return; }
-    if (act === 'dealer') { try { if (W.__dealer && W.__dealer.DEALER) { W.__dealer.DEALER.spawnCd = 0; } } catch (e) { } return; }
+    if (act === 'money') {
+      if (!isAdmin()) return;
+      (async () => {
+        if (serverOn()) {
+          const rr = await casApi().req('POST', '/admin/money', { amount: 10000 });
+          if (rr.ok && rr.data && rr.data.wallet) { casApi().applyWallet(rr.data.wallet); try { if (typeof showToast === 'function') showToast('+$10,000 (SERVER)', true); } catch (e) { } }
+          else { try { if (typeof showToast === 'function') showToast((rr.err || 'ADMIN MONEY FAILED').toUpperCase(), false); } catch (e) { } }
+        } else { try { if (typeof showToast === 'function') showToast('ADMIN MONEY REQUIRES A SERVER ACCOUNT', false); } catch (e) { } }
+      })();
+      return;
+    }
+    if (act === 'heal') { try { if (typeof FIGHT !== 'undefined' && FIGHT) FIGHT.hp = (typeof maxHpVal === 'function' ? maxHpVal() : FIGHT.hp); } catch (e) { } return; }
+    if (act === 'dealer') { try { if (W.__dealer && typeof W.__dealer.spawn === 'function') W.__dealer.spawn(); else if (W.__dealer && W.__dealer.DEALER) { W.__dealer.DEALER.spawnCd = 0; } } catch (e) { } return; }
     if (act === 'jackpot') { try { if (W.__casino && W.__casino.CS && W.__casino.CS.casWinFx) W.__casino.CS.casWinFx(10, 9999); } catch (e) { } return; }
     if (act === 'teleport') { try { player.x = 0; player.z = 0; player.y = 0; } catch (e) { } return; }
     if (act === 'grant') {
       const v = ($c('adm-grant').value || '').trim();
-      if (v) { grant(v); $c('adm-grant').value = ''; try { if (typeof showToast === 'function') showToast('GRANTED: ' + v, true); } catch (e) { } }
+      if (v) { (async () => { const ok = await grant(v); if (ok) $c('adm-grant').value = ''; })(); }
       return;
     }
   });
 
-  // keyboard toggle: backtick
+  // keyboard toggle: backtick (admin only; no self-grant shortcut)
   W.addEventListener('keydown', (e) => {
     if (e.code === 'Backquote' && isAdmin()) { e.preventDefault(); menu.style.display = (menu.style.display === 'flex') ? 'none' : 'flex'; }
-    // bootstrap admin with Ctrl+Shift+A
-    if (e.ctrlKey && e.shiftKey && e.code === 'KeyA') { e.preventDefault(); grant(selfId()); grant(selfName()); updateMenuVisibility(); try { if (typeof showToast === 'function') showToast('ADMIN BOOTSTRAPPED', true); } catch (e) { } }
   }, true);
 
   // god mode / fly application in frame hook
-  // upgrade admin id once MP connects
-  let upgraded = false;
-  function upgradeAdmin() {
-    if (upgraded) return;
-    if (typeof MP === 'undefined' || !MP.myId) return;
-    if (adminList.indexOf('local') >= 0) {
-      grant(MP.myId); grant(MP.myName); upgraded = true;
-    }
-  }
   frameHooks.push(function (dt) {
-    try { upgradeAdmin(); } catch (e) { }
     // stun
     if (Date.now() < stunUntil) {
       for (const k in keys) keys[k] = false;
@@ -248,8 +225,9 @@
     }
   });
 
-  // broadcast admins on load
-  setTimeout(broadcastAdmins, 1500);
+  // refresh admin visibility whenever the signed-in account changes (part_28 calls __adminRefresh)
+  W.__adminRefresh = function () { try { updateMenuVisibility(); } catch (e) { } };
+  updateMenuVisibility();
 
-  W.__admin = { isAdmin, grant, revoke, list, triggerHaki, stunPlayer };
+  W.__admin = { isAdmin, grant, revoke, list, triggerHaki, stunPlayer, serverOn };
 })();

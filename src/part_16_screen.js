@@ -183,14 +183,14 @@ function pc16Panel() {
     <div class="pcp-note">Pick a browser tab or window. Everyone in the room sees it live on the 3D monitor.</div>`;
   document.body.appendChild(el);
   const st = document.createElement('style');
-  st.textContent = `#pc-panel{position:fixed;left:50%;bottom:54px;transform:translateX(-50%);z-index:40;width:min(430px,92vw);padding:12px 14px 11px;border-radius:16px;background:linear-gradient(180deg,rgba(20,17,30,.94),rgba(9,8,14,.9));border:1px solid rgba(255,255,255,.14);box-shadow:0 16px 44px rgba(0,0,0,.5);font:12px/1.35 "Segoe UI",system-ui,sans-serif;color:#e9e5f2;display:none;backdrop-filter:blur(10px)}
+  st.textContent = `#pc-panel{position:fixed;left:50%;bottom:54px;transform:translateX(-50%);z-index:40;width:min(430px,92vw);padding:12px 14px 11px;border-radius:4px;background:rgba(0,0,0,.94);border:1px solid rgba(255,255,255,.6);box-shadow:0 16px 44px rgba(0,0,0,.6);font:12px/1.35 "Segoe UI",system-ui,sans-serif;color:#f2f2f2;display:none;backdrop-filter:blur(10px)}
     #pc-panel.show{display:block}
     #pc-panel .pcp-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px}
-    #pc-panel .pcp-kicker{font-size:9px;letter-spacing:.24em;color:#ff9a7a;font-weight:700}
-    #pc-panel .pcp-status{padding:6px 9px;border-radius:9px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);font-size:11px;color:#cfc9dc;margin-bottom:8px}
+    #pc-panel .pcp-kicker{font-size:9px;letter-spacing:.24em;color:#cfcfcf;font-weight:700}
+    #pc-panel .pcp-status{padding:6px 9px;border-radius:2px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.18);font-size:11px;color:#d4d4d4;margin-bottom:8px}
     #pc-panel .pcp-row{display:flex;gap:8px;flex-wrap:wrap}
     #pc-panel .pcp-row .primary-btn,#pc-panel .pcp-row .ghost-btn{height:34px;padding:0 13px;font-size:9.5px;letter-spacing:.12em}
-    #pc-panel .pcp-note{margin-top:7px;font-size:9.5px;color:#9188a5;line-height:1.35}
+    #pc-panel .pcp-note{margin-top:7px;font-size:9.5px;color:#9a9a9a;line-height:1.35}
     body.mobile #pc-panel{width:min(360px,92vw);bottom:calc(190px + env(safe-area-inset-bottom,0px))}`;
   document.head.appendChild(st);
   PC16.panel = el;

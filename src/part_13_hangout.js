@@ -103,7 +103,7 @@ function hgSwitchSet(id, on) {
 }
 (function hgBuildSwitchKeys() {
   const keyM = new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.45 });
-  const ledOnM = new THREE.MeshBasicMaterial({ color: 0xffb060, toneMapped: false });
+  const ledOnM = new THREE.MeshBasicMaterial({ color: 0xd8904c, toneMapped: false });
   const ledOffM = new THREE.MeshBasicMaterial({ color: 0x2b2824, toneMapped: false });
   const keyGeo = new THREE.BoxGeometry(0.032, 0.048, 0.012);
   const ledGeo = new THREE.SphereGeometry(0.0042, 8, 6);
@@ -155,7 +155,7 @@ hgSwitchSync(true);
 /* =====================================================================================
    2. LIVING-ROOM TV: animated canvas channel just in front of the existing dark screen
    ===================================================================================== */
-const HG_TV_CHANNELS = ['NEWS', 'CARTOON', 'STATIC', 'SCREENSAVER'];
+const HG_TV_CHANNELS = ['NEWS', 'OSTRICH', 'STATIC', 'SCREENSAVER'];
 const hgTv = { on: false, ch: 0 };
 let hgTvDirty = true, hgTvAcc = 0, hgTvI = 0;
 const HGT_W = 384, HGT_H = 216;
@@ -167,7 +167,7 @@ hgTvTex.encoding = THREE.sRGBEncoding;
 hgTvTex.generateMipmaps = false;
 hgTvTex.minFilter = THREE.LinearFilter;
 hgTvTex.magFilter = THREE.LinearFilter;
-const hgTvMat = new THREE.MeshBasicMaterial({ map: hgTvTex, toneMapped: false, fog: false });
+const hgTvMat = new THREE.MeshBasicMaterial({ map: hgTvTex, color: 0xd4d4d4, toneMapped: false, fog: false });
 const hgTvMesh = plane(1.29, 0.71, hgTvMat, 0.70, 1.48, 2.094, { parent: livingG, cast: false, recv: false });
 hgTvMesh.renderOrder = 1;
 const HG_TICKER = 'BREAKING — ROOM FIGHT LEAGUE · ROUND RESULTS · CHAIR TITLE ODDS · LIVING ROOM WEATHER: COSY · BOOMBOX TOP 40 · PET OF THE WEEK: DARCY · SPORTS AT 11 · ';
@@ -276,76 +276,353 @@ function hgTvDrawNews(t) {
   g.restore();
   hgTvScan(g);
 }
-function hgTvDrawCartoon(t) {
-  const g = hgTvCtx, w = HGT_W, h = HGT_H;
-  // sky
-  const sky = g.createLinearGradient(0, 0, 0, h * 0.78);
-  sky.addColorStop(0, '#2f9de8'); sky.addColorStop(0.55, '#7fd0f7'); sky.addColorStop(1, '#d9f4ff');
-  g.fillStyle = sky; g.fillRect(0, 0, w, h);
-  // sun with rotating rays
-  const sx = w - 58, sy = 46;
-  g.save(); g.translate(sx, sy); g.rotate(t * 0.35);
-  g.fillStyle = 'rgba(255,232,120,.35)';
-  for (let i = 0; i < 12; i++) { g.rotate(Math.PI / 6); g.beginPath(); g.moveTo(0, -10); g.lineTo(-5, -46); g.lineTo(5, -46); g.closePath(); g.fill(); }
-  g.restore();
-  g.fillStyle = 'rgba(255,240,150,.45)'; g.beginPath(); g.arc(sx, sy, 30, 0, 6.2832); g.fill();
-  g.fillStyle = '#ffe45c'; g.beginPath(); g.arc(sx, sy, 21, 0, 6.2832); g.fill();
-  g.fillStyle = '#fff3a8'; g.beginPath(); g.arc(sx - 6, sy - 7, 7, 0, 6.2832); g.fill();
-  // drifting clouds
-  const cloud = (cx, cy, s) => { g.beginPath(); g.arc(cx, cy, 12 * s, 0, 6.2832); g.arc(cx + 15 * s, cy - 5 * s, 15 * s, 0, 6.2832); g.arc(cx + 32 * s, cy, 11 * s, 0, 6.2832); g.arc(cx + 16 * s, cy + 5 * s, 13 * s, 0, 6.2832); g.fill(); };
-  g.fillStyle = 'rgba(255,255,255,.95)';
-  for (let i = 0; i < 4; i++) { const cx = ((i * 118 + t * 16) % (w + 100)) - 50, cy = 26 + (i % 2) * 28 + i * 4; cloud(cx, cy, 0.8 + (i % 3) * 0.15); }
-  // flapping birds
-  g.strokeStyle = 'rgba(40,60,80,.6)'; g.lineWidth = 2; g.lineCap = 'round';
+/* =====================================================================================
+   CH 02 "OSTRICH": a cursed late-night broadcast — a weird, creepy, burning ostrich head
+   and neck, flames/smoke/embers + VHS glitches, and the fight combo flashing on screen.
+   All static layers / gradients / flame sprites are pre-rendered once (hgOstBuild); the
+   per-frame draw only uses drawImage / flat fills / constant strings (allocation-free).
+   ===================================================================================== */
+const HG_OST_TEXT = 'LIGHT + LIGHT + HEAVY + LIGHT + JUMP';
+const HG_OST_L1 = 'LIGHT + LIGHT + HEAVY';
+const HG_OST_L2 = 'LIGHT + JUMP';
+let hgOst = null;
+function hgOstBuild() {
+  const W = HGT_W, H = HGT_H;
+  const layer = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h); return c; };
+  // dark oppressive burning-hell backdrop with dead trees & scorched ground
+  const bg = layer(W, H, (g) => {
+    g.fillStyle = '#070303'; g.fillRect(0, 0, W, H);
+    const rg = g.createRadialGradient(150, 98, 6, 150, 98, 196);
+    rg.addColorStop(0, 'rgba(128,24,6,0.95)'); rg.addColorStop(0.38, 'rgba(66,11,4,0.78)');
+    rg.addColorStop(0.72, 'rgba(18,4,3,0.62)'); rg.addColorStop(1, 'rgba(3,1,1,0.98)');
+    g.fillStyle = rg; g.fillRect(0, 0, W, H);
+    const lg = g.createLinearGradient(0, 116, 0, H);
+    lg.addColorStop(0, 'rgba(0,0,0,0)'); lg.addColorStop(0.55, 'rgba(146,32,6,0.30)'); lg.addColorStop(1, 'rgba(6,2,1,0.94)');
+    g.fillStyle = lg; g.fillRect(0, 100, W, H - 100);
+    // charred dead trees / poles along the horizon
+    g.fillStyle = '#090403';
+    for (let i = 0; i < 9; i++) {
+      const bx = i * 47 + 12, bh = 24 + ((i * 13) % 23);
+      g.save(); g.translate(bx, H - 38); g.rotate(((i % 3) - 1) * 0.08 + 0.05);
+      g.fillRect(-2, -bh, 4, bh);
+      g.fillRect(-2, -bh + 8, 12 * ((i % 2) ? 1 : -1), 3);
+      g.restore();
+    }
+    // jagged scorched ground silhouette
+    g.fillStyle = '#050202';
+    g.beginPath(); g.moveTo(0, H);
+    for (let i = 0; i <= 16; i++) g.lineTo(i * 24, 176 + ((i * 37) % 17) - 4);
+    g.lineTo(W, H); g.closePath(); g.fill();
+    // dark side columns
+    const vg = g.createLinearGradient(0, 0, W, 0);
+    vg.addColorStop(0, 'rgba(0,0,0,0.86)'); vg.addColorStop(0.22, 'rgba(0,0,0,0)');
+    vg.addColorStop(0.78, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.86)');
+    g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    // baked VHS noise specks
+    for (let i = 0; i < 150; i++) {
+      const x = (i * 97 + 13) % W, y = (i * 53 + 7) % H;
+      g.fillStyle = (i % 4 === 0) ? 'rgba(255,180,120,0.10)' : 'rgba(0,0,0,0.30)';
+      g.fillRect(x, y, 1 + (i % 3), 1);
+    }
+  });
+  // charred ostrich head + long neck silhouette (eyes whites, beak, feather tufts baked in)
+  const head = layer(W, H, (g) => {
+    // ---- long S-curved neck ----
+    g.beginPath();
+    g.moveTo(118, 96);
+    g.bezierCurveTo(94, 130, 118, 166, 72, H);
+    g.lineTo(170, H);
+    g.bezierCurveTo(188, 172, 168, 136, 180, 102);
+    g.closePath();
+    const ng = g.createLinearGradient(72, 96, 186, H);
+    ng.addColorStop(0, '#2b211c'); ng.addColorStop(0.35, '#1b1310'); ng.addColorStop(0.7, '#231813'); ng.addColorStop(1, '#0d0807');
+    g.fillStyle = ng; g.fill();
+    // scorched sinew streaks down the neck
+    g.strokeStyle = 'rgba(64,45,34,0.55)'; g.lineWidth = 2; g.lineCap = 'round';
+    for (let i = 0; i < 7; i++) {
+      const k = i / 6, x0 = 126 + k * 42, y0 = 112 + k * 96;
+      g.beginPath(); g.moveTo(x0, y0);
+      g.bezierCurveTo(x0 - 10 - k * 14, y0 + 26, x0 - 6 - k * 10, y0 + 44, x0 - 16 + k * 18, y0 + 66);
+      g.stroke();
+    }
+    // ragged charred feather tufts along both neck edges
+    for (let i = 0; i < 14; i++) {
+      const f = i / 13, y = 118 + f * 94;
+      const lx = 114 - f * 44 + Math.sin(f * 5.2) * 12;
+      const len = 14 + (i % 3) * 7;
+      g.fillStyle = (i % 2) ? '#17100d' : '#281b16';
+      g.beginPath(); g.moveTo(lx + 5, y); g.lineTo(lx - len, y + 4 + (i % 2) * 3); g.lineTo(lx + 4, y + 9); g.closePath(); g.fill();
+      const rx = 176 - f * 8 - Math.sin(f * 4.6) * 12 + f * 14;
+      g.beginPath(); g.moveTo(rx - 3, y + 2); g.lineTo(rx + len * 0.9, y + 8 - (i % 3) * 3); g.lineTo(rx - 2, y + 11); g.closePath(); g.fill();
+    }
+    // ember rim light on the neck
+    g.strokeStyle = 'rgba(255,110,30,0.36)'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(118, 98); g.bezierCurveTo(94, 130, 118, 166, 72, H); g.stroke();
+    // ---- shaggy head / cranium ----
+    g.save(); g.translate(148, 84);
+    g.fillStyle = '#1a1210';
+    for (let i = 0; i < 9; i++) {
+      const a = Math.PI * (0.72 + i * 0.135), len = 24 + (i % 3) * 8;
+      g.beginPath();
+      g.moveTo(Math.cos(a) * 20, Math.sin(a) * 17);
+      g.lineTo(Math.cos(a) * (26 + len), Math.sin(a) * (18 + len * 0.8));
+      g.lineTo(Math.cos(a + 0.26) * 22, Math.sin(a + 0.26) * 18);
+      g.closePath(); g.fill();
+    }
+    const hg = g.createRadialGradient(-6, -8, 4, 0, 0, 38);
+    hg.addColorStop(0, '#3c2b22'); hg.addColorStop(0.55, '#221713'); hg.addColorStop(1, '#100b09');
+    g.fillStyle = hg; g.beginPath(); g.ellipse(0, 0, 34, 27, -0.12, 0, 6.2832); g.fill();
+    g.fillStyle = '#241a15';
+    for (let i = 0; i < 6; i++) {
+      const x = -24 + i * 9;
+      g.beginPath(); g.moveTo(x - 4, -22); g.lineTo(x + (i % 2 ? 5 : -2), -37 - (i % 3) * 4); g.lineTo(x + 5, -21); g.closePath(); g.fill();
+    }
+    g.restore();
+    // ---- long, paunched beak, slightly open with an ember throat glow ----
+    g.save(); g.translate(176, 80);
+    g.fillStyle = '#2a1c15';
+    g.beginPath(); g.moveTo(-6, 10); g.quadraticCurveTo(34, 23, 62, 20); g.lineTo(55, 29); g.quadraticCurveTo(26, 33, -4, 22); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(255,96,24,0.88)';
+    g.beginPath(); g.moveTo(-2, 8); g.quadraticCurveTo(26, 16, 50, 18); g.quadraticCurveTo(26, 21, -2, 16); g.closePath(); g.fill();
+    const bg2 = g.createLinearGradient(0, -8, 58, 20);
+    bg2.addColorStop(0, '#3f2d21'); bg2.addColorStop(0.6, '#251a13'); bg2.addColorStop(1, '#120c09');
+    g.fillStyle = bg2;
+    g.beginPath(); g.moveTo(-10, -8); g.quadraticCurveTo(30, -7, 68, 12); g.quadraticCurveTo(66, 20, 54, 18); g.quadraticCurveTo(24, 10, -6, 10); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(8,5,4,0.9)'; g.lineWidth = 1.6;
+    g.beginPath(); g.moveTo(6, -2); g.lineTo(18, 2); g.lineTo(24, 8); g.stroke();
+    g.beginPath(); g.moveTo(-2, 2); g.lineTo(10, 6); g.stroke();
+    g.fillStyle = '#0a0605'; g.beginPath(); g.ellipse(8, -1, 3.2, 1.8, 0.3, 0, 6.2832); g.fill();
+    const eg = g.createRadialGradient(4, 6, 1, 4, 6, 22);
+    eg.addColorStop(0, 'rgba(255,150,40,0.52)'); eg.addColorStop(1, 'rgba(255,90,20,0)');
+    g.fillStyle = eg; g.fillRect(-22, -18, 48, 46);
+    g.restore();
+    // ---- wide unblinking bloodshot eyes (whites baked; pupils drawn per frame) ----
+    const eye = (ex, ey, rx, ry, rot) => {
+      g.save(); g.translate(ex, ey); g.rotate(rot);
+      g.fillStyle = '#0b0706'; g.beginPath(); g.ellipse(0, 0, rx + 3.4, ry + 3.4, 0, 0, 6.2832); g.fill();
+      const wg = g.createRadialGradient(-2, -3, 1, 0, 0, rx + 2);
+      wg.addColorStop(0, '#fff4cf'); wg.addColorStop(0.55, '#e8d095'); wg.addColorStop(0.88, '#b98c4c'); wg.addColorStop(1, '#5a3518');
+      g.fillStyle = wg; g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, 6.2832); g.fill();
+      g.strokeStyle = 'rgba(150,28,18,0.75)'; g.lineWidth = 1.1; g.lineCap = 'round';
+      for (let i = 0; i < 6; i++) {
+        const a = i * 1.05 + 0.3, ca = Math.cos(a), sa = Math.sin(a);
+        g.beginPath(); g.moveTo(ca * rx * 0.96, sa * ry * 0.96);
+        g.quadraticCurveTo(ca * rx * 0.55 + sa * 2, sa * ry * 0.55 - ca * 2, ca * rx * 0.2, sa * ry * 0.2);
+        g.stroke();
+      }
+      g.restore();
+    };
+    eye(137, 72, 11.5, 12.5, -0.16);
+    eye(165, 76, 10.5, 11.5, 0.1);
+    // ember cracks across skull and neck
+    g.strokeStyle = 'rgba(255,122,28,0.64)'; g.lineWidth = 1.6; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(128, 88); g.lineTo(137, 96); g.lineTo(132, 106); g.lineTo(141, 116); g.stroke();
+    g.beginPath(); g.moveTo(160, 96); g.lineTo(153, 108); g.lineTo(160, 121); g.stroke();
+    g.strokeStyle = 'rgba(255,140,40,0.5)'; g.lineWidth = 1.2;
+    for (let i = 0; i < 5; i++) { const x = 122 + i * 9; g.beginPath(); g.moveTo(x, 62 + (i % 2) * 2); g.lineTo(x + (i % 2 ? 4 : -3), 51 - (i % 3) * 3); g.stroke(); }
+  });
+  // additive ember glow layer (pulsed each frame)
+  const glow = layer(W, H, (g) => {
+    g.globalCompositeOperation = 'lighter';
+    const g1 = g.createRadialGradient(148, 84, 4, 148, 84, 78);
+    g1.addColorStop(0, 'rgba(255,120,32,0.55)'); g1.addColorStop(0.45, 'rgba(255,70,14,0.24)'); g1.addColorStop(1, 'rgba(255,50,10,0)');
+    g.fillStyle = g1; g.fillRect(40, -10, 210, 180);
+    const g2 = g.createRadialGradient(120, 172, 4, 120, 172, 92);
+    g2.addColorStop(0, 'rgba(255,96,22,0.34)'); g2.addColorStop(0.6, 'rgba(200,40,8,0.14)'); g2.addColorStop(1, 'rgba(160,20,0,0)');
+    g.fillStyle = g2; g.fillRect(20, 90, 200, 150);
+    g.strokeStyle = 'rgba(255,150,40,0.6)'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(118, 98); g.bezierCurveTo(94, 130, 118, 166, 72, H); g.stroke();
+    g.beginPath(); g.moveTo(120, 58); g.quadraticCurveTo(150, 40, 186, 66); g.stroke();
+  });
+  // flame sprites (teardrop tongue with white-hot core) — two variants
+  const mkFlame = (bend) => layer(64, 96, (g) => {
+    const fg = g.createRadialGradient(32, 66, 2, 32, 58, 36);
+    fg.addColorStop(0, 'rgba(255,246,196,0.98)'); fg.addColorStop(0.28, 'rgba(255,188,58,0.94)');
+    fg.addColorStop(0.62, 'rgba(255,96,18,0.72)'); fg.addColorStop(0.86, 'rgba(190,34,6,0.28)'); fg.addColorStop(1, 'rgba(120,10,0,0)');
+    g.fillStyle = fg;
+    g.beginPath(); g.moveTo(32, 94);
+    g.bezierCurveTo(6, 86, 4, 62, 20, 44 + bend);
+    g.bezierCurveTo(24, 30, 30, 20, 34 + bend * 0.4, 2 + bend * 0.5);
+    g.bezierCurveTo(42, 24, 58, 36, 58, 58);
+    g.bezierCurveTo(60, 82, 46, 94, 32, 94);
+    g.closePath(); g.fill();
+    const cg = g.createRadialGradient(33, 72, 1, 33, 70, 16);
+    cg.addColorStop(0, 'rgba(255,255,240,0.95)'); cg.addColorStop(0.5, 'rgba(255,224,120,0.7)'); cg.addColorStop(1, 'rgba(255,170,50,0)');
+    g.fillStyle = cg; g.beginPath(); g.ellipse(33, 72, 13, 17, 0, 0, 6.2832); g.fill();
+  });
+  // soft dark smoke puff
+  const smoke = layer(64, 64, (g) => {
+    const sg = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+    sg.addColorStop(0, 'rgba(36,27,24,0.75)'); sg.addColorStop(0.5, 'rgba(20,14,13,0.42)'); sg.addColorStop(1, 'rgba(10,6,6,0)');
+    g.fillStyle = sg; g.fillRect(0, 0, 64, 64);
+  });
+  // deterministic ember / flame anchor tables (no per-frame arrays/random)
+  const embers = new Float32Array(28 * 5);
+  for (let i = 0; i < 28; i++) {
+    const j = i * 5;
+    embers[j] = ((i * 73 + 19) % 101) / 101;
+    embers[j + 1] = ((i * 37 + 11) % 97) / 97;
+    embers[j + 2] = 0.45 + ((i * 13) % 9) * 0.11;
+    embers[j + 3] = 1.3 + ((i * 7) % 5) * 0.7;
+    embers[j + 4] = ((i * 29) % 43) / 43;
+  }
+  const backF = new Float32Array([96, 78, 1.5, 0.0, 120, 58, 1.3, 1.3, 150, 46, 1.25, 2.1, 186, 62, 1.35, 3.2, 208, 86, 1.1, 4.4, 86, 124, 1.5, 5.1, 172, 124, 1.4, 0.7, 108, 162, 1.6, 2.7, 152, 128, 1.15, 3.7, 62, 172, 1.3, 4.9, 196, 150, 1.25, 1.9]);
+  const frontF = new Float32Array([112, 98, 1.15, 0.5, 142, 100, 1.0, 2.3, 176, 100, 1.1, 4.0, 92, 150, 1.25, 1.6, 132, 178, 1.4, 3.1, 166, 190, 1.3, 5.4]);
+  hgOst = { bg, head, glow, flameA: mkFlame(0), flameB: mkFlame(10), smoke, embers, backF, frontF };
+}
+function hgTvDrawOstrich(t) {
+  if (!hgOst) hgOstBuild();
+  const g = hgTvCtx, w = HGT_W, h = HGT_H, O = hgOst;
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  g.drawImage(O.bg, 0, 0);
+
+  // smoke plumes drifting up behind the neck/head
+  for (let i = 0; i < 5; i++) {
+    const ph = t * 0.42 + i * 1.37;
+    const sx = 116 + i * 15 + Math.sin(ph * 1.3 + i) * 16 - ((t * 9 + i * 17) % 26);
+    const sy = 96 - ((t * 24 + i * 19) % 96);
+    const sc = 38 + i * 8 + Math.sin(ph) * 6;
+    let sa = 0.26 * (1 - Math.max(0, -sy) / 96) * (0.6 + 0.4 * Math.sin(ph * 2.1));
+    if (sa < 0) sa = 0;
+    g.globalAlpha = sa;
+    g.drawImage(O.smoke, sx - sc * 0.5, sy - sc * 0.5, sc, sc);
+  }
+  g.globalAlpha = 1;
+
+  // back flames (additive, behind the head)
+  g.globalCompositeOperation = 'lighter';
+  const bf = O.backF;
+  for (let i = 0; i < bf.length; i += 4) {
+    const x = bf[i], y = bf[i + 1], s = bf[i + 2], ph = bf[i + 3];
+    const fl = 0.78 + 0.22 * Math.sin(t * 9.7 + ph * 3.1) + 0.12 * Math.sin(t * 21.0 + ph * 5.3);
+    const fw = 34 * s * (0.9 + 0.1 * fl), fh = 62 * s * fl;
+    let a = 0.58 * fl; if (a < 0) a = 0;
+    g.save();
+    g.translate(x + Math.sin(t * 2.7 + ph) * 4, y + Math.sin(t * 6.1 + ph * 2.0) * 3 - fh * 0.22);
+    g.rotate(Math.sin(t * 3.4 + ph * 1.7) * 0.28);
+    g.globalAlpha = a;
+    g.drawImage((i & 4) ? O.flameA : O.flameB, -fw * 0.5, -fh * 0.56, fw, fh);
+    g.restore();
+  }
+  g.globalAlpha = 1;
+  g.globalCompositeOperation = 'source-over';
+
+  // burning ostrich head + neck (tiny twitch/jitter)
+  const sway = Math.sin(t * 1.7) * 1.2 + Math.sin(t * 5.3) * 0.5;
+  const jitY = Math.sin(t * 11.0) * 0.4;
+  g.drawImage(O.head, sway * 0.35, jitY * 0.4);
+
+  // pulsing ember glow over the charred figure
+  g.globalCompositeOperation = 'lighter';
+  g.globalAlpha = 0.32 + 0.16 * Math.sin(t * 9.0) + 0.08 * Math.sin(t * 23.0);
+  g.drawImage(O.glow, 0, 0);
+  g.globalAlpha = 1;
+  g.globalCompositeOperation = 'source-over';
+
+  // wide eyes: jittering, dilated pupils + wet catchlight; glitch twitch jump
+  const eyeGlitch = Math.sin(t * 17.3) > 0.93;
+  const px1 = 137 + Math.sin(t * 13.1) * (eyeGlitch ? 4.5 : 1.6), py1 = 72.6 + Math.cos(t * 9.7) * 1.2;
+  const px2 = 165.5 + Math.cos(t * 15.7 + 1.1) * (eyeGlitch ? 4.0 : 1.5), py2 = 76.4 + Math.sin(t * 8.3) * 1.2;
+  g.fillStyle = '#070403';
+  g.beginPath(); g.arc(px1, py1, 3.0 + 0.7 * Math.max(0, Math.sin(t * 2.7)), 0, 6.2832); g.fill();
+  g.beginPath(); g.arc(px2, py2, 2.8 + 0.6 * Math.max(0, Math.sin(t * 2.1 + 1.0)), 0, 6.2832); g.fill();
+  g.fillStyle = 'rgba(255,244,210,0.85)';
+  g.fillRect(px1 - 0.4, py1 - 1.3, 1.4, 1.4);
+  g.fillRect(px2 - 0.4, py2 - 1.3, 1.3, 1.3);
+  // bloodshot flicker veins over the whites
+  if (eyeGlitch) {
+    g.strokeStyle = 'rgba(190,30,20,0.8)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(128, 66); g.lineTo(136, 72); g.moveTo(174, 76); g.lineTo(166, 78); g.stroke();
+  }
+
+  // front flames licking up around the head and neck (additive, softer)
+  g.globalCompositeOperation = 'lighter';
+  const ff = O.frontF;
+  for (let i = 0; i < ff.length; i += 4) {
+    const x = ff[i], y = ff[i + 1], s = ff[i + 2], ph = ff[i + 3];
+    const fl = 0.72 + 0.28 * Math.sin(t * 11.3 + ph * 2.7) + 0.1 * Math.sin(t * 24.0 + ph);
+    const fw = 26 * s * (0.88 + 0.12 * fl), fh = 46 * s * fl;
+    let a = 0.42 * fl; if (a < 0) a = 0;
+    g.save();
+    g.translate(x + Math.sin(t * 3.1 + ph) * 3, y + Math.sin(t * 7.3 + ph) * 2 - fh * 0.24);
+    g.rotate(Math.sin(t * 4.2 + ph * 1.9) * 0.34);
+    g.globalAlpha = a;
+    g.drawImage((i & 4) ? O.flameB : O.flameA, -fw * 0.5, -fh * 0.56, fw, fh);
+    g.restore();
+  }
+  // heat shimmer: thin horizontal flame-glow streaks drifting up
   for (let i = 0; i < 3; i++) {
-    const bx = ((t * 20 + i * 70) % (w + 40)) - 20, by = 58 + i * 11 + Math.sin(t * 2 + i) * 4, f = Math.sin(t * 8 + i * 1.7) * 4;
-    g.beginPath(); g.moveTo(bx - 7, by - f * 0.5); g.quadraticCurveTo(bx - 3, by - 3 - f, bx, by); g.quadraticCurveTo(bx + 3, by - 3 - f, bx + 7, by - f * 0.5); g.stroke();
+    const hy = 176 - ((t * 26 + i * 31) % 110);
+    const hx = 108 + i * 16 + Math.sin(t * 4.0 + i * 2.1) * 6;
+    g.globalAlpha = 0.10 + 0.06 * Math.sin(t * 13 + i);
+    g.fillStyle = (i === 1) ? '#ffd27a' : '#ff8a2a';
+    g.fillRect(hx - 22 - i * 4, hy, 44 + i * 8, 1.5);
   }
-  // hills
-  g.fillStyle = '#57b85c'; g.beginPath(); g.moveTo(0, 168); g.quadraticCurveTo(70, 122, 150, 158); g.quadraticCurveTo(230, 128, 310, 160); g.quadraticCurveTo(350, 148, w, 164); g.lineTo(w, h); g.lineTo(0, h); g.closePath(); g.fill();
-  g.fillStyle = '#72d072'; g.beginPath(); g.moveTo(0, 186); g.quadraticCurveTo(100, 158, 200, 184); g.quadraticCurveTo(290, 168, w, 188); g.lineTo(w, h); g.lineTo(0, h); g.closePath(); g.fill();
-  // path + flowers
-  g.fillStyle = '#e7d29a'; g.beginPath(); g.moveTo(150, h); g.quadraticCurveTo(196, 186, 244, h); g.closePath(); g.fill();
-  for (let i = 0; i < 6; i++) {
-    const fx = 20 + i * 62 + (i % 2) * 18, fy = 190 + (i % 3) * 5;
-    g.fillStyle = ['#ff6b8a', '#ffd23f', '#ffffff'][i % 3];
-    for (let p = 0; p < 5; p++) { const a = p * 1.2566 + i; g.beginPath(); g.arc(fx + Math.cos(a) * 3, fy + Math.sin(a) * 3, 2.2, 0, 6.2832); g.fill(); }
-    g.fillStyle = '#ffb300'; g.beginPath(); g.arc(fx, fy, 1.8, 0, 6.2832); g.fill();
+
+  // embers / hot ash rising
+  const em = O.embers;
+  for (let i = 0; i < 28; i++) {
+    const j = i * 5, ex = em[j], ph = em[j + 1], sp = em[j + 2], sz = em[j + 3], sw = em[j + 4];
+    const cyc = (t * sp * 0.42 + ph) % 1;
+    const ey = 204 - cyc * 210;
+    const exx = 44 + ex * 250 + Math.sin(t * 2.3 + ph * 9.1) * 18 * cyc + Math.sin(cyc * 6.0 + sw * 6.0) * 8;
+    let a = Math.sin(cyc * Math.PI) * (0.55 + 0.45 * Math.sin(t * 19 + i * 2.1));
+    if (a <= 0.03) continue;
+    g.globalAlpha = a;
+    g.fillStyle = (i % 3 === 0) ? '#ffe7a0' : ((i % 3 === 1) ? '#ff9a2e' : '#ff5a1c');
+    g.fillRect(exx, ey, sz, sz);
   }
-  // bouncing buddy (squash & stretch, sparkle eyes)
-  const hop = Math.abs(Math.sin(t * 3.2));
-  const bx = w * 0.42 + Math.sin(t * 1.35) * 58, by = 160 - hop * 46;
-  const sq = 1 + (1 - hop) * 0.16, st = 1 - (1 - hop) * 0.12;
-  g.fillStyle = 'rgba(0,0,0,.20)'; g.beginPath(); g.ellipse(bx, 180, 22 * (1 - hop * 0.45), 6 * (1 - hop * 0.4), 0, 0, 6.2832); g.fill();
-  g.save(); g.translate(bx, by); g.scale(st, sq);
-  g.fillStyle = '#ff8a3c'; g.strokeStyle = '#8a3c12'; g.lineWidth = 3;
-  g.beginPath(); g.arc(0, 0, 22, 0, 6.2832); g.fill(); g.stroke();
-  g.fillStyle = 'rgba(255,220,170,.55)'; g.beginPath(); g.ellipse(-5, 6, 11, 9, -0.3, 0, 6.2832); g.fill();
-  g.fillStyle = '#ff8a3c'; g.strokeStyle = '#8a3c12'; g.lineWidth = 2.6;
-  g.beginPath(); g.moveTo(-15, -16); g.lineTo(-19, -28); g.lineTo(-6, -20); g.closePath(); g.fill(); g.stroke();
-  g.beginPath(); g.moveTo(15, -16); g.lineTo(19, -28); g.lineTo(6, -20); g.closePath(); g.fill(); g.stroke();
-  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(-8, -5, 6.5, 0, 6.2832); g.arc(8, -5, 6.5, 0, 6.2832); g.fill();
-  const look = Math.sin(t * 0.9) * 1.5;
-  g.fillStyle = '#1b1b22'; g.beginPath(); g.arc(-7 + look, -4, 3, 0, 6.2832); g.arc(9 + look, -4, 3, 0, 6.2832); g.fill();
-  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(-8 + look, -5.2, 1.1, 0, 6.2832); g.arc(8 + look, -5.2, 1.1, 0, 6.2832); g.fill();
-  g.fillStyle = 'rgba(255,120,110,.45)'; g.beginPath(); g.arc(-15, 3, 4, 0, 6.2832); g.arc(15, 3, 4, 0, 6.2832); g.fill();
-  g.strokeStyle = '#8a3c12'; g.lineWidth = 2.4; g.beginPath(); g.arc(0, 4, 8, 0.12, Math.PI - 0.12); g.stroke();
-  g.restore();
-  // butterflies
-  for (let i = 0; i < 2; i++) {
-    const fx = w * 0.25 + Math.sin(t * 1.7 + i * 2.1) * 40 + i * 190, fy = 92 + Math.cos(t * 2.3 + i * 1.3) * 18, fl = Math.abs(Math.sin(t * 14 + i)) * 4 + 1.5;
-    g.fillStyle = i ? '#ffd34d' : '#ff7ab5';
-    g.beginPath(); g.ellipse(fx - fl, fy, fl + 1, 4, -0.3, 0, 6.2832); g.ellipse(fx + fl, fy, fl + 1, 4, 0.3, 0, 6.2832); g.fill();
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+
+  // VHS tracking band + tear slices + chroma fringe (self-copy, no allocation)
+  const by = ((t * 0.21) % 1) * (h + 40) - 20;
+  g.fillStyle = 'rgba(255,220,190,0.06)'; g.fillRect(0, by, w, 9);
+  g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(0, by + 9, w, 4);
+  if (Math.sin(t * 5.9) > 0.82 || ((t * 13.0) % 1) < 0.07) {
+    for (let i = 0; i < 3; i++) {
+      const yy = ((t * (91 + i * 37) + i * 0.21) % 1) * h | 0;
+      const hh = 3 + i * 3;
+      const off = (Math.sin(t * 71 + i * 4.3) * 14) | 0;
+      if (yy + hh < 150) g.drawImage(hgTvCanvas, 0, yy, w, hh, off, yy, w, hh);
+    }
   }
-  // title bug + episode chip
-  g.fillStyle = '#ffde59'; g.strokeStyle = '#1b1b22'; g.lineWidth = 3;
-  g.beginPath(); g.roundRect(8, 8, 94, 24, 8); g.fill(); g.stroke();
-  g.fillStyle = '#1b1b22'; g.font = 'bold 13px Arial'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText('CARTOON', 17, 21);
-  g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect(w - 58, 8, 50, 20, 8); g.fill(); g.stroke();
-  g.fillStyle = '#1b1b22'; g.font = 'bold 10px Arial'; g.textAlign = 'center'; g.fillText('EP 07', w - 33, 19);
-  // bottom strip
-  g.fillStyle = 'rgba(20,26,44,.85)'; g.fillRect(0, 200, w, 16);
-  g.fillStyle = '#ffe98a'; g.font = 'bold 10px Arial'; g.textAlign = 'left'; g.fillText('★ TODAY: BUDDY GOES TO THE PARK — NEXT: THE BIG NAP ★', 10, 208.5);
+  g.fillStyle = 'rgba(255,40,30,0.10)'; g.fillRect(0, (t * 83) % 70, w * 0.4, 1.5);
+  g.fillStyle = 'rgba(40,190,255,0.10)'; g.fillRect(w * 0.6, (t * 67) % 90, w * 0.4, 1.5);
+
+  // channel bug + blinking rec dot
+  g.fillStyle = 'rgba(255,222,180,0.72)'; g.font = 'bold 10px Arial'; g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.fillText('CH 02', 10, 14);
+  if ((t % 1.2) < 0.7) { g.fillStyle = '#ff3b24'; g.beginPath(); g.arc(w - 18, 14, 3.4, 0, 6.2832); g.fill(); }
+
+  // flashing combo text: LIGHT + LIGHT + HEAVY + LIGHT + JUMP (two lines, exact tokens/order)
+  g.fillStyle = 'rgba(6,2,2,0.70)'; g.fillRect(0, 150, w, 66);
+  g.fillStyle = 'rgba(255,92,24,0.85)'; g.fillRect(0, 150, w, 2);
+  g.fillStyle = 'rgba(255,92,24,0.45)'; g.fillRect(0, 214, w, 2);
+  const blink = Math.abs(Math.sin(t * 6.4)) > 0.12;       // visible most of every cycle
+  const inv = Math.sin(t * 3.7 + 0.4) > 0.93;             // brief inverted strobe
+  const heat = 0.5 + 0.5 * Math.sin(t * 15.0 + Math.sin(t * 4.1) * 1.6);
+  const gx = (Math.sin(t * 43.0) > 0.95) ? ((Math.sin(t * 117.0) * 4) | 0) : 0;
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  if (inv) {
+    g.fillStyle = '#ffd36a'; g.fillRect(6, 156, w - 12, 27);
+    g.fillStyle = '#fff2cc'; g.fillRect(6, 185, w - 12, 32);
+    g.fillStyle = '#140503'; g.font = 'bold 24px Arial'; g.fillText(HG_OST_L1, w / 2 + gx, 170.5);
+    g.font = 'bold 29px Arial'; g.fillText(HG_OST_L2, w / 2 - gx, 201.5);
+  } else if (blink) {
+    g.font = 'bold 24px Arial';
+    g.lineWidth = 5; g.strokeStyle = '#1a0503'; g.strokeText(HG_OST_L1, w / 2 + gx, 170.5);
+    g.fillStyle = 'rgba(255,60,30,0.85)'; g.fillText(HG_OST_L1, w / 2 + gx + 2.2, 171.2);
+    g.fillStyle = heat > 0.5 ? '#fff6dc' : '#ffc04a'; g.fillText(HG_OST_L1, w / 2 + gx, 170.5);
+    g.font = 'bold 29px Arial';
+    g.lineWidth = 6; g.strokeStyle = '#1a0503'; g.strokeText(HG_OST_L2, w / 2 - gx, 201.5);
+    g.fillStyle = 'rgba(255,60,30,0.85)'; g.fillText(HG_OST_L2, w / 2 - gx + 2.4, 202.3);
+    g.fillStyle = heat > 0.5 ? '#ffd257' : '#fff6dc'; g.fillText(HG_OST_L2, w / 2 - gx, 201.5);
+  } else {
+    // very brief dim flicker: text stays readable
+    g.font = 'bold 24px Arial'; g.fillStyle = 'rgba(255,130,56,0.62)'; g.fillText(HG_OST_L1, w / 2, 170.5);
+    g.font = 'bold 29px Arial'; g.fillText(HG_OST_L2, w / 2, 201.5);
+  }
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
   hgTvScan(g);
 }
 function hgTvDrawStatic(t) {
@@ -426,18 +703,18 @@ function hgTvDrawSaver(t) {
 function hgTvDrawNow(t) {
   if (!hgTv.on) { hgTvDrawOff(); }
   else if (hgTv.ch === 0) hgTvDrawNews(t);
-  else if (hgTv.ch === 1) hgTvDrawCartoon(t);
+  else if (hgTv.ch === 1) hgTvDrawOstrich(t);
   else if (hgTv.ch === 2) hgTvDrawStatic(t);
   else hgTvDrawSaver(t);
   hgTvTex.needsUpdate = true;
   hgTvDirty = false;
 }
 hgTvDrawOff(); hgTvTex.needsUpdate = true; hgTvDirty = false;
-// TV light table per channel: colour (r,g,b) + target intensity
-const HG_TV_LIGHT_I = [0.40, 0.42, 0.30, 0.22];
+// TV light table per channel: colour (r,g,b) + target intensity (ch1 = cursed ostrich broadcast: ember orange/red flicker)
+const HG_TV_LIGHT_I = [0.26, 0.23, 0.20, 0.14];
 const HG_TV_COL_R = [0.74, 1.00, 0.86, 0.52];
-const HG_TV_COL_G = [0.86, 0.84, 0.86, 0.62];
-const HG_TV_COL_B = [1.00, 0.62, 0.92, 1.00];
+const HG_TV_COL_G = [0.86, 0.50, 0.86, 0.62];
+const HG_TV_COL_B = [1.00, 0.24, 0.92, 1.00];
 
 function hgTvPrompt() {
   if (!hgTv.on) return IS_MOBILE ? 'TAP USE — TV ON' : 'E — TV ON';
@@ -747,12 +1024,17 @@ frameHooks.push((dt) => {
     const ch = hgTv.ch & 3;
     ti = HG_TV_LIGHT_I[ch]; tcr = HG_TV_COL_R[ch]; tcg = HG_TV_COL_G[ch]; tcb = HG_TV_COL_B[ch];
     if (ch === 2) ti *= 0.70 + 0.55 * Math.random();
+    else if (ch === 1) ti *= 0.82 + 0.14 * Math.sin(totalT * 21.0) + 0.08 * Math.sin(totalT * 7.7 + 1.3);
   }
   hgTvI += (ti - hgTvI) * (1 - Math.exp(-dt * 5));
   hgTvLight.intensity = hgTvI;
   hgTvLight.color.r = tcr; hgTvLight.color.g = tcg; hgTvLight.color.b = tcb;
   hgTvAcc += dt;
-  if (hgTvDirty || (hgTv.on && hgTvAcc >= 0.075)) { hgTvAcc = 0; hgTvDrawNow(totalT); }
+  if (hgTvDirty || (hgTv.on && hgTvAcc >= 0.075)) {
+    // skip the 2D redraw + WebGL texture upload while the room itself is hidden (casino / boss stages / cutscenes)
+    if (typeof worldRoot === 'undefined' || worldRoot.visible) { hgTvAcc = 0; hgTvDrawNow(totalT); }
+    else if (hgTvAcc > 0.3) hgTvAcc = 0.076;
+  }
 
   /* --- energy drinks: auto-consume within 0.6 m while energy < 100, reset each round --- */
   const dseq = FIGHT.round.seq;

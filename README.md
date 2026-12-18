@@ -2,7 +2,7 @@
 
 A free, single-file WebGL fighting game set in a detailed 3D home: a bedroom / gaming corner that opens onto a living room, kitchen, dining table, hallway and a tiled portal bathroom — reconstructed from 34 phone photos and rebuilt with procedural Three.js models.
 
-Play solo against up to two bots, or host / join a peer-to-peer room and fight friends with **fists, 9 melee weapons and a rare golden revolver**. The game also has a dog you can pet for buffs, loose props you can throw, radial emote wheel, proximity voice, a shared desk PC screen-share, real wall light switches, XP levels and a full mobile touch HUD.
+Play solo against up to two bots, or host / join a peer-to-peer room and fight friends with **fists, 9 melee weapons and a rare golden revolver**. The game also has a dog you can pet for buffs, loose props you can throw, radial emote wheel, proximity voice, a shared desk PC screen-share, real wall light switches, XP levels, a full mobile touch HUD, cloud accounts with server-synced wallets/progression, four secret encounters with account-tied desk trophies, and the REALITY.ENGINE unlock after completing the SIM encounter.
 
 ## Play
 
@@ -21,6 +21,10 @@ Open **https://pxti.github.io/room3d-fight/** (or `dist/room3d.html` locally), t
 | `X` | dodge roll — i-frames + burst of movement |
 | `Space` | jump (furniture tops like bed, chair, desk are reachable) |
 | `T` | third-person camera |
+| `G` | drop the held weapon (becomes a pickup) |
+| `H` | throw the held weapon ? spins, damages targets on hit, then lands as a pickup |
+| `4` `5` `6` | consume TURBO KIBBLE / MOON DUST / DEMON ESPRESSO from your drug stash |
+| `F` | open the interaction panel near a player/bot (`Esc` closes; only within ~1.9 m) |
 | `C` / `Ctrl` (hold) | crouch |
 | `E` | context **use** — only when aimed at the thing: sit/stand (chair), open door, TV, light switches, dog petting, boombox, bathroom door, pick up a prop, use the desk PC when seated |
 | `G` / click (while carrying) | throw the held prop (mobile: the USE button becomes THROW) |
@@ -125,9 +129,14 @@ src/
 vendor/three.min.js   three.js r147 UMD (inlined)
 vendor/post/          r147 passes (CopyShader … UnrealBloomPass, SSAO) inlined in order
 vendor/peerjs.min.js  PeerJS 1.5.4 (inlined)
+server/               Cloudflare Worker + D1 backend (accounts, wallet, XP, casino RNG, shop, admin roles) — see server/README.md
 build.py              bundles everything -> dist/room3d.html + dist/index.html
 dist/                 built deliverable (do not edit by hand)
 ```
+
+## Accounts backend (optional cloud saves)
+
+The game works offline with browser-local guest data, but real accounts, saved money/levels, verified gambling payouts and admin roles need the Cloudflare Worker in `server/`. Deploy it (steps in `server/README.md`), put its URL in `server/api_base.txt` (or pass `?api=URL`, or set the `ROOM_API_BASE` env var), then rebuild with `python build.py`. Without a configured URL the admin menu stays disabled and accounts fall back to localStorage.
 
 ## Rebuild & test
 

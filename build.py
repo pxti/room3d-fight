@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Assemble the single-file room game: template + css + three.min.js + postprocessing shaders + textures + game js."""
-import base64, os, glob
+import base64, os, glob, json
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ROOT, "src")
@@ -88,6 +88,36 @@ for _ak, _ap in _D4_AUDIO:
         print("d4 audio: %s missing -> key '%s' skipped (synth fallback stays)" % (_ap, _ak))
 glbjs += '\nwindow.__D4_AUDIO_B64={' + ",".join(_d4_items) + '};'
 
+# THE PROPHET boss audio (cust_audio/ostr_ost.mp3 + ostr_voice.mp3) -> base64 data URLs so the single-file
+# build on GitHub Pages plays the real tracks instead of falling back to the WebAudio synth.
+_OSTR_AUDIO = [("ostr_music", "cust_audio/ostr_ost.mp3"), ("ostr_voice", "cust_audio/ostr_voice.mp3")]
+_ostr_items = []
+for _ak, _ap in _OSTR_AUDIO:
+    _full = os.path.join(ROOT, _ap)
+    if os.path.exists(_full):
+        _ostr_items.append('"%s":"data:audio/mpeg;base64,%s"' % (_ak, base64.b64encode(open(_full, "rb").read()).decode("ascii")))
+    else:
+        print("prophet audio: %s missing -> key '%s' skipped (synth fallback stays)" % (_ap, _ak))
+glbjs += '\nwindow.__OSTR_AUDIO_B64={' + ",".join(_ostr_items) + '};'
+
+# Accounts/casino/levels backend URL (Cloudflare Worker + D1 in server/).
+# Priority: ROOM_API_BASE env var -> server/api_base.txt -> api_base.txt (first non-comment line)
+_api_base = os.environ.get('ROOM_API_BASE', '').strip()
+if not _api_base:
+    for _ab in (os.path.join(ROOT, 'server', 'api_base.txt'), os.path.join(ROOT, 'api_base.txt')):
+        if os.path.exists(_ab):
+            try:
+                for _line in open(_ab, encoding='utf-8').read().splitlines():
+                    _s = _line.strip()
+                    if _s and not _s.startswith('#'):
+                        _api_base = _s
+                        break
+            except Exception:
+                pass
+        if _api_base:
+            break
+glbjs += '\nwindow.__ROOM_API_BASE=' + json.dumps(_api_base) + ';'
+
 parts = sorted(glob.glob(os.path.join(SRC, "part_*.js")))
 # staged boot: the whole game lives in one async closure (shared lexical scope, same load order) that only runs on PLAY.
 # Between parts the loader gets a real progress step (stage text + cumulative %), yielding frames so the UI stays fluid.
@@ -130,6 +160,7 @@ STAGES = {
     "part_34_jackpot_loan.js": ("JACKPOT FX · LOAN SHARK", 1),
     "part_35_admin.js": ("ADMIN MODE · HAKI", 1),
     "part_36_colosseum.js": ("COLOSSEUM · ARENA", 1),
+    "part_37_meta.js": ("REALITY.ENGINE · TROPHIES", 1),
 }
 def step_js(label, pct):
     return ";try { if (window.__boot) await window.__boot.step('%s', %d); } catch (e) { }" % (label.replace("'", ""), pct)
@@ -167,16 +198,24 @@ PREWARM = "".join([
     step_js("WARMING UP RENDER PIPELINE", 97),
     """;try {
       if (typeof adoptViewmodel === 'function') adoptViewmodel();
+      if (window.__warmCompile) window.__warmCompile();
+      if (window.__warmOverridePass) window.__warmOverridePass();
       if (typeof renderFn === 'function' && renderFn) renderFn(); else if (typeof renderer !== 'undefined') renderer.render(scene, camera);
-    } catch (e) { console.warn('[boot] warm render', e); }""",
+    } catch (e) { console.warn('[boot] warm render', e); }
+    try { if (window.__boot && window.__boot.warm) { await window.__boot.warm(1, (window.__prewarm || []).length + 1); } } catch (e) { }""",
     """;try {
       var __pl2 = window.__prewarm || [];
       for (var __pj = 0; __pj < __pl2.length; __pj++) {
         var __ps = __pl2[__pj];
-        if (!__ps || typeof __ps.show !== 'function') continue;
+        if (!__ps || typeof __ps.show !== 'function') { if (window.__boot && window.__boot.warm) { try { await window.__boot.warm(__pj + 2, __pl2.length + 1); } catch (eW) { } } continue; }
         try { __ps.show(); } catch (e) { console.warn('[boot] prewarm show', e); continue; }
-        try { if (typeof renderFn === 'function' && renderFn) renderFn(); else renderer.render(scene, camera); } catch (e2) { console.warn('[boot] prewarm render', e2); }
+        try {
+          if (window.__warmCompile) window.__warmCompile();
+          if (window.__warmOverridePass) window.__warmOverridePass();
+          if (typeof window.__warmLite === 'function') window.__warmLite(); else if (typeof renderFn === 'function' && renderFn) renderFn(); else renderer.render(scene, camera);
+        } catch (e2) { console.warn('[boot] prewarm render', e2); }
         try { if (typeof __ps.hide === 'function') __ps.hide(); } catch (e3) { console.warn('[boot] prewarm hide', e3); }
+        if (window.__boot && window.__boot.warm) { try { await window.__boot.warm(__pj + 2, __pl2.length + 1); } catch (eW) { } }
       }
     } catch (e) { console.warn('[boot] prewarm variants', e); }""",
     step_js("READY", 100),

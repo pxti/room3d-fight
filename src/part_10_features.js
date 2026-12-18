@@ -41,6 +41,8 @@ function xpInfo(xp) {
 }
 function levelTitle(l) { return l >= 20 ? 'LEGEND' : l >= 18 ? 'CHAMPION' : l >= 15 ? 'MASTER' : l >= 12 ? 'VETERAN' : l >= 10 ? 'BRAWLER' : l >= 5 ? 'BRONZE' : l >= 3 ? 'SCOUT' : l >= 1 ? 'ROOKIE' : 'NEWCOMER'; }
 function progNameKey() {
+  // signed-in game accounts own their level progress (stored/synced via the server account)
+  try { const cs = window.__casino && window.__casino.CS; if (cs && cs.user) return String(cs.user).toLowerCase(); } catch (e) { }
   const el = document.getElementById('mp-name');
   const n = ((el && el.value.trim()) || MP.name || 'Player').toLowerCase().replace(/\s+/g, ' ').slice(0, 24);
   return n || 'player';
@@ -70,13 +72,20 @@ function addXP(n, win) {
   PROG.xp += m;
   const info = xpInfo(PROG.xp); PROG.level = info.level;
   saveProg();
+  try { if (typeof window.__casinoOnXP === 'function') window.__casinoOnXP(PROG.xp); } catch (e) { }
   if (PROG.level > before) {
     const r = REWARD_BY_LV[PROG.level];
     if (typeof sfx === 'function') sfx('levelup');
     showToast('LEVEL ' + PROG.level + '! ' + (r ? r.name + ' — ' + r.desc : ''), true);
     applyCosmetics();
+    if (typeof screenFxPulse === 'function') screenFxPulse('level', 1);
+    try {
+      const P26 = (typeof window !== 'undefined') ? window.__polish26 : null;
+      if (P26 && P26.sparkle && typeof player !== 'undefined') P26.sparkle(player.x, player.y + 1.0, player.z, 26, 0.6, 1.5, 0xffe08a);
+    } catch (e) { }
   } else {
     showToast((win ? 'VICTORY' : 'FIGHT OVER') + ' · +' + m + ' XP', !!win);
+    if (win && typeof screenFxPulse === 'function') screenFxPulse('pickup', 0.5);
   }
   updateProgUI(true); if (levelsOpen) updateLevelsModal();
   return { xp: m, level: PROG.level, leveled: PROG.level > before };
@@ -231,6 +240,7 @@ function spawnHitFx(pos, dir, opts) {
   const L = Math.hypot(dx, dz);
   if (L > 0.001) { dx /= L; dz /= L; } else { dx = -Math.sin(player.yaw); dz = -Math.cos(player.yaw); }
   const rx = -dz, rz = dx;
+  const P26 = (typeof window !== 'undefined') ? window.__polish26 : null;
   if (blocked) {
     // bright sparks fly off the guard
     for (let i = 0; i < (heavy ? 12 : 7); i++) {
@@ -239,7 +249,16 @@ function spawnHitFx(pos, dir, opts) {
       const side = rr(-1.6, 1.6), up = rr(0.4, 2.2), fwd = rr(-0.6, 1.2);
       addFxPart(sp, (dx * fwd + rx * side), up, (dz * fwd + rz * side), rr(0.16, 0.32), 6.0, 0);
     }
+    if (P26 && P26.sparks) P26.sparks(pos.x, pos.y, pos.z, dx, dz, heavy ? 14 : 8, 3.0, 0xffd88a, heavy);
     return;
+  }
+  // pooled additive hit sparks / hot embers + a little floor dust on heavy impacts
+  if (P26) {
+    if (P26.sparks) P26.sparks(pos.x, pos.y, pos.z, dx, dz, heavy ? 16 : 7, 2.6, 0xffb35a, heavy);
+    if (heavy && P26.dust) {
+      const fy = (typeof supportAt === 'function' ? supportAt(pos.x, pos.z) : 0) + 0.06;
+      P26.dust(pos.x, Math.max(0.06, fy), pos.z, 6, 1.8, 0.14, 0.5, 0.5, 0.24, 0xcdb9a2);
+    }
   }
   // blood droplets
   const n = heavy ? 16 : 9;
@@ -341,6 +360,7 @@ function impactFrame(strength) {
   }
   camShake = Math.max(camShake, 0.60 * IMPACT.str);
   if (typeof sfx === 'function') sfx('impact', 0.9);
+  if (typeof screenFxPulse === 'function') screenFxPulse('heavy', IMPACT.str);
 }
 function globalTimeScale() {
   if (IMPACT.t <= 0) return 1;
@@ -349,9 +369,14 @@ function globalTimeScale() {
   if (e < IMP_STYL) return 0.45;     // short slow-motion beat (~50 ms)
   return 1;
 }
+const CANVAS_FX = (window.__canvasFx = window.__canvasFx || {
+  impact: '', drug: '',
+  apply() { const cv = (typeof renderer !== 'undefined' && renderer && renderer.domElement) || null; if (cv) cv.style.filter = [this.drug, this.impact].filter(Boolean).join(' '); }
+});
 function clearImpactStyle() {
   impactKey = '';
-  if (impactCv) { impactCv.style.filter = ''; impactCv.style.transform = ''; }
+  CANVAS_FX.impact = ''; CANVAS_FX.apply();
+  if (impactCv) { impactCv.style.transform = ''; }
   if (impactEl) { impactEl.className = ''; impactEl.style.opacity = '0'; }
   if (IMPACT.fovSet) { camera.fov = BASE_FOV; camera.updateProjectionMatrix(); IMPACT.fovSet = false; }
 }
@@ -375,7 +400,8 @@ function updateImpact(now) {
     const key = f + '|' + zoom.toFixed(3) + '|' + ov.toFixed(2);
     if (key !== impactKey) {
       impactKey = key;
-      if (cv) { cv.style.filter = f; cv.style.transform = 'scale(' + zoom.toFixed(3) + ')'; }
+      CANVAS_FX.impact = f; CANVAS_FX.apply();
+      if (cv) { cv.style.transform = 'scale(' + zoom.toFixed(3) + ')'; }
       if (impactEl) {
         if (impactEl.className !== 'on') impactEl.className = 'on';
         impactEl.style.opacity = String(ov);
@@ -450,7 +476,7 @@ function buildDog() {
 /* the level-3 reward bandana, fitted to the glb neck (neck axis: chest (0.19, 0.54) -> skull base (0.348, 0.895)) */
 function buildDogBandanaGLB(root) {
   const bandanaM = mat({ color: 0xc22a24, roughness: 0.86, bumpMap: fabricBump, bumpScale: 0.004 });
-  const grp = new THREE.Group();
+  const grp = new THREE.Group(); grp.name = 'Jazzy_Bandana';
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.108, 0.016, 8, 22), bandanaM);
   ring.position.set(0.272, 0.735, 0);
   ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0.41, 0.91, 0).normalize());
@@ -527,6 +553,172 @@ function startDogGLB() {
       try { attachDogGLB(gltf); } catch (e) { console.warn('[Jazzy] GLB attach failed — using procedural dog', e); DOG.pending = false; attachDogFallback(); }
     }, err => { console.warn('[Jazzy] GLB parse failed — using procedural dog', err); DOG.pending = false; attachDogFallback(); });
   } catch (e) { console.warn('[Jazzy] GLB load failed — using procedural dog', e); DOG.pending = false; attachDogFallback(); }
+}
+/* ---------- shared Jazzy GLB NPC helpers (dealer dog, shopkeeper, sim-room dog) ----------
+   Clones the real Jazzy model (same 22k-tri Blender GLB with all its coat materials/feathers) instead of
+   building primitive sphere/box dogs, and attaches costumes in the model's own space so they follow the
+   head/body nodes. The wrapper orients the glb nose (+X) along the game's -Z forward like the live dog. */
+function chJazzyReady() { return !!(typeof DOG !== 'undefined' && DOG && DOG.glb && DOG.rig && DOG.rig.glb); }
+function chWaitForDog(maxWaitMs) {
+  return new Promise(resolve => {
+    if (chJazzyReady()) return resolve(true);
+    const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const iv = setInterval(() => {
+      if (chJazzyReady()) { clearInterval(iv); resolve(true); return; }
+      const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+      if ((!DOG || !DOG.pending) || now - t0 > (maxWaitMs || 7000)) { clearInterval(iv); resolve(chJazzyReady()); }
+    }, 90);
+  });
+}
+function chSetDogHidden(hidden) {
+  if (typeof DOG === 'undefined' || !DOG || !DOG.g) return;
+  DOG.hidden = !!hidden;
+  DOG.g.visible = !hidden;
+  if (DOG.shadow) DOG.shadow.visible = !hidden;
+}
+function chBuildJazzyNPC(opt) {
+  opt = opt || {};
+  if (!chJazzyReady()) return null;
+  const scale = opt.scale == null ? 1 : opt.scale;
+  const root = new THREE.Group(); root.name = opt.name || 'JazzyNPC';
+  const wrap = new THREE.Group(); wrap.rotation.y = Math.PI / 2; wrap.scale.setScalar(scale); root.add(wrap);
+  const clone = DOG.rig.glb.clone(true);
+  // the live dog's reward bandana is inside the cloned hierarchy — costumes replace it
+  const band = clone.getObjectByName('Jazzy_Bandana');
+  if (band) { if (band.parent) band.parent.remove(band); else band.visible = false; }
+  clone.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = opt.cast !== false;
+    o.receiveShadow = false;
+    o.frustumCulled = false;
+  });
+  wrap.add(clone);
+  const model = clone.getObjectByName('Jazzy') || clone;
+  const head = clone.getObjectByName('Jazzy_NeckHead') || null;
+  const tail = clone.getObjectByName('Jazzy_Tail') || null;
+  const body = clone.getObjectByName('Jazzy_Body') || null;
+  const npc = {
+    root, wrap, clone, model, head, tail, body, scale,
+    headY0: head ? head.rotation.y : 0, headZ0: head ? head.rotation.z : 0,
+    tailY0: tail ? tail.rotation.y : 0, bodyY0: body ? body.position.y : 0,
+    eyeMats: [], anim: null
+  };
+  if (opt.costume) chAttachJazzyCostume(npc, opt.costume);
+  return npc;
+}
+function chAttachJazzyCostume(npc, kind) {
+  if (!npc || !npc.model) return;
+  const PI = Math.PI;
+  const fabric = (typeof fabricBump !== 'undefined' && fabricBump) ? fabricBump : null;
+  const cl = (color, rough, extra) => mat(Object.assign({ color: color, roughness: rough == null ? 0.82 : rough, metalness: 0 }, fabric ? { bumpMap: fabric, bumpScale: 0.006 } : {}, extra || {}));
+  const black = mat({ color: 0x141014, roughness: 0.55 });
+  const gold = mat({ color: 0xd4a017, roughness: 0.28, metalness: 0.85 });
+  const red = cl(0xb3222b, 0.72);
+  const addModel = (geo, m, x, y, z, o) => mesh(geo, m, x, y, z, Object.assign({ parent: npc.model, cast: true, recv: false }, o || {}));
+  // attach in model-root coordinates (the head node rotates about its neck pivot; subtract its rest position)
+  const addHead = (geo, m, x, y, z, o) => {
+    if (!npc.head) return addModel(geo, m, x, y, z, o);
+    return mesh(geo, m, x - npc.head.position.x, y - npc.head.position.y, z - npc.head.position.z, Object.assign({ parent: npc.head, cast: true, recv: false }, o || {}));
+  };
+  const hatch = (parent, x, y, z, rz) => {
+    const g = new THREE.Group(); g.position.set(x, y, z); if (rz) g.rotation.z = rz; parent.add(g); return g;
+  };
+  if (kind === 'salesman') {
+    /* JAZZY'S EMPORIUM shopkeeper: handlebar moustache, bow tie, gold monocle, red fez */
+    for (const sz of [-1, 1]) {
+      // handlebar moustache: two tapered tufts curling outward and up from under the nose
+      addHead(gCap(0.0155, 0.032, 6, 14), black, 0.590, 0.860, sz * 0.046, { rx: sz * (PI / 2 - 0.34) });
+      addHead(gCap(0.0115, 0.024, 6, 14), black, 0.588, 0.878, sz * 0.086, { rx: sz * (PI / 2 - 0.95) });
+      addHead(gSph(0.011, 12, 8), black, 0.588, 0.892, sz * 0.096, { sc: [0.9, 1.1, 0.9] });
+    }
+    addHead(gSph(0.012, 12, 8), black, 0.594, 0.868, 0, { sc: [0.7, 1, 1] });
+    // bow tie on the chest front
+    for (const sz of [-1, 1]) {
+      addModel(new THREE.ConeGeometry(0.040, 0.062, 14), red, 0.292, 0.676, sz * 0.048, { rx: sz * PI / 2 });
+    }
+    addModel(new THREE.SphereGeometry(0.018, 12, 10), mat({ color: 0x6e1218, roughness: 0.5 }), 0.296, 0.676, 0, { sc: [0.8, 1, 1] });
+    // gold monocle + glass disc on the dog's right eye (+z)
+    addHead(gTor(0.039, 0.0058, 8, 22), gold, 0.452, 0.922, 0.061, { ry: PI / 2 });
+    addHead(new THREE.CircleGeometry(0.036, 22), new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }), 0.454, 0.922, 0.061, { ry: PI / 2, cast: false });
+    // thin gold chain from the monocle down toward the chest
+    addHead(gCap(0.0022, 0.19, 4, 6), gold, 0.425, 0.800, 0.082, { rx: 0.25, rz: 0.55, cast: false });
+    // little shopkeeper fez with gold band + tassel
+    const fezG = hatch(npc.head || npc.model, 0.405, 1.022, 0, 0.06);
+    if (npc.head) fezG.position.set(0.405 - npc.head.position.x, 1.022 - npc.head.position.y, -npc.head.position.z);
+    mesh(new THREE.CylinderGeometry(0.080, 0.096, 0.105, 16), cl(0x7d1626, 0.72), 0, 0.058, 0, { parent: fezG, cast: true, recv: false });
+    mesh(new THREE.SphereGeometry(0.082, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), cl(0x7d1626, 0.72), 0, 0.108, 0, { parent: fezG, sc: [1, 0.35, 1], cast: false });
+    mesh(new THREE.TorusGeometry(0.095, 0.008, 8, 22), gold, 0, 0.014, 0, { parent: fezG, rx: PI / 2, cast: false });
+    mesh(new THREE.CylinderGeometry(0.0025, 0.0025, 0.09, 6), gold, 0.04, 0.13, 0.04, { parent: fezG, rz: -0.4, rx: 0.3, cast: false });
+    mesh(new THREE.SphereGeometry(0.016, 10, 8), gold, 0.062, 0.095, 0.056, { parent: fezG, cast: false });
+    npc.anim = function (t) {
+      // subtle head tilt + occasional monocle sparkle handled via material opacity? keep head motion in tick
+    };
+  } else if (kind === 'loan') {
+    /* LOAN SHARK: slick pinstripe suit, black shades and a heavy gold chain */
+    const suit = cl(0x15151f, 0.78, { side: THREE.DoubleSide });
+    const pinstripe = mat({ color: 0xc9a24a, roughness: 0.35, metalness: 0.7 });
+    const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.188, 0.242, 0.48, 22, 1, true), suit);
+    shell.scale.set(1.54, 1, 1.1); shell.position.set(-0.06, 0.48, 0); shell.castShadow = true; npc.model.add(shell);
+    const lap = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.20, 0.16, 22, 1, true), mat({ color: 0x0b0b12, roughness: 0.76, side: THREE.DoubleSide }));
+    lap.scale.set(1.5, 1, 1.12); lap.position.set(-0.03, 0.69, 0); npc.model.add(lap);
+    for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI; addModel(new THREE.BoxGeometry(0.012, 0.42, 0.012), pinstripe, -0.06 + Math.cos(a) * 0.26, 0.48, Math.sin(a) * 0.215, { cast: false, rz: 0.10 * Math.cos(a) }); }
+    // black sunglasses over the eyes
+    for (const sz of [-1, 1]) {
+      addHead(new THREE.BoxGeometry(0.022, 0.062, 0.082), mat({ color: 0x07070a, roughness: 0.12, metalness: 0.55 }), 0.456, 0.923, sz * 0.05, { cast: false });
+    }
+    addHead(new THREE.BoxGeometry(0.024, 0.016, 0.09), pinstripe, 0.456, 0.94, 0, { cast: false });
+    // heavy gold chain + medallion on the chest
+    const ch = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.022, 8, 24), gold);
+    ch.position.set(0.265, 0.675, 0); ch.rotation.y = Math.PI / 2; ch.rotation.z = 0.35; npc.model.add(ch);
+    addModel(new THREE.CylinderGeometry(0.055, 0.055, 0.02, 16), gold, 0.375, 0.62, 0, { rz: 0.4, cast: false });
+    npc.anim = function (t) { };
+  } else if (kind === 'dealer') {
+    /* SHADY DOG dealer: long dark trench coat, popped collar, belt, fedora and glowing red eyes */
+    const coat = cl(0x241e19, 0.88, { side: THREE.DoubleSide });
+    const coatDk = cl(0x15110e, 0.84, { side: THREE.DoubleSide });
+    const leather = mat({ color: 0x0f0b09, roughness: 0.48, metalness: 0.08 });
+    const redBand = cl(0x7a0f18, 0.62);
+    // main coat drape (open tube around the torso, legs visible underneath)
+    const coatG = new THREE.Mesh(new THREE.CylinderGeometry(0.188, 0.250, 0.50, 22, 1, true), coat);
+    coatG.scale.set(1.56, 1, 1.12); coatG.position.set(-0.06, 0.47, 0); coatG.castShadow = true; npc.model.add(coatG);
+    // shoulder cape / upper collar layer
+    const cape = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.205, 0.17, 22, 1, true), coatDk);
+    cape.scale.set(1.52, 1, 1.14); cape.position.set(-0.03, 0.695, 0); cape.castShadow = true; npc.model.add(cape);
+    // belt + gold buckles on both sides
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.194, 0.200, 0.058, 22, 1, true), leather);
+    belt.scale.set(1.57, 1, 1.145); belt.position.set(-0.06, 0.435, 0); belt.castShadow = false; npc.model.add(belt);
+    for (const sz of [-1, 1]) addModel(new THREE.BoxGeometry(0.055, 0.048, 0.018), gold, -0.03, 0.435, sz * 0.236, { cast: false });
+    // popped collar lapels
+    for (const sz of [-1, 1]) addModel(new THREE.BoxGeometry(0.15, 0.16, 0.035), coatDk, 0.195, 0.715, sz * 0.085, { ry: sz * 0.55, rz: -0.38 });
+    // coat tail / back slit hint
+    addModel(new THREE.BoxGeometry(0.30, 0.34, 0.035), coatDk, -0.37, 0.40, 0, { rz: 0.12 });
+    // fedora on the head
+    const hatG = hatch(npc.head || npc.model, 0.408, 1.022, 0, -0.12);
+    if (npc.head) hatG.position.set(0.408 - npc.head.position.x, 1.022 - npc.head.position.y, -npc.head.position.z);
+    mesh(new THREE.CylinderGeometry(0.172, 0.182, 0.022, 22), leather, 0, 0.012, 0, { parent: hatG, rx: 0.02, cast: true, recv: false });
+    mesh(new THREE.CylinderGeometry(0.096, 0.116, 0.118, 20), leather, 0, 0.078, 0, { parent: hatG, cast: true, recv: false });
+    mesh(new THREE.CylinderGeometry(0.106, 0.110, 0.032, 20), redBand, 0, 0.039, 0, { parent: hatG, cast: false });
+    mesh(new THREE.SphereGeometry(0.096, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2), leather, 0, 0.137, 0, { parent: hatG, sc: [0.9, 0.28, 1], cast: false });
+    // glowing red eyes over the dog's eyes
+    for (const sz of [-1, 1]) {
+      const em = new THREE.MeshBasicMaterial({ color: 0xff2b55, toneMapped: false });
+      const eye = addHead(new THREE.SphereGeometry(0.0165, 12, 10), em, 0.452, 0.921, sz * 0.052, { sc: [1, 1.1, 0.9], cast: false });
+      npc.eyeMats.push(em);
+    }
+    npc.anim = function (t) {
+      // slight red eye pulse via scale on the mesh groups stored? keep cheap (emissive basic stays red)
+    };
+  }
+}
+function chJazzyNpcTick(npc, t) {
+  if (!npc) return;
+  if (npc.tail) npc.tail.rotation.y = npc.tailY0 + Math.sin(t * 5.2) * 0.32 + Math.sin(t * 2.1) * 0.08;
+  if (npc.head) {
+    npc.head.rotation.y = npc.headY0 + Math.sin(t * 1.15) * 0.14;
+    npc.head.rotation.z = npc.headZ0 + Math.sin(t * 1.9) * 0.045;
+  }
+  if (npc.body) npc.body.position.y = npc.bodyY0 + Math.sin(t * 2.2) * 0.004;
+  if (typeof npc.anim === 'function') npc.anim(t);
 }
 /* ---------- procedural fallback model (original primitive setter) ---------- */
 function buildDogProcedural() {
@@ -648,6 +840,7 @@ function dogInLivingArea(x, z) {
 function dogCanStand(x, z) { return dogInLivingArea(x, z) && !hits(x, z, 0); }
 const DOG_PET = { reach: 2.2, aimY: 0.66, aimDot: 0.68, idleCd: 12 };
 function dogNearPlayer() {
+  if (DOG.hidden) return false;
   return !seated && playing && dogInLivingArea(player.x, player.z) && Math.hypot(player.x - DOG.x, player.z - DOG.z) < DOG_PET.reach && lookingAt(DOG.x, DOG_PET.aimY, DOG.z, DOG_PET.aimDot);
 }
 function canPetDog() {
@@ -696,6 +889,7 @@ function dogPrompt() {
 function dogTick(dt) {
   DOG.t += dt;
   if (DOG.petIdleT > 0) DOG.petIdleT = Math.max(0, DOG.petIdleT - dt);
+  if (DOG.hidden) return;   // hidden while the dog dealer NPC is on stage
   // keep the dog inside the living room if it ever ends up outside
   if (!dogCanStand(DOG.x, DOG.z)) {
     const w = DOG_WP[DOG.wp % DOG_WP.length];
@@ -779,7 +973,7 @@ function dogTick(dt) {
   if (DOG.happyT > 0 && Math.random() < dt * 5) spawnHearts(1);
 }
 function poseDog(dt, pIn) {
-  const g = DOG.g; if (!g) return;
+  const g = DOG.g; if (!g || DOG.hidden) return;
   const P = DOG.P;
   const sit = DOG.sitK, mv = Math.min(1, DOG.v / 1.25), ph = DOG.phase;
   const bob = Math.abs(Math.sin(ph)) * 0.02 * mv;
@@ -1516,7 +1710,7 @@ function botPushStates(dt) {
 const uiWrap = document.createElement('div');
 uiWrap.innerHTML = `
   <style id="fx-impact-style">
-    #imp-speed{position:absolute;inset:-14%;display:none;pointer-events:none;background:repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,250,235,0) 0deg,rgba(255,250,235,0) 1.5deg,rgba(255,250,235,.62) 2.0deg,rgba(255,250,235,0) 2.5deg,rgba(255,250,235,0) 3.9deg);-webkit-mask-image:radial-gradient(circle at 50% 50%,transparent 23%,#000 60%);mask-image:radial-gradient(circle at 50% 50%,transparent 23%,#000 60%);mix-blend-mode:screen;opacity:0}
+    #imp-speed{position:absolute;inset:-14%;display:none;pointer-events:none;background:repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,255,255,0) 0deg,rgba(255,255,255,0) 1.5deg,rgba(255,255,255,.62) 2.0deg,rgba(255,255,255,0) 2.5deg,rgba(255,255,255,0) 3.9deg);-webkit-mask-image:radial-gradient(circle at 50% 50%,transparent 23%,#000 60%);mask-image:radial-gradient(circle at 50% 50%,transparent 23%,#000 60%);mix-blend-mode:screen;opacity:0}
     #impact.on #imp-speed{display:block}
   </style>
   <div id="prog"><div class="pg-top"><span id="pg-lv">LV 1</span><span id="pg-title">ROOKIE</span></div><div class="pg-bar"><i id="pg-fill"></i></div><div class="pg-xp" id="pg-xp">0 / 80 XP</div><div class="pg-next" id="pg-next"></div></div>
@@ -1598,38 +1792,75 @@ function applyCosmetics() {
   if (crownMesh) crownMesh.visible = hasReward(15);
 }
 function drawMinimapExtras(mctx, X, Z, sc) {
-  // dog marker (amber paw dot)
+  // dog marker (light paw dot)
   if (DOG.g) {
     const dx = X(DOG.x), dz = Z(DOG.z);
-    mctx.fillStyle = '#f0a24a'; mctx.strokeStyle = 'rgba(0,0,0,.6)'; mctx.lineWidth = 2;
+    mctx.fillStyle = '#e0e0e0'; mctx.strokeStyle = 'rgba(0,0,0,.8)'; mctx.lineWidth = 2;
     mctx.beginPath(); mctx.arc(dx, dz, 5, 0, 7); mctx.fill(); mctx.stroke();
   }
 }
 
-/* ---------- ROOM panel buttons: BOTS + LEVELS ---------- */
+/* ---------- ROOM panel + start menu buttons: BOTS + LEVELS ---------- */
+function toggleBotsForPlay() {
+  // Bots are simulated locally. If this browser auto-joined the shared lobby as a client (the mobile
+  // default), leave it and switch to solo training instead of silently refusing with a hidden toast.
+  if (mpNetActive() && !MP.isHost) {
+    try {
+      MP.diverge = 'host'; MP.auto.on = false; MP.auto.phase = 'off';
+      if (typeof mpAutoCancel === 'function') mpAutoCancel();
+      if (typeof mpLeaveInternal === 'function') mpLeaveInternal();
+      if (typeof showToast === 'function') showToast('LEFT THE LOBBY · SOLO BOT TRAINING', false);
+    } catch (e) { }
+  }
+  const cur = BOT.list.length;
+  const next = (cur + 1) % 3;
+  if (next === 0) clearBots(); else addBot(next);
+  return next;
+}
 (function initPanelButtons() {
   const cust = document.getElementById('mp-customize');
   if (!cust) return;
   const row = cust.closest('.mp-row');
   if (row) row.insertAdjacentHTML('afterend', '<div class="mp-row"><button id="mp-bots" class="mp-half">BOTS · OFF</button><button id="mp-levels" class="mp-half">LEVELS</button></div>');
   const bb = document.getElementById('mp-bots'), lb = document.getElementById('mp-levels');
-  if (bb) bb.addEventListener('click', e => {
-    e.stopPropagation();
-    if (mpNetActive() && !MP.isHost) { showToast('ONLY THE HOST CAN ADD BOTS', false); return; }
-    const cur = BOT.list.length;
-    const next = (cur + 1) % 3;
-    if (next === 0) clearBots(); else addBot(next);
-    if (typeof playing !== 'undefined' && !playing && BOT.list.length && typeof requestPlay === 'function') { /* player still clicks to enter */ }
-  });
+  if (bb) bb.addEventListener('click', e => { e.stopPropagation(); toggleBotsForPlay(); });
   if (lb) lb.addEventListener('click', e => { e.stopPropagation(); openLevels(); });
   const nameEl = document.getElementById('mp-name');
   if (nameEl) nameEl.addEventListener('change', () => loadProg());
+  const ub = document.getElementById('um-bots');
+  if (ub) ub.addEventListener('click', e => { e.stopPropagation(); toggleBotsForPlay(); });
+  updateBotButton();
 })();
 function updateBotButton() {
-  const bb = document.getElementById('mp-bots'); if (!bb) return;
   const n = BOT.list.length;
-  bb.textContent = 'BOTS · ' + (n ? n : 'OFF');
-  bb.style.borderColor = n ? 'rgba(255,170,90,.8)' : '';
+  const txt = 'BOTS · ' + (n ? n : 'OFF');
+  const bb = document.getElementById('mp-bots'); if (bb) { bb.textContent = txt; bb.style.borderColor = n ? 'rgba(255,255,255,.85)' : ''; }
+  const ub = document.getElementById('um-bots'); if (ub) { ub.innerHTML = '<i>🤖</i> ' + txt; }
+}
+
+/* ---------- pooled gameplay particles: kill bursts, pickup glints, heal sparkles (all via window.__polish26) ---------- */
+const FXB = {
+  lastKillT: -9, prevDead: false,
+  prevWpn: (typeof FIGHT !== 'undefined' && FIGHT) ? (FIGHT.wpn || '') : '',
+  prevHp: (typeof FIGHT !== 'undefined' && FIGHT) ? (FIGHT.hp || 0) : 0
+};
+function fxKillBurst(x, y, z) {
+  const P = (typeof window !== 'undefined') ? window.__polish26 : null;
+  if (!P) return;
+  if (totalT - FXB.lastKillT < 0.08) return;
+  FXB.lastKillT = totalT;
+  if (P.sparks) P.sparks(x, y, z, 0, 0, 22, 3.4, 0xffd27a, true);
+  if (P.dust) {
+    const fy = (typeof supportAt === 'function' ? supportAt(x, z) : 0) + 0.06;
+    P.dust(x, Math.max(0.06, fy), z, 8, 2.2, 0.18, 0.75, 0.62, 0.3, 0xd8c8b4);
+  }
+  if (typeof screenFxPulse === 'function') screenFxPulse('hit', 0.85);
+}
+function fxRemoteKillIter(r) {
+  if (!r || !r.cur) return;
+  const d = !!(r.dead || r.down);
+  if (d && !r.__fxDead) { r.__fxDead = true; fxKillBurst(r.cur.x, (r.cur.y || 0) + 1.0, r.cur.z); }
+  else if (!d) r.__fxDead = false;
 }
 
 /* ---------- haptic feedback (mobile): landed hits, heavy hits / crits, guard breaks / parries ---------- */
@@ -1662,7 +1893,41 @@ frameHooks.push((dt) => {
   // buff timers
   if (BUF.pet.t > 0) BUF.pet.t = Math.max(0, BUF.pet.t - dt);
   if (BUF.frenzy.t > 0) { BUF.frenzy.t = Math.max(0, BUF.frenzy.t - dt); if (BUF.frenzy.t <= 0) showToast('FRENZY ENDED', false); }
+  const P26 = (typeof window !== 'undefined') ? window.__polish26 : null;
   if (healFlash > 0) { healFlash = Math.max(0, healFlash - dt * 2.2); const hs = healShineEl || (healShineEl = document.getElementById('healshine')); if (hs) hs.style.opacity = (healFlash * 0.55).toFixed(3); }
+  // pooled particles: kill bursts, weapon pickup glints, health-bottle heal sparkles
+  try {
+    if (typeof MP !== 'undefined' && MP && MP.remotes && MP.remotes.size) MP.remotes.forEach(fxRemoteKillIter);
+    if (typeof BOT !== 'undefined' && BOT.list) {
+      for (let i = 0; i < BOT.list.length; i++) {
+        const b = BOT.list[i];
+        if (b.dead && !b.__fxDead) { b.__fxDead = true; fxKillBurst(b.x, (b.y || 0) + 1.0, b.z); }
+        else if (!b.dead) b.__fxDead = false;
+      }
+    }
+    const deadNow = !!(FIGHT && FIGHT.dead);
+    if (deadNow && !FXB.prevDead) fxKillBurst(player.x, player.y + 1.0, player.z);
+    FXB.prevDead = deadNow;
+    const wpnNow = (FIGHT && FIGHT.wpn) || '';
+    if (wpnNow && wpnNow !== FXB.prevWpn) {
+      let wc = 0xffe0a0;
+      try { if (typeof WEAPONS !== 'undefined' && WEAPONS[wpnNow] && WEAPONS[wpnNow].color) wc = WEAPONS[wpnNow].color; } catch (e) { }
+      if (P26) {
+        if (P26.sparkle) P26.sparkle(player.x, player.y + 1.05, player.z, 14, 0.42, 1.1, wc);
+        if (P26.sparks) P26.sparks(player.x, player.y + 1.1, player.z, -Math.sin(player.yaw), -Math.cos(player.yaw), 5, 1.8, wc, false);
+      }
+      if (typeof screenFxPulse === 'function') screenFxPulse('pickup', 0.85);
+    }
+    FXB.prevWpn = wpnNow;
+    const hpNow = (FIGHT && FIGHT.hp) || 0;
+    const mhpNow = (typeof maxHpVal === 'function') ? (maxHpVal() || 300) : 300;
+    if (playing && !FIGHT.dead && hpNow > FXB.prevHp + mhpNow * 0.12) {
+      healFlash = 1;
+      if (P26 && P26.sparkle) P26.sparkle(player.x, player.y + 0.95, player.z, 20, 0.5, 1.3, 0x9dffb0);
+      if (typeof screenFxPulse === 'function') screenFxPulse('pickup', 0.65);
+    }
+    FXB.prevHp = hpNow;
+  } catch (e) { }
   // pet regen buff + stamina rule: at >= 75% stamina, heal 5% max HP every 3 s
   if (playing && !FIGHT.dead && FIGHT.hp > 0 && R.st !== 'countdown' && R.st !== 'ended') {
     if (petActive('regen') && FIGHT.hp < maxHpVal()) FIGHT.hp = Math.min(maxHpVal(), FIGHT.hp + 5 * BUF.pet.str * dt);
@@ -1674,6 +1939,7 @@ frameHooks.push((dt) => {
         regenT -= 3;
         FIGHT.hp = Math.min(maxHpVal(), FIGHT.hp + maxHpVal() * 0.05);
         healFlash = 1; if (typeof sfx === 'function') sfx('heal', 0.4);
+        if (P26 && P26.sparkle) P26.sparkle(player.x, player.y + 0.9, player.z, 10, 0.45, 1.0, 0x9dffb0);
         if (mpNetActive()) mpSendState();
       }
     } else if (FIGHT.en < ENERGY.max * th) regenT = 0;
@@ -1722,7 +1988,7 @@ window.__lvl = {
   state: () => ({ name: PROG.name, xp: PROG.xp, level: PROG.level, title: levelTitle(PROG.level), info: xpInfo(PROG.xp), buff: { pet: { kind: BUF.pet.kind, t: +BUF.pet.t.toFixed(2), dur: BUF.pet.dur, str: BUF.pet.str }, frenzy: +BUF.frenzy.t.toFixed(2) }, dmgDealt: DMG_DEALT, regenT: +regenT.toFixed(2) })
 };
 window.__bots = {
-  BOT, add: addBot, clear: clearBots, hostActive: botHostActive, ids: botIds, count: botCount, diff: botDiff, NAV, navBuild, navFindPath, navIdx, navNearest, PERSONAS: BOT_PERSONAS, setPersona: (id, k) => { const b = BOT.list.find(x => x.id === id); if (b && BOT_PERSONAS[k]) { b.persona = k; b.ps = BOT_PERSONAS[k]; b.name = b.name.replace(/ · [A-Z]+$/, '') + ' · ' + b.ps.name; botPushState(b, false); return true; } return false; },
+  BOT, add: addBot, clear: clearBots, toggle: toggleBotsForPlay, hostActive: botHostActive, ids: botIds, count: botCount, diff: botDiff, NAV, navBuild, navFindPath, navIdx, navNearest, PERSONAS: BOT_PERSONAS, setPersona: (id, k) => { const b = BOT.list.find(x => x.id === id); if (b && BOT_PERSONAS[k]) { b.persona = k; b.ps = BOT_PERSONAS[k]; b.name = b.name.replace(/ · [A-Z]+$/, '') + ' · ' + b.ps.name; botPushState(b, false); return true; } return false; },
   state: () => ({ count: BOT.list.length, hostActive: botHostActive(), round: { ...FIGHT.round }, bots: BOT.list.map(b => ({ id: b.id, persona: b.persona, name: b.name, x: +b.x.toFixed(2), y: +b.y.toFixed(2), z: +b.z.toFixed(2), ground: b.onGround, hp: +b.hp.toFixed(1), dead: b.dead, wpn: b.wpn, v: +b.v.toFixed(2), atk: !!b.atk, stun: +(b.stunT || 0).toFixed(2), path: b.path ? b.path.length : 0, pi: b.pathI })) })
 };
 window.__fx = { spawnHitFx, impactFrame, updateImpact, FX, IMPACT, globalTimeScale, state: () => ({ parts: FX.parts.length, splats: FX.splats.length, impactT: +IMPACT.t.toFixed(3), timeScale: globalTimeScale() }) };

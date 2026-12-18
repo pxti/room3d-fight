@@ -27,20 +27,20 @@
   const styleEl = document.createElement('style');
   styleEl.id = 'dbg-style';
   styleEl.textContent = `
-#dbgpanel{display:none;position:fixed;right:12px;top:12px;width:252px;max-height:calc(100vh - 24px);overflow-y:auto;box-sizing:border-box;pointer-events:auto;z-index:60;padding:9px 10px 10px;border-radius:12px;background:rgba(8,10,16,.84);border:1px solid rgba(140,190,255,.28);box-shadow:0 10px 34px rgba(0,0,0,.45);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#d8e4f5;font:600 10px/1.45 Consolas,"Courier New",monospace;letter-spacing:.02em;user-select:none;-webkit-user-select:none;text-align:left}
+#dbgpanel{display:none;position:fixed;right:12px;top:12px;width:252px;max-height:calc(100vh - 24px);overflow-y:auto;box-sizing:border-box;pointer-events:auto;z-index:60;padding:9px 10px 10px;border-radius:3px;background:rgba(0,0,0,.94);border:1px solid rgba(255,255,255,.55);box-shadow:0 10px 34px rgba(0,0,0,.6);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#e0e0e0;font:600 10px/1.45 Consolas,"Courier New",monospace;letter-spacing:.02em;user-select:none;-webkit-user-select:none;text-align:left}
 #dbgpanel .dbg-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
-#dbgpanel .dbg-title{font-size:10px;letter-spacing:.22em;color:#9fc4ff}
-#dbgpanel .dbg-x{width:20px;height:20px;border-radius:6px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#cfe0f8;font:700 12px/1 monospace;cursor:pointer;padding:0}
-#dbgpanel .dbg-x:hover{background:rgba(255,120,120,.22);border-color:rgba(255,140,140,.5)}
-#dbgpanel #dbg-info{margin:0 0 6px;white-space:pre-wrap;word-break:break-word;font:inherit;color:#c9d8ee;line-height:1.5}
+#dbgpanel .dbg-title{font-size:10px;letter-spacing:.22em;color:#fff}
+#dbgpanel .dbg-x{width:20px;height:20px;border-radius:2px;border:1px solid rgba(255,255,255,.45);background:transparent;color:#fff;font:700 12px/1 monospace;cursor:pointer;padding:0}
+#dbgpanel .dbg-x:hover{background:#fff;color:#000;border-color:#fff}
+#dbgpanel #dbg-info{margin:0 0 6px;white-space:pre-wrap;word-break:break-word;font:inherit;color:#d4d4d4;line-height:1.5}
 #dbgpanel #dbg-btns{display:grid;grid-template-columns:1fr 1fr;gap:4px}
-#dbgpanel .dbg-sec{grid-column:1 / -1;margin:5px 0 1px;font-size:8px;letter-spacing:.22em;color:#7f93ad;text-transform:uppercase}
-#dbgpanel .dbg-btn{pointer-events:auto;cursor:pointer;padding:5px 4px;border-radius:7px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.055);color:#e3ecfa;font:700 9px/1.2 "Segoe UI",Arial,sans-serif;letter-spacing:.06em;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#dbgpanel .dbg-btn:hover{background:rgba(120,170,255,.2);border-color:rgba(150,200,255,.5)}
-#dbgpanel .dbg-btn:active{background:rgba(120,170,255,.34)}
-#dbgpanel .dbg-btn.dbg-warn{border-color:rgba(255,160,90,.45);color:#ffd9a8}
+#dbgpanel .dbg-sec{grid-column:1 / -1;margin:5px 0 1px;font-size:8px;letter-spacing:.22em;color:#9a9a9a;text-transform:uppercase}
+#dbgpanel .dbg-btn{pointer-events:auto;cursor:pointer;padding:5px 4px;border-radius:2px;border:1px solid rgba(255,255,255,.35);background:rgba(0,0,0,.5);color:#fff;font:700 9px/1.2 "Segoe UI",Arial,sans-serif;letter-spacing:.06em;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dbgpanel .dbg-btn:hover{background:#fff;color:#000;border-color:#fff}
+#dbgpanel .dbg-btn:active{background:#d0d0d0;color:#000}
+#dbgpanel .dbg-btn.dbg-warn{border-color:rgba(255,255,255,.75)}
 #dbgpanel .dbg-btn.dbg-wide{grid-column:1 / -1}
-#dbg-ghost{display:none;position:fixed;left:50%;bottom:96px;transform:translateX(-50%);pointer-events:none;z-index:41;padding:7px 16px;border-radius:999px;background:rgba(12,10,17,.7);border:1px solid rgba(255,190,120,.45);color:#ffd9a0;font:700 10px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.22em;white-space:nowrap;text-shadow:0 0 12px rgba(255,170,80,.35)}`;
+#dbg-ghost{display:none;position:fixed;left:50%;bottom:96px;transform:translateX(-50%);pointer-events:none;z-index:41;padding:7px 16px;border-radius:3px;background:rgba(0,0,0,.88);border:1px solid rgba(255,255,255,.5);color:#fff;font:700 10px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.22em;white-space:nowrap;text-shadow:0 0 12px rgba(255,255,255,.35)}`;
   document.head.appendChild(styleEl);
 
   const panel = document.createElement('div');

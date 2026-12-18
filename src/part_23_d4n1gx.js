@@ -24,11 +24,11 @@
    API: cfg · set(cfg) · playMusic('music'|'phase2'|'phase3'|false) · stopMusic(fade) · playSfx(key, vol) ·
         stopAll() · state() · slots
    ---------------------------------------------------------------------------------------------------
-   PHASES (all HP thresholds are fractions of BOSS_HP_MAX = 1200). The boss monitor hangs from a ceiling robot arm that
+   PHASES (BOSS_HP_MAX = 6150, HP_P2 = 5000, HP_P3 = 1230, HP_FLOOR = 615). The boss monitor hangs from a ceiling robot arm that
    sweeps/weaves around the arena, spring-tracks the player like a turret, banks into the swing, twitches and recoils;
    hit tests (sphere r 4.0) follow the moving head. The arena has NO visible floor (invisible ground collider only).
-   Reveal cutscene (6.2 s): arm unfolds, monitor boots black → static/flicker → brightness ramp → photo glitch-in.
-       SUMMON PHASE (PHASE 1)  boss 1200 → 600. 6 summons: 3 Roblox-style 'Guest' avatars + 3 Tung Tung Tung Sahur
+   Reveal cutscene (11.2 s): arm unfolds, monitor boots black → static/flicker → brightness ramp → photo glitch-in.
+       SUMMON PHASE (PHASE 1)  boss 6150 → 5000 (1150 dmg). 12 summons: 6 Roblox-style 'Guest' avatars + 6 Tung Tung Tung Sahur
                 (wooden-log creature with a baseball bat) — both HP 60, melee 6. Boss randomly cycles (1.5–2.5 s gaps):
                 ATK1 LASERS (4 corner guns, 4 random lanes/axes with jitter & 3.4 m spacing, 1.15–1.35 s telegraph, 0.8 s
                               beam, 90 dmg = 30 % max HP; at most one lane loosely biased 3–8.5 m off the player, never on them)
@@ -64,17 +64,21 @@
   const X = 0, Z = 520;                        // MONITORVERSE stage centre
   const ARENA = 20;                            // walkable half-size
   const BOSS_NAME = 'D4N1GX-48';
-  const BOSS_HP_MAX = 2300, HP_P2 = 1150, HP_P3 = 460, HP_FLOOR = 230;
+  // phase split: 6150 total → phase 1 deals 1150 (down to the phase-2 threshold at 5000), phase-2 pool = 5000,
+  // phase 3 starts at 20 % (1230) and drains to the 10 % sword floor (615) over KITE_TIME
+  const BOSS_HP_MAX = 6150, HP_P2 = 5000, HP_P3 = 1230, HP_FLOOR = 615;
   const KITE_TIME = 28;                        // seconds to drain the last phase HP down to the sword floor while kiting
   const DMG = { laser: 90, swatter: 240, ctrl: 84, guest: 6, soldier: 7, slam: 75, track: 30, arm: 10 };
   const GUEST_N = 12, GUEST_HP = 60, GUEST_SPD = 0.8;
   const SOLDIER_N = 12, SOLDIER_HP = 40, SOLDIER_SPD = 3.15, SOLDIER_CAP = 12, PRINT_EVERY = 0.9, P2_TIME = 30;
-  const TRACK_DUR = 8, TRACK_SPD = 1.08, TRACK_R = 1.15;  // phase-1 tracking laser: 8 s, faster than sprint with lead → real threat
+  const TRACK_DUR = 8, TRACK_SPD = 1.35, TRACK_R = 1.25;  // phase-1 tracking laser: 8 s, faster than sprint with lead → real threat
   const LASER_WSCHED = [{ tele: 0.65, fire: 0.5, move: 0.3 }, { tele: 0.28, fire: 0.45, move: 0.28 }, { tele: 0.24, fire: 0.48, move: 0 }];
   const ARM_PUNCH_TELE = 0.95, ARM_PUNCH_KNOCK = 0.42;
   const PRINTER_HP = 400;
   const CTRL_N = 16, SW_STEP = 2.6, SW_LINES = 11, SW_HALF = 13, SW_WIRE_HALF = 0.36, SW_EXT = 13.3, LASER_N = 4;
   const PRX = 10, PRZ = -8, PRYAW = -0.9;      // printer local position / yaw
+  const PRINTER_SCALE = 2.35;                  // giant 3D printer (≈2.35× the original model)
+  const SW_TARGET_MAX = 19.6;                  // swatter target clamp (local arena coords): always reaches the player's cast spot
   const SWX = 0, SWZ = 9;                      // EPSTINIAN ANNIHILATOR spawn spot (local)
   const SPAWN = { x: X, z: Z + 12 };
 
@@ -580,9 +584,10 @@
     const el = document.createElement('div'); el.id = 'd4-hud';
     el.innerHTML = '<div class="dh-head"><span class="dh-name">D4N1GX-48</span><span class="dh-phase" id="d4-phase">PHASE I · SUMMON PHASE</span></div>' +
       '<div class="dh-bar"><i id="d4-hp-fill"></i><b class="dh-mid"></b><b class="dh-low"></b></div>' +
-      '<div class="dh-foot"><span class="dh-info" id="d4-info">SUMMONS LEFT: 12</span><span class="dh-num" id="d4-hp-num">2300 / 2300</span></div>' +
+      '<div class="dh-foot"><span class="dh-info" id="d4-info">SUMMONS LEFT: 12</span><span class="dh-num" id="d4-hp-num">' + BOSS_HP_MAX + ' / ' + BOSS_HP_MAX + '</span></div>' +
       '<div class="dh-prt" id="d4-prt"><div class="dh-prt-l" id="d4-prt-l">3D PRINTER · RESUPPLY MODE</div><div class="dh-prt-b"><i id="d4-prt-fill"></i></div></div>';
     (typeof ui !== 'undefined' && ui ? ui : document.body).appendChild(el);
+    const midEl = el.querySelector('.dh-mid'); if (midEl) midEl.style.left = (HP_P2 / BOSS_HP_MAX * 100).toFixed(1) + '%';
     hudEls = { root: el, fill: el.querySelector('#d4-hp-fill'), num: el.querySelector('#d4-hp-num'), phase: el.querySelector('#d4-phase'), info: el.querySelector('#d4-info'), prt: el.querySelector('#d4-prt'), prtFill: el.querySelector('#d4-prt-fill'), prtL: el.querySelector('#d4-prt-l') };
     D.hudSig = '';
   }
@@ -864,7 +869,7 @@
 
   /* ---- phase-2 giant robotic arm (huge fist that punches the player to the arena edge) ---- */
   function buildPunchArm() {
-    punchArmG = new THREE.Group(); punchArmG.visible = false; stageG.add(punchArmG);
+    punchArmG = new THREE.Group(); punchArmG.visible = false; punchArmG.scale.setScalar(0.82); stageG.add(punchArmG);
     const G = punchArmG;
     const red = new THREE.MeshBasicMaterial({ color: 0xff3a2a, toneMapped: false, fog: false });
     // origin = fist centre; forearm goes up (+y) to the shoulder block
@@ -1076,8 +1081,10 @@
     if (actorsBuilt) return; actorsBuilt = true;
     makeScreenMaterials();
 
-    /* --- arm rig (hangs from the ceiling at local (0, 20, -12)) --- */
-    armG = new THREE.Group(); armG.position.set(0, 20, -12); armG.scale.set(2, 2, 2); stageG.add(armG);
+    /* --- arm rig (hangs from the ceiling high above the arena at local (0, 22.5, -12)) --- */
+    // Scale stays 1: the tracking math (L=14.4, mz=Z-12) and all cinematic camera angles assume it.
+    // A 2x scale wrote the monitor to ~14 m wide and hung it below eye level, right on top of the player.
+    armG = new THREE.Group(); armG.position.set(0, 22.5, -12); armG.scale.set(1, 1, 1); stageG.add(armG);
     // ceiling mount
     rbox(4.0, 0.7, 4.0, 0.12, D4_STYLE.metal, 0, 0.25, 0, { parent: armG, cast: false });
     rbox(2.6, 0.9, 2.6, 0.12, D4_STYLE.dark, 0, -0.4, 0, { parent: armG, cast: false });
@@ -1160,44 +1167,84 @@
     trackRefs = { dotM: dotM, dotGlow: dotGlow, core: core, glow: glow, ring: ring, ringM: ringM };
   }
 
-  /* ---- 3D printer ---- */
+  /* ---- 3D printer (giant, highly readable: frame + gantry, heated bed, print head/nozzle, filament spool, printed piece, sign/panel) ---- */
   function buildPrinter() {
-    printerG = new THREE.Group(); printerG.position.set(PRX, 0, PRZ); printerG.rotation.y = PRYAW; printerG.visible = false; stageG.add(printerG);
+    printerG = new THREE.Group(); printerG.position.set(PRX, 0, PRZ); printerG.rotation.y = PRYAW; printerG.scale.setScalar(PRINTER_SCALE); printerG.visible = false; stageG.add(printerG);
     const G = printerG;
-    rbox(4.0, 0.3, 3.6, 0.08, D4_STYLE.metal, 0, 0.15, 0, { parent: G, cast: false });
-    rbox(3.7, 1.3, 3.3, 0.14, D4_STYLE.dark, 0, 0.95, 0, { parent: G, cast: false });
-    rbox(3.2, 0.8, 0.16, 0.06, D4_STYLE.metal, 0, 0.95, 1.66, { parent: G, cast: false });
-    // side vent stripes
-    for (let i = 0; i < 4; i++) box(0.8, 0.1, 0.06, D4_STYLE.metal, -1.2 + i * 0.8, 0.72, 1.72, { parent: G, cast: false });
-    // print bed (bobs) + half printed piece
+    const bodyM = D4_STYLE.dark, frameM = D4_STYLE.metal;
+    const plasticM = md4(0x1a2230, { roughness: 0.5, metalness: 0.35 });
+    const spoolM = md4(0x2c3442, { roughness: 0.45, metalness: 0.55 });
+    const filM = md4(0x38b6ff, { roughness: 0.35, metalness: 0.15, emissive: 0x0b3a66, emissiveIntensity: 0.55 });
+    // plinth + feet + lower cabinet
+    rbox(4.6, 0.28, 4.1, 0.10, frameM, 0, 0.14, 0, { parent: G, cast: false });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(0.55, 0.14, 0.55, bodyM, sx * 1.85, 0.07, sz * 1.6, { parent: G, cast: false });
+    rbox(4.0, 1.35, 3.6, 0.15, bodyM, 0, 0.95, 0, { parent: G, cast: false });
+    rbox(3.7, 0.95, 0.16, 0.06, plasticM, 0, 0.92, 1.84, { parent: G, cast: false });
+    for (let i = 0; i < 5; i++) box(2.2, 0.07, 0.06, frameM, 0, 0.62 + i * 0.14, 1.93, { parent: G, cast: false });
+    // side vent slats
+    for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) box(0.06, 0.09, 1.6, frameM, sx * 2.01, 0.62 + i * 0.16, -0.35, { parent: G, cast: false });
+    // print bed (bobs) + glowing build plate + corner leveling knobs
     const bedG = new THREE.Group(); bedG.position.set(0, 1.62, 0); G.add(bedG);
-    rbox(3.0, 0.14, 2.5, 0.05, D4_STYLE.metal, 0, 0, 0, { parent: bedG, cast: false });
-    box(2.8, 0.02, 2.3, D4_STYLE.cyan, 0, 0.085, 0, { parent: bedG, cast: false, recv: false });
-    const piece = rbox(0.55, 1.0, 0.4, 0.08, md4(0xdfe6f0, { roughness: 0.7, metalness: 0.05 }), 0, 0.56, 0, { parent: bedG, cast: false });
+    rbox(3.2, 0.18, 2.7, 0.06, frameM, 0, 0, 0, { parent: bedG, cast: false });
+    box(2.95, 0.025, 2.45, D4_STYLE.cyan, 0, 0.105, 0, { parent: bedG, cast: false, recv: false });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) cyl(0.12, 0.12, 0.16, frameM, sx * 1.48, -0.15, sz * 1.18, { parent: bedG, cast: false, seg: 10 });
+    const piece = rbox(0.9, 0.95, 0.65, 0.12, md4(0xdfe6f0, { roughness: 0.7, metalness: 0.05 }), 0, 0.6, 0, { parent: bedG, cast: false });
     piece.visible = false;
-    // gantry
-    for (const sx of [-1, 1]) { rbox(0.28, 2.7, 0.28, 0.05, D4_STYLE.metal, sx * 1.55, 2.95, 0, { parent: G, cast: false }); rbox(0.36, 0.16, 1.6, 0.04, D4_STYLE.dark, sx * 1.55, 1.75, 0, { parent: G, cast: false }); }
-    rbox(3.5, 0.3, 0.4, 0.06, D4_STYLE.dark, 0, 4.35, 0, { parent: G, cast: false });
-    rbox(0.5, 0.22, 2.9, 0.05, D4_STYLE.metal, 0, 4.3, 0, { parent: G, cast: false });      // y rail
-    // carriage + nozzle
-    const carG = new THREE.Group(); carG.position.set(0, 4.0, 0); G.add(carG);
-    rbox(0.8, 0.7, 0.8, 0.1, D4_STYLE.metal, 0, 0, 0, { parent: carG, cast: false });
-    box(0.9, 0.1, 0.9, D4_STYLE.red, 0, 0.36, 0, { parent: carG, cast: false, recv: false });
+    // gantry frame: side columns, Z lead screws, back rails, top crossbar + X rail
+    for (const sx of [-1, 1]) {
+      rbox(0.34, 3.5, 0.34, 0.06, frameM, sx * 1.72, 3.05, 0, { parent: G, cast: false });
+      rbox(0.64, 0.32, 1.3, 0.05, bodyM, sx * 1.72, 1.42, 0, { parent: G, cast: false });
+      cyl(0.06, 0.06, 3.15, frameM, sx * 1.98, 3.05, 0.85, { parent: G, cast: false, seg: 8 });
+      cyl(0.11, 0.11, 0.15, plasticM, sx * 1.98, 4.62, 0.85, { parent: G, cast: false, seg: 10 });
+      box(0.06, 2.7, 0.06, D4_STYLE.cyan, sx * 1.53, 3.0, 0.2, { parent: G, cast: false, recv: false });
+      rbox(0.22, 3.2, 0.22, 0.04, frameM, sx * 1.72, 3.0, -1.55, { parent: G, cast: false });
+    }
+    rbox(4.0, 0.34, 0.46, 0.07, bodyM, 0, 4.72, 0, { parent: G, cast: false });
+    rbox(3.25, 0.2, 0.3, 0.05, frameM, 0, 4.64, 0, { parent: G, cast: false });
+    rbox(3.7, 0.22, 0.26, 0.04, bodyM, 0, 4.7, -1.55, { parent: G, cast: false });
+    // carriage + gantry beam + print head / cooling fans / nozzle
+    const carG = new THREE.Group(); carG.position.set(0, 3.55, 0); G.add(carG);
+    rbox(0.95, 0.82, 0.9, 0.12, frameM, 0, 0, 0, { parent: carG, cast: false });
+    box(1.06, 0.12, 1.0, D4_STYLE.red, 0, 0.41, 0, { parent: carG, cast: false, recv: false });
+    rbox(3.3, 0.16, 0.22, 0.04, bodyM, 0, 0.34, -0.34, { parent: carG, cast: false });     // X gantry beam sliding with the head
+    cyl(0.2, 0.2, 0.1, plasticM, -0.22, -0.06, 0.5, { parent: carG, rx: Math.PI / 2, cast: false, seg: 14 });  // cooling fan
+    cyl(0.2, 0.2, 0.1, plasticM, 0.22, -0.06, 0.5, { parent: carG, rx: Math.PI / 2, cast: false, seg: 14 });
+    rbox(0.46, 0.36, 0.46, 0.08, plasticM, 0, -0.55, 0, { parent: carG, cast: false });     // heater block
     const nozzleM = new THREE.MeshBasicMaterial({ color: 0x0a0a0a, toneMapped: false, fog: false });
-    const nozzle = cyl(0.07, 0.16, 0.42, nozzleM, 0, -0.5, 0, { parent: carG, cast: false, seg: 10 });
-    // status light bar + warning beacon
+    const nozzle = cyl(0.17, 0.055, 0.58, nozzleM, 0, -0.98, 0, { parent: carG, cast: false, seg: 10 });
+    // filament spool on a side arm + filament strand into the extruder
+    const spoolG = new THREE.Group(); spoolG.position.set(-2.25, 3.65, -0.15); G.add(spoolG);
+    rbox(0.72, 0.24, 0.3, 0.05, bodyM, -1.93, 3.67, -0.15, { parent: G, cast: false });
+    rbox(0.26, 0.6, 0.28, 0.05, frameM, -2.28, 3.35, -0.15, { parent: G, cast: false });
+    for (const dx of [-0.22, 0.22]) cyl(0.84, 0.84, 0.07, spoolM, dx, 0, 0, { parent: spoolG, rz: Math.PI / 2, cast: false, seg: 20 });
+    cyl(0.64, 0.64, 0.4, filM, 0, 0, 0, { parent: spoolG, rz: Math.PI / 2, cast: false, seg: 20 });
+    cyl(0.16, 0.16, 0.56, frameM, 0, 0, 0, { parent: spoolG, rz: Math.PI / 2, cast: false, seg: 10 });
+    box(0.07, 0.34, 0.08, D4_STYLE.cyan, 0.28, 0.4, 0, { parent: spoolG, cast: false, recv: false });   // flange marker so the spin reads
+    tube([[-2.25, 4.32, -0.15], [-1.6, 4.95, -0.05], [-0.7, 4.9, 0.05], [0, 4.32, 0.28]], 0.04, filM, { parent: G, cast: false, recv: false, seg: 18, rs: 5 });
+    // status light bar, control panel + readable sign, warning beacon
     const statusM = [new THREE.MeshBasicMaterial({ color: 0x0a1a10, toneMapped: false, fog: false }), new THREE.MeshBasicMaterial({ color: 0x1a1206, toneMapped: false, fog: false }), new THREE.MeshBasicMaterial({ color: 0x1a0606, toneMapped: false, fog: false })];
-    for (let i = 0; i < 3; i++) box(0.42, 0.12, 0.08, statusM[i], -0.9 + i * 0.9, 1.45, 1.74, { parent: G, cast: false, recv: false });
+    for (let i = 0; i < 3; i++) box(0.46, 0.13, 0.08, statusM[i], -0.9 + i * 0.9, 1.48, 1.94, { parent: G, cast: false, recv: false });
+    const panelTex = canvasTex(512, 128, (g, w, h) => {
+      g.fillStyle = '#07111c'; g.fillRect(0, 0, w, h);
+      g.strokeStyle = '#ffb340'; g.lineWidth = 8; g.strokeRect(6, 6, w - 12, h - 12);
+      g.fillStyle = '#ffd080'; g.font = '900 62px "Segoe UI",Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('3D PRINTER · MK-IV', w / 2, h / 2 + 2);
+      g.fillStyle = '#38b6ff'; g.font = '900 34px "Segoe UI",Arial'; g.textAlign = 'left'; g.fillText('EXTRUDE', 26, 28);
+      g.textAlign = 'right'; g.fillText('READY', w - 26, h - 24);
+    });
+    const panelMat = new THREE.MeshBasicMaterial({ map: panelTex, toneMapped: false, fog: false });
+    rbox(2.95, 0.66, 0.1, 0.05, plasticM, 0, 4.72, 0.27, { parent: G, cast: false });
+    plane(2.75, 0.56, panelMat, 0, 4.72, 0.33, { parent: G, cast: false, recv: false });
     const beaconM = new THREE.MeshBasicMaterial({ color: 0x2a0606, toneMapped: false, fog: false });
-    cyl(0.2, 0.26, 0.42, beaconM, 0, 4.7, 0, { parent: G, cast: false, seg: 12 });
+    cyl(0.2, 0.26, 0.42, beaconM, 0, 5.12, 0, { parent: G, cast: false, seg: 12 });
     // repair hatch (opens in repair mode)
-    const hatch = new THREE.Group(); hatch.position.set(-1.9, 1.0, 0.6); G.add(hatch);
-    rbox(0.1, 1.0, 1.5, 0.04, D4_STYLE.metal, 0, 0, 0, { parent: hatch, cast: false });
+    const hatch = new THREE.Group(); hatch.position.set(-2.04, 1.0, 0.55); G.add(hatch);
+    rbox(0.1, 1.0, 1.5, 0.04, frameM, 0, 0, 0, { parent: hatch, cast: false });
     box(0.06, 0.5, 0.5, D4_STYLE.red, -0.07, 0, 0, { parent: hatch, cast: false, recv: false });
-    // label
-    const lbl = new THREE.Sprite(tagMat('3D PRINTER · MK-IV', '#ffd080', 40)); lbl.position.set(0, 5.3, 0); lbl.scale.set(2.6, 0.46, 1); G.add(lbl);
+    // floating label above the (scaled) printer
+    const lbl = new THREE.Sprite(tagMat('3D PRINTER · MK-IV', '#ffd080', 40)); lbl.position.set(0, 5.72, 0); lbl.scale.set(2.9, 0.51, 1); G.add(lbl);
 
-    printerRefs = { bedG: bedG, carG: carG, nozzle: nozzle, nozzleM: nozzleM, statusM: statusM, beaconM: beaconM, hatch: hatch, piece: piece, lbl: lbl, wireBase: 0x0a0a0a };
+    printerRefs = { bedG: bedG, carG: carG, nozzle: nozzle, nozzleM: nozzleM, statusM: statusM, beaconM: beaconM, hatch: hatch, piece: piece, lbl: lbl, spoolG: spoolG, wireBase: 0x0a0a0a };
   }
 
   /* ---- EPSTINIAN ANNIHILATOR sword pickup ---- */
@@ -1544,7 +1591,7 @@
      ================================================================================================ */
   function hurt(dmg, sx, sz, big) {
     if (!D.active) return;
-    if (typeof FIGHT === 'undefined' || FIGHT.dead || FIGHT.downed || D.respawnT > 0) return;
+    if (typeof FIGHT === 'undefined' || FIGHT.dead || FIGHT.downed || D.respawnT > 0 || D.dying) return;
     if (MOVE.invuln > 0) return;
     let d = Math.max(1, Math.round(+dmg || 10)), blocked = false;
     if (MOVE.blocking && MOVE.guardBreak <= 0) { blocked = true; d = Math.max(1, Math.round(d * 0.5)); }
@@ -1565,11 +1612,18 @@
     try { if (typeof mpSendState === 'function') mpSendState(); } catch (e) { }
   }
   function downLocal() {
-    D.respawnT = 2.3;
+    // Dying inside the MONITORVERSE ejects the player back to the spare room (no respawn inside the verse).
+    if (D.dying) return;
+    D.dying = true;
+    D.respawnT = 0;
     FIGHT.hp = 0; FIGHT.downed = true; FIGHT.downT = (typeof totalT === 'number' ? totalT : 0); FIGHT.atk.on = false; FIGHT.buffer = null; FIGHT.killedBy = 'd4n1gx';
     if (MOVE.rollT > 0) MOVE.rollT = 0;
     if (typeof sfx === 'function') sfx('ko', 0.9);
-    d4Toast('D4N1GX-48 GOT YOU — REBOOTING…', false);
+    d4Toast('D4N1GX-48 GOT YOU — EJECTED FROM THE MONITORVERSE', false);
+    try { d4FadeTo(1, 0.22, '#dff4ff'); } catch (e) { }
+    setTimeout(function () {
+      try { if (D.active) stop(true); } catch (e) { }
+    }, 260);
   }
   function respawnLocal() {
     D.respawnT = 0;
@@ -1605,10 +1659,10 @@
   }
 
   // boss / printer hit spheres (stage-local → world)
-  const HIT = { x: X, y: 7.4, z: Z - 11.4, r: 4.3 };
+  const HIT = { x: X, y: 8.6, z: Z - 11.4, r: 3.0 };
   function bossSphere() {
     if (D.sub === 'rage' || D.sub === 'sword' || D.sub === 'duel' || D.sub === 'final') { HIT.x = D.bx; HIT.y = 4.4; HIT.z = D.bz; HIT.r = 3.0; }
-    else { HIT.x = D.hx; HIT.y = D.hy; HIT.z = D.hz; HIT.r = 4.0; }   // follows the weaving monitor head
+    else { HIT.x = D.hx; HIT.y = D.hy; HIT.z = D.hz; HIT.r = 2.5; }   // follows the weaving monitor head
     return HIT;
   }
   const _rO = new THREE.Vector3(), _rD = new THREE.Vector3();
@@ -1673,6 +1727,7 @@
       const rad = 8.5 + (i % 2) * 2.2;
       m.x = X + Math.cos(a) * rad; m.z = Z + 4 + Math.sin(a) * rad * 0.8;
       m.x = clamp(m.x, X - 16, X + 16); m.z = clamp(m.z, Z - 14, Z + 16);
+      m.tx = m.x; m.tz = m.z;
       m.on = true; m.hp = GUEST_HP; m.atkT = 0; m.cd = rnd(1.2, 2.2); m.spawnT = 0; m.hitT = 0; m.yaw = Math.atan2(player.x - m.x, player.z - m.z);
       m.g.visible = true; m.g.position.set(m.x - X, 0, m.z - Z); m.g.scale.setScalar(0.05);
       glow(m.x, 1.0, m.z, 0x6fcbff, 0.4, 2.6, 0.45, 0.9, 0, 0.6, 0);
@@ -1763,7 +1818,7 @@
   /* ================================================================================================
      7. BOSS ATTACKS — phase 1 (authority schedules; every client replays from the same params)
      ================================================================================================ */
-  const ATK = { on: false, k: 0, t: 0, tele: 0, laneAx: [0, 0, 0, 0], laneOff: [0, 0, 0, 0], laneAng: [0, 0, 0, 0], hit: false, fired: false, endT: 0, tx: 0, tz: 0, dmgT: 0, waves: null, wave: 0, hitMask: 0, gx: [0, 0, 0, 0], gz: [0, 0, 0, 0], gry: [0, 0, 0, 0] };
+  const ATK = { on: false, k: 0, t: 0, tele: 0, laneAx: [0, 0, 0, 0], laneOff: [0, 0, 0, 0], laneAng: [0, 0, 0, 0], hit: false, fired: false, endT: 0, tx: 0, tz: 0, sx: 0, sz: 0, dmgT: 0, waves: null, wave: 0, hitMask: 0, gx: [0, 0, 0, 0], gz: [0, 0, 0, 0], gry: [0, 0, 0, 0] };
   function laserGunPose(ax, off, ang, side) {
     const edge = side * 18.6 / Math.cos(ang || 0);
     if (ax === 0) return { x: off + Math.sin(ang) * edge, z: side * 18.6, ry: (side > 0 ? Math.PI : 0) + ang };
@@ -1800,7 +1855,7 @@
       if (laneTele[i]) { laneTele[i].m.visible = false; laneTele[i].mat.opacity = 0; }
     }
     if (swatterG) { swatterG.visible = false; swatterG.position.set(0, 26, 0); swatterG.rotation.set(0, 0, 0); }
-    if (hazardG) { hazardG.visible = false; hazardMat.opacity = 0; }
+    if (hazardG) { hazardG.visible = false; hazardG.position.set(0, 0, 0); hazardMat.opacity = 0; }
     if (punchArmG) { punchArmG.visible = false; punchArmG.position.set(0, 30, 0); }
     if (punchRefs) { punchRefs.ring.visible = false; punchRefs.inner.visible = false; punchRefs.ringM.opacity = 0; }
     D.armAtk.ph = 0; D.armAtk.t = 0; D.armAtk.hit = false;
@@ -1846,6 +1901,9 @@
       msg.w = waves; msg.l = waves[0];
       beginAtk(1, msg, true);
     } else if (k === 2) {
+      // fly swatter locks onto the player's current position (clamped into the arena); peers replay the same centre
+      const sx = clamp(player.x - X, -SW_TARGET_MAX, SW_TARGET_MAX), sz = clamp(player.z - Z, -SW_TARGET_MAX, SW_TARGET_MAX);
+      msg.cx = Math.round(sx * 10); msg.cz = Math.round(sz * 10);
       beginAtk(2, msg, true);
     } else if (k === 4) {
       beginAtk(4, msg, true);
@@ -1865,7 +1923,7 @@
   function beginAtk(k, msg, auth) {
     clearAtk();
     ATK.on = true; ATK.k = k; ATK.t = 0; ATK.hit = false; ATK.fired = false;
-    ATK.tele = k === 1 ? rnd(1.15, 1.35) : (k === 2 ? 1.35 : (k === 4 ? 1.6 : 1.15));
+    ATK.tele = k === 1 ? rnd(1.15, 1.35) : (k === 2 ? 1.35 : (k === 4 ? 1.15 : 1.15));
     if (k === 1) {
       ATK.waves = (msg.w && msg.w.length ? msg.w : [msg.l || []]);
       ATK.wave = 0; ATK.hitMask = 0;
@@ -1884,8 +1942,12 @@
       d4Sfx('laser', 0.7);
       d4Toast('TRACKING LASER — OUTRUN IT!', false);
     } else if (k === 2) {
-      hazardG.visible = true; hazardMat.opacity = 0.25;
-      swatterG.visible = true; swatterG.position.set(0, 24, 0); swatterG.rotation.set(0.1, 0, 0.06);
+      // swatter centre (stage-local): host broadcasts it via msg.cx/cz; fall back to the local player's clamped position
+      const fbx = clamp(player.x - X, -SW_TARGET_MAX, SW_TARGET_MAX), fbz = clamp(player.z - Z, -SW_TARGET_MAX, SW_TARGET_MAX);
+      ATK.sx = clamp(num(msg.cx, fbx * 10) / 10, -SW_TARGET_MAX, SW_TARGET_MAX);
+      ATK.sz = clamp(num(msg.cz, fbz * 10) / 10, -SW_TARGET_MAX, SW_TARGET_MAX);
+      hazardG.visible = true; hazardMat.opacity = 0.25; hazardG.position.set(ATK.sx, 0, ATK.sz);
+      swatterG.visible = true; swatterG.position.set(ATK.sx, 24, ATK.sz); swatterG.rotation.set(0.1, 0, 0.06);
       swatterRefs.wireMat.opacity = 0.7;
       d4Sfx('swatter', 0.8);
       d4Toast('GRID LOCK — STAND IN THE DARK CELLS!', false);
@@ -1913,7 +1975,7 @@
       if (w >= SCH.length) {
         ATK.on = false;
         for (let i = 0; i < LASER_N; i++) { if (turrets[i]) turrets[i].g.visible = false; if (beams[i]) { beams[i].core.visible = false; beams[i].glow.visible = false; } if (laneTele[i]) laneTele[i].m.visible = false; }
-        if (isAuth()) D.atkCd = rnd(0.75, 1.25);
+        if (isAuth()) D.atkCd = D.sub === 'p2' ? rnd(9, 14) : rnd(0.45, 0.85);
         return;
       }
       if (w !== A.wave) {
@@ -1978,49 +2040,49 @@
         }
       }
     } else if (A.k === 2) {
-      const tele = A.tele;
+      const tele = A.tele, sx = A.sx, sz = A.sz;
       if (t < tele) {
         const k = t / tele;
         const sg = swatterG;
-        sg.position.set(0, 24 - 3.5 * smooth(k), 0);
+        sg.position.set(sx, 24 - 3.5 * smooth(k), sz);
         sg.rotation.set(0.1 * (1 - k), 0, 0.06 * (1 - k));
         swatterRefs.wireMat.opacity = 0.72 + 0.2 * Math.abs(Math.sin(t * 14));
         hazardMat.opacity = (0.32 + 0.4 * Math.abs(Math.sin(t * 8))) * (0.4 + 0.6 * k);
-        hazardG.visible = true;
+        hazardG.visible = true; hazardG.position.set(sx, 0, sz);
       } else if (t < tele + 0.14) {
-        // smash down
+        // smash down at the locked target
         const k = (t - tele) / 0.14;
-        swatterG.position.y = 20.5 - 19.95 * (k * k);
+        swatterG.position.set(sx, 20.5 - 19.95 * (k * k), sz);
         swatterG.rotation.set(0, 0, 0);
         swatterRefs.wireMat.opacity = 0.95;
         hazardMat.opacity = 0.9;
         if (k > 0.5 && !A.hit) {
           A.hit = true;
           D.shake = Math.max(D.shake, 2.3); D.kick = Math.max(D.kick, 0.95);
-          fxLight.position.set(0, 2.0, 0); D.flashT = Math.max(D.flashT, 1.15);
+          fxLight.position.set(sx, 2.0, sz); D.flashT = Math.max(D.flashT, 1.15);
           d4Sfx('swatter', 1.0);
-          frags(X, 0.4, Z, 22, 9, 0xbfe8ff);
-          for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; glow(X + Math.cos(a) * 10, 0.6, Z + Math.sin(a) * 10, 0x9fe0ff, 0.6, 5.0, 0.45, 0.85, 0, 0.4, 0); }
-          glow(X, 0.4, Z, 0xffffff, 0.8, 12.0, 0.35, 0.8, 0, 0, 0);
+          frags(X + sx, 0.4, Z + sz, 22, 9, 0xbfe8ff);
+          for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; glow(X + sx + Math.cos(a) * 10, 0.6, Z + sz + Math.sin(a) * 10, 0x9fe0ff, 0.6, 5.0, 0.45, 0.85, 0, 0.4, 0); }
+          glow(X + sx, 0.4, Z + sz, 0xffffff, 0.8, 12.0, 0.35, 0.8, 0, 0, 0);
           d4FlashPlay('radial-gradient(ellipse at 50% 50%,rgba(190,235,255,0.55) 0%,rgba(120,200,255,0.22) 45%,rgba(0,20,60,0) 80%)', 260);
-          if (swatterHazard(player.x - X, player.z - Z)) hurt(DMG.swatter, player.x, player.z, true);
+          if (swatterHazard(player.x - X - sx, player.z - Z - sz)) hurt(DMG.swatter, player.x, player.z, true);
         }
       } else if (t < tele + 0.5) {
-        swatterG.position.y = 0.55;
+        swatterG.position.set(sx, 0.55, sz);
         hazardMat.opacity = 0.85;
         swatterRefs.wireMat.opacity = 0.75 + 0.25 * Math.sin(t * 40);
       } else if (t < tele + 1.5) {
         const k = Math.min(1, (t - tele - 0.5) / 1.0);
-        swatterG.position.y = 0.55 + 2.4 * smooth(k);
+        swatterG.position.set(sx, 0.55 + 2.4 * smooth(k), sz);
         swatterRefs.wireMat.opacity = 0.7 * (1 - k);
         hazardMat.opacity = 0.8 * (1 - k);
       } else if (t < tele + 2.0) {
         const k = (t - tele - 1.5) / 0.5;
-        swatterG.position.y = 2.95 + 22 * k * k;
+        swatterG.position.set(sx, 2.95 + 22 * k * k, sz);
         swatterRefs.wireMat.opacity = 0;
         hazardG.visible = false;
       } else {
-        swatterG.visible = false; ATK.on = false; if (isAuth()) D.atkCd = rnd(1.5, 2.5);
+        swatterG.visible = false; ATK.on = false; if (isAuth()) D.atkCd = rnd(1.2, 2.0);
       }
     } else if (A.k === 3) {
       const tele = A.tele, n = ATK.n || 0;
@@ -2080,7 +2142,7 @@
       } else if (t < fireEnd) {
         // beam tip homes hard: faster than the player's sprint and leads the player's velocity so it catches up
         const spd = TRACK_SPD * ((typeof player !== 'undefined' && player.sprint) ? player.sprint : 2.55);
-        const leadX = clamp(px + (player.vx || 0) * 0.30, -19, 19), leadZ = clamp(pz + (player.vz || 0) * 0.30, -19, 19);
+        const leadX = clamp(px + (player.vx || 0) * 0.38, -19, 19), leadZ = clamp(pz + (player.vz || 0) * 0.38, -19, 19);
         const dx = leadX - ATK.tx, dz = leadZ - ATK.tz, d = Math.hypot(dx, dz) || 1e-3;
         const step = spd * dt;
         if (d > step) { ATK.tx += dx / d * step; ATK.tz += dz / d * step; } else { ATK.tx = leadX; ATK.tz = leadZ; }
@@ -2144,7 +2206,7 @@
     clearAtk(); for (let i = 0; i < D.minions.length; i++) { D.minions[i].on = false; D.minions[i].g.visible = false; }
     for (let i = 0; i < D.soldiers.length; i++) { D.soldiers[i].on = false; D.soldiers[i].g.visible = false; }
     D.prt = { hp: PRINTER_HP, powered: false, repair: false, spawnCd: 0, killed: 0, alive: 0, panel: 0, sparkT: 0, printK: 0, p2T: 0 };
-    D.atkCd = 3.0; D.lastAtk = 0; D.bx = X; D.bz = Z - 10; D.kiteT = 0; D.slamPh = 0; D.respawnT = 0;
+    D.atkCd = 2.2; D.lastAtk = 0; D.bx = X; D.bz = Z - 10; D.kiteT = 0; D.slamPh = 0; D.respawnT = 0;
     D.armAtk = { ph: 0, t: 0, x: X, z: Z, hit: false, cd: 5.5 }; D.knock = null; D.collapse = 0; cineReset();
     hudDirty(); syncHud();
   }
@@ -2202,7 +2264,7 @@
     // arm unfolds from the ceiling: 0.3 → 2.9 s
     if (armG) {
       const k = smooth((t - 0.3) / 2.6);
-      armG.position.y = 20 + 18 * (1 - k);
+      armG.position.y = 22.5 + 17.5 * (1 - k);
       armG.rotation.z = 0.5 * (1 - k) * Math.cos(t * 4.6) + 0.06 * (1 - k) * Math.sin(t * 13);
       armG.rotation.x = -0.32 * (1 - k) - 0.05 * (1 - k) * Math.sin(t * 9);
       armG.rotation.y = 0.25 * (1 - k) * Math.sin(t * 2.2);
@@ -2234,7 +2296,7 @@
       armG.rotation.x += (0 - armG.rotation.x) * Math.min(1, dt * 4);
       armG.rotation.y += (0 - armG.rotation.y) * Math.min(1, dt * 4);
       armG.rotation.z += (0.05 - armG.rotation.z) * Math.min(1, dt * 4);
-      armG.position.y = 20 + (t > 8.2 ? Math.sin(t * 0.9) * 0.6 : 0);
+      armG.position.y = 22.5 + (t > 8.2 ? Math.sin(t * 0.9) * 0.5 : 0);
     }
     armSyncHead(t >= 2.95);
     if (bossLight) bossLight.intensity = 0.1 + 1.25 * smooth((t - 4.3) / 1.4) + (t >= 5.6 ? 0.15 * Math.sin(t * 9) : 0);
@@ -2242,7 +2304,7 @@
     // camera: wide slow orbit for the arm drop, push in to the monitor for the boot, pull back for the summon gate
     const ob = smooth((t - 0.15) / 0.7) * (1 - smooth((t - (REV_END - 1.5)) / 1.2));
     const closeK = smooth((t - 4.6) / 1.0) * (1 - smooth((t - 8.3) / 1.0));
-    orbitCam(X, 6 - 1.2 * closeK, (Z - 6) - 3.2 * closeK, 14 - 6.2 * closeK, -0.55 + t * 0.16, 4.2 + 1.5 * Math.sin(Math.min(1, t / REV_END) * Math.PI) - 0.6 * closeK, 6.2 - 1.2 * closeK, ob);
+    orbitCam(X, 6.4 - 1.0 * closeK, (Z - 6) - 3.4 * closeK, 14 - 5.4 * closeK, -0.55 + t * 0.16, 4.2 + 1.5 * Math.sin(Math.min(1, t / REV_END) * Math.PI) - 0.5 * closeK, 6.8 - 0.8 * closeK, ob);
 
     // ---- monitor boot: 3.6–4.4 black · 4.4–5.3 static / flicker · 5.3–6.4 brightness ramp + glitch-in · 6.4+ photo on ----
     if (t < 3.6) {
@@ -2298,8 +2360,8 @@
       }
       frags(X, 1.5, Z + 4, 20, 8, 0xbfe8ff);
     }
-    if (t >= 9.2 && D.cf < 11) {
-      D.cf = 11;
+    if (t >= 9.2 && D.cf < 15) {
+      D.cf = 15;
       giveGun();
       spawnGuests(isAuth());
       d4Toast('D4N1GX-48 // SUMMON PHASE — GUESTS & SAHUR REMAIN', true);
@@ -2308,8 +2370,19 @@
       try { sfx('levelup', 0.7); } catch (e) { }
       for (let i = 0; i < 6; i++) glow(X + rnd(-9, 9), 1.2, Z + 4 + rnd(-8, 8), 0x9fd8ff, 0.6, 4.0, 0.5, 0.7, 0, 0.4, 0);
     }
+    // animate the freshly summoned enemies in during the rest of the reveal (AI takes over in phase 1)
+    if (D.cf >= 15) {
+      for (let i = 0; i < D.minions.length; i++) {
+        const m = D.minions[i]; if (!m.on) continue;
+        if (m.spawnT < 1) { m.spawnT = Math.min(1, m.spawnT + dt * 3.2); m.g.scale.setScalar(0.05 + 0.95 * smooth(m.spawnT)); }
+        m.yaw = Math.atan2(player.x - m.x, player.z - m.z);
+        m.g.position.set(m.x - X, 0, m.z - Z);
+        m.g.rotation.y = m.yaw;
+        m.g.rotation.z = m.kind === 'sahur' ? Math.sin(D.t * 2.7 + m.idx * 1.3) * 0.05 : 0;
+      }
+    }
     if (t >= REV_END) {
-      D.sub = 'p1'; D.atkCd = 2.6; D.lastAtk = 0; D.t = 0; hudDirty(); D.cf = 0; cineShow(false);
+      D.sub = 'p1'; D.atkCd = 1.8; D.lastAtk = 0; D.t = 0; hudDirty(); D.cf = 0; cineShow(false);
     }
   }
 
@@ -2320,8 +2393,8 @@
     if (auth) {
       if (D.atkCd > 0) D.atkCd -= dt;
       if (!ATK.on && D.atkCd <= 0 && !FIGHT.dead && !FIGHT.downed) {
-        // 4 attacks; the laser grid (1) has double weight so it comes twice as often
-        const pool = [1, 1, 2, 3, 4].filter(x => x !== D.lastAtk);
+        // 4 attacks; the laser grid (1) has triple weight in phase 1 (can repeat, so blasters appear ~50 % of the time)
+        const pool = [1, 1, 1, 2, 3, 4].filter(x => x !== D.lastAtk || x === 1);
         const k = pool[Math.floor(Math.random() * pool.length)];
         D.lastAtk = k;
         pickAtk(k);
@@ -2355,6 +2428,7 @@
       printerRefs.hatch.rotation.y = 0; printerRefs.piece.visible = false; printerRefs.lbl.material.opacity = 0.25;
     }
     D.prt = { hp: PRINTER_HP, powered: false, repair: false, spawnCd: 0, killed: 0, alive: 0, panel: 0, sparkT: 0, printK: 0, p2T: 0 };
+    D.atkCd = rnd(5.5, 8.5);   // phase-2 laser blasters come less often than in phase 1
     D.armAtk = { ph: 0, t: 0, x: X, z: Z, hit: false, cd: 4.5 }; D.knock = null;
     hudPrtShow = false; hudDirty(); showHud(true); syncHud();
     d4Sfx('voice', 1.0);
@@ -2375,22 +2449,22 @@
       printerG.rotation.x = 0.25 * (1 - k); printerG.rotation.z = 0.12 * (1 - k);
       printerG.rotation.y = PRYAW + 0.5 * (1 - k);
       if (t >= 0.5 && t < 2.0 && Math.random() < dt * 14) {
-        glow(X + PRX + rnd(-1.8, 1.8), rnd(1, 8), Z + PRZ + rnd(-1.6, 1.6), 0x9fd8ff, 0.2, 1.4, 0.3, 0.85, 0, rnd(-1, 1), 0, 5);
+        glow(X + PRX + rnd(-3.6, 3.6), rnd(1, 12), Z + PRZ + rnd(-3.2, 3.2), 0x9fd8ff, 0.3, 2.2, 0.3, 0.85, 0, rnd(-1, 1), 0, 5);
       }
       if (t >= 1.9 && D.cf < 1) {
         D.cf = 1; D.shake = Math.max(D.shake, 1.6); D.kick = Math.max(D.kick, 0.6); D.flashT = Math.max(D.flashT, 1.0);
-        for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; glow(X + PRX + Math.cos(a) * 2.6, 0.6, Z + PRZ + Math.sin(a) * 2.6, 0x9fd8ff, 0.6, 3.6, 0.5, 0.7, 0, 0.3, 0); }
-        frags(X + PRX, 0.6, Z + PRZ, 14, 6, 0xdfeeff);
+        for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283; glow(X + PRX + Math.cos(a) * 5.8, 0.6, Z + PRZ + Math.sin(a) * 5.8, 0x9fd8ff, 0.8, 5.2, 0.5, 0.7, 0, 0.3, 0); }
+        frags(X + PRX, 0.6, Z + PRZ, 20, 8, 0xdfeeff);
         try { sfx('land', 1); } catch (e) { }
       }
     }
-    // camera: swing round to frame the printer, then back behind the player
+    // camera: close, angled orbit framed directly on the (giant) printer, then back behind the player
     const cb = smooth((t - 0.15) / 0.75) * (1 - smooth((t - (P2E - 1.5)) / 1.2));
-    orbitCam(X + PRX * 0.55, 3, Z + PRZ * 0.55 + 2, 12.5, -2.7 + t * 0.28, 3.4 + 0.8 * Math.sin(t * 0.8), 2.4, cb);
+    orbitCam(X + PRX, 6.2, Z + PRZ, 16.5, -2.5 + t * 0.22, 6.4 + 1.3 * Math.sin(t * 0.8), 5.8, cb);
     if (t >= 2.15 && D.cf < 2) {
       D.cf = 2; D.prt.powered = true;
       d4Sfx('printer', 1.0); d4Music('phase2'); D.shake = Math.max(D.shake, 0.5);
-      if (printerRefs) { printerRefs.lbl.material.opacity = 1; printerRefs.nozzleM.color.setHex(0xa8f0ff); printerRefs.statusM[0].color.setHex(0x35ff7a); printerRefs.statusM[1].color.setHex(0xffb340); }
+      if (printerRefs) { printerRefs.lbl.material.opacity = 1; printerRefs.nozzleM.color.setHex(0xa8f0ff); printerRefs.statusM[0].color.setHex(0x35ff7a); printerRefs.statusM[1].color.setHex(0xffb340); printerRefs.piece.visible = true; printerRefs.piece.scale.y = 0.8; printerRefs.piece.position.y = 0.485 * 0.8 + 0.12; }
     }
     // the boss monitor stays on; it just glitches angrily while the printer spins up
     if (t >= 2.5 && t < 3.5) {
@@ -2412,11 +2486,12 @@
   }
 
   /* ---------- phase 2: printer spawns flag soldiers ---------- */
-  const SOL_SPAWN = { x: PRX + Math.sin(PRYAW) * 2.9, z: PRZ + Math.cos(PRYAW) * 2.9 };
+  const SOL_OFF = 2.9 * PRINTER_SCALE + 0.6;
+  const SOL_SPAWN = { x: PRX + Math.sin(PRYAW) * SOL_OFF, z: PRZ + Math.cos(PRYAW) * SOL_OFF };
   function spawnSoldier(slot, auth, lx, lz, sp) {
     const s = D.soldiers[slot]; if (!s || s.on) return;
     const fx = Math.sin(PRYAW), fz = Math.cos(PRYAW);
-    let sx = num(lx, PRX + fx * 2.9 + rnd(-1.0, 1.0)), sz = num(lz, PRZ + fz * 2.9 + rnd(-1.0, 1.0));
+    let sx = num(lx, PRX + fx * SOL_OFF + rnd(-1.0, 1.0)), sz = num(lz, PRZ + fz * SOL_OFF + rnd(-1.0, 1.0));
     s.on = true; s.hp = SOLDIER_HP; s.x = sx; s.z = sz; s.tx = sx; s.tz = sz; s.spawnT = 0; s.atkT = 0; s.cd = rnd(0.4, 1.2); s.hitT = 0; s.mv = 0; s.ph = Math.random() * 6;
     s.g.visible = true; s.g.position.set(sx, 0, sz); s.g.scale.set(0.05, 0.05, 0.05);
     s.yaw = Math.atan2(player.x - (X + sx), player.z - (Z + sz));
@@ -2492,16 +2567,21 @@
       const ph = D.prt.printK;
       R.carG.position.x = Math.sin(ph * 2.4) * 1.05;
       R.carG.position.z = Math.sin(ph * 1.7 + 1.3) * 0.85;
-      R.carG.position.y = 3.55 + 0.25 * Math.sin(ph * 3.1);
+      R.carG.position.y = 3.85 + 0.25 * Math.sin(ph * 3.1);
       R.bedG.position.y = 1.62 + 0.05 * Math.sin(ph * 2.2);
       R.disc = null;
       R.piece.visible = true; R.piece.scale.y = 0.25 + 0.75 * Math.abs(Math.sin(ph * 0.7));
-      R.piece.position.y = 0.56 * R.piece.scale.y;
+      R.piece.position.y = 0.485 * R.piece.scale.y + 0.12;
+      if (R.spoolG) R.spoolG.rotation.x -= dt * 2.6;
       // bright nozzle glow
       R.nozzleM.color.setHex(Math.sin(ph * 30) > 0 ? 0xdff8ff : 0x9fe6ff);
       R.statusM[1].color.setHex(Math.sin(ph * 9) > 0 ? 0xffb340 : 0x4a3008);
-      // print sparks
-      if (Math.sin(ph * 40) > 0.6) glow(X + PRX + Math.sin(PRYAW) * 0 + R.carG.position.x, 1.9, Z + PRZ + R.carG.position.z, 0xfff2c0, 0.12, 0.5, 0.25, 0.9, 0, -1.2, 0, 4);
+      // print sparks at the (rotated + scaled) nozzle world position
+      if (Math.sin(ph * 40) > 0.6) {
+        const cwx = (R.carG.position.x * Math.cos(PRYAW) + R.carG.position.z * Math.sin(PRYAW)) * PRINTER_SCALE;
+        const cwz = (-R.carG.position.x * Math.sin(PRYAW) + R.carG.position.z * Math.cos(PRYAW)) * PRINTER_SCALE;
+        glow(X + PRX + cwx, (R.carG.position.y - 1.35) * PRINTER_SCALE, Z + PRZ + cwz, 0xfff2c0, 0.24, 1.1, 0.25, 0.9, 0, -1.2, 0, 4);
+      }
     } else if (mode === 'repair') {
       D.prt.printK += dt;
       const ph = D.prt.printK;
@@ -2511,21 +2591,21 @@
       R.statusM[2].color.setHex(Math.sin(ph * 17) > 0 ? 0xff3020 : 0x400808);
       R.statusM[0].color.setHex(0x1a2a1a); R.statusM[1].color.setHex(Math.sin(ph * 23) > 0 ? 0xffb340 : 0x3a2a08);
       R.nozzleM.color.setHex(0x1a1a1a);
-      R.carG.position.x = Math.sin(ph * 41) * 0.12; R.carG.position.z = Math.cos(ph * 33) * 0.1; R.carG.position.y = 3.2;
+      R.carG.position.x = Math.sin(ph * 41) * 0.12; R.carG.position.z = Math.cos(ph * 33) * 0.1; R.carG.position.y = 3.5;
       R.piece.visible = false;
       D.prt.sparkT -= dt;
       if (D.prt.sparkT <= 0) {
         D.prt.sparkT = rnd(0.08, 0.22);
         const fx = Math.sin(PRYAW), fz = Math.cos(PRYAW);
-        const bx = X + PRX + (Math.random() - 0.5) * 3.2, bz = Z + PRZ + (Math.random() - 0.5) * 2.6;
-        glow(bx, rnd(0.8, 2.8), bz, 0xffd27a, 0.15, 0.8, 0.35, 1, rnd(-1.4, 1.4), rnd(-0.4, 1.8), rnd(-1.4, 1.4), 5);
-        glow(bx + fx * 1.6, rnd(1.0, 2.2), bz + fz * 1.6, 0x9fe0ff, 0.2, 1.1, 0.3, 0.9, rnd(-1, 1), rnd(0, 1.4), rnd(-1, 1), 4);
+        const bx = X + PRX + (Math.random() - 0.5) * 3.2 * PRINTER_SCALE, bz = Z + PRZ + (Math.random() - 0.5) * 2.6 * PRINTER_SCALE;
+        glow(bx, rnd(0.8, 2.8) * PRINTER_SCALE, bz, 0xffd27a, 0.15, 0.8, 0.35, 1, rnd(-1.4, 1.4), rnd(-0.4, 1.8), rnd(-1.4, 1.4), 5);
+        glow(bx + fx * 1.6 * PRINTER_SCALE, rnd(1.0, 2.2) * PRINTER_SCALE, bz + fz * 1.6 * PRINTER_SCALE, 0x9fe0ff, 0.2, 1.1, 0.3, 0.9, rnd(-1, 1), rnd(0, 1.4), rnd(-1, 1), 4);
         try { burst(AUDIO.sfxBus, AUDIO.ctx.currentTime + 0.01, 0.05, 0.12, 'highpass', 5200, 2400, 1.4); } catch (e) { }
       }
     }
   }
   function applyArmPunch(hx, hz) {
-    if (typeof FIGHT === 'undefined' || !FIGHT || FIGHT.dead || FIGHT.downed || D.respawnT > 0) return;
+    if (typeof FIGHT === 'undefined' || !FIGHT || FIGHT.dead || FIGHT.downed || D.respawnT > 0 || D.dying) return;
     // unavoidable: fixed 10 damage, ignores invulnerability and block; then knocks the player to the arena edge
     FIGHT.hp = Math.max(0, FIGHT.hp - DMG.arm); FIGHT.hitCount = (FIGHT.hitCount || 0) + 1; FIGHT.hitFlash = 1;
     camShake = Math.max(camShake, 1.7); D.kick = Math.max(D.kick, 0.9); D.flashT = Math.max(D.flashT, 1.0);
@@ -2593,6 +2673,12 @@
     if (auth) {
       D.prt.p2T += dt;
       if (D.prt.p2T >= P2_TIME) { enterRepair(true); return; }
+      // phase-2 occasional laser grid: same telegraphed corner-blaster attack as phase 1, but much less frequent
+      if (D.atkCd > 0) D.atkCd -= dt;
+      if (!ATK.on && D.atkCd <= 0 && D.armAtk.ph === 0 && !FIGHT.dead && !FIGHT.downed) {
+        D.atkCd = rnd(9, 14);
+        pickAtk(1);
+      }
       // phase-2 special: the giant robotic arm punches the player and knocks them to the arena edge
       D.armAtk.cd -= dt;
       if (D.armAtk.ph === 0 && D.armAtk.cd <= 0 && !FIGHT.dead && !FIGHT.downed && !D.knock) {
@@ -2618,6 +2704,7 @@
         if (p.length) bcast({ t: 'd4', a: 'sls', p: p });
       }
     }
+    if (ATK.on) atkTick(dt);
     soldiersTick(dt, auth);
   }
   function enterRepair(auth) {
@@ -2625,7 +2712,7 @@
     // clear remaining soldiers
     for (let i = 0; i < D.soldiers.length; i++) { const s = D.soldiers[i]; if (s.on) { s.on = false; s.g.visible = false; glow(X + s.x, 1.1, Z + s.z, 0x9fd8ff, 0.4, 2.8, 0.4, 0.8, 0, 0.5, 0); } }
     D.prt.alive = 0; D.prt.repair = true; D.prt.hp = PRINTER_HP; D.prt.printK = 0; D.prt.sparkT = 0;
-    D.sub = 'repair'; hudDirty();
+    D.sub = 'repair'; clearAtk(); hudDirty();
     if (printerRefs) { printerRefs.piece.visible = false; }
     d4Sfx('voice', 0.7); d4Sfx('printer', 0.5);
     d4Toast('PRINTER IN RESUPPLY MODE — DEAL 400 DAMAGE!', true);
@@ -2663,7 +2750,7 @@
     if (scanMat) scanMat.color.setRGB(1, 1, 1);
     if (staticMat) staticMat.opacity = 0;
     screenPower(0);
-    if (armG) { armG.position.y = 20; armG.rotation.x = 0; armG.rotation.y = 0; armG.rotation.z = 0; }
+    if (armG) { armG.position.y = 22.5; armG.rotation.x = 0; armG.rotation.y = 0; armG.rotation.z = 0; }
     if (typeof d4Toast === 'function') d4Toast('PRINTER DESTROYED', false);
     if (auth) bcast({ t: 'd4', a: 'phase', p: 3 });
   }
@@ -2684,7 +2771,7 @@
       armG.rotation.x = 0; armG.rotation.z = 0;
       // arm retracts into the ceiling
       const k = smooth((t - 2.2) / 1.1);
-      armG.position.y = 20 + 16 * k;
+      armG.position.y = 22.5 + 16 * k;
       if (k >= 1 && head1) head1.g.visible = false;
     }
     // 2.0 → 3.4: the robot body unfolds down from the ceiling, slams onto the arena at 3.3
@@ -2735,7 +2822,7 @@
     if (t >= 5.3 && D.cf < 4) { D.cf = 4; d4Toast('D4N1GX-48 RAGE MODE — SURVIVE UNTIL THE BLADE DESCENDS', true); d4FlashPlay('radial-gradient(ellipse at 50% 50%,#ffffff 0%,#ffb0a0 45%,#c0301a 100%)', 520); }
     // camera: slow orbit round the unfolding body, then back behind the player
     const cb = smooth((t - 1.2) / 0.8) * (1 - smooth((t - (P3E - 1.35)) / 1.15));
-    orbitCam(X, 6, Z - 9, 17.5, 0.95 + (t - 1.2) * 0.26, 4.4 + 1.1 * Math.sin(Math.min(1, t / P3E) * Math.PI), 5.4, cb);
+    orbitCam(X, 5.2, Z - 9, 17.5, 0.95 + (t - 1.2) * 0.26, 4.4 + 1.1 * Math.sin(Math.min(1, t / P3E) * Math.PI), 4.9, cb);
     if (t >= P3E) {
       D.sub = 'rage'; D.bx = X; D.bz = Z - 10; D.byaw = 0; D.kiteT = 0; D.slamPh = 0; D.slamCd = 1.6; D.slamT = 0; D.slamHit = false; D.t = 0; D.cf = 0;
       cineShow(false);
@@ -3068,7 +3155,7 @@
 
   function stop(keepFade) {
     const wasActive = D.active;
-    D.active = false; API.active = false; D.state = 'idle'; D.sub = ''; D.phase = 1;
+    D.active = false; API.active = false; D.state = 'idle'; D.sub = ''; D.phase = 1; D.dying = false;
     for (let i = 0; i < stageCols.length; i++) { const idx = colliders.indexOf(stageCols[i]); if (idx >= 0) colliders.splice(idx, 1); }
     cleanupStageState();
     if (stageG) stageG.visible = false;
@@ -3105,7 +3192,7 @@
       stagePost(false);
       if (bossLight) { bossLight.color.setHex(0x8fd0ff); bossLight.intensity = 0; }
       if (fxLight) fxLight.intensity = 0; if (swordLight) swordLight.intensity = 0;
-      if (armG) { armG.visible = true; armG.position.set(0, 20, -12); armG.rotation.set(0, 0, 0); }
+      if (armG) { armG.visible = true; armG.position.set(0, 22.5, -12); armG.rotation.set(0, 0, 0); }
       if (head1) head1.g.visible = true;
       if (bodyRig) { bodyRig.visible = false; bodyRig.position.set(0, 0, -10); bodyRig.rotation.set(0, 0, 0); }
       if (printerG) { printerG.visible = false; printerG.position.set(PRX, 0, PRZ); printerG.rotation.set(0, PRYAW, 0); }
@@ -3183,7 +3270,7 @@
     const isHoly = key === 'holy' || (FIGHT.wpn === 'holy');
 
     /* --- guests (phase 1) --- */
-    if (D.sub === 'p1' && minionCount() > 0) {
+    if ((D.sub === 'p1' || D.sub === 'reveal') && minionCount() > 0) {
       let best = -1, bestD = 1e9;
       for (let i = 0; i < D.minions.length; i++) {
         const m = D.minions[i]; if (!m.on) continue;
@@ -3222,13 +3309,13 @@
     if (D.sub === 'repair') {
       const px = X + PRX, pz = Z + PRZ;
       let hit = false;
-      if (ranged) hit = raySphere(px, 2.0, pz, 3.0, 34);
-      else hit = meleeArc(px, pz, (def.range || 0.86) + 2.6, 0.05);
+      if (ranged) hit = raySphere(px, 4.6, pz, 6.2, 40);
+      else hit = meleeArc(px, pz, (def.range || 0.86) + 6.0, 0.05);
       if (hit) {
         const dmg = isHoly ? 120 : (ranged ? Math.round(clamp((def.dmg || 30) * 1.6, 28, 80)) : (hv ? 26 : 14));
         FIGHT.hitMark = 0.28; camShake = Math.max(camShake, 0.24);
         if (typeof sfx === 'function') sfx(hv || ranged ? 'impact' : 'hit', 0.95);
-        glow(px + rnd(-1.2, 1.2), rnd(1.2, 3.0), pz + rnd(-1.2, 1.2), 0xffe27a, 0.3, 1.4, 0.28, 1, 0, 1.2, 0, 3);
+        glow(px + rnd(-3.0, 3.0), rnd(2.4, 7.0), pz + rnd(-3.0, 3.0), 0xffe27a, 0.34, 1.8, 0.28, 1, 0, 1.2, 0, 3);
         if (isAuth()) applyPrinterDamage(dmg); else { toHost({ t: 'd4', a: 'pdm', n: dmg }); D.prt.hp = Math.max(0, D.prt.hp - dmg); hudDirty(); }
       }
     }
@@ -3281,7 +3368,7 @@
         return true; // late/duplicate messages after the stage ended
       }
       if (a === 'atk') {
-        if (D.active && D.sub === 'p1' && !ATK.on) beginAtk(d.k | 0, d, false);
+        if (D.active && (D.sub === 'p1' || D.sub === 'p2') && !ATK.on) beginAtk(d.k | 0, d, false);
         return true;
       }
       if (a === 'hp') { if (!isAuth()) { D.hp = Math.max(0, Math.min(BOSS_HP_MAX, num(d.hp, D.hp))); hudDirty(); } return true; }
@@ -3353,25 +3440,25 @@
     const L = 14.4, mz = Z - 12;
     let tx, tz;
     if (mode === 'fight') {
-      // orbit the arena: the monitor keeps rotating around the map centre (changing radius + height) and leans
-      // toward the player's lead, so he constantly changes position and is much harder to hit
-      D.orbitA += dt * (0.50 + 0.10 * Math.sin(D.t * 0.33));
-      D.weaveA += dt * 1.15;
+      // orbit high above the arena: the monitor sweeps left/right and in/out at height (~9 m),
+      // changing radius + speed so it is always moving and much harder to hit
+      D.orbitA += dt * (0.46 + 0.09 * Math.sin(D.t * 0.33));
+      D.weaveA += dt * 0.95;
       const px = player.x + player.vx * 0.4, pz = player.z + player.vz * 0.4;
-      const rr = 9.0 + 3.4 * Math.sin(D.t * 0.43 + 0.5), rrd = 7.4 + 2.6 * Math.cos(D.t * 0.31 + 1.2);
-      tx = X + Math.cos(D.orbitA) * rr + (px - X) * 0.16 + Math.sin(D.weaveA * 2.1) * 1.4;
-      tz = Z + Math.sin(D.orbitA) * rrd * 0.86 + (pz - Z) * 0.12;
-      armG.position.y = 20 + 1.6 * Math.sin(D.t * 0.92) + 0.5 * Math.sin(D.t * 2.1);
+      const rx = 7.6 + 1.4 * Math.sin(D.t * 0.41 + 0.5), rz = 5.2 + 1.6 * Math.cos(D.t * 0.29 + 1.2);
+      tx = X + Math.cos(D.orbitA) * rx + (px - X) * 0.07 + Math.sin(D.weaveA * 2.1) * 0.5;
+      tz = (Z - 11) + Math.sin(D.orbitA) * rz + (pz - Z) * 0.04;
+      armG.position.y = 23.0 + 1.5 * Math.sin(D.t * 0.92) + 0.45 * Math.sin(D.t * 2.1);
     } else {
-      tx = X + Math.sin(D.t * 0.45) * 6.5;
-      tz = (Z - 7) + Math.sin(D.t * 0.66) * 3.0 + Math.cos(D.t * 0.31) * 1.5;
-      armG.position.y = 20;
+      tx = X + Math.sin(D.t * 0.45) * 4.6;
+      tz = (Z - 9) + Math.sin(D.t * 0.66) * 2.6 + Math.cos(D.t * 0.31) * 1.2;
+      armG.position.y = 23.0;
     }
-    tx = clamp(tx, X - 16.5, X + 16.5); tz = clamp(tz, Z - 16.0, Z + 15.0);
+    tx = clamp(tx, X - 16.5, X + 16.5); tz = clamp(tz, Z - 19.0, Z - 3.0);
     const dx = tx - X, dz = tz - mz;
-    const tRZ = Math.asin(clamp(dx / L, -0.6, 0.6));
+    const tRZ = Math.asin(clamp(dx / L, -0.62, 0.62));
     const cr = Math.cos(tRZ);
-    const tRX = Math.asin(clamp(-(dz - 0.62) / (L * cr), -0.55, 0.55));
+    const tRX = Math.asin(clamp(-(dz - 0.62) / (L * cr), -0.62, 0.62));
     const sf = 1 - Math.exp(-dt * (mode === 'fight' ? 5.5 : 1.9));
     D.armRZ += (tRZ - D.armRZ) * sf; D.armRX += (tRX - D.armRX) * sf;
     // servo twitch: short decaying impulses every 0.5–1.4 s
@@ -3433,7 +3520,7 @@
     if (!(dt > 0)) dt = 0; else if (dt > 0.05) dt = 0.05;
     D.t += dt;
     const auth = isAuth();
-    if (D.respawnT > 0) { D.respawnT -= dt; if (D.respawnT <= 0) respawnLocal(); }   // runs while downed too
+    // dying in the verse ejects the player back to the spare room (downLocal → stop); no in-verse respawn
     // weapon upkeep: the revolver has unlimited bullets (reloads itself every 6 shots) during the fight
     if (typeof FIGHT !== 'undefined' && FIGHT && !FIGHT.dead && !FIGHT.downed) {
       if ((D.sub === 'p1' || D.sub === 'p2') && FIGHT.wpn === '' && D.t > 0.5) giveGun();
@@ -3531,7 +3618,7 @@
         stageEnv(true);
         stageG.visible = true;
         // present everything the fight will use (hidden pools on, screen powered, arm lowered, printer up)
-        if (armG) { armG.visible = true; armG.position.set(0, 20, -12); armG.rotation.set(0, 0, 0); }
+        if (armG) { armG.visible = true; armG.position.set(0, 22.5, -12); armG.rotation.set(0, 0, 0); }
         if (loadFaceDone()) { if (screenMat) { screenMat.color.setRGB(1, 1, 1); screenMat.emissiveIntensity = 1.1; } }
         if (staticMat) staticMat.opacity = 0.3; if (head1) head1.stat.visible = true;
         if (head2) head2.stat.visible = true;
@@ -3637,7 +3724,7 @@
     atk: function (k) { if (D.active && D.sub === 'p1') pickAtk(k || 1); return true; },
     skip: function (to) {
       if (!D.active) return false;
-      if (to === 'p1') { D.sub = 'p1'; D.atkCd = 2.0; if (!D.minions[0].on) { giveGun(); spawnGuests(isAuth()); } screenPower(1); if (staticMat) staticMat.opacity = 0; if (armG) { armG.position.y = 20; armG.rotation.set(0, 0, 0); } D.armRX = 0; D.armRZ = 0; d4Music('music'); D.cutT = 0; D.cf = 0; }
+      if (to === 'p1') { D.sub = 'p1'; D.atkCd = 2.0; if (!D.minions[0].on) { giveGun(); spawnGuests(isAuth()); } screenPower(1); if (staticMat) staticMat.opacity = 0; if (armG) { armG.position.y = 22.5; armG.rotation.set(0, 0, 0); } D.armRX = 0; D.armRZ = 0; d4Music('music'); D.cutT = 0; D.cf = 0; }
       else if (to === 'p2') { D.sub = 'p1'; startP2Cut(isAuth()); }
       else if (to === 'repair') { if (D.sub === 'p1') { D.sub = 'p1'; startP2Cut(isAuth()); } D.sub = 'p2'; D.cutT = 9; p2CutTick(0); enterRepair(isAuth()); }
       else if (to === 'p3') { if (D.sub === 'p1') { D.sub = 'p1'; startP2Cut(isAuth()); } D.sub = 'p2'; startP3Cut(isAuth()); }

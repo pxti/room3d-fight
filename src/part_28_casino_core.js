@@ -3,13 +3,144 @@
   'use strict';
   const W = window, $c = (id) => document.getElementById(id);
   const ACC_KEY = 'room3d-accounts-v1', CUR_KEY = 'room3d-acc-current', GUEST_KEY = 'room3d-wallet-guest-v1';
+  const SESSION_KEY = 'room3d-session-v1', API_BASE_KEY = 'room3d-api-base';
+
+  /* ---------------- server API (Cloudflare Worker + D1, configured at build time or ?api=) ---------------- */
+  const API = { base: '', token: '', online: false, role: 'user', lastErr: '', lastAt: 0 };
+  (function initApi() {
+    let b = '';
+    try {
+      const u = new URL(location.href);
+      const q = u.searchParams.get('api');
+      if (q) b = q;
+      else b = localStorage.getItem(API_BASE_KEY) || '';
+      if (!b && typeof window.__ROOM_API_BASE === 'string') b = window.__ROOM_API_BASE;
+      if (q) { try { localStorage.setItem(API_BASE_KEY, q); } catch (e) { } }
+      API.token = localStorage.getItem(SESSION_KEY) || '';
+    } catch (e) { }
+    API.base = String(b || '').trim().replace(/\/+$/, '');
+    if (API.base && !/^https?:\/\//i.test(API.base) && API.base[0] !== '/') API.base = 'https://' + API.base;
+  })();
+  async function apiReq(method, path, body, opts) {
+    if (!API.base) return { ok: false, offline: true, err: 'Server not configured' };
+    const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const tm = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { } }, (opts && opts.timeoutMs) || 7000) : null;
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (API.token) headers.Authorization = 'Bearer ' + API.token;
+      const res = await fetch(API.base + path, { method: method, headers: headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctl ? ctl.signal : undefined });
+      let data = null; try { data = await res.json(); } catch (e) { data = null; }
+      if (tm) clearTimeout(tm);
+      API.online = true; API.lastAt = Date.now();
+      if (!res.ok || (data && data.ok === false)) {
+        const em = (data && data.err) || ('HTTP ' + res.status);
+        API.lastErr = em;
+        return { ok: false, status: res.status, err: em, data: data || null };
+      }
+      API.lastErr = '';
+      return { ok: true, status: res.status, data: data || {} };
+    } catch (e) {
+      if (tm) clearTimeout(tm);
+      API.online = false; API.lastAt = Date.now();
+      API.lastErr = (e && e.name === 'AbortError') ? 'Request timed out' : 'Server unreachable';
+      return { ok: false, offline: true, err: API.lastErr };
+    }
+  }
+  function casApiStatusText() {
+    if (!API.base) return 'NOT CONFIGURED';
+    if (API.online) return 'CONNECTED' + (API.lastErr ? ' · LAST ERROR: ' + API.lastErr : '');
+    return API.lastErr ? 'OFFLINE · ' + API.lastErr : 'NOT CONNECTED YET';
+  }
+  function casApiStatusHtml() {
+    if (!API.base) return 'Server not configured — accounts are saved in this browser only. Set the API URL in server/api_base.txt and rebuild to enable cloud saves.';
+    return 'API: ' + esc(API.base) + '<br>STATUS: ' + esc(casApiStatusText()) + (API.lastAt ? ' · checked ' + new Date(API.lastAt).toLocaleTimeString() : '');
+  }
+  async function casApiPing() {
+    if (!API.base) { API.online = false; API.lastErr = 'Server not configured'; return false; }
+    const r = await apiReq('GET', '/health', undefined, { timeoutMs: 6000 });
+    return !!r.ok;
+  }
+  let stateSyncT = 0;
+  function casSyncStateNow() {
+    if (!(API.base && API.token && CS.user)) return;
+    const body = { debt: M.debt, loanDue: M.loanDue, defaulted: M.defaulted, penalty: M.penalty, losses: M.losses.slice(-120), meta: casNormMeta(M.meta) };
+    try { if (typeof PROG !== 'undefined' && PROG) body.xp = Math.max(0, Math.round(PROG.xp || 0)); } catch (e) { }
+    apiReq('POST', '/state', body).catch(() => { });
+  }
+  function casScheduleStateSync() {
+    if (!(API.base && API.token && CS.user) || stateSyncT) return;
+    stateSyncT = setTimeout(() => { stateSyncT = 0; casSyncStateNow(); }, 900);
+  }
+  window.__casinoOnXP = function () { casScheduleStateSync(); };
+  function casGuestPayload() {
+    const g = casGuestRec() || {};
+    let xp = 0; try { if (typeof PROG !== 'undefined' && PROG) xp = Math.round(PROG.xp || 0); } catch (e) { }
+    const gd = casNormDrugs(g && g.drugs);
+    const gm = casNormMeta(g && g.meta);
+    const gmAny = !!(gm.simDone || gm.classicUI || gm.trophies.prophet || gm.trophies.d4 || gm.trophies.sim || gm.trophies.jazzy);
+    const has = g && ((+g.money || 0) > 0 || Object.keys(g.owned || {}).length || Object.keys(g.up || {}).length || (g.stats && (+g.stats.spins || +g.stats.earned)) || (Array.isArray(g.losses) && g.losses.length) || gd.turbo > 0 || gd.moon > 0 || gd.demon > 0 || gmAny);
+    if (!has && !xp) return null;
+    return { money: Math.max(0, Math.round(+g.money || 0)), owned: g.owned || {}, up: g.up || {}, stats: g.stats || {}, losses: Array.isArray(g.losses) ? g.losses : [], drugs: casNormDrugs(g.drugs), meta: casNormMeta(g.meta), xp: Math.max(0, xp) };
+  }
+  function casLoadServerProgress(prog) {
+    if (!CS.user) return;
+    try {
+      let all = {}; try { all = JSON.parse(localStorage.getItem('room3d-levels') || '{}') || {}; } catch (e) { all = {}; }
+      const xp = Math.max(0, Math.round(+((prog && prog.xp) || 0)));
+      all[String(CS.user).toLowerCase()] = { xp: xp, at: Date.now() };
+      localStorage.setItem('room3d-levels', JSON.stringify(all));
+      if (typeof loadProg === 'function') loadProg();
+    } catch (e) { }
+  }
+  function casApplyServerWallet(w) {
+    if (!w || typeof w !== 'object') return;
+    if (w.drugs && typeof w.drugs === 'object') M.drugs = casNormDrugs(w.drugs);
+    // account meta (trophies / REALITY.ENGINE unlock / UI choice) is applied authoritatively on session load
+    // (casSetWallet) and synced through /state; regular wallet responses are not allowed to clobber a fresh
+    // local unlock/toggle before the debounced state sync reaches the server.
+    if (typeof w.money === 'number') M.money = Math.max(0, Math.round(w.money));
+    if (typeof w.peak === 'number') M.peak = Math.max(M.money, Math.round(w.peak));
+    if (Array.isArray(w.losses)) M.losses = w.losses.filter(l => l && typeof l.a === 'number' && typeof l.t === 'number');
+    if (w.owned && typeof w.owned === 'object') M.owned = Object.assign({}, w.owned);
+    if (w.up && typeof w.up === 'object') M.up = Object.assign({}, w.up);
+    if (w.stats && typeof w.stats === 'object') M.stats = Object.assign({ earned: 0, lost: 0, won: 0, spins: 0, best: 0 }, w.stats);
+    // debt / loan fields sync separately through /state (avoids races right after taking a loan)
+    casHud();
+  }
+  function casApplySession(data, token) {
+    if (token) { API.token = token; try { localStorage.setItem(SESSION_KEY, token); } catch (e) { } }
+    const u = data && data.user ? data.user : {};
+    CS.user = u.username_lc || String(u.username || '').toLowerCase();
+    CS.role = u.role || 'user'; API.role = CS.role;
+    casSetWallet(data.wallet || { money: 0, peak: 0 });
+    try { localStorage.removeItem(GUEST_KEY); } catch (e) { }
+    casLoadServerProgress(data.progress || { xp: 0 });
+    casApplyCosmetics(); casHud();
+    if (typeof window.__adminRefresh === 'function') { try { window.__adminRefresh(); } catch (e) { } }
+  }
+  function casServerMode() { return !!(API.base && API.token && CS.user); }
+  /* the admin menu button lives in the bottom-right corner; hide it entirely for non-admin signed-out players */
+  try { document.body.classList.toggle('is-admin', false); } catch (e) { }
 
   const CS = {
-    user: null, inCasino: false, inMine: false, modal: false, wasLocked: false, timer: [],
+    user: null, role: 'user', inCasino: false, inMine: false, modal: false, wasLocked: false, timer: [],
     offerArmed: false, stage: null, mineStage: null, built: false, mineBuilt: false,
     cols: [], saved: null, env: null
   };
-  const M = { money: 0, peak: 0, losses: [], owned: {}, up: {}, stats: {}, debt: 0, loanDue: 0, defaulted: false, penalty: '' };
+  const M = { money: 0, peak: 0, losses: [], owned: {}, up: {}, stats: {}, debt: 0, loanDue: 0, defaulted: false, penalty: '', drugs: { turbo: 0, moon: 0, demon: 0 }, meta: { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false } } };
+  function casNormDrugs(o) {
+    o = (o && typeof o === 'object') ? o : {};
+    return { turbo: Math.max(0, Math.round(+o.turbo || 0)), moon: Math.max(0, Math.round(+o.moon || 0)), demon: Math.max(0, Math.round(+o.demon || 0)) };
+  }
+  function casNormMeta(o) {
+    o = (o && typeof o === 'object') ? o : {};
+    const t = (o.trophies && typeof o.trophies === 'object') ? o.trophies : {};
+    return { simDone: !!o.simDone, classicUI: !!o.classicUI, trophies: { prophet: !!t.prophet, d4: !!t.d4, sim: !!t.sim, jazzy: !!t.jazzy } };
+  }
+  function casMergeMeta(a, b) {
+    a = casNormMeta(a); b = casNormMeta(b);
+    return { simDone: !!(a.simDone || b.simDone), classicUI: !!(a.classicUI || b.classicUI), trophies: { prophet: !!(a.trophies.prophet || b.trophies.prophet), d4: !!(a.trophies.d4 || b.trophies.d4), sim: !!(a.trophies.sim || b.trophies.sim), jazzy: !!(a.trophies.jazzy || b.trophies.jazzy) } };
+  }
   W.__casino = { CS, M };
 
   /* ---------------- CSS ---------------- */
@@ -17,100 +148,105 @@
   css.textContent = `
   #cas-wallet{position:fixed;right:16px;top:188px;z-index:60;pointer-events:none;text-align:right;font-family:inherit;transition:opacity .2s}
   body:not(.playing) #cas-wallet,body.modal-open #cas-wallet,body.cas-mine-on #cas-wallet{opacity:0}
-  .cw-money{display:inline-block;padding:6px 12px;border-radius:999px;background:linear-gradient(180deg,#2a1606,#160a04);border:1px solid #ffcf4a;color:#ffe27a;font-weight:900;font-size:17px;letter-spacing:.5px;box-shadow:0 0 14px rgba(255,190,40,.35);text-shadow:0 0 8px rgba(255,210,60,.6)}
-  .cw-user{display:block;margin-top:4px;font-size:10px;letter-spacing:1.2px;color:#c9b7ff;opacity:.85;text-shadow:0 1px 2px #000}
-  .cas-float{position:fixed;right:26px;top:222px;z-index:90;pointer-events:none;color:#ffe27a;font-weight:900;font-size:16px;text-shadow:0 0 8px #ffae00,0 2px 2px #000;animation:casFloat 1.2s ease-out forwards}
+  .cw-money{display:inline-block;padding:6px 12px;border-radius:3px;background:rgba(0,0,0,.9);border:1px solid #fff;color:#fff;font-weight:900;font-size:17px;letter-spacing:.5px;box-shadow:0 6px 18px rgba(0,0,0,.55);text-shadow:none}
+  .cw-user{display:block;margin-top:4px;font-size:10px;letter-spacing:1.2px;color:#d0d0d0;opacity:.9;text-shadow:0 1px 2px #000}
+  .cas-float{position:fixed;right:26px;top:222px;z-index:90;pointer-events:none;color:#fff;font-weight:900;font-size:16px;text-shadow:0 2px 4px #000,0 0 12px rgba(255,255,255,.45);animation:casFloat 1.2s ease-out forwards}
   @keyframes casFloat{0%{opacity:0;transform:translateY(8px) scale(.8)}20%{opacity:1;transform:translateY(0) scale(1.1)}100%{opacity:0;transform:translateY(-46px) scale(1)}}
-  .cas-modal{position:fixed;inset:0;z-index:95;display:none;align-items:center;justify-content:center;background:rgba(6,2,16,.72);backdrop-filter:blur(4px);padding:12px}
-  .cas-card{position:relative;width:min(94vw,640px);max-height:92vh;overflow:auto;border-radius:20px;padding:18px 18px 16px;background:radial-gradient(120% 100% at 50% 0%,#2a1150 0%,#130726 55%,#0a0416 100%);border:2px solid #ffcf4a;box-shadow:0 0 0 1px #6b3bd1 inset,0 0 34px rgba(255,190,50,.35),0 22px 60px rgba(0,0,0,.7);color:#f4ecff;font-family:inherit}
+  .cas-modal{position:fixed;inset:0;z-index:95;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.82);backdrop-filter:blur(4px);padding:12px}
+  .cas-card{position:relative;width:min(94vw,640px);max-height:92vh;overflow:auto;border-radius:4px;padding:18px 18px 16px;background:rgba(0,0,0,.96);border:1px solid rgba(255,255,255,.85);box-shadow:0 0 0 1px rgba(255,255,255,.1) inset,0 24px 70px rgba(0,0,0,.8);color:#fff;font-family:inherit}
   .cas-card.shake{animation:casShake .42s linear}
   @keyframes casShake{0%,100%{transform:translate(0,0) rotate(0)}15%{transform:translate(-9px,4px) rotate(-1.2deg)}30%{transform:translate(8px,-5px) rotate(1deg)}45%{transform:translate(-6px,-3px) rotate(-.7deg)}60%{transform:translate(5px,3px) rotate(.6deg)}80%{transform:translate(-2px,1px)}}
   .cas-card.cas-big{width:min(96vw,760px)}
   .cas-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
-  .cas-title{font-size:20px;font-weight:900;letter-spacing:1.5px;color:#ffd75e;text-shadow:0 0 12px rgba(255,190,50,.6),0 2px 0 #4a1c00;margin:0}
-  .cas-x{flex:0 0 auto;width:34px;height:34px;border-radius:50%;border:1px solid #ffcf4a;background:#2b1247;color:#ffd75e;font-weight:900;font-size:16px;cursor:pointer}
-  .cas-bal{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;background:rgba(0,0,0,.38);border:1px solid rgba(255,207,74,.4);margin-bottom:10px;font-size:13px}
-  .cas-bal b{color:#ffe27a;font-size:18px;text-shadow:0 0 10px rgba(255,200,50,.6)}
-  .cas-btn{border:0;border-radius:12px;padding:10px 16px;font-weight:900;font-size:14px;letter-spacing:.6px;cursor:pointer;color:#2a1200;background:linear-gradient(180deg,#ffe27a,#ffb21e 55%,#d98200);box-shadow:0 3px 0 #7a4500,0 0 16px rgba(255,180,30,.35);text-transform:uppercase}
-  .cas-btn:hover{filter:brightness(1.08)} .cas-btn:active{transform:translateY(2px);box-shadow:0 1px 0 #7a4500}
-  .cas-btn:disabled{opacity:.45;cursor:not-allowed;filter:grayscale(.5)}
-  .cas-btn.ghost{background:linear-gradient(180deg,#3b2068,#241040);color:#e6d6ff;box-shadow:0 3px 0 #120626,0 0 10px rgba(120,60,255,.3);border:1px solid #7a4be0}
-  .cas-btn.red{background:linear-gradient(180deg,#ff6b6b,#d31c34 60%,#8e0b1f);color:#fff;box-shadow:0 3px 0 #4d0410,0 0 16px rgba(255,60,60,.4)}
-  .cas-btn.green{background:linear-gradient(180deg,#7dffb0,#18b55c 60%,#0b7a3a);color:#04240f;box-shadow:0 3px 0 #053b1b,0 0 16px rgba(40,230,120,.4)}
-  .cas-btn.sm{padding:7px 10px;font-size:12px;border-radius:9px}
+  .cas-title{font-size:20px;font-weight:900;letter-spacing:1.5px;color:#fff;text-shadow:none;margin:0;text-transform:uppercase}
+  .cas-x{flex:0 0 auto;width:34px;height:34px;border-radius:2px;border:1px solid rgba(255,255,255,.55);background:rgba(0,0,0,.5);color:#fff;font-weight:900;font-size:16px;cursor:pointer}
+  .cas-x:hover{background:#fff;color:#000;border-color:#fff}
+  .cas-bal{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;border-radius:2px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.24);margin-bottom:10px;font-size:13px}
+  .cas-bal b{color:#fff;font-size:18px;text-shadow:none}
+  .cas-btn{border:1px solid #fff;border-radius:3px;padding:10px 16px;font-weight:900;font-size:14px;letter-spacing:.6px;cursor:pointer;color:#000;background:#fff;box-shadow:none;text-transform:uppercase}
+  .cas-btn:hover{background:#e0e0e0;border-color:#fff;color:#000} .cas-btn:active{transform:translateY(1px);box-shadow:none;background:#d0d0d0;color:#000}
+  .cas-btn:disabled{opacity:.4;cursor:not-allowed;filter:none}
+  .cas-btn.ghost{background:rgba(0,0,0,.45);color:#fff;border:1px solid rgba(255,255,255,.5);box-shadow:none}
+  .cas-btn.ghost:hover{background:#fff;color:#000;border-color:#fff}
+  .cas-btn.red{background:#fff;color:#000;border:1px solid #fff;box-shadow:none}
+  .cas-btn.red:hover{background:#dedede;color:#000}
+  .cas-btn.green{background:#c9c9c9;color:#000;border:1px solid #c9c9c9;box-shadow:none}
+  .cas-btn.green:hover{background:#dedede;color:#000;border-color:#fff}
+  .cas-btn.sm{padding:7px 10px;font-size:12px;border-radius:2px}
   .cas-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .cas-row.center{justify-content:center}
-  .cas-bet{font-size:13px;padding:6px 10px;border-radius:9px;background:#1c0c34;border:1px solid #6b3bd1}
-  .cas-bet b{color:#ffe27a}
-  .cas-note{font-size:11px;opacity:.7;line-height:1.4;margin-top:8px}
-  .cas-msg{min-height:22px;text-align:center;font-weight:900;font-size:15px;letter-spacing:.5px;margin-top:8px;color:#ffd75e;text-shadow:0 0 10px rgba(255,190,50,.5)}
-  .cas-msg.lose{color:#ff7b8a;text-shadow:0 0 10px rgba(255,60,80,.4)}
-  .cas-msg.win{color:#8dffb8;text-shadow:0 0 12px rgba(60,255,140,.6)}
-  .cas-input{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid #7a4be0;background:#150a28;color:#fff;font-size:14px;font-family:inherit;margin:6px 0}
-  .cas-input:focus{outline:2px solid #ffcf4a}
+  .cas-bet{font-size:13px;padding:6px 10px;border-radius:2px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.32)}
+  .cas-bet b{color:#fff}
+  .cas-note{font-size:11px;opacity:.75;line-height:1.4;margin-top:8px}
+  .cas-msg{min-height:22px;text-align:center;font-weight:900;font-size:15px;letter-spacing:.5px;margin-top:8px;color:#fff;text-shadow:none}
+  .cas-msg.lose{color:#a8a8a8;text-shadow:none}
+  .cas-msg.win{color:#fff;text-shadow:0 0 12px rgba(255,255,255,.35)}
+  .cas-input{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:2px;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.75);color:#fff;font-size:14px;font-family:inherit;margin:6px 0}
+  .cas-input:focus{outline:2px solid #fff;border-color:#fff}
+  .cas-input::placeholder{color:#8a8a8a}
   .cas-tabs{display:flex;gap:8px;margin-bottom:10px}
   .cas-tabs .cas-btn{flex:1}
-  .cas-tabs .cas-btn.on{outline:2px solid #fff}
+  .cas-tabs .cas-btn.on{background:#fff;color:#000;border-color:#fff;outline:2px solid #fff;outline-offset:2px}
   /* slots */
-  .cas-reels{display:flex;justify-content:center;gap:10px;margin:14px 0;padding:14px;border-radius:16px;background:linear-gradient(180deg,#12061f,#3a0d59);border:3px solid #ffcf4a;box-shadow:inset 0 0 26px rgba(0,0,0,.7)}
-  .cas-reel{width:82px;height:104px;border-radius:12px;background:linear-gradient(180deg,#fff9e6,#ffd98a);display:flex;align-items:center;justify-content:center;font-size:50px;box-shadow:inset 0 0 12px rgba(120,60,0,.45);overflow:hidden}
+  .cas-reels{display:flex;justify-content:center;gap:10px;margin:14px 0;padding:14px;border-radius:4px;background:rgba(0,0,0,.8);border:1px solid rgba(255,255,255,.6);box-shadow:inset 0 0 26px rgba(0,0,0,.7)}
+  .cas-reel{width:82px;height:104px;border-radius:3px;background:#fff;color:#000;display:flex;align-items:center;justify-content:center;font-size:50px;box-shadow:inset 0 0 12px rgba(0,0,0,.25);overflow:hidden}
   .cas-reel.spin{filter:blur(1px);animation:casReelBlur .12s linear infinite}
   @keyframes casReelBlur{0%{transform:translateY(-3px)}50%{transform:translateY(3px)}100%{transform:translateY(-3px)}}
-  .cas-reel.win{outline:3px solid #ffe27a;box-shadow:0 0 22px #ffcf4a,inset 0 0 12px rgba(120,60,0,.45);animation:casPulse .5s ease-in-out infinite alternate}
+  .cas-reel.win{outline:3px solid #fff;box-shadow:0 0 22px rgba(255,255,255,.45),inset 0 0 12px rgba(0,0,0,.2);animation:casPulse .5s ease-in-out infinite alternate}
   @keyframes casPulse{from{transform:scale(1)}to{transform:scale(1.08)}}
   /* roulette */
   .cas-rou-wrap{display:flex;justify-content:center;margin:6px 0}
-  .cas-rou-wrap canvas{width:min(76vw,280px);height:min(76vw,280px);border-radius:50%;box-shadow:0 0 26px rgba(255,190,50,.4),0 8px 22px rgba(0,0,0,.6);background:#160a28}
+  .cas-rou-wrap canvas{width:min(76vw,280px);height:min(76vw,280px);border-radius:50%;box-shadow:0 0 20px rgba(255,255,255,.2),0 8px 22px rgba(0,0,0,.6);background:#000}
   .cas-rou-bets{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
   .cas-rou-bets .cas-btn{padding:11px 6px;font-size:13px}
   /* blackjack */
   .cas-bj{display:flex;flex-direction:column;gap:8px;margin:10px 0}
-  .cas-bj-hand{min-height:104px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 10px;border-radius:12px;background:rgba(0,60,30,.45);border:1px solid #1f8f55}
-  .cas-bj-label{font-size:11px;letter-spacing:1.2px;color:#9ff0c0;margin-bottom:2px}
-  .bj-card{width:58px;height:84px;border-radius:8px;background:#fff;color:#111;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:22px;box-shadow:0 3px 8px rgba(0,0,0,.5);animation:bjIn .25s ease-out}
-  .bj-card.red{color:#c8102e}.bj-card.back{background:repeating-linear-gradient(45deg,#7a1fd1,#7a1fd1 6px,#ffcf4a 6px,#ffcf4a 8px);color:transparent;border:2px solid #fff}
+  .cas-bj-hand{min-height:104px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 10px;border-radius:3px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.3)}
+  .cas-bj-label{font-size:11px;letter-spacing:1.2px;color:#d0d0d0;margin-bottom:2px}
+  .bj-card{width:58px;height:84px;border-radius:3px;background:#fff;color:#111;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:22px;box-shadow:0 3px 8px rgba(0,0,0,.5);animation:bjIn .25s ease-out}
+  .bj-card.red{color:#444}.bj-card.back{background:repeating-linear-gradient(45deg,#111,#111 6px,#fff 6px,#fff 8px);color:transparent;border:2px solid #fff}
   @keyframes bjIn{from{opacity:0;transform:translateY(-16px) rotate(-6deg)}to{opacity:1;transform:none}}
   /* plinko */
   .cas-pl-wrap{display:flex;justify-content:center;margin:6px 0}
-  .cas-pl-wrap canvas{width:min(88vw,360px);border-radius:14px;background:linear-gradient(180deg,#1a0b34,#0d0520);box-shadow:0 0 22px rgba(120,60,255,.40),inset 0 0 30px rgba(0,0,0,.6)}
+  .cas-pl-wrap canvas{width:min(88vw,360px);border-radius:3px;background:#000;box-shadow:0 0 20px rgba(255,255,255,.16),inset 0 0 30px rgba(0,0,0,.6)}
   /* shop */
   .cas-shop-list{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   @media(max-width:520px){.cas-shop-list{grid-template-columns:1fr}}
-  .cas-item{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,.36);border:1px solid #6b3bd1}
-  .cas-item.owned{border-color:#2fd37a;background:rgba(10,60,30,.35)}
-  .cas-item h4{margin:0;font-size:14px;color:#ffd75e}
+  .cas-item{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:3px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.24)}
+  .cas-item.owned{border-color:#fff;background:rgba(255,255,255,.1)}
+  .cas-item h4{margin:0;font-size:14px;color:#fff}
   .cas-item p{margin:0;font-size:11px;opacity:.8;line-height:1.35}
   .cas-item .cas-row{margin-top:6px;justify-content:space-between}
-  .cas-price{font-weight:900;color:#ffe27a;font-size:14px}
+  .cas-price{font-weight:900;color:#fff;font-size:14px}
   #cas-fx{position:fixed;inset:0;pointer-events:none;z-index:120;overflow:hidden}
-  .cas-coin{position:absolute;font-size:24px;font-weight:900;color:#ffe27a;text-shadow:0 0 10px #ffae00,0 2px 2px #000;animation:casCoinFly 1.15s cubic-bezier(.2,.7,.3,1) forwards}
+  .cas-coin{position:absolute;font-size:24px;font-weight:900;color:#fff;text-shadow:0 0 10px rgba(255,255,255,.55),0 2px 2px #000;animation:casCoinFly 1.15s cubic-bezier(.2,.7,.3,1) forwards}
   @keyframes casCoinFly{0%{opacity:0;transform:translate(0,0) scale(.4) rotate(0)}15%{opacity:1;transform:translate(calc(var(--dx)*.12),calc(var(--dy)*.12)) scale(1.25) rotate(20deg)}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.7) rotate(var(--rot))}}
-  #cas-flash{position:fixed;inset:0;pointer-events:none;z-index:110;opacity:0;background:radial-gradient(circle at 50% 45%,#fff 0%,var(--fc,#ffcf4a) 45%,transparent 78%)}
+  #cas-flash{position:fixed;inset:0;pointer-events:none;z-index:110;opacity:0;background:radial-gradient(circle at 50% 45%,#fff 0%,#fff 45%,transparent 78%)}
   #cas-flash.go{animation:casFlash .55s ease-out forwards}
   @keyframes casFlash{0%{opacity:.95}100%{opacity:0}}
   #cas-banner{position:fixed;left:50%;top:22%;transform:translate(-50%,-50%);z-index:125;pointer-events:none;text-align:center;opacity:0}
   #cas-banner.show{animation:casBannerPop 1.5s cubic-bezier(.2,1.4,.4,1) forwards}
-  #cas-banner .bn{font-size:clamp(34px,8vw,66px);font-weight:900;letter-spacing:3px;color:#ffe27a;text-shadow:0 0 24px #ff9d00,0 4px 0 #6b2a00,0 8px 18px rgba(0,0,0,.7)}
-  #cas-banner.jackpot .bn{color:#fff3b0;text-shadow:0 0 30px #ff3fd0,0 0 60px #ffcf4a,0 4px 0 #6b2a00}
-  #cas-banner.lose .bn{color:#ff7b8a;text-shadow:0 0 18px #ff2040,0 4px 0 #3a0008}
-  #cas-banner .sb{margin-top:6px;font-size:clamp(18px,4vw,30px);font-weight:900;color:#8dffb8;text-shadow:0 0 14px #19c46a,0 2px 0 #003a17}
+  #cas-banner .bn{font-size:clamp(34px,8vw,66px);font-weight:900;letter-spacing:3px;color:#fff;text-shadow:0 0 24px rgba(255,255,255,.55),0 4px 0 #333,0 8px 18px rgba(0,0,0,.7)}
+  #cas-banner.jackpot .bn{color:#fff;text-shadow:0 0 30px rgba(255,255,255,.85),0 0 60px rgba(255,255,255,.5),0 4px 0 #333}
+  #cas-banner.lose .bn{color:#cfcfcf;text-shadow:0 0 18px rgba(255,255,255,.35),0 4px 0 #111}
+  #cas-banner .sb{margin-top:6px;font-size:clamp(18px,4vw,30px);font-weight:900;color:#fff;text-shadow:0 0 14px rgba(255,255,255,.5),0 2px 0 #222}
   @keyframes casBannerPop{0%{opacity:0;transform:translate(-50%,-50%) scale(.3) rotate(-8deg)}14%{opacity:1;transform:translate(-50%,-50%) scale(1.16) rotate(2deg)}24%{transform:translate(-50%,-50%) scale(1) rotate(0)}78%{opacity:1;transform:translate(-50%,-50%) scale(1.02)}100%{opacity:0;transform:translate(-50%,-58%) scale(.9)}}
   .cas-big .cas-reels{transform:scale(1.03)}
   /* mine overlay */
   #cas-mine{position:fixed;inset:0;z-index:85;display:none;pointer-events:none;font-family:inherit}
   body.cas-mine-on #cas-mine{display:block}
   body.cas-mine-on #hud,body.cas-mine-on #prompt,body.cas-mine-on #hint{display:none!important}
-  .cm-top{position:absolute;left:50%;top:18px;transform:translateX(-50%);text-align:center;background:rgba(8,6,4,.78);border:2px solid #d4a017;border-radius:16px;padding:10px 20px;color:#ffe27a;box-shadow:0 0 24px rgba(0,0,0,.6)}
-  .cm-time{font-size:30px;font-weight:900;letter-spacing:2px;text-shadow:0 0 12px rgba(255,180,30,.5)}
+  .cm-top{position:absolute;left:50%;top:18px;transform:translateX(-50%);text-align:center;background:rgba(0,0,0,.9);border:1px solid rgba(255,255,255,.7);border-radius:4px;padding:10px 20px;color:#fff;box-shadow:0 0 24px rgba(0,0,0,.6)}
+  .cm-time{font-size:30px;font-weight:900;letter-spacing:2px;text-shadow:0 0 12px rgba(255,255,255,.35)}
   .cm-lbl{font-size:11px;letter-spacing:1.5px;opacity:.8}
   .cm-bar{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);width:min(80vw,420px);text-align:center;pointer-events:auto}
-  .cm-prog{height:10px;border-radius:99px;background:#1c140c;border:1px solid #d4a017;overflow:hidden;margin-bottom:10px}
-  .cm-prog i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#ffcf4a,#ff7a1a);box-shadow:0 0 12px #ffb21e}
-  .cm-btn{width:100%;padding:18px;font-size:22px;border-radius:18px;border:2px solid #ffe27a;background:linear-gradient(180deg,#ffb347,#c85a00);color:#2a1000;font-weight:900;letter-spacing:2px;cursor:pointer;box-shadow:0 6px 0 #5a2a00,0 0 26px rgba(255,160,30,.45);animation:casPulse .5s ease-in-out infinite alternate}
-  .cm-btn:active{transform:translateY(4px);box-shadow:0 2px 0 #5a2a00}
-  .cm-hint{margin-top:6px;font-size:11px;color:#ffd9a0;opacity:.85;text-shadow:0 1px 2px #000}
+  .cm-prog{height:10px;border-radius:2px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.5);overflow:hidden;margin-bottom:10px}
+  .cm-prog i{display:block;height:100%;width:0%;background:#fff;box-shadow:0 0 12px rgba(255,255,255,.45)}
+  .cm-btn{width:100%;padding:18px;font-size:22px;border-radius:4px;border:1px solid #fff;background:#fff;color:#000;font-weight:900;letter-spacing:2px;cursor:pointer;box-shadow:0 6px 0 #555,0 0 26px rgba(255,255,255,.22);animation:casPulse .5s ease-in-out infinite alternate}
+  .cm-btn:active{transform:translateY(4px);box-shadow:0 2px 0 #555}
+  .cm-hint{margin-top:6px;font-size:11px;color:#d8d8d8;opacity:.9;text-shadow:0 1px 2px #000}
   /* small radial glows behind results */
-  .cas-glow{position:absolute;inset:-40%;background:radial-gradient(circle at 50% 40%,rgba(255,200,60,.22),transparent 60%);pointer-events:none;animation:casGlow 2.4s ease-in-out infinite alternate}
+  .cas-glow{position:absolute;inset:-40%;background:radial-gradient(circle at 50% 40%,rgba(255,255,255,.2),transparent 60%);pointer-events:none;animation:casGlow 2.4s ease-in-out infinite alternate}
   @keyframes casGlow{from{opacity:.5}to{opacity:1}}
   `;
   document.head.appendChild(css);
@@ -154,7 +290,7 @@
   }
 
   /* ---------------- effects ---------------- */
-  function casFlash(color) { flashEl.style.setProperty('--fc', color || '#ffcf4a'); flashEl.classList.remove('go'); void flashEl.offsetWidth; flashEl.classList.add('go'); }
+  function casFlash(color) { flashEl.style.setProperty('--fc', '#ffffff'); flashEl.classList.remove('go'); void flashEl.offsetWidth; flashEl.classList.add('go'); }
   function casCoinBurst(n, big) {
     const cx = window.innerWidth / 2, cy = window.innerHeight * 0.42;
     for (let i = 0; i < n; i++) {
@@ -176,8 +312,8 @@
   function casShake(big) { const c = $c('cas-card'); if (!c) return; c.classList.remove('shake'); void c.offsetWidth; c.style.setProperty('--shk', big ? '1' : '.6'); c.classList.add('shake'); setTimeout(() => c.classList.remove('shake'), 480); }
   function casWinFx(mult, pay) {
     const n = Math.round(pay);
-    if (mult >= 10) { casBanner('JACKPOT!', '+$' + n.toLocaleString(), 'jackpot'); casFlash('#ffcf4a'); casShake(true); casCoinBurst(70, true); casSfx('jackpot'); try { if (typeof camShake === 'function') camShake(0.55); } catch (e) { } }
-    else if (mult >= 3) { casBanner('BIG WIN!', '+$' + n.toLocaleString(), ''); casFlash('#ffcf4a'); casShake(true); casCoinBurst(38, true); casSfx('bigwin'); try { if (typeof camShake === 'function') camShake(0.3); } catch (e) { } }
+    if (mult >= 10) { casBanner('JACKPOT!', '+$' + n.toLocaleString(), 'jackpot'); casFlash('#ffcf4a'); casShake(true); casCoinBurst(70, true); casSfx('jackpot'); try { if (typeof camShake !== 'undefined' && typeof camShake === 'number') camShake = Math.max(camShake, 0.55); } catch (e) { } }
+    else if (mult >= 3) { casBanner('BIG WIN!', '+$' + n.toLocaleString(), ''); casFlash('#ffcf4a'); casShake(true); casCoinBurst(38, true); casSfx('bigwin'); try { if (typeof camShake !== 'undefined' && typeof camShake === 'number') camShake = Math.max(camShake, 0.3); } catch (e) { } }
     else if (mult > 1) { casBanner('WIN!', '+$' + n.toLocaleString(), ''); casFlash('#8dffb8'); casCoinBurst(18, false); casSfx('win'); }
     else if (mult === 1) { casFlash('#8dffb8'); casCoinBurst(8, false); casSfx('coin'); }
   }
@@ -204,19 +340,23 @@
     M.owned = Object.assign({}, (rec && rec.owned) || {});
     M.up = Object.assign({}, (rec && rec.up) || {});
     M.stats = Object.assign({ earned: 0, lost: 0, won: 0, spins: 0, best: 0 }, (rec && rec.stats) || {});
+    M.drugs = casNormDrugs(rec && rec.drugs);
+    M.meta = casNormMeta(rec && rec.meta);
     M.debt = Math.max(0, Math.round(+(rec && rec.debt) || 0));
     M.loanDue = (rec && rec.loanDue) || 0;
     M.defaulted = !!(rec && rec.defaulted);
     M.penalty = (rec && rec.penalty) || '';
     casPrune();
+    try { if (typeof window.__metaChanged === 'function') window.__metaChanged(); } catch (e) { }
   }
   function casGuestRec() { try { return JSON.parse(localStorage.getItem(GUEST_KEY) || 'null'); } catch (e) { return null; } }
   function casPersist() {
     if (CS.user) {
       const all = casLoadAll(); const r = all[CS.user];
-      if (r) { r.money = M.money; r.peak = M.peak; r.losses = M.losses.slice(-120); r.owned = M.owned; r.up = M.up; r.stats = M.stats; r.debt = M.debt; r.loanDue = M.loanDue; r.defaulted = M.defaulted; r.penalty = M.penalty; r.last = Date.now(); all[CS.user] = r; casStoreAll(all); }
+      if (r) { r.money = M.money; r.peak = M.peak; r.losses = M.losses.slice(-120); r.owned = M.owned; r.up = M.up; r.stats = M.stats; r.debt = M.debt; r.loanDue = M.loanDue; r.defaulted = M.defaulted; r.penalty = M.penalty; r.drugs = casNormDrugs(M.drugs); r.meta = casNormMeta(M.meta); r.last = Date.now(); all[CS.user] = r; casStoreAll(all); }
+      casScheduleStateSync();
     } else {
-      try { localStorage.setItem(GUEST_KEY, JSON.stringify({ money: M.money, peak: M.peak, losses: M.losses.slice(-120), owned: M.owned, up: M.up, stats: M.stats, debt: M.debt, loanDue: M.loanDue, defaulted: M.defaulted, penalty: M.penalty })); } catch (e) { }
+      try { localStorage.setItem(GUEST_KEY, JSON.stringify({ money: M.money, peak: M.peak, losses: M.losses.slice(-120), owned: M.owned, up: M.up, stats: M.stats, debt: M.debt, loanDue: M.loanDue, defaulted: M.defaulted, penalty: M.penalty, drugs: casNormDrugs(M.drugs), meta: casNormMeta(M.meta) })); } catch (e) { }
     }
   }
   function casAddMoney(n, opts) {
@@ -234,6 +374,19 @@
     if (n > 0) M.stats.earned = (M.stats.earned || 0) + n;
     if (M.money > M.peak * 0.25) CS.offerArmed = false;
     casPersist(); casHud();
+    if (n > 0 && casServerMode() && !(opts && opts.noCredit)) {
+      // activity coins / loans / refunds are credited server-side as well (casino payouts/shop are handled by their own endpoints)
+      const reason = (opts && opts.loan) ? 'loan' : ((opts && opts.reason) || 'activity');
+      apiReq('POST', '/wallet/credit', { amount: n, reason: reason }).then(r => {
+        if (r.ok && r.data && r.data.wallet) {
+          const sw = r.data.wallet;
+          if (typeof sw.money === 'number') M.money = Math.max(0, Math.round(sw.money));
+          if (typeof sw.peak === 'number') M.peak = Math.max(M.money, Math.round(sw.peak));
+          if (sw.stats && typeof sw.stats === 'object') M.stats = Object.assign({ earned: 0, lost: 0, wins: 0, spins: 0, best: 0 }, sw.stats);
+          casHud();
+        }
+      }).catch(() => { });
+    }
     if (!opts || !opts.silent) casFloatPop((n > 0 ? '+$' : '-$') + Math.abs(n).toLocaleString());
   }
   function casSpend(n) {
@@ -266,39 +419,77 @@
   async function casRegister(name, pass) {
     name = String(name || '').trim(); const bad = casValidateName(name); if (bad) return { ok: false, err: bad };
     if (!pass || String(pass).length < 3) return { ok: false, err: 'Password: at least 3 characters' };
+    if (API.base) {
+      const r = await apiReq('POST', '/auth/register', { username: name, password: String(pass), guest: casGuestPayload() });
+      if (!r.ok) return { ok: false, err: r.err || 'Could not create account.' };
+      casApplySession(r.data, r.data.token);
+      return { ok: true, user: CS.user, server: true };
+    }
     const all = casLoadAll(); const key = name.toLowerCase();
     if (all[key]) return { ok: false, err: 'That name already exists. Try sign in.' };
     const salt = Math.random().toString(16).slice(2) + Date.now().toString(16);
     const hash = await casHash(String(pass), salt);
-    all[key] = { name: name, pass: hash, salt: salt, created: Date.now(), last: Date.now(), money: 0, peak: 0, losses: [], owned: {}, up: {}, stats: { earned: 0, lost: 0, won: 0, spins: 0, best: 0 } };
+    all[key] = { name: name, pass: hash, salt: salt, created: Date.now(), last: Date.now(), money: 0, peak: 0, losses: [], owned: {}, up: {}, stats: { earned: 0, lost: 0, won: 0, spins: 0, best: 0 }, drugs: { turbo: 0, moon: 0, demon: 0 }, meta: { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false } } };
     casStoreAll(all);
     const ok = await casLogin(name, pass);
     return ok;
   }
   async function casLogin(name, pass) {
-    name = String(name || '').trim(); const key = name.toLowerCase(); const all = casLoadAll(); const r = all[key];
+    name = String(name || '').trim(); const key = name.toLowerCase();
+    if (API.base) {
+      const r = await apiReq('POST', '/auth/login', { username: name, password: String(pass || ''), guest: casGuestPayload() });
+      if (!r.ok) return { ok: false, err: r.err || 'Could not sign in.' };
+      casApplySession(r.data, r.data.token);
+      return { ok: true, user: CS.user, server: true };
+    }
+    const all = casLoadAll(); const r = all[key];
     if (!r) return { ok: false, err: 'No account with that name.' };
     const hash = await casHash(String(pass || ''), r.salt);
     if (hash !== r.pass) return { ok: false, err: 'Wrong password.' };
     const guest = casGuestRec(); // merge guest wallet on first sign in
-    CS.user = key; try { localStorage.setItem(CUR_KEY, key); } catch (e) { }
+    CS.user = key; CS.role = 'user'; API.role = 'user'; try { localStorage.setItem(CUR_KEY, key); } catch (e) { }
     casSetWallet(r);
     if (guest && guest.money > 0 && !r._merged) { r._merged = true; M.money += Math.round(guest.money); if (M.money > M.peak) M.peak = M.money; try { localStorage.removeItem(GUEST_KEY); } catch (e) { } }
+    if (guest && guest.drugs && typeof guest.drugs === 'object') { const gd = casNormDrugs(guest.drugs); for (const k of ['turbo', 'moon', 'demon']) M.drugs[k] = Math.min(999, (M.drugs[k] || 0) + (gd[k] || 0)); }
+    if (guest && guest.meta && typeof guest.meta === 'object') M.meta = casMergeMeta(M.meta, guest.meta);
+    try { if (typeof window.__metaChanged === 'function') window.__metaChanged(); } catch (e) { }
     if (!r.created) r.created = Date.now();
     casPersist(); casApplyCosmetics(); casHud();
+    if (typeof window.__adminRefresh === 'function') { try { window.__adminRefresh(); } catch (e) { } }
     return { ok: true, user: key };
   }
-  function casLogout() {
-    casPersist(); CS.user = null; try { localStorage.removeItem(CUR_KEY); } catch (e) { }
+  async function casLogout() {
+    if (API.base && API.token) { try { await apiReq('POST', '/auth/logout', {}); } catch (e) { } }
+    casPersist(); API.token = ''; API.role = 'user'; CS.user = null; CS.role = 'user';
+    try { localStorage.removeItem(CUR_KEY); localStorage.removeItem(SESSION_KEY); } catch (e) { }
     const g = casGuestRec(); if (g) casSetWallet(g); else casSetWallet({ money: 0, peak: 0 });
     casApplyCosmetics(); casHud();
+    try { if (typeof loadProg === 'function') loadProg(); } catch (e) { }
+    if (typeof window.__adminRefresh === 'function') { try { window.__adminRefresh(); } catch (e) { } }
   }
-  function casInitAccount() {
+  async function casInitAccount() {
+    try { API.token = localStorage.getItem(SESSION_KEY) || API.token; } catch (e) { }
+    if (API.base && API.token) {
+      const r = await apiReq('GET', '/me');
+      if (r.ok && r.data && r.data.user) { casApplySession(r.data, null); return; }
+      if (r.status === 401 || r.status === 403) {
+        API.token = ''; API.role = 'user';
+        try { localStorage.removeItem(SESSION_KEY); } catch (e) { }
+      }
+    }
     let cur = null; try { cur = localStorage.getItem(CUR_KEY); } catch (e) { }
     const all = casLoadAll();
-    if (cur && all[cur]) { CS.user = cur; casSetWallet(all[cur]); }
-    else { CS.user = null; const g = casGuestRec(); if (g) casSetWallet(g); else casSetWallet({ money: 0, peak: 0 }); }
+    if (!API.base && cur && all[cur]) { CS.user = cur; CS.role = 'user'; API.role = 'user'; casSetWallet(all[cur]); }
+    else if (!API.base && cur && all[cur]) { /* unreachable */ }
+    else {
+      if (API.base) CS.user = null;
+      else if (cur && all[cur]) CS.user = cur;
+      else CS.user = null;
+      if (!CS.user) { const g = casGuestRec(); if (g) casSetWallet(g); else casSetWallet({ money: 0, peak: 0 }); }
+    }
+    CS.role = 'user'; API.role = 'user';
     casApplyCosmetics(); casHud();
+    if (typeof window.__adminRefresh === 'function') { try { window.__adminRefresh(); } catch (e) { } }
   }
 
   /* ---------------- earning hooks ---------------- */
@@ -399,10 +590,18 @@
   /* ---------------- modal helpers ---------------- */
   function casTimers() { for (const t of CS.timer) { clearTimeout(t); clearInterval(t); } CS.timer = []; }
   function casReleaseCursor() {
-    try { CS.wasLocked = !!document.pointerLockElement; if (CS.wasLocked) { W.__sbxCursor = true; document.exitPointerLock(); } } catch (e) { CS.wasLocked = false; }
+    // Only arm the relock flag when we actually release a live pointer lock. If pointer lock is already
+    // gone (e.g. opening the modal right after the coal-mine shift) keep the pending wasLocked state so
+    // closing the modal can restore mouse-look instead of leaking __sbxCursor.
+    try {
+      if (document.pointerLockElement) {
+        CS.wasLocked = true; W.__sbxCursor = true; document.exitPointerLock();
+      }
+    } catch (e) { }
   }
   function casRelockCursor() {
-    if (!CS.wasLocked) return; CS.wasLocked = false;
+    if (!CS.wasLocked) { try { if (!document.pointerLockElement) W.__sbxCursor = false; } catch (e) { } return; }
+    CS.wasLocked = false;
     try { W.__sbxCursor = false; const el = renderer.domElement; if (el && el.requestPointerLock && !IS_MOBILE) { const p = el.requestPointerLock(); if (p && p.catch) p.catch(() => { }); } } catch (e) { }
   }
   function casOpenModal(html, big) {
@@ -447,26 +646,31 @@
         '<div class="cas-bal"><span>WALLET</span><b>$' + M.money.toLocaleString() + '</b></div>' +
         '<div class="cas-bal"><span>BEST BALANCE</span><b>$' + (M.peak || 0).toLocaleString() + '</b></div>' +
         '<div class="cas-row center" style="margin-top:12px"><button class="cas-btn" id="cas-acc-play">' + (CS.inCasino ? 'BACK TO THE LUCKY ROOM' : 'CLOSE') + '</button><button class="cas-btn ghost" id="cas-acc-out">SIGN OUT</button></div>' +
-        '<div class="cas-note">Your money and shop items are saved for this account in this browser only.</div>';
+        '<div class="cas-note" id="cas-api-note">' + (API.base ? 'Saved on the game server' + (API.online ? '' : ' (connection issue — changes will retry)') + '.<br>' + casApiStatusHtml() : casApiStatusHtml()) + '</div>' +
+        (API.base ? '<div class="cas-row center" style="margin-top:6px"><button class="cas-btn ghost sm" id="cas-api-test">TEST SERVER</button></div>' : '');
       $c('cas-acc-play').onclick = () => casCloseModal();
-      $c('cas-acc-out').onclick = () => { casLogout(); casRenderAccount('Signed out.'); };
+      $c('cas-acc-out').onclick = async () => { await casLogout(); casRenderAccount('Signed out.'); };
+      const pt = $c('cas-api-test');
+      if (pt) pt.onclick = async () => { pt.disabled = true; pt.textContent = 'TESTING...'; await casApiPing(); casRenderAccount(); };
       return;
     }
     b.innerHTML = (msg ? '<div class="cas-msg ' + (msg.ok === false ? 'lose' : '') + '">' + esc(msg.text || msg) + '</div>' : '') +
       '<div class="cas-tabs"><button class="cas-btn ghost' + (casAccMode === 'login' ? ' on' : '') + '" id="cas-tab-login">SIGN IN</button><button class="cas-btn ghost' + (casAccMode === 'register' ? ' on' : '') + '" id="cas-tab-reg">CREATE ACCOUNT</button></div>' +
       '<input class="cas-input" id="cas-u" maxlength="16" placeholder="Username (2-16 letters, numbers, _)" autocomplete="username">' +
       '<input class="cas-input" id="cas-p" type="password" maxlength="40" placeholder="Password (at least 3 characters)" autocomplete="current-password">' +
-      '<div class="cas-row center" style="margin-top:10px"><button class="cas-btn" id="cas-go">' + (casAccMode === 'login' ? 'SIGN IN' : 'CREATE ACCOUNT') + '</button><button class="cas-btn ghost" id="cas-cancel">CLOSE</button></div>' +
-      '<div class="cas-note">Accounts and money are saved in this browser only (local storage). Your guest wallet merges into the account when you sign in.</div>';
+      '<div class="cas-row center" style="margin-top:10px"><button class="cas-btn" id="cas-go">' + (casAccMode === 'login' ? 'SIGN IN' : 'CREATE ACCOUNT') + '</button><button class="cas-btn ghost" id="cas-cancel">CLOSE</button>' + (API.base ? '<button class="cas-btn ghost" id="cas-api-test">TEST SERVER</button>' : '') + '</div>' +
+      '<div class="cas-note" id="cas-api-note">' + (API.base ? 'Accounts, money and levels are saved on the game server. Your guest wallet merges into the account when you sign in.<br>' + casApiStatusHtml() : casApiStatusHtml()) + '</div>';
     $c('cas-tab-login').onclick = () => { casAccMode = 'login'; casRenderAccount(); };
     $c('cas-tab-reg').onclick = () => { casAccMode = 'register'; casRenderAccount(); };
     $c('cas-cancel').onclick = () => casCloseModal();
+    const pt = $c('cas-api-test');
+    if (pt) pt.onclick = async () => { pt.disabled = true; pt.textContent = 'TESTING...'; await casApiPing(); casRenderAccount(); };
     const go = async () => {
       const u = $c('cas-u').value, p = $c('cas-p').value;
       const btn = $c('cas-go'); btn.disabled = true; btn.textContent = 'PLEASE WAIT...';
       const res = casAccMode === 'login' ? await casLogin(u, p) : await casRegister(u, p);
       if (!res || !res.ok) { casAccMode = casAccMode; casRenderAccount({ ok: false, text: (res && res.err) || 'Could not sign in.' }); const uu = $c('cas-u'); if (uu) uu.value = u; const pp = $c('cas-p'); if (pp) pp.value = p; return; }
-      try { if (casAccMode === 'register' && M.money < 1000) { const add = 1000 - M.money; casAddMoney(add, { silent: true }); casPersist(); } } catch (e) { }
+      try { if (!(res && res.server) && casAccMode === 'register' && M.money < 1000) { const add = 1000 - M.money; casAddMoney(add, { silent: true, noCredit: true }); casPersist(); } } catch (e) { }
       casSfx('win'); casCoinBurst(16, false);
       casRenderAccount();
     };
@@ -500,6 +704,15 @@
     if (e.code === 'KeyU' && !CS.modal) { e.preventDefault(); e.stopPropagation(); casOpenAccount(); }
   }, true);
 
-  Object.assign(CS, { casHud, casPersist, casAddMoney, casSpend, casRecordLoss, casRecentLoss, casWinMul, casEarnMul, casApplyCosmetics, casSfx, casOpenModal, casCloseModal, casBalanceHtml, casOpenAccount, casRenderAccount, casFlash, casCoinBurst, casBanner, casShake, casWinFx, casLoseFx, casRegister, casLogin, casLogout, casInitAccount, casHudInit, casReleaseCursor, casRelockCursor, casTimers, casTone });
-  W.__casino.api = { state: () => ({ user: CS.user, money: M.money, peak: M.peak, losses: casRecentLoss(), up: Object.assign({}, M.up), owned: Object.assign({}, M.owned), inCasino: CS.inCasino, inMine: CS.inMine, modal: CS.modal }), register: casRegister, login: casLogin, logout: casLogout, addMoney: casAddMoney, setMoney: (n) => { M.money = Math.round(n); if (M.money > M.peak) M.peak = M.money; casPersist(); casHud(); }, openAccount: casOpenAccount, xp: (n, w) => addXP(n, w), addLoss: casRecordLoss, peakTo: (n) => { M.peak = Math.round(n); casPersist(); casHud(); } };
+  Object.assign(CS, { casNormMeta, casMergeMeta, casHud, casPersist, casAddMoney, casSpend, casRecordLoss, casRecentLoss, casWinMul, casEarnMul, casApplyCosmetics, casSfx, casOpenModal, casCloseModal, casBalanceHtml, casOpenAccount, casRenderAccount, casFlash, casCoinBurst, casBanner, casShake, casWinFx, casLoseFx, casRegister, casLogin, casLogout, casInitAccount, casHudInit, casReleaseCursor, casRelockCursor, casTimers, casTone });
+  CS.api = {
+    base: () => API.base, enabled: () => casServerMode(), token: () => API.token,
+    req: apiReq, applyWallet: casApplyServerWallet, role: () => CS.role,
+    syncState: casScheduleStateSync, ping: casApiPing, status: () => ({ base: API.base, online: API.online, lastErr: API.lastErr, lastAt: API.lastAt })
+  };
+  W.__casino.api = {
+    state: () => ({ user: CS.user, role: CS.role, server: !!API.base, online: !!API.online, lastErr: API.lastErr, base: API.base, money: M.money, peak: M.peak, losses: casRecentLoss(), up: Object.assign({}, M.up), owned: Object.assign({}, M.owned), inCasino: CS.inCasino, inMine: CS.inMine, modal: CS.modal }),
+    register: casRegister, login: casLogin, logout: casLogout, openAccount: casOpenAccount, addLoss: casRecordLoss,
+    refresh: () => casInitAccount()
+  };
 })();

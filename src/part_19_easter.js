@@ -25,11 +25,15 @@
   /* ================================================================================================
      1. CONFIG + STATE
      ================================================================================================ */
+  const ostrAsset = (key, rel) => {
+    try { const m = window.__OSTR_AUDIO_B64; if (m && typeof m[key] === 'string' && m[key]) return m[key]; } catch (e) { }
+    return rel;
+  };
   const bossAudioCfg = {
     explosion: '',   // one-shot: the house blowing up (cutscene blast)
-    roar: 'cust_audio/ostr_voice.mp3',   // one-shot: ostrich screech / roar (custom asset supplied with the repo)
+    roar: ostrAsset('ostr_voice', 'cust_audio/ostr_voice.mp3'),   // one-shot: ostrich screech / roar (custom asset supplied with the repo)
     intro: '',       // one-shot: boom cutscene sting (~0.9 s into the explosion)
-    music: 'cust_audio/ostr_ost.mp3',    // LOOP: boss fight phase 1 (custom boss track)
+    music: ostrAsset('ostr_music', 'cust_audio/ostr_ost.mp3'),    // LOOP: boss fight phase 1 (custom boss track)
     phase2: '',      // LOOP: boss fight phase 2 (enrage; playMusic('phase2') cross-fades to it)
     victory: '',     // one-shot: boss defeated sting
     defeat: '',      // one-shot: player lost sting
@@ -63,8 +67,8 @@
      ================================================================================================ */
   const B19_FLASH = document.createElement('div');
   B19_FLASH.id = 'b19-flash';
-  B19_FLASH.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;z-index:6;will-change:opacity;background-color:#ff8a2e;' +
-    'background-image:radial-gradient(ellipse at 50% 60%,#ffffff 0%,#fff3c4 14%,#ffd27a 30%,#ff9a2e 48%,#ff5a12 66%,rgba(180,40,0,0.75) 86%,rgba(110,16,0,0.85) 100%)';
+  B19_FLASH.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;z-index:6;will-change:opacity;background-color:#ffffff;' +
+    'background-image:radial-gradient(ellipse at 50% 60%,#ffffff 0%,#f7f7f7 14%,#e2e2e2 30%,#bdbdbd 48%,#8a8a8a 66%,rgba(64,64,64,0.75) 86%,rgba(24,24,24,0.85) 100%)';
   const B19_FADE = document.createElement('div');
   B19_FADE.id = 'b19-fade';
   B19_FADE.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;z-index:7;background:#000;will-change:opacity';
@@ -193,8 +197,10 @@
       FX.smoke.push({ spr: s, mat: m, x: 0, y: 0, z: 0, t0: 0, dur: 2, d: 3, rise: 0.55, op: 0.55, rot: 0, spin: 0 });
     }
     for (let i = 0; i < 3; i++) {
+      // always present in the scene at intensity 0 so the light COUNT never changes when the explosion fires
+      // (toggling visible used to recompile every lit material in the room on the blast frame)
       const l = new THREE.PointLight(0xffb060, 0, 12, 2);
-      l.position.set(B19_FIRE[i][0], B19_FIRE[i][1], B19_FIRE[i][2]); l.visible = false; scene.add(l);
+      l.position.set(B19_FIRE[i][0], B19_FIRE[i][1], B19_FIRE[i][2]); l.intensity = 0; l.visible = true; scene.add(l);
       FX.lights.push(l);
     }
     // embers / debris
@@ -302,7 +308,7 @@
     if (!FX.built) return;
     for (let i = 0; i < FX.fire.length; i++) { FX.fire[i].spr.visible = false; FX.fire[i].mat.opacity = 0; }
     for (let i = 0; i < FX.smoke.length; i++) { FX.smoke[i].spr.visible = false; FX.smoke[i].mat.opacity = 0; }
-    for (let i = 0; i < FX.lights.length; i++) { FX.lights[i].intensity = 0; FX.lights[i].visible = false; }
+    for (let i = 0; i < FX.lights.length; i++) { FX.lights[i].intensity = 0; FX.lights[i].visible = true; }
     if (FX.pts) { FX.pts.visible = false; FX.emberMat.opacity = 0; }
   }
 
@@ -1188,7 +1194,7 @@
       run: function () { try { b19FxBuild(); } catch (e) { } },
       show: function () {
         if (!FX.built || B19.phase !== 'idle') return;
-        for (let i = 0; i < FX.lights.length; i++) { FX.lights[i].intensity = 0; FX.lights[i].visible = true; }
+        for (let i = 0; i < FX.lights.length; i++) { FX.lights[i].intensity = 0; FX.lights[i].visible = true; }   // light count is constant now
         // put one fire/smoke sprite + the ember points straight ahead of the camera so the FX canvas textures and the
         // point-buffer upload during the warm frame too (opacity 0 → invisible, but still drawn/uploaded)
         try {

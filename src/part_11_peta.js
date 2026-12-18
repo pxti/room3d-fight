@@ -2,7 +2,7 @@
    - Triggered when the local player lands a melee/kick on Jazzy (living room, facing, within range + 0.6m)
      or fires the revolver within 6 m of her. 20 s cooldown.
    - Locks player input (window.__cutscene.active), stages 5 PETA SWAT officers (makeCharacter rigs,
-     black tactical gear, canvas-texture PETA chest/back plates, assault rifles parented to handR),
+     black tactical gear, canvas-texture PETA chest/back plates, assault rifles held shouldered with both hands),
      enters from the hall opening or bedroom doorway, surrounds the player at 1.6-2 m, fires bursts
      with pooled muzzle flashes/tracers/lights + pooled blood sprites, forces the player death and
      shows ELIMINATED, then cleans up ~1.2 s after death.
@@ -70,9 +70,9 @@
   petaBanner.id = 'peta-banner';
   petaBanner.style.cssText = 'position:absolute;left:50%;top:15%;transform:translate(-50%,-50%);text-align:center;opacity:0;transition:opacity .22s ease;pointer-events:none;white-space:nowrap;z-index:12';
   const petaBannerMain = document.createElement('div');
-  petaBannerMain.style.cssText = 'font-family:"Segoe UI",system-ui,sans-serif;font-weight:900;letter-spacing:.06em;font-size:48px;line-height:1.02;color:#fff;text-shadow:0 0 26px rgba(255,70,40,.65),0 2px 4px rgba(0,0,0,.95),0 4px 18px rgba(0,0,0,.85)';
+  petaBannerMain.style.cssText = 'font-family:"Segoe UI",system-ui,sans-serif;font-weight:900;letter-spacing:.06em;font-size:48px;line-height:1.02;color:#fff;text-shadow:0 0 22px rgba(255,255,255,.4),0 2px 4px rgba(0,0,0,.95),0 4px 18px rgba(0,0,0,.85)';
   const petaBannerSub = document.createElement('div');
-  petaBannerSub.style.cssText = 'margin-top:10px;display:inline-block;font-family:"Segoe UI",system-ui,sans-serif;font-size:11.5px;letter-spacing:.17em;font-weight:600;color:#ffcabb;background:rgba(9,8,13,.66);border:1px solid rgba(255,255,255,.1);border-radius:999px;padding:5px 14px;text-shadow:0 1px 2px rgba(0,0,0,.9)';
+  petaBannerSub.style.cssText = 'margin-top:10px;display:inline-block;font-family:"Segoe UI",system-ui,sans-serif;font-size:11.5px;letter-spacing:.17em;font-weight:600;color:#e6e6e6;background:rgba(0,0,0,.88);border:1px solid rgba(255,255,255,.3);border-radius:3px;padding:5px 14px;text-shadow:0 1px 2px rgba(0,0,0,.9)';
   petaBannerSub.style.display = 'none';
   petaBanner.appendChild(petaBannerMain);
   petaBanner.appendChild(petaBannerSub);
@@ -86,15 +86,15 @@
     if (sig === petaBannerSig) { petaBanner.style.opacity = '1'; return; }
     petaBannerSig = sig;
     petaBannerMain.textContent = main || '';
-    petaBannerMain.style.color = color || '#ffffff';
+    petaBannerMain.style.color = '#ffffff';
     if (big) {
       petaBannerMain.style.fontSize = '68px';
       petaBannerMain.style.letterSpacing = '.08em';
-      petaBannerMain.style.textShadow = '0 0 34px rgba(255,40,20,.85),0 2px 6px rgba(0,0,0,.95),0 4px 22px rgba(0,0,0,.9)';
+      petaBannerMain.style.textShadow = '0 0 28px rgba(255,255,255,.5),0 2px 6px rgba(0,0,0,.95),0 4px 22px rgba(0,0,0,.9)';
     } else {
       petaBannerMain.style.fontSize = '48px';
       petaBannerMain.style.letterSpacing = '.06em';
-      petaBannerMain.style.textShadow = '0 0 26px rgba(255,70,40,.65),0 2px 4px rgba(0,0,0,.95),0 4px 18px rgba(0,0,0,.85)';
+      petaBannerMain.style.textShadow = '0 0 22px rgba(255,255,255,.4),0 2px 4px rgba(0,0,0,.95),0 4px 18px rgba(0,0,0,.85)';
     }
     petaBannerSub.textContent = sub || '';
     petaBannerSub.style.display = sub ? 'inline-block' : 'none';
@@ -105,6 +105,9 @@
   /* ------------------------------ pooled scratch objects ------------------------------ */
   const PT = {
     a: new THREE.Vector3(), b: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0),
+    down: new THREE.Vector3(0, -1, 0),
+    v1: new THREE.Vector3(), v2: new THREE.Vector3(), v3: new THREE.Vector3(), v4: new THREE.Vector3(), v5: new THREE.Vector3(),
+    q1: new THREE.Quaternion(), m1: new THREE.Matrix4(),
     pos: { x: 0, y: 1.25, z: 0 }, dir: { x: 0, z: 1 }
   };
 
@@ -175,7 +178,7 @@
     }
   }
 
-  /* ------------------------------ assault rifle (business end along -y in hand space) ------------------------------ */
+  /* ------------------------------ assault rifle (business end along -y in rifle space) ------------------------------ */
   function petaBuildRifle() {
     const g = new THREE.Group();
     rbox(0.052, 0.30, 0.088, 0.012, petaGunMetalMat, 0, -0.02, 0, { parent: g, cast: false, recv: false });
@@ -239,10 +242,13 @@
     box(0.008, 0.008, 0.10, petaHelmetDkMat, -0.098, -0.022, -0.055, { parent: head, ry: -0.55, cast: false, recv: false }); // mic boom
     sph(0.012, petaHelmetDkMat, -0.072, -0.026, -0.104, { parent: head, ws: 8, hs: 6, cast: false, recv: false });
 
-    /* rifle in right hand */
+    /* rifle carried in a two-hand grip: mounted on the officer root in front of the chest so both
+       arms can be IK-solved onto the pistol grip / handguard every frame (see petaPoseArm) */
     const rifle = petaBuildRifle();
-    rifle.position.set(0, -0.075, 0);
-    parts.handR.add(rifle);
+    rifle.rotation.order = 'YXZ';
+    rifle.position.set(-0.08, 1.18, -0.22);
+    rifle.rotation.set(Math.PI / 2 - 0.65, -0.35, 0);
+    g.add(rifle);
 
     g.rotation.order = 'YXZ';
     scene.add(g);
@@ -478,14 +484,81 @@
     }
     // clear any keys held during the cutscene so the player does not keep moving after control returns
     petaClearKeys();
+    // the cutscene ends with the player knocked out; revive automatically at the MAIN ROOM (bedroom)
+    // spawn so nobody is stuck dead / on a "PRESS R TO RESET" screen (especially on mobile, no R key)
+    if (P.killDone) {
+      let needHome = false;
+      if (typeof FIGHT !== 'undefined' && FIGHT) {
+        if (FIGHT.dead || FIGHT.downed || FIGHT.hp <= 0) {
+          needHome = true;
+          try { if (typeof resetSelf === 'function') resetSelf(); } catch (e) { }
+          // hard fallback in case resetSelf is unavailable or threw — never leave the player dead
+          if (FIGHT.dead || FIGHT.downed || FIGHT.hp <= 0) {
+            FIGHT.hp = (typeof maxHpVal === 'function') ? maxHpVal() : Math.max(1, FIGHT.hp || 100);
+            FIGHT.dead = false; FIGHT.downed = false; FIGHT.deathK = 0; FIGHT.deadAt = 0;
+            if (FIGHT.atk) FIGHT.atk.on = false;
+          }
+        }
+      } else {
+        needHome = true;
+      }
+      if (needHome) {
+        // bedroom starting spot from part_03 (START), with the same fallback values
+        let sx = -0.58 * (typeof WORLD_SCALE !== 'undefined' ? WORLD_SCALE : 1.25);
+        let sz = 0.46 * (typeof WORLD_SCALE !== 'undefined' ? WORLD_SCALE : 1.25);
+        let syaw = -0.24, spitch = -0.04;
+        if (typeof START !== 'undefined' && START) {
+          if (typeof START.x === 'number' && isFinite(START.x)) sx = START.x;
+          if (typeof START.z === 'number' && isFinite(START.z)) sz = START.z;
+          if (typeof START.yaw === 'number' && isFinite(START.yaw)) syaw = START.yaw;
+          if (typeof START.pitch === 'number' && isFinite(START.pitch)) spitch = START.pitch;
+        }
+        if (typeof player !== 'undefined' && player) {
+          player.x = sx; player.z = sz; player.y = 0;
+          player.yaw = syaw; player.pitch = spitch;
+          player.vx = 0; player.vz = 0; player.vy = 0;
+          player.onGround = true;
+        }
+        if (typeof yVis !== 'undefined') yVis = 0;
+        if (typeof seated !== 'undefined') seated = false;
+        if (typeof sitBlend !== 'undefined') sitBlend = 0;
+        if (typeof MOVE !== 'undefined' && MOVE) { MOVE.blocking = false; MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.invuln = 0; MOVE.guardBreak = 0; }
+        if (typeof selfBody !== 'undefined' && selfBody) {
+          selfBody.position.set(player.x, player.y, player.z);
+          selfBody.rotation.set(0, player.yaw, 0);
+          selfBody.visible = !!(typeof thirdPerson !== 'undefined' && thirdPerson);
+        }
+        try { if (typeof applyPose === 'function') applyPose(); } catch (e) { }
+      }
+      try { if (typeof refreshViewWeapon === 'function') refreshViewWeapon(); } catch (e) { }
+      if (typeof mpNetActive === 'function' && mpNetActive() && typeof mpSendState === 'function') { try { mpSendState(); } catch (e) { } }
+      P.killDone = false;
+      if (needHome && typeof showToast === 'function') showToast('BACK ON YOUR FEET', false);
+    }
   }
 
   /* ------------------------------ gunfire FX (pooled; no per-frame allocation) ------------------------------ */
   function petaFireShot(o, idx) {
     o.recoil = 1; o.flashT = 0.06;
-    const fwdX = -Math.sin(o.yaw), fwdZ = -Math.cos(o.yaw);
-    const gx = o.g.position.x, gz = o.g.position.z;
-    const mx = gx + fwdX * 0.86, mz = gz + fwdZ * 0.86, my = o.g.position.y + 1.32;
+    let mx, my, mz, fwdX, fwdZ, dirX, dirY, dirZ;
+    if (o.rifle) {
+      // exact muzzle tip + barrel direction from the held rifle's current world transform
+      PT.a.set(0, -0.515, 0);
+      o.rifle.localToWorld(PT.a);
+      PT.b.set(0, -1.515, 0);
+      o.rifle.localToWorld(PT.b);
+      PT.b.sub(PT.a);
+      const bl = PT.b.length() || 1;
+      dirX = PT.b.x / bl; dirY = PT.b.y / bl; dirZ = PT.b.z / bl;
+      mx = PT.a.x + dirX * 0.04; my = PT.a.y + dirY * 0.04; mz = PT.a.z + dirZ * 0.04;
+      const hl = Math.hypot(dirX, dirZ) || 1;
+      fwdX = dirX / hl; fwdZ = dirZ / hl;
+    } else {
+      fwdX = -Math.sin(o.yaw); fwdZ = -Math.cos(o.yaw);
+      const gx = o.g.position.x, gz = o.g.position.z;
+      mx = gx + fwdX * 0.86; mz = gz + fwdZ * 0.86; my = o.g.position.y + 1.32;
+      dirX = fwdX; dirY = -0.06; dirZ = fwdZ;
+    }
     o.flashSpr.position.set(mx, my, mz);
     const fs = 0.44 + Math.random() * 0.24;
     o.flashSpr.scale.set(fs, fs, 1);
@@ -512,7 +585,7 @@
     // pooled muzzle light (round-robin)
     const L = PETA_LIGHTS[P.lightIdx];
     P.lightIdx = (P.lightIdx + 1) % PETA_LIGHTS.length;
-    L.light.position.set(mx + fwdX * 0.1, my + 0.03, mz + fwdZ * 0.1);
+    L.light.position.set(mx + dirX * 0.12, my + dirY * 0.12 + 0.03, mz + dirZ * 0.12);
     L.ttl = 0.07; L.max = 0.07; L.light.intensity = 5.0;
 
     P.shots++;
@@ -576,6 +649,44 @@
     if (Math.abs(camera.fov - 58) > 0.01) { camera.fov = 58; camera.updateProjectionMatrix(); }
   }
 
+  /* ------------------------------ two-bone arm IK (torso-local) ------------------------------ */
+  // Places each palm centre on a rifle target (grip / handguard) while keeping the elbow bent toward
+  // the supplied pole direction. Torso-local space keeps the rig's fixed bone lengths exact.
+  function petaPoseArm(arm, forearm, hand, targetTorso, poleX, poleY, poleZ) {
+    const S = PT.v1.copy(arm.position);
+    const T = PT.v2.copy(targetTorso);
+    const dx = T.x - S.x, dy = T.y - S.y, dz = T.z - S.z;
+    const rawLen = Math.hypot(dx, dy, dz) || 1e-4;
+    const ux = dx / rawLen, uy = dy / rawLen, uz = dz / rawLen;
+    const L1 = 0.30, L2 = 0.285, PALM = 0.042;
+    const L2e0 = L2 + PALM;   // wrist -> palm centre is along the same forearm axis
+    let L2e = L2e0;
+    // 3 fixed-point passes compensate for the rig's non-uniform arm scale so the palm lands exactly on target
+    for (let it = 0; it < 3; it++) {
+      const d = Math.max(Math.abs(L1 - L2e) + 0.002, Math.min(L1 + L2e - 0.002, rawLen));
+      const tx = S.x + ux * d, ty = S.y + uy * d, tz = S.z + uz * d;
+      const pd = poleX * ux + poleY * uy + poleZ * uz;
+      let px = poleX - ux * pd, py = poleY - uy * pd, pz = poleZ - uz * pd;
+      let pl = Math.hypot(px, py, pz);
+      if (pl < 1e-4) { px = uz; py = 0; pz = -ux; pl = Math.hypot(px, py, pz) || 1; }
+      px /= pl; py /= pl; pz /= pl;
+      const a = (L1 * L1 - L2e * L2e + d * d) / (2 * d);
+      const h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+      const ex = S.x + ux * a + px * h, ey = S.y + uy * a + py * h, ez = S.z + uz * a + pz * h;
+      PT.v3.set(ex - S.x, ey - S.y, ez - S.z).normalize();
+      arm.quaternion.setFromUnitVectors(PT.down, PT.v3);
+      arm.updateMatrix();
+      PT.v4.set(tx - ex, ty - ey, tz - ez).normalize();
+      PT.m1.copy(arm.matrix).invert();
+      PT.v4.transformDirection(PT.m1);
+      forearm.quaternion.setFromUnitVectors(PT.down, PT.v4);
+      hand.rotation.set(0, 0, 0);
+      PT.v3.copy(PT.down).applyQuaternion(forearm.quaternion);
+      PT.v3.x *= arm.scale.x; PT.v3.y *= arm.scale.y; PT.v3.z *= arm.scale.z;
+      L2e = L2e0 * (PT.v3.length() || 1);
+    }
+  }
+
   /* ------------------------------ officer animation ------------------------------ */
   function petaUpdateOfficer(o, idx, dt) {
     const t = P.t;
@@ -630,20 +741,46 @@
     g.position.y = (typeof dy === 'number' && isFinite(dy)) ? dy : 0;
 
     const a = o.aimK, rc = o.recoil;
-    parts.armR.rotation.x = petaLerp(0.72, 1.30, a) - 0.055 * rc;
-    parts.armR.rotation.z = petaLerp(0.16, 0.34, a);
-    parts.armR.rotation.y = petaLerp(0.0, -0.12, a);
-    parts.forearmR.rotation.x = petaLerp(0.98, 0.12, a);
-    parts.armL.rotation.x = petaLerp(0.86, 1.18, a) - 0.04 * rc;
-    parts.armL.rotation.z = petaLerp(-0.12, -0.34, a);
-    parts.armL.rotation.y = petaLerp(0.0, 0.16, a);
-    parts.forearmL.rotation.x = petaLerp(0.86, 0.44, a);
-    parts.handR.rotation.x = 0.1; parts.handL.rotation.x = 0.1;
-    parts.torso.rotation.x = 0.06 * a + 0.02 - 0.02 * rc + Math.sin(totalT * 1.7 + idx * 1.3) * 0.007;
+    parts.torso.rotation.x = petaLerp(0.015, -0.035, a) - 0.02 * rc + Math.sin(totalT * 1.7 + idx * 1.3) * 0.007;
     parts.torso.rotation.y = 0;
     parts.torso.rotation.z = 0;
-    parts.head.rotation.x = -0.055 * a;
+    parts.head.rotation.x = -0.055 * a - 0.01 * rc;
     parts.head.rotation.y = 0;
+    parts.head.rotation.z = 0;
+
+    // rifle: low-ready across the chest while running in, shouldered/aimed downrange once in position
+    if (o.rifle) {
+      const rx = petaLerp(-0.08, -0.105, a) + 0.004 * rc;
+      const ry = petaLerp(1.18, 1.40, a) - 0.008 * rc;
+      const rz = petaLerp(-0.22, -0.38, a) + 0.035 * rc;       // recoil pushes the stock into the shoulder
+      const pitch = petaLerp(-0.65, -0.02, a) + 0.055 * rc;    // recoil kicks the muzzle up
+      const yaw = petaLerp(-0.35, -0.20, a);
+      o.rifle.position.set(rx, ry, rz);
+      o.rifle.rotation.set(Math.PI / 2 + pitch, yaw, 0);
+    }
+    g.updateMatrixWorld(true);
+    if (o.rifle) {
+      // right palm on the pistol grip / rear
+      PT.v5.set(0, -0.040, 0.072);
+      o.rifle.localToWorld(PT.v5);
+      parts.torso.worldToLocal(PT.v5);
+      petaPoseArm(parts.armR, parts.forearmR, parts.handR, PT.v5, -0.55, -0.55, 0.62);
+      // left palm under the handguard
+      PT.v5.set(0, -0.178, 0.054);
+      o.rifle.localToWorld(PT.v5);
+      parts.torso.worldToLocal(PT.v5);
+      petaPoseArm(parts.armL, parts.forearmL, parts.handL, PT.v5, 0.50, -0.72, 0.48);
+    } else {
+      parts.armR.rotation.x = petaLerp(0.72, 1.30, a) - 0.055 * rc;
+      parts.armR.rotation.z = petaLerp(0.16, 0.34, a);
+      parts.armR.rotation.y = petaLerp(0.0, -0.12, a);
+      parts.forearmR.rotation.x = petaLerp(0.98, 0.12, a);
+      parts.armL.rotation.x = petaLerp(0.86, 1.18, a) - 0.04 * rc;
+      parts.armL.rotation.z = petaLerp(-0.12, -0.34, a);
+      parts.armL.rotation.y = petaLerp(0.0, 0.16, a);
+      parts.forearmL.rotation.x = petaLerp(0.86, 0.44, a);
+      parts.handR.rotation.x = 0.1; parts.handL.rotation.x = 0.1;
+    }
 
     if (o.blob) o.blob.position.set(o.x, 0.014, o.z);
 

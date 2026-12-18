@@ -18,7 +18,7 @@ const QUALITY = { high: true };
 const GodRaysShader = {
   uniforms: {
     tDiffuse: { value: null }, uLight: { value: new THREE.Vector2(0.5, 0.5) }, uIntensity: { value: 0 },
-    uDecay: { value: 0.955 }, uDensity: { value: 0.92 }, uThreshold: { value: 0.58 }, uTint: { value: new THREE.Color(1.0, 0.95, 0.86) }
+    uDecay: { value: 0.94 }, uDensity: { value: 0.88 }, uThreshold: { value: 0.90 }, uTint: { value: new THREE.Color(1.0, 0.95, 0.86) }
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
@@ -70,57 +70,240 @@ const FXAAShader = {
     }`
 };
 
+/* --- gameplay screen FX pulses (combat hits, damage/low-health, landings, pickups, level-ups): driven by hooks in
+   part_10/20/21/26 and applied as extra uniforms in the final pass (or a cheap DOM vignette/glow fallback when post is off).
+   All pulses decay and default to 0 — the base colour grade / bloom / vignette above are untouched. --- */
+const SCREENFX = {
+  hit: 0, hurt: 0, low: 0, pickup: 0, level: 0, land: 0, glitch: 0, ca: 0, vig: 0, zoom: 0, flash: 0,
+  prevHf: 0, lastMs: 0, elVig: null, elGlow: null, opV: -1, opG: -1
+};
+function screenFxPulse(kind, amt) {
+  const a = (amt === undefined ? 1 : Math.max(0, Math.min(2, +amt || 0)));
+  if (!(a > 0)) return 0;
+  if (kind === 'hit') {
+    SCREENFX.hit = Math.max(SCREENFX.hit, a);
+    SCREENFX.ca = Math.max(SCREENFX.ca, 0.0014 * a);
+    SCREENFX.zoom = Math.min(0.035, Math.max(SCREENFX.zoom, 0.009 * a));
+    SCREENFX.vig = Math.max(SCREENFX.vig, 0.10 * a);
+  } else if (kind === 'heavy') {
+    SCREENFX.hit = Math.max(SCREENFX.hit, a);
+    SCREENFX.ca = Math.max(SCREENFX.ca, 0.0034 * a);
+    SCREENFX.zoom = Math.min(0.05, Math.max(SCREENFX.zoom, 0.017 * a));
+    SCREENFX.vig = Math.max(SCREENFX.vig, 0.18 * a);
+    SCREENFX.glitch = Math.max(SCREENFX.glitch, 0.85 * a);
+  } else if (kind === 'hurt') {
+    SCREENFX.hurt = Math.max(SCREENFX.hurt, 0.8 * a);
+    SCREENFX.vig = Math.max(SCREENFX.vig, 0.14 * a);
+    SCREENFX.glitch = Math.max(SCREENFX.glitch, 0.35 * a);
+    SCREENFX.ca = Math.max(SCREENFX.ca, 0.0018 * a);
+  } else if (kind === 'land') {
+    SCREENFX.land = Math.max(SCREENFX.land, 0.55 * a);
+    SCREENFX.zoom = Math.min(0.04, Math.max(SCREENFX.zoom, 0.006 * a));
+    SCREENFX.vig = Math.max(SCREENFX.vig, 0.10 * a);
+  } else if (kind === 'pickup') {
+    SCREENFX.pickup = Math.max(SCREENFX.pickup, 0.85 * a);
+    SCREENFX.flash = Math.max(SCREENFX.flash, 0.34 * a);
+    SCREENFX.zoom = Math.min(0.03, Math.max(SCREENFX.zoom, 0.004 * a));
+  } else if (kind === 'level') {
+    SCREENFX.level = Math.max(SCREENFX.level, a);
+    SCREENFX.flash = Math.max(SCREENFX.flash, 0.52 * a);
+    SCREENFX.ca = Math.max(SCREENFX.ca, 0.0014 * a);
+    SCREENFX.zoom = Math.min(0.04, Math.max(SCREENFX.zoom, 0.010 * a));
+  } else if (kind === 'glitch') {
+    SCREENFX.glitch = Math.max(SCREENFX.glitch, 0.8 * a);
+  } else if (kind === 'ca') {
+    SCREENFX.ca = Math.max(SCREENFX.ca, 0.002 * a);
+  } else if (kind === 'flash') {
+    SCREENFX.flash = Math.max(SCREENFX.flash, 0.4 * a);
+  }
+  return a;
+}
+function screenFxState() {
+  return {
+    hit: +SCREENFX.hit.toFixed(3), hurt: +SCREENFX.hurt.toFixed(3), low: +SCREENFX.low.toFixed(3),
+    pickup: +SCREENFX.pickup.toFixed(3), level: +SCREENFX.level.toFixed(3), land: +SCREENFX.land.toFixed(3),
+    glitch: +SCREENFX.glitch.toFixed(3), ca: +SCREENFX.ca.toFixed(5), vig: +SCREENFX.vig.toFixed(3),
+    zoom: +SCREENFX.zoom.toFixed(4), flash: +SCREENFX.flash.toFixed(3)
+  };
+}
+function screenFxReset() {
+  SCREENFX.hit = SCREENFX.hurt = SCREENFX.low = SCREENFX.pickup = SCREENFX.level = SCREENFX.land = 0;
+  SCREENFX.glitch = SCREENFX.ca = SCREENFX.vig = SCREENFX.zoom = SCREENFX.flash = 0;
+  SCREENFX.prevHf = 0;
+  return screenFxState();
+}
+const screenFxExp = Math.exp;
+function screenFxTick() {
+  const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  let dt = (now - (SCREENFX.lastMs || now)) / 1000;
+  SCREENFX.lastMs = now;
+  if (!(dt > 0)) dt = 0; else if (dt > 0.08) dt = 0.08;
+  let lowT = 0;
+  try {
+    if (typeof FIGHT !== 'undefined' && FIGHT && (typeof playing === 'undefined' || playing)) {
+      const hf = FIGHT.hitFlash || 0;
+      if (hf > SCREENFX.prevHf + 0.35) screenFxPulse('hurt', hf > 0.8 ? 0.85 : 0.45);
+      SCREENFX.prevHf = hf;
+      const SS = (typeof window !== 'undefined' && window.__sim && window.__sim.S) ? window.__sim.S : null;
+      const simOn = !!(SS && SS.phase && SS.phase !== 'off');
+      if (!simOn && !FIGHT.dead && FIGHT.hp > 0 && typeof maxHpVal === 'function') {
+        const mhp = maxHpVal() || 1, frac = FIGHT.hp / mhp;
+        if (frac < 0.3) {
+          const sev = Math.min(1, (0.3 - frac) / 0.24);
+          lowT = sev * (0.55 + 0.45 * Math.sin((typeof totalT === 'number' ? totalT : now * 0.001) * 4.2));
+          if (lowT < 0) lowT = 0;
+        }
+      }
+    } else { SCREENFX.prevHf = 0; }
+  } catch (e) { }
+  // exponential decays
+  SCREENFX.hit *= screenFxExp(-dt * 9.0); if (SCREENFX.hit < 0.003) SCREENFX.hit = 0;
+  SCREENFX.ca *= screenFxExp(-dt * 8.5); if (SCREENFX.ca < 0.00002) SCREENFX.ca = 0;
+  SCREENFX.zoom *= screenFxExp(-dt * 11.0); if (SCREENFX.zoom < 0.0001) SCREENFX.zoom = 0;
+  SCREENFX.vig *= screenFxExp(-dt * 6.5); if (SCREENFX.vig < 0.002) SCREENFX.vig = 0;
+  SCREENFX.hurt *= screenFxExp(-dt * 4.0); if (SCREENFX.hurt < 0.004) SCREENFX.hurt = 0;
+  SCREENFX.land *= screenFxExp(-dt * 7.0); if (SCREENFX.land < 0.004) SCREENFX.land = 0;
+  SCREENFX.pickup *= screenFxExp(-dt * 5.0); if (SCREENFX.pickup < 0.004) SCREENFX.pickup = 0;
+  SCREENFX.level *= screenFxExp(-dt * 3.0); if (SCREENFX.level < 0.004) SCREENFX.level = 0;
+  SCREENFX.flash *= screenFxExp(-dt * 5.5); if (SCREENFX.flash < 0.003) SCREENFX.flash = 0;
+  SCREENFX.glitch *= screenFxExp(-dt * 10.0); if (SCREENFX.glitch < 0.004) SCREENFX.glitch = 0;
+  if (lowT > SCREENFX.low) SCREENFX.low += (lowT - SCREENFX.low) * (1 - screenFxExp(-dt * 9.0));
+  else SCREENFX.low += (lowT - SCREENFX.low) * (1 - screenFxExp(-dt * 4.0));
+  if (SCREENFX.low < 0.002 && lowT === 0) SCREENFX.low = 0;
+  // final pass uniforms (only touch when the pass exists; defaults stay untouched otherwise)
+  if (finalPass && finalPass.uniforms && finalPass.uniforms.uFxCA) {
+    const u = finalPass.uniforms;
+    u.uFxCA.value = SCREENFX.ca;
+    u.uFxZoom.value = SCREENFX.zoom;
+    u.uFxVig.value = SCREENFX.vig + SCREENFX.land * 0.30;
+    u.uFxHurt.value = Math.max(SCREENFX.hurt, SCREENFX.low * 0.85);
+    u.uFxFlash.value = SCREENFX.flash + SCREENFX.pickup * 0.20 + SCREENFX.level * 0.28;
+    u.uFxGlitch.value = SCREENFX.glitch;
+    u.uFxPulse.value = SCREENFX.hit;
+  }
+  // cheap DOM vignette/glow fallback when the post chain is off (low quality / mobile / unsupported)
+  const postOn = POST.on && !!composer;
+  if (!postOn && typeof document !== 'undefined' && document.body) {
+    let ev = SCREENFX.elVig, eg = SCREENFX.elGlow;
+    if (!ev) {
+      try {
+        ev = document.createElement('div'); ev.id = 'fxvig';
+        ev.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:61;opacity:0;background:radial-gradient(ellipse at 50% 50%,rgba(150,12,6,0) 40%,rgba(160,16,8,.62) 100%)';
+        document.body.appendChild(ev);
+        eg = document.createElement('div'); eg.id = 'fxglow';
+        eg.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:60;opacity:0;background:radial-gradient(ellipse at 50% 55%,rgba(255,222,150,.36) 0%,rgba(255,190,90,.10) 46%,rgba(255,190,90,0) 78%)';
+        document.body.appendChild(eg);
+        SCREENFX.elVig = ev; SCREENFX.elGlow = eg;
+      } catch (e) { ev = null; eg = null; }
+    }
+    if (ev && eg) {
+      const vo = Math.min(0.85, Math.max(SCREENFX.hurt, SCREENFX.low * 0.8) * 0.52 + SCREENFX.land * 0.32 + SCREENFX.vig * 0.5);
+      const go = Math.min(0.7, SCREENFX.flash * 0.5 + SCREENFX.level * 0.22 + SCREENFX.pickup * 0.20);
+      if (Math.abs(vo - SCREENFX.opV) > 0.004) { SCREENFX.opV = vo; ev.style.opacity = vo.toFixed(3); }
+      if (Math.abs(go - SCREENFX.opG) > 0.004) { SCREENFX.opG = go; eg.style.opacity = go.toFixed(3); }
+    }
+  } else if (SCREENFX.opV > 0 || SCREENFX.opG > 0) {
+    if (SCREENFX.elVig) SCREENFX.elVig.style.opacity = '0';
+    if (SCREENFX.elGlow) SCREENFX.elGlow.style.opacity = '0';
+    SCREENFX.opV = 0; SCREENFX.opG = 0;
+  }
+}
+
 /* --- custom final pass: radial chromatic aberration, ACES Filmic tone mapping (single pass), grade, vignette, fine grain --- */
 const FinalGradeShader = {
   uniforms: {
     tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) },
-    uGrain: { value: 0.0035 }, uVig: { value: 0.31 }, uCA: { value: 0.0006 }, uSat: { value: 1.12 }, uCon: { value: 1.16 }, uExp: { value: 1.0 }, uSharp: { value: 0.44 }
+    uGrain: { value: 0.0026 }, uVig: { value: 0.24 }, uCA: { value: 0.00045 }, uSat: { value: 1.08 }, uVib: { value: 0.12 }, uCon: { value: 1.10 }, uExp: { value: 1.0 }, uSharp: { value: 0.22 },
+    uFxCA: { value: 0 }, uFxZoom: { value: 0 }, uFxVig: { value: 0 }, uFxHurt: { value: 0 }, uFxFlash: { value: 0 }, uFxGlitch: { value: 0 }, uFxPulse: { value: 0 }
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime, uGrain, uVig, uCA, uSat, uCon, uExp, uSharp; uniform vec2 uRes;
+    uniform sampler2D tDiffuse; uniform float uTime, uGrain, uVig, uCA, uSat, uVib, uCon, uExp, uSharp;
+    uniform float uFxCA, uFxZoom, uFxVig, uFxHurt, uFxFlash, uFxGlitch, uFxPulse;
+    uniform vec2 uRes;
     varying vec2 vUv;
     vec3 acesFilmic(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
     vec3 lin2srgb(vec3 c){ return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     void main(){
-      vec2 uv = vUv; vec2 d = uv - 0.5; float r2 = dot(d, d);
-      float ca = uCA * (0.35 + r2 * 2.5);
+      vec2 uv = vUv;
+      if (uFxZoom != 0.0) uv = (uv - 0.5) / (1.0 + uFxZoom) + 0.5;
+      float gseed = floor(uTime * 22.0);
+      if (uFxGlitch > 0.001) {
+        float band = floor(uv.y * 54.0);
+        float gr = hash(vec2(band, gseed));
+        float tear = step(0.90, gr) * (gr - 0.90) * 10.0;
+        uv.x += (tear * 0.032 + (hash(vec2(band + 7.0, gseed + 3.0)) - 0.5) * 0.010) * uFxGlitch;
+      }
+      vec2 d = uv - 0.5; float r2 = dot(d, d);
+      float ca = (uCA + uFxCA) * (0.35 + r2 * 2.5);
       vec2 px = 1.0 / uRes;
       vec3 col;
       col.r = texture2D(tDiffuse, uv + d * ca).r;
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - d * ca).b;
-      // unsharp mask before tone mapping for crisper detail
+      // subtle unsharp mask before tone mapping (low strength so bright edges never halo/glow)
       vec3 nb = (texture2D(tDiffuse, uv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, uv - vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, uv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, uv - vec2(0.0, px.y)).rgb) * 0.25;
-      col = max(col, 0.0); col += (col - nb) * uSharp * 1.4;
+      col = max(col, 0.0); col += (col - nb) * uSharp;
       col = acesFilmic(max(col, 0.0) * uExp);
       col = lin2srgb(col);
+      col = clamp(col, 0.0, 1.0);
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      // cool-slate shadows / warm-amber highlights (gentle room-bounce split tone)
-      col = mix(col, col * vec3(0.90, 0.97, 1.10), (1.0 - smoothstep(0.0, 0.44, l)) * 0.20);
-      col = mix(col, col * vec3(1.07, 1.01, 0.91), smoothstep(0.54, 1.0, l) * 0.14);
-      col = mix(vec3(l), col, uSat);
-      col = (col - 0.5) * uCon + 0.5;
-      col = mix(col, col * col * (3.0 - 2.0 * col), 0.26);
-      col = max(col, 0.0);
-      // gentle black lift (cool) so the deeper contrast keeps shadow detail
+      // split tone: slate-blue shadows lifted cool, warm-amber highlights
+      float sh = 1.0 - smoothstep(0.0, 0.42, l);
+      float hi = smoothstep(0.56, 1.0, l);
+      col = mix(col, col * vec3(0.86, 0.95, 1.13), sh * 0.24);
+      col += vec3(0.004, 0.007, 0.014) * sh;
+      col = mix(col, col * vec3(1.09, 1.02, 0.89), hi * 0.16);
+      col = clamp(col, 0.0, 1.0);
+      // vibrance: lifts muted colours more than already-saturated ones (keeps skin/wood rich, walls neutral)
+      float mx = max(col.r, max(col.g, col.b));
+      float mn = min(col.r, min(col.g, col.b));
+      float sat = uSat + uVib * (1.0 - smoothstep(0.0, 0.55, mx - mn));
+      float l2 = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(l2), col, sat);
+      // filmic S-curve contrast around mid-grey
+      col = clamp((col - 0.5) * uCon + 0.5, 0.0, 1.0);
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.20);
+      // gentle cool black lift so deeper contrast keeps shadow detail
       col = col * 0.985 + vec3(0.005, 0.007, 0.012);
       float v = smoothstep(0.96, 0.24, sqrt(r2) * 1.28);
       col *= mix(1.0 - uVig, 1.0, v);
+      // --- gameplay FX pulses (zero by default, transient only) ---
+      if (uFxVig > 0.0001) col *= mix(clamp(1.0 - uFxVig, 0.0, 1.0), 1.0, v);
+      if (uFxHurt > 0.0001) {
+        float edge = smoothstep(0.18, 0.72, sqrt(r2) * 1.32);
+        col = mix(col, col * vec3(0.62, 0.20, 0.16) + vec3(0.05, 0.0, 0.0), edge * uFxHurt * 0.85);
+      }
+      if (uFxFlash > 0.0001) {
+        float fc = pow(1.0 - clamp(sqrt(r2) * 1.22, 0.0, 1.0), 2.0);
+        col += vec3(1.0, 0.86, 0.56) * uFxFlash * (0.05 + 0.30 * fc);
+      }
+      if (uFxGlitch > 0.001) {
+        float sl = step(0.92, hash(vec2(floor(uv.y * uRes.y * 0.25), gseed)));
+        col *= 1.0 - 0.10 * uFxGlitch * sl;
+        col.r += 0.05 * uFxGlitch * (0.5 + 0.5 * sin(uTime * 90.0 + uv.y * 40.0));
+      }
+      if (uFxPulse > 0.0001) {
+        float pe = smoothstep(0.34, 0.78, sqrt(r2) * 1.35);
+        col += vec3(0.55, 0.50, 0.42) * uFxPulse * pe * 0.20;
+      }
       float g = hash(uv * uRes + fract(uTime * 7.3) * 91.7) - 0.5;
       col += g * uGrain * (0.4 + 0.6 * (1.0 - l));
       col += (hash(uv * uRes + 17.3) - 0.5) / 255.0;
-      gl_FragColor = vec4(max(col, 0.0), 1.0);
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }`
 };
+if (typeof window !== 'undefined') {
+  window.__screenFx = { pulse: screenFxPulse, state: screenFxState, reset: screenFxReset, S: SCREENFX };
+}
 
 /* --- viewmodel pass: draws the first-person arms/weapon cleanly AFTER SSAO so they never sample background depth --- */
 const vmScene = new THREE.Scene();
 vmScene.matrixAutoUpdate = false;
-vmScene.add(new THREE.HemisphereLight(0xfff2e6, 0x2a2630, 0.75));
-{ const k = new THREE.DirectionalLight(0xfff0e0, 1.05); k.position.set(0.5, 1.2, 0.9); vmScene.add(k); }
-{ const f = new THREE.DirectionalLight(0xbcd0ff, 0.32); f.position.set(-0.8, 0.4, 0.6); vmScene.add(f); }
+vmScene.add(new THREE.HemisphereLight(0xfff2e6, 0x2a2630, 0.45));
+{ const k = new THREE.DirectionalLight(0xfff0e0, 0.68); k.position.set(0.5, 1.2, 0.9); vmScene.add(k); }
+{ const f = new THREE.DirectionalLight(0xbcd0ff, 0.18); f.position.set(-0.8, 0.4, 0.6); vmScene.add(f); }
 let vmReady = false;
 class ViewmodelPass extends THREE.Pass {
   constructor() { super(); this.needsSwap = false; }
@@ -157,18 +340,18 @@ function qlevelSamples(level) {
   return Math.min(IS_MOBILE ? 2 : (level >= 7 ? 4 : 2), MSAA.max);
 }
 /* bloom tiers: subtle default for every post-on quality level (5..9); ULTRA+ showcase pushes it a bit harder.
-   Tone-down pass: strength -32% base / -31% ultra, threshold raised so only true HDR highlights (LED strip, lamp,
-   muzzle flash, tracers, specular glints) bloom instead of whole lit surfaces. */
+   Tone-down pass 2: strength/radius reduced further and threshold raised well above 1.0 so only true HDR emissives
+   (LED strip, lamp bulb, PC ring fans, muzzle flash, tracers) bloom — lit walls, skin and white/basic surfaces stay clean. */
 const BLOOM_PLAN = {
-  base: { strength: 0.21, radius: 0.62, threshold: 1.06 },
-  ultra: { strength: 0.54, radius: 0.78, threshold: 0.84 }
+  base: { strength: 0.14, radius: 0.42, threshold: 1.35 },
+  ultra: { strength: 0.34, radius: 0.58, threshold: 1.15 }
 };
 /* SSAO tiers: cheap half-res AO at desktop 6-7 (default auto), full-res stronger AO at 8+, ULTRA tier at 10 */
 /* SSAO_PLAN units: radius / minD (bias) / maxD (range cutoff) are in METRES (view space), strength is linear occlusion gain */
 const SSAO_PLAN = {
-  cheap: { res: 0.5, radius: 0.16, minD: 0.026, maxD: 0.25, strength: 0.95, blur: 0.82 },
-  high: { res: 1.0, radius: 0.18, minD: 0.026, maxD: 0.29, strength: 1.0, blur: 0.86 },
-  ultra: { res: 1.0, radius: 0.22, minD: 0.028, maxD: 0.35, strength: 1.08, blur: 0.9 }
+  cheap: { res: 0.5, radius: 0.16, minD: 0.026, maxD: 0.25, strength: 0.84, blur: 0.82 },
+  high: { res: 1.0, radius: 0.18, minD: 0.026, maxD: 0.29, strength: 0.90, blur: 0.86 },
+  ultra: { res: 1.0, radius: 0.22, minD: 0.028, maxD: 0.35, strength: 0.98, blur: 0.9 }
 };
 function ssaoPlan(level) {
   if (IS_MOBILE || !ssaoPass) return null;
@@ -260,7 +443,11 @@ function applyQualityLevel(level, quiet) {
   const on = POST.on && !!composer;
   applyPostPlan(level, on);        // pass enables + SSAO tier + MSAA sample counts (disposes/recreates targets on change)
   sizePost();                      // resize all composer/SSAO targets to the new drawing buffer
-  renderer.toneMapping = on ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  // Use the FINAL tone-mapping mode even before the composer exists: the IBL capture below renders the room with
+  // these programs, so compiling with ACES here and then switching to NoToneMapping for the post chain used to
+  // compile the entire room's shaders twice during boot.
+  const finalOn = POST.on && POST.available;
+  renderer.toneMapping = finalOn ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = TONE_EXPOSURE;
   // 2 shadow maps max: sun key (size by level) + desk lamp spot on mid/high desktop levels
   const sunSize = IS_MOBILE ? (level >= 4 ? 1024 : 512) : (level >= 9 ? 2048 : level >= 4 ? 1024 : 512);
@@ -274,11 +461,15 @@ function applyQualityLevel(level, quiet) {
   document.body.classList.toggle('lowquality', !high);
   const btn = document.getElementById('mp-quality');
   if (btn) btn.textContent = 'QUALITY · ' + level + '/10';
-  // dynamic-resolution guard (part_03) starts stepping down from the level's cap
+  // dynamic-resolution guard (part_03): steps must start from the pixel ratio ACTUALLY rendered
+  // (min(devicePixelRatio, cap)), not the raw quality cap — using the cap made the guard supersample
+  // 1.65x on a 1.0-DPR monitor whenever it tried to "step down".
   if (typeof FPSG !== 'undefined' && FPSG && FPSG.steps) {
-    FPSG.basePR = Math.max(0.45, cap);
-    FPSG.steps = [FPSG.basePR, FPSG.basePR * 0.86, FPSG.basePR * 0.72, FPSG.basePR * 0.58];
+    const appliedPR = Math.max(0.45, Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, cap));
+    FPSG.basePR = appliedPR;
+    FPSG.steps = [appliedPR, appliedPR * 0.86, appliedPR * 0.72, appliedPR * 0.58];
     FPSG.step = 0;
+    FPSG.shadowLow = false;
   }
   if (typeof window !== 'undefined' && typeof window.__settingsRefresh === 'function') { try { window.__settingsRefresh(); } catch (e) { } }
   if (!quiet && typeof showToast === 'function') showToast('QUALITY ' + level + '/10', false);
@@ -291,6 +482,10 @@ function applyQualityLevel(level, quiet) {
     const raw = JSON.parse(localStorage.getItem('room3d-settings') || 'null');
     if (raw && raw.qualityOverride && typeof raw.qualityLevel === 'number' && isFinite(raw.qualityLevel)) lvl = Math.max(1, Math.min(10, Math.round(raw.qualityLevel)));
   } catch (e) { }
+  if (!lvl) {
+    if (QS.get('low') === '1') lvl = 3;
+    else if (QS.get('high') === '1') lvl = Math.max(QLEVEL.auto, 9);
+  }
   applyQualityLevel(lvl || QLEVEL.auto, true);
 })();
 /* legacy callers of applyQuality(high) now route through the 10-step level (high ~ auto up to 8, low ~ level 3) */
@@ -309,11 +504,19 @@ let envRT = null;
 function buildIBL() {
   try {
     const prevTM = renderer.toneMapping, prevTarget = renderer.getRenderTarget();
-    // capture with the SAME tone mapping the final frame uses: when the post grade pass tone-maps (renderer = NoToneMapping)
-    // switching to ACES just for the capture would compile a whole second set of room shader programs at boot.
+    // capture with the SAME tone mapping the final frame uses (applyQualityLevel now sets that before the composer exists)
     const acesCapture = prevTM === THREE.ACESFilmicToneMapping;
-    if (acesCapture) renderer.toneMapping = THREE.ACESFilmicToneMapping;
     ENV_INTENSITY_SCALE = acesCapture ? 1 : 0.67;               // compensate the tone-map compression that the linear capture skips
+    // Install a tiny PMREM environment before the capture so the room's standard materials already compile their
+    // env-mapped program variant. Swapping in the real PMREM afterwards keeps the same program (no second compile).
+    let placeholderRT = null;
+    try {
+      const pm0 = new THREE.PMREMGenerator(renderer);
+      const tinyScene = new THREE.Scene(); tinyScene.background = new THREE.Color(0x30343c);
+      placeholderRT = pm0.fromScene(tinyScene, 0.04);
+      pm0.dispose();
+      scene.environment = placeholderRT.texture;
+    } catch (e) { placeholderRT = null; }
     const cs = IS_MOBILE ? 64 : 128;                             // small cube: PMREM blurs it anyway, and it keeps the 6-face capture + compile cost down
     const cubeRT = new THREE.WebGLCubeRenderTarget(cs, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     const cubeCam = new THREE.CubeCamera(0.05, 24, cubeRT);
@@ -329,6 +532,7 @@ function buildIBL() {
     pmrem.dispose(); cubeRT.dispose();
     renderer.setRenderTarget(prevTarget); renderer.toneMapping = prevTM;
     if (envRT && envRT !== next) envRT.dispose();
+    if (placeholderRT && placeholderRT !== next) { try { placeholderRT.dispose(); } catch (e) { } }
     envRT = next;
     scene.environment = next.texture;
     if (vmReady) vmScene.environment = next.texture;
@@ -544,20 +748,29 @@ if (POST.available) {
         if (b) { b['cameraNear'].value = near; b['cameraFar'].value = far; b['uProjScale'].value = this.camera.projectionMatrix.elements[5]; }
         origSsaoRender(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
       };
-      // keep transparent / additive helpers out of the normal+depth pass
+      // keep transparent / additive helpers out of the normal+depth pass.
+      // Iterative traversal that skips invisible subtrees (the scene holds hundreds of hidden pool/FX objects) and
+      // checks materials with plain loops instead of allocating a closure + .some() callback for every mesh.
       const origOverride = ssaoPass.overrideVisibility.bind(ssaoPass);
+      ssaoPass._ovStack = [];
+      const ssaoHideMat = (m) => !!(m && (m.transparent || m.alphaTest > 0 || m.blending === THREE.AdditiveBlending || m.depthWrite === false || (m.isMeshBasicMaterial && m.toneMapped === false)));
       ssaoPass.overrideVisibility = function () {
         origOverride();
-        const hide = (o) => { if (o.visible) { ssaoPass._visibilityCache.set(o, o.visible); o.visible = false; } };
-        scene.traverse(o => {
-          if (!o.visible) return;
+        const stack = this._ovStack, cache = this._visibilityCache;
+        stack.length = 0; stack.push(scene);
+        while (stack.length) {
+          const o = stack.pop();
+          if (!o.visible) continue;
           if (o.isMesh || o.isSprite) {
-            const ms = Array.isArray(o.material) ? o.material : [o.material];
-            // alpha-tested cutouts (ivy leaves, decals) are drawn as full quads by the normal material: keep them out of
-            // the AO depth/normal buffer so they do not paint square AO halos on the wall behind them
-            if (ms.some(m => m && (m.transparent || m.alphaTest > 0 || m.blending === THREE.AdditiveBlending || m.depthWrite === false || (m.isMeshBasicMaterial && m.toneMapped === false)))) hide(o);
+            const m = o.material;
+            let hide = false;
+            if (Array.isArray(m)) { for (let i = 0; i < m.length; i++) if (ssaoHideMat(m[i])) { hide = true; break; } }
+            else hide = ssaoHideMat(m);
+            if (hide) { cache.set(o, o.visible); o.visible = false; }
           }
-        });
+          const ch = o.children;
+          for (let i = ch.length - 1; i >= 0; i--) stack.push(ch[i]);
+        }
       };
       composer.addPass(ssaoPass);
       composer.addPass(beautyPass);
@@ -605,7 +818,7 @@ function updateGodRays() {
     if (k > best) { best = k; bx = rayV.x * 0.5 + 0.5; by = rayV.y * 0.5 + 0.5; bc = s.col; }
   }
   godPass.uniforms.uLight.value.set(bx, by);
-  godPass.uniforms.uIntensity.value = best * 0.95;
+  godPass.uniforms.uIntensity.value = best * 0.55;
   if (bc) godPass.uniforms.uTint.value.copy(bc);
 }
 
@@ -671,10 +884,14 @@ function adoptViewmodel() {
   vmScene.environment = scene.environment;
   vmReady = true;
 }
+let shadowTick = 0;
 renderFn = () => {
   adoptViewmodel();
   ultraTick();
-  renderer.shadowMap.needsUpdate = true;
+  if (typeof screenFxTick === 'function') screenFxTick();
+  // shadow maps are re-rendered at ~30 Hz (every other frame) on the post path instead of every frame
+  shadowTick++;
+  renderer.shadowMap.needsUpdate = !(POST.on && composer) || (shadowTick & 1) === 0;
   if (POST.on && composer) {
     finalPass.uniforms.uTime.value = totalT;
     updateGodRays();
@@ -688,6 +905,114 @@ renderFn = () => {
       renderer.autoClear = true;
     }
   }
+};
+/* lightweight warm-up frame used by the staged loader for variant show/hide passes: renders main + viewmodel scene
+   directly without the full post chain / SSAO / bloom multi-pass stack (only the one base warm frame runs composer) */
+window.__warmLite = () => {
+  adoptViewmodel();
+  renderer.shadowMap.needsUpdate = true;
+  // Match the real render path's output encoding: with post on the scene draws into linear render targets
+  // (encoding 3000); with post off it draws straight to the sRGB canvas (encoding 3001). Rendering the warm
+  // frames into the same context avoids compiling a second, unused set of shader programs.
+  let prevTarget = null, target = null, usingTarget = false;
+  if (POST.on && ssaoPass) {
+    try { prevTarget = renderer.getRenderTarget ? renderer.getRenderTarget() : null; } catch (e) { prevTarget = null; }
+    try { target = ssaoPass.beautyRenderTarget || ssaoPass.normalRenderTarget || null; } catch (e) { target = null; }
+    if (target && renderer.setRenderTarget) { try { renderer.setRenderTarget(target); usingTarget = true; } catch (e) { usingTarget = false; } }
+  }
+  try {
+    renderer.render(scene, camera);
+    if (vmReady) {
+      renderer.autoClear = false; renderer.clearDepth();
+      vmScene.matrix.copy(camera.matrixWorld); vmScene.matrixWorldNeedsUpdate = true;
+      renderer.render(vmScene, camera);
+      renderer.autoClear = true;
+    }
+  } finally {
+    if (usingTarget) { try { renderer.setRenderTarget(prevTarget); } catch (e) { } }
+  }
+};
+/* Exhaustive warm-up helpers: force every renderable belonging to the active context visible (including hidden
+   effect/attack pools and hidden non-stage groups with no lights), run renderer.compile so EVERY material program
+   variant for the current light context is compiled during the loader, render one frame to upload textures, then
+   restore the original visibility. This eliminates the multi-second first-look / Prophet-start shader compiles. */
+window.__warmCompile = () => {
+  try {
+    if (!(renderer && scene && camera && renderer.compile)) return;
+    // The live game renders the 3D scene into post-processing render targets (linear output encoding = 3000),
+    // whereas a bare compile()/render-to-screen uses the canvas encoding (sRGB = 3001) and would compile the
+    // WRONG program variants – the real linear-context programs then compile lazily on the first camera turn.
+    // Bind an offscreen render target for the compile so every material program is precompiled in the exact
+    // output-encoding context gameplay uses.
+    let prevTarget = null, target = null;
+    try { prevTarget = renderer.getRenderTarget ? renderer.getRenderTarget() : null; } catch (e) { prevTarget = null; }
+    try { if (POST.on && ssaoPass) target = ssaoPass.normalRenderTarget || ssaoBeautyRT || null; } catch (e) { target = null; }
+    try { if (target && renderer.setRenderTarget) renderer.setRenderTarget(target); } catch (e) { }
+    try { renderer.compile(scene, camera); } finally { try { if (renderer.setRenderTarget) renderer.setRenderTarget(prevTarget); } catch (e) { } }
+  } catch (e) { }
+};
+/* Warm the SSAO normal/depth override pass: SSAOPass renders the whole scene with scene.overrideMaterial =
+   MeshNormalMaterial, whose per-geometry variants (skinning/instancing/morph/fog/...) are NOT touched by
+   renderer.compile(scene,camera) (that only compiles each object's own material). Rendering it once with every
+   visible mesh non-culled compiles every MeshNormalMaterial variant up front instead of stalling on the first
+   camera turn / stage start. */
+window.__warmOverridePass = () => {
+  try {
+    if (!ssaoPass || !ssaoPass.normalMaterial || !renderer || !scene || !camera) return;
+    if (!POST.on) return;   // SSAO normal pass is not used when post processing is off
+    const savedFrustum = [];
+    scene.traverse(o => { if (o.isMesh && o.frustumCulled) { savedFrustum.push(o); o.frustumCulled = false; } });
+    let prevTarget = null;
+    try { prevTarget = renderer.getRenderTarget ? renderer.getRenderTarget() : null; } catch (e) { prevTarget = null; }
+    const prevAuto = renderer.autoClear;
+    const prevOverride = scene.overrideMaterial;
+    let prevClear = null, prevAlpha = 1;
+    try { prevClear = new THREE.Color(); renderer.getClearColor(prevClear); prevAlpha = renderer.getClearAlpha(); } catch (e) { prevClear = null; }
+    try {
+      scene.overrideMaterial = ssaoPass.normalMaterial;
+      renderer.autoClear = true;
+      let target = null;
+      try { target = ssaoPass.normalRenderTarget || ssaoBeautyRT || null; } catch (e) { target = null; }
+      try { renderer.setRenderTarget(target); } catch (e) { }
+      try { renderer.setClearColor(0x7777ff, 1); } catch (e) { }
+      renderer.render(scene, camera);
+    } catch (e) { }
+    scene.overrideMaterial = prevOverride;
+    renderer.autoClear = prevAuto;
+    try { renderer.setRenderTarget(prevTarget); } catch (e) { }
+    try { if (prevClear) { renderer.setClearColor(prevClear, prevAlpha); } } catch (e) { }
+    for (let i = 0; i < savedFrustum.length; i++) savedFrustum[i].frustumCulled = true;
+  } catch (e) { }
+};
+window.__warmForceAll = () => {
+  const saved = [];
+  const forceDesc = (o) => {
+    const ch = o.children;
+    for (let i = 0; i < ch.length; i++) {
+      const c = ch[i];
+      if (!c || c.isLight || c.isCamera) continue;
+      if (c.visible === false) { saved.push(c); c.visible = true; }
+      forceDesc(c);
+    }
+  };
+  const hasLight = (o) => { let found = false; try { o.traverse(x => { if (x && x.isLight) found = true; }); } catch (e) { } return found; };
+  const roots = scene.children;
+  for (let i = 0; i < roots.length; i++) {
+    const c = roots[i];
+    if (!c || c.isLight || c.isCamera) continue;
+    if (c.visible === true) {
+      forceDesc(c);
+    } else {
+      const renderable = c.isMesh || c.isSprite || c.isPoints || c.isLine;
+      if (renderable) { saved.push(c); c.visible = true; }
+      else if (!hasLight(c)) { saved.push(c); c.visible = true; forceDesc(c); }
+    }
+  }
+  return saved;
+};
+window.__warmRestoreAll = (saved) => {
+  if (!saved) return;
+  for (let i = saved.length - 1; i >= 0; i--) { try { saved[i].visible = false; } catch (e) { } }
 };
 globalThis.__post = {
   get on() { return POST.on; }, get available() { return POST.available; }, get quality() { return QUALITY.high; },
@@ -709,7 +1034,14 @@ try {
 } catch (e) { }
 addEventListener('resize', () => {
   const cap = (typeof QLEVEL !== 'undefined' && QLEVEL.cap) ? QLEVEL.cap : (QUALITY.high ? (IS_MOBILE ? 1.25 : 1.75) : 1);
-  const pr = Math.min(devicePixelRatio || 1, cap);
+  const basePR = Math.max(0.45, Math.min(devicePixelRatio || 1, cap));
+  let pr = basePR;
+  // keep the FPS guard's current step-down across window resizes instead of resetting to full resolution
+  if (typeof FPSG !== 'undefined' && FPSG && FPSG.steps) {
+    FPSG.basePR = basePR;
+    FPSG.steps = [basePR, basePR * 0.86, basePR * 0.72, basePR * 0.58];
+    pr = Math.min(basePR, FPSG.steps[FPSG.step] || basePR);
+  }
   if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); }
   sizePost();
 });
@@ -749,7 +1081,7 @@ const UltraShader = {
           vec2 o = vec2(cos(a), sin(a)) * px * (3.0 + 6.0 * r);
           halo += max(texture2D(tDiffuse, uv + o).rgb - 0.62, 0.0);
         }
-        col += halo * 0.060 * uOn;
+        col += halo * 0.042 * uOn;
       }
       // cinematic scope vignette + warm radial impact pulse
       float vig = smoothstep(0.92, 0.30, r * 1.35);

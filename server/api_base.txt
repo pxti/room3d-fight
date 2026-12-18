@@ -1,0 +1,2 @@
+# Deployed Cloudflare Worker URL (one line, no trailing slash)
+https://room-game-api.theroom3d.workers.dev

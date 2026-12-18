@@ -1,0 +1,19 @@
+name = "room-game-api"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+# Create the database with:  wrangler d1 create room-game-db
+# then paste the returned database_id below and run:
+#   wrangler d1 execute room-game-db --remote --file=./schema.sql
+[[d1_databases]]
+binding = "DB"
+database_name = "room-game-db"
+database_id = "b72b9b94-0d2a-47b1-9618-720f1392afbf"
+
+[vars]
+# The first account registered with this username (case-insensitive) gets the admin role.
+# Leave empty to promote an admin manually with SQL:
+#   UPDATE users SET role = 'admin' WHERE username_lc = 'xeti';
+ADMIN_USERNAME = "xeti"
+# Optional comma-separated origins allowed by CORS (default "*")
+ALLOWED_ORIGINS = "*"

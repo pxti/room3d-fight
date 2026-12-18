@@ -15,11 +15,12 @@
 
   /* ---------------- dealer state ---------------- */
   const DEALER = {
-    g: null, built: false, visible: false,
-    x: 2.6 * (typeof WORLD_SCALE !== 'undefined' ? WORLD_SCALE : 1.25),
-    z: 5.6 * (typeof WORLD_SCALE !== 'undefined' ? WORLD_SCALE : 1.25),
-    yaw: -1.2, t: 0, spawnCd: 40, activeT: 0, activeDur: 45,
-    redGlow: null, redMat: null, promptPulse: 0
+    g: null, built: false, visible: false, npc: null, fallback: null,
+    x: 0.85 * (typeof WORLD_SCALE !== 'undefined' ? WORLD_SCALE : 1.25),
+    z: 6.0 * (typeof WORLD_SCALE !== 'undefined' ? WORLD_SCALE : 1.25),
+    yaw: 0, t: 0, spawnCd: 6, activeT: 0, activeDur: 58, spawnT: 1,
+    redGlow: null, redMat: null, promptPulse: 0,
+    fromDog: false, pendingRemoteHide: false, pendingRemoteSpawn: null
   };
 
   /* ---------------- drug state ---------------- */
@@ -36,16 +37,47 @@
     st.textContent =
       '#drug-hud{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:55;pointer-events:none;opacity:0;transition:opacity .2s;font-family:inherit;text-align:center}' +
       'body.playing #drug-hud.show{opacity:1}' +
-      '.dh-pill{display:inline-block;padding:6px 14px;border-radius:999px;font-weight:900;font-size:13px;letter-spacing:1px;text-shadow:0 0 8px rgba(0,0,0,.8);border:1px solid rgba(255,255,255,.25);backdrop-filter:blur(4px)}' +
-      '.dh-high{background:linear-gradient(180deg,rgba(255,107,46,.85),rgba(120,30,10,.85));color:#ffe8d0;box-shadow:0 0 16px rgba(255,107,46,.5)}' +
-      '.dh-crash{background:linear-gradient(180deg,rgba(80,0,120,.85),rgba(20,0,40,.85));color:#e8d0ff;box-shadow:0 0 16px rgba(120,0,200,.5)}' +
-      '#dealer-modal .cas-item.dealer{border-color:#ff2b55;background:rgba(60,0,20,.35)}' +
-      '#dealer-modal .dealer-price{color:#ff7b8a}';
+      '.dh-pill{display:inline-block;padding:6px 14px;border-radius:4px;font-weight:900;font-size:13px;letter-spacing:1px;border:1.5px solid #fff;backdrop-filter:blur(4px)}' +
+      '.dh-high{background:#fff;color:#000;box-shadow:0 0 14px rgba(255,255,255,.35)}' +
+      '.dh-crash{background:#000;color:#fff;box-shadow:0 0 14px rgba(0,0,0,.6)}' +
+      '#dealer-modal .cas-item.dealer{border-color:#fff}' +
+      '#dealer-modal .dealer-price{color:#fff}' +
+      '#drug-stash{position:fixed;left:16px;bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:56;display:none;gap:6px;font-family:inherit;flex-wrap:wrap;max-width:min(70vw,420px)}' +
+      'body.playing #drug-stash.show{display:flex}' +
+      '.ds-slot{pointer-events:auto;cursor:pointer;user-select:none;-webkit-user-select:none;display:flex;align-items:center;gap:7px;padding:7px 10px;background:rgba(0,0,0,.9);border:1.5px solid rgba(255,255,255,.9);border-radius:4px;color:#fff;font-weight:900;font-size:11px;letter-spacing:.8px;text-transform:uppercase;backdrop-filter:blur(4px);box-shadow:0 2px 10px rgba(0,0,0,.45);transition:transform .08s,background .12s,color .12s}' +
+      '.ds-slot:hover{background:#fff;color:#000}' +
+      '.ds-slot:active{transform:scale(.95)}' +
+      '.ds-slot .ds-key{display:inline-block;min-width:18px;text-align:center;padding:2px 4px;border:1px solid currentColor;border-radius:3px;font-size:10px;line-height:1.1}' +
+      '.ds-slot .ds-name{opacity:.88}' +
+      '.ds-slot .ds-count{font-size:13px}' +
+      '.ds-slot.empty{opacity:.32}' +
+      '.ds-slot.empty:hover{background:rgba(0,0,0,.9);color:#fff}';
     document.head.appendChild(st);
   } catch (e) { }
 
   /* ---------------- DOM ---------------- */
   const drugHud = document.createElement('div'); drugHud.id = 'drug-hud'; document.body.appendChild(drugHud);
+  const drugStash = document.createElement('div'); drugStash.id = 'drug-stash'; document.body.appendChild(drugStash);
+  const DRUG_KEYS = ['4', '5', '6'];
+  function drugCount(kind) { return Math.max(0, Math.round(+(M && M.drugs && M.drugs[kind]) || 0)); }
+  let _stashSig = '';
+  function renderStash(force) {
+    const sig = DRUGS.map(d => drugCount(d.id)).join('|');
+    if (!force && sig === _stashSig) return;
+    _stashSig = sig;
+    const any = DRUGS.some(d => drugCount(d.id) > 0);
+    drugStash.classList.toggle('show', any);
+    if (!any) { if (drugStash.innerHTML !== '') drugStash.innerHTML = ''; return; }
+    let h = '';
+    for (let i = 0; i < DRUGS.length; i++) {
+      const d = DRUGS[i], n = drugCount(d.id);
+      h += '<div class="ds-slot' + (n > 0 ? '' : ' empty') + '" data-drug="' + d.id + '" title="' + d.name + ' — ' + d.label + '"><span class="ds-key">' + DRUG_KEYS[i] + '</span><span class="ds-name">' + d.name + '</span><span class="ds-count">x' + n + '</span></div>';
+    }
+    drugStash.innerHTML = h;
+    drugStash.querySelectorAll('.ds-slot').forEach(el => {
+      el.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); useDrug(el.getAttribute('data-drug')); };
+    });
+  }
 
   /* ---------------- audio: zipper cue ---------------- */
   function zipperSfx() {
@@ -75,65 +107,49 @@
     } catch (e) { }
   }
 
-  /* ---------------- build dealer NPC ---------------- */
+  /* ---------------- build dealer NPC: real Jazzy GLB clone in a trench coat + fedora ---------------- */
+  function buildDealerFallback() {
+    const g = new THREE.Group();
+    const coatM = new THREE.MeshStandardMaterial({ color: 0x2a2218, roughness: 0.7, metalness: 0.05 });
+    const furM = new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 0.85 });
+    const darkM = new THREE.MeshStandardMaterial({ color: 0x141014, roughness: 0.6 });
+    for (const sx of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.3, 12), coatM); leg.position.set(sx * 0.16, 0.15, 0); g.add(leg);
+      const foot = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), darkM); foot.position.set(sx * 0.16, 0.025, 0.05); foot.scale.set(1.2, 0.5, 1.4); g.add(foot);
+    }
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.28), coatM); body.position.set(0, 0.52, 0); g.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 12), furM); head.position.set(0, 0.96, -0.04); g.add(head);
+    const snout = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.1, 0.17), furM); snout.position.set(0, 0.92, -0.18); g.add(snout);
+    for (const sx of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2b55, toneMapped: false }));
+      eye.position.set(sx * 0.07, 1.0, -0.16); g.add(eye);
+    }
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.03, 16), darkM); brim.position.set(0, 1.14, -0.04); g.add(brim);
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.155, 0.13, 16), darkM); crown.position.set(0, 1.22, -0.04); g.add(crown);
+    return g;
+  }
+  function dealerEnsureModel() {
+    if (!DEALER.g || DEALER.npc) return;
+    if (typeof chBuildJazzyNPC !== 'function') return;
+    const npc = chBuildJazzyNPC({ scale: 1.28, costume: 'dealer', name: 'ShadyDealerJazzy' });
+    if (!npc) return;
+    if (DEALER.fallback) { DEALER.g.remove(DEALER.fallback); DEALER.fallback = null; }
+    DEALER.g.add(npc.root); DEALER.npc = npc;
+  }
   function buildDealer() {
     if (DEALER.built) return;
     DEALER.built = true;
     const g = new THREE.Group();
     g.visible = false;
-    // body: dog in trench coat
-    const coatM = new THREE.MeshStandardMaterial({ color: 0x2a2218, roughness: 0.7, metalness: 0.05 });
-    const furM = new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 0.85 });
-    const darkM = new THREE.MeshStandardMaterial({ color: 0x141014, roughness: 0.6 });
-    // legs (in coat)
-    for (const sx of [-1, 1]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.5, 12), coatM);
-      leg.position.set(sx * 0.18, 0.25, 0); g.add(leg);
-      const foot = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), darkM);
-      foot.position.set(sx * 0.18, 0.02, 0.06); foot.scale.set(1.2, 0.5, 1.4); g.add(foot);
-    }
-    // coat body (big box)
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.95, 0.5), coatM);
-    body.position.set(0, 0.95, 0); g.add(body);
-    // lapels
-    for (const sx of [-1, 1]) {
-      const lap = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.5, 0.08), new THREE.MeshStandardMaterial({ color: 0x1a1410, roughness: 0.8 }));
-      lap.position.set(sx * 0.22, 1.05, 0.26); lap.rotation.y = sx * 0.35; g.add(lap);
-    }
-    // head (dog)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 12), furM);
-    head.position.set(0, 1.62, 0.05); g.add(head);
-    const snout = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.22), furM);
-    snout.position.set(0, 1.55, 0.28); g.add(snout);
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), darkM);
-    nose.position.set(0, 1.58, 0.4); g.add(nose);
-    for (const sx of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2b55, toneMapped: false }));
-      eye.position.set(sx * 0.1, 1.68, 0.22); g.add(eye);
-      const ear = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.18, 0.06), furM);
-      ear.position.set(sx * 0.22, 1.82, 0.0); ear.rotation.z = sx * 0.4; g.add(ear);
-    }
-    // hat (fedora)
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.04, 16), new THREE.MeshStandardMaterial({ color: 0x1a1410, roughness: 0.6 }));
-    brim.position.set(0, 1.88, 0.05); g.add(brim);
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.18, 16), new THREE.MeshStandardMaterial({ color: 0x1a1410, roughness: 0.6 }));
-    crown.position.set(0, 1.99, 0.05); g.add(crown);
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.225, 0.04, 16), new THREE.MeshStandardMaterial({ color: 0x8b0000, roughness: 0.5 }));
-    band.position.set(0, 1.9, 0.05); g.add(band);
-    // red interact glow (pre-allocated sprite)
-    const redTex = (typeof glowTex !== 'undefined') ? glowTex : null;
-    let mat;
-    if (redTex) mat = new THREE.SpriteMaterial({ map: redTex, color: 0xff2b55, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
-    else mat = new THREE.SpriteMaterial({ color: 0xff2b55, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
-    DEALER.redMat = mat;
-    const sp = new THREE.Sprite(mat);
-    sp.scale.set(1.4, 1.4, 1); sp.position.set(0, 2.35, 0); g.add(sp);
-    DEALER.redGlow = sp;
-
+    DEALER.g = g;
+    dealerEnsureModel();
+    if (!DEALER.npc) { DEALER.fallback = buildDealerFallback(); g.add(DEALER.fallback); }
+    // (no interact aura sprite: the old fallback SpriteMaterial had no texture and rendered as a pink square;
+    //  the dealer is marked by his glowing red eyes + fedora/trench coat instead)
+    DEALER.redMat = null; DEALER.redGlow = null;
     g.position.set(DEALER.x, 0, DEALER.z);
     g.rotation.y = DEALER.yaw;
     scene.add(g);
-    DEALER.g = g;
   }
 
   /* ---------------- spawn logic ---------------- */
@@ -156,10 +172,10 @@
   /* ---------------- dealer modal ---------------- */
   function openDealerModal() {
     if (CS && CS.modal) try { CS.casCloseModal(); } catch (e) { }
-    const html = '<div class="cas-head"><h3 class="cas-title" style="color:#ff7b8a;text-shadow:0 0 12px rgba(255,60,80,.6)">SHADY DOG · DEALER</h3><button class="cas-x" id="cas-x">✕</button></div>' +
+    const html = '<div class="cas-head"><h3 class="cas-title" style="color:#fff">SHADY DOG · DEALER</h3><button class="cas-x" id="cas-x">✕</button></div>' +
       '<div class="cas-note" style="margin-bottom:8px">"Heh heh. Don\'t tell Jazzy. Cash only, no refunds, no regrets... maybe regrets."</div>' +
       '<div class="cas-shop-list" id="dealer-list"></div>' +
-      '<div class="cas-note">Effects are short. Comedowns are brutal. You have been warned.</div>';
+      '<div class="cas-note">Bought drugs go into your STASH. Close the shop and use 4 / 5 / 6 in-game (or tap a stash slot on mobile) to consume them. Effects are short, comedowns are brutal.</div>';
     if (CS && typeof CS.casOpenModal === 'function') {
       CS.casOpenModal(html);
       const list = $c('dealer-list') || document.getElementById('dealer-list');
@@ -168,11 +184,13 @@
           const card = document.createElement('div');
           card.className = 'cas-item dealer';
           card.innerHTML = '<h4>' + d.name + '</h4><p>' + d.label + '</p>' +
-            '<p style="font-size:10px;opacity:.7">High ' + d.high + 's · Crash ' + d.crash + 's</p>' +
+            '<p style="font-size:10px;opacity:.7">High ' + d.high + 's · Crash ' + d.crash + 's · Key ' + DRUG_KEYS[DRUGS.indexOf(d)] + '</p>' +
             '<div class="cas-row"><span class="cas-price dealer-price">$' + d.price + '</span>' +
+            '<span style="font-size:10px;font-weight:800;letter-spacing:.5px" data-owned="' + d.id + '">IN STASH x' + drugCount(d.id) + '</span>' +
             '<button class="cas-btn red sm" data-drug="' + d.id + '">BUY</button></div>';
           list.appendChild(card);
         }
+        updateDealerCounts();
         list.querySelectorAll('button[data-drug]').forEach(btn => {
           btn.onclick = () => buyDrug(btn.getAttribute('data-drug'));
         });
@@ -183,25 +201,78 @@
     }
   }
 
-  function buyDrug(kind) {
+  function updateDealerCounts() {
+    const root = document.getElementById('dealer-list'); if (!root) return;
+    root.querySelectorAll('[data-owned]').forEach(el => {
+      const k = el.getAttribute('data-owned'), n = drugCount(k);
+      el.textContent = 'IN STASH x' + n;
+      el.style.opacity = n > 0 ? '1' : '.55';
+    });
+  }
+  async function buyDrug(kind) {
     const d = DRUG_BY_ID[kind]; if (!d) return;
     if (M && typeof M.money === 'number' && M.money < d.price) {
-      try { if (typeof casSfx === 'function') casSfx('err'); } catch (e) { }
+      try { if (CS && typeof CS.casSfx === 'function') CS.casSfx('err'); } catch (e) { }
       try { if (typeof showToast === 'function') showToast('NOT ENOUGH CASH', false); } catch (e) { }
       return;
     }
-    if (M) { M.money -= d.price; try { if (typeof casPersist === 'function') casPersist(); } catch (e) { } try { if (typeof casHud === 'function') casHud(); } catch (e) { } }
+    let ok = false;
+    if (M) {
+      if (CS && CS.api && CS.api.enabled && CS.api.enabled()) {
+        const rr = await CS.api.req('POST', '/drugs/buy', { kind: kind });
+        if (!rr.ok) {
+          try { if (CS && typeof CS.casSfx === 'function') CS.casSfx('err'); } catch (e) { }
+          try { if (typeof showToast === 'function') showToast(((rr && rr.err) || 'PAYMENT FAILED').toUpperCase(), false); } catch (e) { }
+          return;
+        }
+        CS.api.applyWallet(rr.data.wallet);
+        ok = true;
+      } else {
+        if (!M.drugs) M.drugs = { turbo: 0, moon: 0, demon: 0 };
+        M.money -= d.price; M.drugs[kind] = drugCount(kind) + 1;
+        try { if (CS && typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { }
+        try { if (CS && typeof CS.casHud === 'function') CS.casHud(); } catch (e) { }
+        ok = true;
+      }
+    }
+    if (!ok) return;
+    try { if (CS && typeof CS.casSfx === 'function') CS.casSfx('click'); } catch (e) { }
+    renderStash(true);
+    updateDealerCounts();
+    try { if (typeof showToast === 'function') showToast(d.name + ' ADDED TO STASH — PRESS ' + DRUG_KEYS[DRUGS.indexOf(d)] + ' TO USE', true); } catch (e) { }
+  }
+  /* consume a drug from the inventory stash on demand (desktop 4/5/6, mobile tap on the stash slot) */
+  function useDrug(kind) {
+    const d = DRUG_BY_ID[kind]; if (!d) return false;
+    if (drugCount(kind) <= 0) {
+      try { if (CS && typeof CS.casSfx === 'function') CS.casSfx('err'); } catch (e) { }
+      try { if (typeof showToast === 'function') showToast('NO ' + d.name + ' IN STASH', false); } catch (e) { }
+      return false;
+    }
+    const localId = (typeof MP !== 'undefined' && MP && MP.myId) ? MP.myId : 'local';
+    const prev = DRUG.self;
+    if (prev) {
+      try { if (prev.kind === 'turbo') setSelfFists(1.0); if (prev.kind === 'demon') ensureSelfEye(false); } catch (e) { }
+    }
+    M.drugs[kind] = drugCount(kind) - 1;
+    try { if (CS && typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { }
+    if (CS && CS.api && CS.api.enabled && CS.api.enabled()) {
+      CS.api.req('POST', '/drugs/use', { kind: kind }).then(rr => {
+        if (rr.ok && rr.data && rr.data.wallet) { CS.api.applyWallet(rr.data.wallet); renderStash(true); }
+      }).catch(() => { });
+    } else {
+      try { if (CS && typeof CS.casHud === 'function') CS.casHud(); } catch (e) { }
+    }
     zipperSfx();
-    try { if (typeof camShake !== 'undefined') camShake = Math.max(camShake || 0, 0.35); } catch (e) { }
+    try { if (typeof camShake !== 'undefined') camShake = Math.max(camShake || 0, 0.3); } catch (e) { }
     try { if (typeof showToast === 'function') showToast(d.name + ' · ' + d.label, true); } catch (e) { }
-    // apply
-    startDrug(kind, (typeof MP !== 'undefined' && MP.myId) ? MP.myId : 'local');
-    // broadcast
+    startDrug(kind, localId);
     try {
-      const msg = { t: 'drug', act: 'start', i: (typeof MP !== 'undefined' ? MP.myId : 'local'), kind: kind, ts: Date.now() };
+      const msg = { t: 'drug', act: 'start', i: localId, kind: kind, ts: Date.now() };
       if (typeof extraSend === 'function') extraSend(msg);
     } catch (e) { }
-    if (CS && typeof CS.casCloseModal === 'function') try { CS.casCloseModal(); } catch (e) { }
+    renderStash(true);
+    return true;
   }
 
   /* ---------------- drug application ---------------- */
@@ -380,29 +451,34 @@
       try { if (Math.abs(camera.fov - baseFov) > 0.1) { camera.fov += (baseFov - camera.fov) * 0.15; camera.updateProjectionMatrix(); } } catch (e) { }
       try { camera.rotation.z *= 0.85; } catch (e) { }
     }
-    // color shift: adjust scene fog? lightweight: toggle a CSS filter on canvas for demon high
+    // drug canvas colour filter shares the canvas filter with impact frames (part_10 CANVAS_FX) so
+    // clearing it no longer wipes the invert/desat impact frame on the same frame
     try {
-      const cv = renderer && renderer.domElement;
-      if (cv) {
-        if (ds && ds.phase === 'high' && ds.kind === 'demon') {
-          cv.style.filter = 'saturate(1.6) hue-rotate(-15deg)';
-        } else if (ds && ds.phase === 'crash') {
-          cv.style.filter = 'saturate(0.6) brightness(0.85)';
-        } else {
-          cv.style.filter = '';
-        }
+      const CF = window.__canvasFx;
+      if (CF) {
+        let f = '';
+        if (ds && ds.phase === 'high' && ds.kind === 'demon') f = 'saturate(1.6) hue-rotate(-15deg)';
+        else if (ds && ds.phase === 'crash') f = 'saturate(0.6) brightness(0.85)';
+        if (CF.drug !== f) { CF.drug = f; CF.apply(); }
       }
     } catch (e) { }
   }
 
-  /* ---------------- HUD timer update ---------------- */
+  /* ---------------- HUD timer update (only touches DOM when the label changes) ---------------- */
+  let _drugHudSig = '', _dealerPromptShown = '';
   function updateDrugHud() {
     const ds = DRUG.self;
-    if (!ds) { drugHud.classList.remove('show'); drugHud.innerHTML = ''; return; }
+    if (!ds) {
+      if (_drugHudSig !== '') { drugHud.classList.remove('show'); drugHud.innerHTML = ''; _drugHudSig = ''; }
+      return;
+    }
     const d = DRUG_BY_ID[ds.kind];
     const high = ds.phase === 'high';
     const cls = high ? 'dh-high' : 'dh-crash';
     const label = high ? ('HIGH · ' + d.name) : ('CRASH · ' + d.name);
+    const sig = cls + '|' + label + '|' + Math.ceil(ds.t);
+    if (sig === _drugHudSig) return;
+    _drugHudSig = sig;
     drugHud.innerHTML = '<span class="dh-pill ' + cls + '">' + label + ' · ' + Math.ceil(ds.t) + 's</span>';
     drugHud.classList.add('show');
   }
@@ -472,19 +548,30 @@
     }
     return true;
   }
+  function dealerHideDog(hidden) {
+    try {
+      // never re-show the roaming Jazzy while the SIM void room (which has its own floating Jazzy) is active
+      if (!hidden) {
+        const SS = window.__sim && window.__sim.S;
+        if (SS && SS.phase && SS.phase !== 'off') return;
+      }
+      if (typeof chSetDogHidden === 'function') { chSetDogHidden(hidden); return; }
+      if (typeof DOG !== 'undefined' && DOG && DOG.g) { DOG.hidden = !!hidden; DOG.g.visible = !hidden; if (DOG.shadow) DOG.shadow.visible = !hidden; }
+    } catch (e) { }
+  }
   function handleDealerMsg(d) {
     if (!d || d.t !== 'dealer') return false;
     if (d.act === 'spawn') {
-      DEALER.visible = true;
-      if (DEALER.g) DEALER.g.visible = true;
-      if (typeof d.x === 'number') DEALER.x = d.x;
-      if (typeof d.z === 'number') DEALER.z = d.z;
-      if (DEALER.g) { DEALER.g.position.set(DEALER.x, 0, DEALER.z); }
+      // if the player is staring at Jazzy right now, delay the remote swap until they look away
+      const dogVis = (typeof DOG !== 'undefined' && DOG && DOG.g && !DOG.hidden);
+      const tx = (typeof d.x === 'number') ? d.x : (dogVis ? DOG.x : DEALER.x);
+      const tz = (typeof d.z === 'number') ? d.z : (dogVis ? DOG.z : DEALER.z);
+      if (dealerIsWatched(tx, tz, 0.7)) { DEALER.pendingRemoteSpawn = d; return true; }
+      dealerApplyRemoteSpawn(d);
       return true;
     }
     if (d.act === 'hide') {
-      DEALER.visible = false;
-      if (DEALER.g) DEALER.g.visible = false;
+      if (!dealerHide(true, false)) DEALER.pendingRemoteHide = true;
       return true;
     }
     return true;
@@ -500,42 +587,152 @@
   } catch (e) { }
 
   /* ---------------- dealer spawn tick ---------------- */
+  function dealerStageOk() {
+    if (typeof playing !== 'undefined' && !playing) return false;
+    if (CS && (CS.inCasino || CS.inMine)) return false;
+    try { if (window.__bossStage && window.__bossStage.active) return false; } catch (e) { }
+    try { if (window.__d4Stage && window.__d4Stage.active) return false; } catch (e) { }
+    try { if (window.__cutscene && window.__cutscene.active) return false; } catch (e) { }
+    try { if (window.__jazzyBoss && window.__jazzyBoss.state && window.__jazzyBoss.state().active) return false; } catch (e) { }
+    try { if (window.__sim && window.__sim.S && window.__sim.S.phase && window.__sim.S.phase !== 'off') return false; } catch (e) { }
+    try {
+      const R = (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.round) ? FIGHT.round : null;
+      if (R && (R.st === 'live' || R.st === 'countdown')) return false;
+      if (typeof MATCH !== 'undefined' && MATCH && MATCH.started) return false;
+    } catch (e) { }
+    return true;
+  }
+  function dealerPlayerInLiving() {
+    try { if (typeof dogInLivingArea === 'function') return dogInLivingArea(player.x, player.z); } catch (e) { }
+    return false;
+  }
+  /* true while the spot is inside the player's forward view cone (i.e. the player is actively looking at him) */
+  function dealerIsWatched(x, z, y, maxDist) {
+    try {
+      if (typeof playing !== 'undefined' && !playing) return false;
+      if (CS && CS.modal) return false;
+      if (typeof aimDotTo !== 'function') return false;
+      const dx = x - player.x, dz = z - player.z, d = Math.hypot(dx, dz);
+      if (d > (maxDist || 16)) return false;
+      // disambiguate vertical/horizontal: test both the model centre and eye line, take the better match
+      const yy = (y == null) ? 0.85 : y;
+      const dot = aimDotTo(x, yy, z);
+      if (dot >= 0.42) return true;
+      // targets very close to the camera are considered watched even slightly below the crosshair
+      if (d < 3.2 && dot >= 0.2) return true;
+      return false;
+    } catch (e) { return false; }
+  }
+  function dealerPickSpot() {
+    const ws = (typeof WORLD_SCALE !== 'undefined') ? WORLD_SCALE : 1.25;
+    // clear floor spots taken from the living-room waypoint ring (avoid sofa/counter colliders)
+    const cands = [[0.85 * ws, 6.0 * ws], [1.9 * ws, 4.8 * ws], [-1.1 * ws, 4.7 * ws], [-1.55 * ws, 3.7 * ws], [0.2 * ws, 4.0 * ws], [1.95 * ws, 3.65 * ws]];
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    let best = null, bs = -1e9;
+    for (const c of cands) {
+      const d = Math.hypot(c[0] - player.x, c[1] - player.z);
+      if (d < 2.0 || d > 6.5) continue;
+      if (typeof dogInLivingArea === 'function' && !dogInLivingArea(c[0], c[1])) continue;
+      if (typeof hits === 'function' && hits(c[0], c[1], 0)) continue;
+      const dot = ((c[0] - player.x) * fx + (c[1] - player.z) * fz) / (d || 1);
+      const score = -dot * 1.4 + Math.random() * 1.6 - Math.abs(d - 3.6) * 0.15;   // prefer out of view, 3-4 m away
+      if (score > bs) { bs = score; best = c; }
+    }
+    if (!best) {
+      for (const c of cands) {
+        if (typeof dogInLivingArea === 'function' && !dogInLivingArea(c[0], c[1])) continue;
+        if (typeof hits === 'function' && hits(c[0], c[1], 0)) continue;
+        best = c; break;
+      }
+    }
+    return best;
+  }
+  function dealerSpawn(silentNet) {
+    if (!DEALER.g) { try { buildDealer(); } catch (e) { } }
+    dealerEnsureModel();
+    let sx, sz, syaw, fromDog = false;
+    const dogVis = (typeof DOG !== 'undefined' && DOG && DOG.g && !DOG.hidden);
+    if (dogVis && typeof dogInLivingArea === 'function' && dogInLivingArea(DOG.x, DOG.z)) {
+      // Jazzy <-> dealer replacement only happens while the player is NOT looking at him
+      if (dealerIsWatched(DOG.x, DOG.z, 0.7)) return false;
+      sx = DOG.x; sz = DOG.z; syaw = DOG.yaw; fromDog = true;
+    } else {
+      const c = dealerPickSpot();
+      if (!c) return false;
+      if (dealerIsWatched(c[0], c[1], 0.85)) return false;
+      sx = c[0]; sz = c[1];
+      const dx = player.x - sx, dz = player.z - sz;
+      syaw = (Math.abs(dx) + Math.abs(dz) > 0.01) ? Math.atan2(-dx, -dz) : 0;
+    }
+    DEALER.x = sx; DEALER.z = sz; DEALER.yaw = syaw; DEALER.fromDog = fromDog;
+    DEALER.visible = true; DEALER.spawnT = 0; DEALER.activeT = 0; DEALER.activeDur = 58;
+    if (DEALER.g) { DEALER.g.position.set(DEALER.x, 0, DEALER.z); DEALER.g.rotation.y = DEALER.yaw; DEALER.g.scale.setScalar(0.35); DEALER.g.visible = true; }
+    dealerHideDog(true);
+    try { if (typeof sfx === 'function') sfx('door', 0.45); } catch (e) { }
+    if (!silentNet) { try { extraSend({ t: 'dealer', act: 'spawn', x: DEALER.x, z: DEALER.z, yaw: DEALER.yaw }); } catch (e) { } }
+    return true;
+  }
+  function dealerHide(silentNet, forced) {
+    if (!DEALER.visible) return false;
+    if (!forced && dealerIsWatched(DEALER.x, DEALER.z, 0.85)) return false;   // wait until the player looks away before swapping back into Jazzy
+    DEALER.visible = false; DEALER.activeT = 0;
+    if (DEALER.g) DEALER.g.visible = false;
+    try {
+      if (typeof DOG !== 'undefined' && DOG) {
+        const canStand = (typeof dogCanStand === 'function') ? dogCanStand(DEALER.x, DEALER.z) : true;
+        if (canStand) { DOG.x = DEALER.x; DOG.z = DEALER.z; DOG.yaw = DEALER.yaw; }
+      }
+    } catch (e) { }
+    dealerHideDog(false);
+    DEALER.spawnCd = 35 + Math.random() * 30;
+    if (!silentNet) { try { extraSend({ t: 'dealer', act: 'hide' }); } catch (e) { } }
+    return true;
+  }
+  function dealerApplyRemoteSpawn(d) {
+    if (!DEALER.g) { try { buildDealer(); } catch (e) { } }
+    dealerEnsureModel();
+    DEALER.visible = true;
+    if (typeof d.x === 'number') DEALER.x = d.x;
+    if (typeof d.z === 'number') DEALER.z = d.z;
+    if (typeof d.yaw === 'number') DEALER.yaw = d.yaw;
+    if (DEALER.g) { DEALER.g.position.set(DEALER.x, 0, DEALER.z); DEALER.g.rotation.y = DEALER.yaw; DEALER.g.scale.setScalar(1); DEALER.g.visible = true; }
+    DEALER.spawnT = 1; DEALER.activeT = 0; DEALER.t = 0;
+    dealerHideDog(true);
+  }
+  function dealerVisualTick(dt) {
+    if (DEALER.redMat) DEALER.redMat.opacity = 0.32 + 0.22 * (0.5 + 0.5 * Math.sin(DEALER.t * 4.2));
+    if (DEALER.spawnT < 1) { DEALER.spawnT = Math.min(1, DEALER.spawnT + dt / 0.35); const e = 1 - Math.pow(1 - DEALER.spawnT, 3); if (DEALER.g) DEALER.g.scale.setScalar(0.35 + 0.65 * e); }
+    const dx = player.x - DEALER.x, dz = player.z - DEALER.z;
+    if (DEALER.visible && Math.hypot(dx, dz) < 7) {
+      const want = Math.atan2(-dx, -dz);
+      let dd = want - DEALER.yaw; while (dd > Math.PI) dd -= Math.PI * 2; while (dd < -Math.PI) dd += Math.PI * 2;
+      DEALER.yaw += dd * (1 - Math.exp(-dt * 4));
+      if (DEALER.g) DEALER.g.rotation.y = DEALER.yaw;
+    }
+    if (DEALER.visible && DEALER.npc) { try { if (typeof chJazzyNpcTick === 'function') chJazzyNpcTick(DEALER.npc, DEALER.t); } catch (e) { } }
+  }
   function dealerTick(dt) {
     DEALER.t += dt;
+    dealerEnsureModel();
+    const ok = dealerStageOk();
+    const inLiving = dealerPlayerInLiving();
+    const modalOpen = !!(CS && CS.modal);
     if (DEALER.visible) {
-      DEALER.activeT += dt;
-      // red glow pulse
-      if (DEALER.redMat) {
-        const k = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(DEALER.t * 4.2));
-        DEALER.redMat.opacity = k;
-      }
-      if (DEALER.activeT >= DEALER.activeDur) {
-        // hide
-        DEALER.visible = false;
-        DEALER.activeT = 0;
-        if (DEALER.g) DEALER.g.visible = false;
-        // show normal Jazzy again
-        try { if (typeof DOG !== 'undefined' && DOG.g) DOG.g.visible = true; } catch (e) { }
-        try { extraSend({ t: 'dealer', act: 'hide' }); } catch (e) { }
-        DEALER.spawnCd = 50 + Math.random() * 60;
+      if (!ok || !inLiving) { dealerHide(false, true); return; }
+      if (!modalOpen) DEALER.activeT += dt;      // shop time freezes the visit timer
+      dealerVisualTick(dt);
+      if (!modalOpen && DEALER.activeT >= DEALER.activeDur) {
+        // normal visit end: swap back into Jazzy only once the player isn't watching the dealer
+        if (!dealerIsWatched(DEALER.x, DEALER.z, 0.85)) dealerHide(false, false);
       }
     } else {
-      DEALER.spawnCd -= dt;
-      if (DEALER.spawnCd <= 0) {
-        // spawn
-        // pick shady corner
-        const ws = (typeof WORLD_SCALE !== 'undefined') ? WORLD_SCALE : 1.25;
-        const corners = [[2.6 * ws, 5.6 * ws], [-2.6 * ws, 5.6 * ws], [2.4 * ws, 2.6 * ws]];
-        const c = corners[Math.floor(Math.random() * corners.length)];
-        DEALER.x = c[0]; DEALER.z = c[1];
-        DEALER.yaw = Math.atan2(-DEALER.x, -DEALER.z + 4) || -1.2;
-        if (DEALER.g) { DEALER.g.position.set(DEALER.x, 0, DEALER.z); DEALER.g.rotation.y = DEALER.yaw; DEALER.g.visible = true; }
-        DEALER.visible = true;
-        DEALER.activeT = 0;
-        // hide normal Jazzy
-        try { if (typeof DOG !== 'undefined' && DOG.g) DOG.g.visible = false; } catch (e) { }
-        try { extraSend({ t: 'dealer', act: 'spawn', x: DEALER.x, z: DEALER.z }); } catch (e) { }
-        DEALER.spawnCd = 1e9;
+      if (ok && inLiving && !modalOpen) {
+        if (DEALER.spawnCd > 5e8) DEALER.spawnCd = 10;
+        DEALER.spawnCd -= dt;
+        if (DEALER.spawnCd <= 0) { if (!dealerSpawn()) DEALER.spawnCd = 0.2; }
+      } else {
+        dealerHideDog(false);
+        if (DEALER.spawnCd > 5e8) DEALER.spawnCd = 6;
       }
     }
   }
@@ -553,25 +750,39 @@
 
   /* ---------------- frame hook ---------------- */
   frameHooks.push(function (dt) {
-    // dealer spawn (host or solo)
+    // deferred remote swaps while the player is looking at Jazzy / the dealer
+    if (DEALER.pendingRemoteHide) {
+      if (!DEALER.visible) DEALER.pendingRemoteHide = false;
+      else if (!dealerIsWatched(DEALER.x, DEALER.z, 0.85)) { if (dealerHide(true, false)) DEALER.pendingRemoteHide = false; }
+    }
+    if (DEALER.pendingRemoteSpawn) {
+      const pd = DEALER.pendingRemoteSpawn;
+      const tx = (typeof pd.x === 'number') ? pd.x : DEALER.x, tz = (typeof pd.z === 'number') ? pd.z : DEALER.z;
+      if (!dealerIsWatched(tx, tz, 0.7)) { DEALER.pendingRemoteSpawn = null; dealerApplyRemoteSpawn(pd); }
+    }
+    // dealer spawn (host or solo); clients only animate the synced NPC
     const net = (typeof mpNetActive === 'function') ? mpNetActive() : false;
     const isHost = (typeof MP !== 'undefined') ? MP.isHost : true;
+    DEALER.t += dt;
     if (!net || isHost) dealerTick(dt);
+    else if (DEALER.visible) { dealerEnsureModel(); dealerVisualTick(dt); }
     // drug tick
     drugTick(dt);
     // visuals
     visualTick(dt);
     updateDrugHud();
+    renderStash();
     updateRemoteVisuals();
-    // prompt override
+    // prompt override (write to the DOM only when the text changes)
     try {
-      if (playing && DEALER.visible) {
+      if (playing && DEALER.visible && !(CS && CS.modal)) {
         const dp = dealerPrompt();
-        if (dp) {
+        if (dp && dp !== _dealerPromptShown) {
           promptText = dp;
           const el = $c('prompt'); if (el) { el.textContent = dp; el.classList.add('show'); }
+          _dealerPromptShown = dp;
         }
-      }
+      } else if (_dealerPromptShown) { _dealerPromptShown = ''; }
     } catch (e) { }
     // eye glow pulse for self demon high
     if (DRUG.self && DRUG.self.phase === 'high' && DRUG.self.kind === 'demon' && DRUG.selfEye) {
@@ -581,17 +792,45 @@
     }
   });
 
+  /* ---------------- drug stash hotkeys (desktop 4 / 5 / 6) ---------------- */
+  try {
+    W.addEventListener('keydown', (e) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      let idx = -1;
+      if (e.code === 'Digit4' || e.code === 'Numpad4') idx = 0;
+      else if (e.code === 'Digit5' || e.code === 'Numpad5') idx = 1;
+      else if (e.code === 'Digit6' || e.code === 'Numpad6') idx = 2;
+      if (idx < 0) return;
+      if (typeof playing !== 'undefined' && !playing) return;
+      if (CS && CS.modal) return;
+      try { if (W.__sim && W.__sim.S && W.__sim.S.phase && W.__sim.S.phase !== 'off' && W.__sim.S.locked) return; } catch (er) { }
+      e.preventDefault(); e.stopPropagation();
+      useDrug(DRUGS[idx].id);
+    }, true);
+  } catch (e) { }
+
   /* ---------------- build at boot ---------------- */
   try { buildDealer(); } catch (e) { console.warn('[dealer] build failed', e); }
   // hide initially
   if (DEALER.g) DEALER.g.visible = false;
+  try { renderStash(true); } catch (e) { }
 
   /* ---------------- prewarm task ---------------- */
   try {
     if (!W.__prewarm) W.__prewarm = [];
-    W.__prewarm.push({ run: async () => { try { buildDealer(); } catch (e) { } }, show: () => { if (DEALER.g) { DEALER.g.visible = true; } }, hide: () => { if (DEALER.g) { DEALER.g.visible = false; } } });
+    W.__prewarm.push({
+      run: async () => { try { if (typeof chWaitForDog === 'function') await chWaitForDog(4000); } catch (e) { } try { buildDealer(); dealerEnsureModel(); } catch (e) { } },
+      show: () => { if (DEALER.g) { DEALER.g.visible = true; } },
+      hide: () => { if (DEALER.g) { DEALER.g.visible = false; } }
+    });
   } catch (e) { }
 
   /* ---------------- exports ---------------- */
-  W.__dealer = { DEALER, DRUG, DRUGS, startDrug, buyDrug, openDealerModal, dealerNear };
+  W.__dealer = {
+    DEALER, DRUG, DRUGS, startDrug, buyDrug, useDrug, drugCount, renderStash, openDealerModal, dealerNear,
+    isWatched: dealerIsWatched, useNear: () => useDrug(DRUGS[0].id),
+    spawn: () => dealerSpawn(), hide: (forced) => dealerHide(false, !!forced)
+  };
 })();

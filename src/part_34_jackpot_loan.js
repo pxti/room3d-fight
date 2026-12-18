@@ -6,7 +6,8 @@
 
   /* ---------------- loan state helpers ---------------- */
   function loanUpdate() {
-    try { if (typeof casHud === 'function') casHud(); } catch (e) { }
+    try { if (CS && typeof CS.casHud === 'function') CS.casHud(); } catch (e) { }
+    try { if (CS && CS.api && CS.api.syncState) CS.api.syncState(); } catch (e) { }
     // broadcast penalty status
     try { extraSend({ t: 'loan', act: 'sync', i: (MP ? MP.myId : 'local'), debt: M.debt, defaulted: M.defaulted, penalty: M.penalty }); } catch (e) { }
   }
@@ -18,32 +19,38 @@
   /* ---------------- Loan Shark NPC station ---------------- */
   try {
     if (CS && Array.isArray(CS.stations) && !CS.stations.some(s => s.id === 'loan')) {
-      CS.stations.push({ id: 'loan', lx: -8.6, lz: 4.6, r: 2.2, label: 'LOAN SHARK (SKETCHY)', fn: () => { if (typeof openLoanModal === 'function') openLoanModal(); } });
+      CS.stations.push({ id: 'loan', lx: -8.6, lz: 4.6, r: 2.2, label: 'LOAN SHARK (SKETCHY)', fn: () => { openLoanModal(); } });
+      CS.openLoanModal = openLoanModal;
     }
   } catch (e) { }
 
-  // NPC visual in casino
-  CS.loanNpc = null;
+  // NPC visual in casino: Jazzy GLB clone in a loan-shark pinstripe suit (primitives only as boot fallback)
+  CS.loanNpc = null; CS.loanNpcNpc = null;
   function ensureLoanNpc() {
-    if (CS.loanNpc || !CS.stage) return;
-    const g = new THREE.Group();
+    if (!CS.stage) return;
+    if (!CS.loanNpc) {
+      const g = new THREE.Group();
+      g.position.set(-8.6, 0, 4.6);
+      g.rotation.y = 0.8; // faces the roulette/lobby side of the room
+      CS.stage.add(g); CS.loanNpc = g;
+    }
+    if (CS.loanNpcNpc) return;
+    if (typeof chBuildJazzyNPC === 'function') {
+      const npc = chBuildJazzyNPC({ scale: 1.2, costume: 'loan', name: 'LoanSharkJazzy' });
+      if (npc) {
+        while (CS.loanNpc.children.length) CS.loanNpc.remove(CS.loanNpc.children[0]);
+        CS.loanNpc.add(npc.root); CS.loanNpcNpc = npc;
+        return;
+      }
+    }
+    if (CS.loanNpc.children.length) return; // keep waiting for the dog GLB
     const suitM = new THREE.MeshStandardMaterial({ color: 0x0a1a2a, roughness: 0.6 });
     const skinM = new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.8 });
     const darkM = new THREE.MeshStandardMaterial({ color: 0x141014, roughness: 0.5 });
-    // body
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.85, 0.35), suitM); body.position.y = 0.85; g.add(body);
-    // head
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), skinM); head.position.y = 1.45; g.add(head);
-    // eyes (shifty)
-    for (const sx of [-1,1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.04,8,6), darkM); e.position.set(sx*0.08,1.48,0.18); g.add(e); }
-    // hat (fedora-ish)
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.3,0.04,16), darkM); brim.position.y=1.62; g.add(brim);
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.18,0.2,0.16,16), darkM); crown.position.y=1.72; g.add(crown);
-    // chain
-    const chain = new THREE.Mesh(new THREE.TorusGeometry(0.12,0.02,8,18), new THREE.MeshStandardMaterial({color:0xffc93a,metalness:0.9,roughness:0.2})); chain.position.y=1.15; chain.rotation.x=Math.PI/2; g.add(chain);
-    g.position.set(-8.6, 0, 4.6);
-    CS.stage.add(g);
-    CS.loanNpc = g;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.6, 0.3), suitM); body.position.y = 0.55; CS.loanNpc.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), skinM); head.position.y = 0.98; head.position.z = -0.02; CS.loanNpc.add(head);
+    for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.04, 0.03), darkM); e.position.set(sx * 0.07, 1.01, -0.16); CS.loanNpc.add(e); }
+    const chain = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.02, 8, 18), new THREE.MeshStandardMaterial({ color: 0xffc93a, metalness: 0.9, roughness: 0.2 })); chain.position.set(0, 0.72, -0.02); chain.rotation.x = 1.2; CS.loanNpc.add(chain);
   }
 
   /* ---------------- loan modal ---------------- */
@@ -51,26 +58,36 @@
     if (CS.modal) CS.casCloseModal();
     if (M.debt > 0) {
       const card = CS.casOpenModal(
-        '<div class="cas-head"><h3 class="cas-title" style="color:#ff7b8a">LOAN SHARK · DEBT</h3><button class="cas-x" id="cas-x">✕</button></div>' +
-        '<div class="cas-bal"><span>YOU OWE</span><b style="color:#ff7b8a">$' + M.debt.toLocaleString() + '</b></div>' +
+        '<div class="cas-head"><h3 class="cas-title" style="color:#fff">LOAN SHARK · DEBT</h3><button class="cas-x" id="cas-x">✕</button></div>' +
+        '<div class="cas-bal"><span>YOU OWE</span><b style="color:#fff">$' + M.debt.toLocaleString() + '</b></div>' +
         '<div class="cas-bal"><span>STATUS</span><b>' + (M.defaulted ? 'DEFAULTED — PENALTY ACTIVE' : 'ACTIVE · 30% SKIMMED FROM WINNINGS') + '</b></div>' +
         '<div class="cas-row center" style="margin-top:12px">' +
         '<button class="cas-btn green" id="cas-loan-pay">PAY BACK $' + M.debt.toLocaleString() + '</button>' +
         '<button class="cas-btn ghost" id="cas-loan-close">CLOSE</button></div>' +
         '<div class="cas-note">Pay it back clean, or keep gambling and let the Shark skim 30% of every win.</div>');
-      $c('cas-loan-pay').onclick = () => {
-        if (CS.casSpend(M.debt)) { M.debt = 0; M.defaulted = false; M.penalty = ''; W.__loanClearPenalty(); CS.casSfx('win'); CS.casCoinBurst(12,false); loanUpdate(); CS.casCloseModal(); }
+      $c('cas-loan-pay').onclick = async () => {
+        const owed = M.debt;
+        if (CS.api && CS.api.enabled && CS.api.enabled()) {
+          const rr = await CS.api.req('POST', '/wallet/debit', { amount: owed, reason: 'loan_repay' });
+          if (!rr.ok) { CS.casSfx('err'); return; }
+          CS.api.applyWallet(rr.data.wallet);
+          M.debt = 0; M.defaulted = false; M.penalty = '';
+          try { if (typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { }
+          W.__loanClearPenalty(); CS.casSfx('win'); CS.casCoinBurst(12, false); loanUpdate(); CS.casCloseModal();
+          return;
+        }
+        if (CS.casSpend(owed)) { M.debt = 0; M.defaulted = false; M.penalty = ''; W.__loanClearPenalty(); CS.casSfx('win'); CS.casCoinBurst(12,false); loanUpdate(); CS.casCloseModal(); }
         else { CS.casSfx('err'); }
       };
       $c('cas-loan-close').onclick = () => CS.casCloseModal();
     } else {
       const amt = 500;
       const card = CS.casOpenModal(
-        '<div class="cas-head"><h3 class="cas-title" style="color:#ff7b8a">LOAN SHARK · SKETCHY CASH</h3><button class="cas-x" id="cas-x">✕</button></div>' +
-        '<div style="text-align:center;font-size:14px;line-height:1.5;padding:6px 4px">"Heh. I can spot you <b style="color:#ffe27a">$' + amt + '</b>. No paperwork. No questions. Just... interest."</div>' +
+        '<div class="cas-head"><h3 class="cas-title" style="color:#fff">LOAN SHARK · SKETCHY CASH</h3><button class="cas-x" id="cas-x">✕</button></div>' +
+        '<div style="text-align:center;font-size:14px;line-height:1.5;padding:6px 4px">"Heh. I can spot you <b style="color:#fff">$' + amt + '</b>. No paperwork. No questions. Just... interest."</div>' +
         '<div class="cas-bal"><span>LOAN AMOUNT</span><b>$' + amt + '</b></div>' +
         '<div class="cas-bal"><span>REPAYMENT</span><b>30% SKIMMED FROM WINNINGS</b></div>' +
-        '<div class="cas-bal"><span>DEFAULT PENALTY</span><b style="color:#ff7b8a">DUNCE CAP + COAL MINES</b></div>' +
+        '<div class="cas-bal"><span>DEFAULT PENALTY</span><b style="color:#fff">DUNCE CAP + COAL MINES</b></div>' +
         '<div class="cas-row center" style="margin-top:12px">' +
         '<button class="cas-btn red" id="cas-loan-take">TAKE THE MONEY</button>' +
         '<button class="cas-btn ghost" id="cas-loan-no">NO THANKS</button></div>' +
@@ -98,7 +115,7 @@
     setTimeout(() => {
       if (CS.modal) return;
       const card = CS.casOpenModal(
-        '<div class="cas-head"><h3 class="cas-title" style="color:#ff7b8a">BROKE!</h3><button class="cas-x" id="cas-x">✕</button></div>' +
+        '<div class="cas-head"><h3 class="cas-title" style="color:#fff">BROKE!</h3><button class="cas-x" id="cas-x">✕</button></div>' +
         '<div style="text-align:center;font-size:15px;line-height:1.5;padding:6px 4px">You are flat broke.<br>Choose your fate:</div>' +
         '<div class="cas-row center" style="margin-top:12px;gap:10px">' +
         '<button class="cas-btn" id="cas-broke-mine">⛏ COAL MINES</button>' +
@@ -238,10 +255,9 @@
   function jackpotFX(mult, pay) {
     buildJpPool();
     // activate particles
-    const cx = (CS.inCasino ? 0 : player.x) + (CS.inCasino ? 0 : 0);
-    const cz = CS.inCasino ? 0 : player.z;
-    const baseX = CS.inCasino ? (CX || 0) : player.x;
-    const baseZ = CS.inCasino ? (CZ || -520) : player.z;
+    const inCas = !!(CS.inCasino && CS.stage);
+    const baseX = inCas ? CS.stage.position.x : player.x;
+    const baseZ = inCas ? CS.stage.position.z : player.z;
     let idx = 0;
     const n = mult >= 10 ? 80 : 45;
     for (let i = 0; i < JP.pool.length && idx < n; i++) {
@@ -294,7 +310,7 @@
     const origWinFx = CS.casWinFx;
     CS.casWinFx = function (mult, pay) {
       try { if (origWinFx) origWinFx(mult, pay); } catch (e) { }
-      if (mult >= 3) jackpotFX(mult, pay);
+      if (mult >= 3) { try { jackpotFX(mult, pay); } catch (e) { } }
     };
     // also expose globally
     W.casWinFx = CS.casWinFx;
@@ -304,7 +320,7 @@
   try {
     if (typeof casWinFx === 'function' && casWinFx !== CS.casWinFx) {
       const o = casWinFx;
-      casWinFx = function (m, p) { try { o(m, p); } catch (e) { } if (m >= 3) jackpotFX(m, p); };
+      casWinFx = function (m, p) { try { o(m, p); } catch (e) { } if (m >= 3) { try { jackpotFX(m, p); } catch (e) { } } };
     }
   } catch (e) { }
 
@@ -312,7 +328,7 @@
   let jpT = 0;
   frameHooks.push(function (dt) {
     // ensure npc
-    try { ensureLoanNpc(); } catch (e) { }
+    try { ensureLoanNpc(); if (CS.inCasino && CS.loanNpcNpc) { try { if (typeof chJazzyNpcTick === 'function') chJazzyNpcTick(CS.loanNpcNpc, jpT); } catch (e) { } } } catch (e) { }
     // broke prompt
     try { if (CS.inCasino && !CS.inMine) brokePrompt(); } catch (e) { }
     // default check
@@ -350,7 +366,7 @@
   /* ---------------- prewarm ---------------- */
   try {
     if (!W.__prewarm) W.__prewarm = [];
-    W.__prewarm.push({ run: async () => { try { buildJpPool(); ensureLoanNpc(); } catch (e) { } }, show: () => { }, hide: () => { } });
+    W.__prewarm.push({ run: async () => { try { if (typeof chWaitForDog === 'function') await chWaitForDog(3500); } catch (e) { } try { buildJpPool(); if (CS.stage) ensureLoanNpc(); } catch (e) { } }, show: () => { }, hide: () => { } });
   } catch (e) { }
 
   /* ---------------- exports ---------------- */

@@ -65,6 +65,9 @@
   wireBtn('um-quality', () => {
     if (typeof applyQuality === 'function') { applyQuality(!(typeof QUALITY !== 'undefined' && QUALITY.high)); U.lastQ = ''; }
   });
+  wireBtn('um-bots', () => {
+    if (window.__bots && typeof window.__bots.toggle === 'function') window.__bots.toggle();
+  });
 
   /* track "ever played" from the body .playing class; sync labels whenever the overlay/quality/mp changes */
   try {

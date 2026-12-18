@@ -1,0 +1,380 @@
+/* PART 37 — ACCOUNT-TIED META: REALITY.ENGINE unlock / UI theme, ROOM desk trophies, encounter hooks */
+(() => {
+  'use strict';
+  const W = window;
+  const $d = (s) => document.querySelector(s);
+  const CS = (W.__casino && W.__casino.CS) || null;
+  const M = (W.__casino && W.__casino.M) || null;
+  const TROPHY_IDS = ['d4', 'prophet', 'sim', 'jazzy'];
+  const TROPHY_DEFS = {
+    d4: { color: 0x2f7fff, emissive: 0x0a2a6a, name: 'D4N1GX-48' },
+    prophet: { color: 0xff8a2a, emissive: 0x5a2400, name: 'THE PROPHET' },
+    sim: { color: 0xf2f5fa, emissive: 0x343a45, name: 'SIMULATION' },
+    jazzy: { color: 0x35d66b, emissive: 0x0b4020, name: 'JAZZY' }
+  };
+
+  function normMeta(o) {
+    o = (o && typeof o === 'object') ? o : {};
+    const t = (o.trophies && typeof o.trophies === 'object') ? o.trophies : {};
+    return {
+      simDone: !!o.simDone, classicUI: !!o.classicUI,
+      trophies: { prophet: !!t.prophet, d4: !!t.d4, sim: !!t.sim, jazzy: !!t.jazzy }
+    };
+  }
+  function getMeta() {
+    if (!M) return normMeta(null);
+    if (!M.meta || typeof M.meta !== 'object') M.meta = normMeta(null);
+    return normMeta(M.meta);
+  }
+  function metaMutable() {
+    if (!M) return null;
+    if (!M.meta || typeof M.meta !== 'object') M.meta = normMeta(null);
+    return M.meta;
+  }
+  function saveMeta() {
+    try { if (CS && typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { }
+    try { if (CS && CS.api && typeof CS.api.syncState === 'function') CS.api.syncState(); } catch (e) { }
+    try {
+      if (CS && CS.api && CS.api.enabled && CS.api.enabled() && typeof CS.api.req === 'function') {
+        const meta = (typeof CS.casNormMeta === 'function') ? CS.casNormMeta(M.meta) : normMeta(M.meta);
+        CS.api.req('POST', '/state', { meta: meta }).catch(() => { });
+      }
+    } catch (e) { }
+  }
+  function toast(txt, rare) {
+    try { if (typeof showToast === 'function') showToast(txt, !!rare, !!rare); } catch (e) { }
+  }
+  function isReTheme(meta) { return !!(meta.simDone && !meta.classicUI); }
+  function allTrophies(meta) { return !!(meta.trophies.d4 && meta.trophies.prophet && meta.trophies.sim && meta.trophies.jazzy); }
+
+  /* ---------------- ROOM desk trophies (account-tied) ---------------- */
+  const TROPHY_GROUPS = {};
+  function addPart(g, geo, mat, x, y, z, o) {
+    const m = new THREE.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0);
+    if (o) { if (o.rx) m.rotation.x = o.rx; if (o.ry) m.rotation.y = o.ry; if (o.rz) m.rotation.z = o.rz; }
+    m.castShadow = true; m.receiveShadow = false; (o && o.parent || g).add(m); return m;
+  }
+  function buildTrophies() {
+    let parent = null;
+    try { parent = (typeof livingG !== 'undefined' && livingG) ? livingG : null; } catch (e) { parent = null; }
+    if (!parent) { try { parent = worldRoot; } catch (e) { parent = scene; } }
+    if (!parent) return;
+    const TX = [-0.39, -0.32, -0.25, -0.18];
+    const TZ = 1.215, TY = 0.7685;
+    const baseM = new THREE.MeshStandardMaterial({ color: 0x1a1c22, roughness: 0.34, metalness: 0.72 });
+    for (let i = 0; i < TROPHY_IDS.length; i++) {
+      const id = TROPHY_IDS[i], def = TROPHY_DEFS[id];
+      const g = new THREE.Group(); g.name = 'deskTrophy_' + id;
+      g.position.set(TX[i], TY, TZ); g.rotation.y = 0.38 + i * 0.035; g.visible = false;
+      const mat = new THREE.MeshStandardMaterial({
+        color: def.color, roughness: id === 'sim' ? 0.28 : 0.22, metalness: id === 'sim' ? 0.5 : 0.85,
+        emissive: def.emissive, emissiveIntensity: id === 'sim' ? 0.50 : 0.30, envMapIntensity: 1.15
+      });
+      // stepped plinth
+      addPart(g, new THREE.BoxGeometry(0.054, 0.010, 0.054), baseM, 0, 0.005, 0);
+      addPart(g, new THREE.BoxGeometry(0.040, 0.008, 0.040), mat, 0, 0.014, 0);
+      // stem
+      addPart(g, new THREE.CylinderGeometry(0.011, 0.018, 0.024, 12), mat, 0, 0.030, 0);
+      // cup
+      addPart(g, new THREE.CylinderGeometry(0.030, 0.012, 0.038, 16), mat, 0, 0.061, 0);
+      // rim
+      addPart(g, new THREE.CylinderGeometry(0.031, 0.031, 0.0045, 16), mat, 0, 0.082, 0);
+      // handles
+      for (const sx of [-1, 1]) addPart(g, new THREE.TorusGeometry(0.017, 0.0034, 6, 14, Math.PI), mat, sx * 0.032, 0.064, 0, { rz: sx * -Math.PI / 2 });
+      // tiny emblem + top stud
+      addPart(g, new THREE.SphereGeometry(0.006, 10, 8), mat, 0, 0.086, 0);
+      addPart(g, new THREE.SphereGeometry(0.007, 10, 8), mat, 0, 0.030, 0.018);
+      parent.add(g);
+      TROPHY_GROUPS[id] = g;
+    }
+  }
+  function applyTrophies(meta) {
+    for (let i = 0; i < TROPHY_IDS.length; i++) {
+      const id = TROPHY_IDS[i], g = TROPHY_GROUPS[id];
+      if (g) g.visible = !!(meta && meta.trophies && meta.trophies[id]);
+    }
+  }
+
+  /* ---------------- REALITY.ENGINE branding + "boring clean" UI theme ---------------- */
+  const ORIG_TITLE = document.title;
+  const BRAND_RULES = [
+    [/LOADING THE ROOM/gi, 'INITIALIZING REALITY.ENGINE'],
+    [/1V1 DEATH BATTLE\s*[·\-–—]\s*BEDROOM ARENA/gi, 'SIMULATION TERMINAL  //  REALITY.ENGINE'],
+    [/▶\s*ENTER THE ROOM/gi, 'INITIALIZE REALITY.ENGINE'],
+    [/ENTER THE ROOM/gi, 'INITIALIZE REALITY.ENGINE'],
+    [/BACK TO THE ROOM/gi, 'RETURN TO ENGINE'],
+    [/HOST OR JOIN A FRIEND IN THE ROOM MENU AFTER YOU ENTER/gi, 'PLAYER NODES ARE AVAILABLE FROM THE SYSTEM MENU'],
+    [/CLICK ANYWHERE OR PRESS THE BUTTON TO START/gi, 'INITIALIZE ENGINE TO CONTINUE'],
+    [/THE LUCKY ROOM/gi, 'REALITY.ENGINE // LUCKY MODULE'],
+    [/LUCKY ROOM/gi, 'LUCKY MODULE'],
+    [/ROOM MENU/g, 'REALITY.ENGINE // MENU'],
+    [/READY TO FIGHT\?/g, 'AWAITING INPUT'],
+    [/THE ROOM/g, 'REALITY.ENGINE'],
+    [/^ROOM$/g, 'SYSTEM']
+  ];
+  function transformBrandText(s) {
+    if (!s || !/[A-Za-z]/.test(s)) return s;
+    let out = s;
+    for (let i = 0; i < BRAND_RULES.length; i++) out = out.replace(BRAND_RULES[i][0], BRAND_RULES[i][1]);
+    return out;
+  }
+  const brandSaved = new Map();   // Text node -> { orig, repl }
+  let brandBusy = false, brandSched = false;
+  const SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEXTAREA: 1, CANVAS: 1, OPTION: 1, INPUT: 1 };
+  function applyBrandText() {
+    if (brandBusy) return;
+    const meta = getMeta();
+    const reOn = isReTheme(meta);
+    brandBusy = true;
+    try {
+      if (reOn) {
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+          acceptNode(n) {
+            const p = n.parentNode; if (!p || SKIP_TAGS[p.nodeName]) return NodeFilter.FILTER_REJECT;
+            if (p.closest && p.closest('.re-no-brand')) return NodeFilter.FILTER_REJECT;
+            return NodeFilter.FILTER_ACCEPT;
+          }
+        });
+        let node;
+        while ((node = walker.nextNode())) {
+          const cur = node.nodeValue || '';
+          if (!cur.trim()) continue;
+          const saved = brandSaved.get(node);
+          if (saved && saved.repl === cur) continue;          // already transformed
+          if (/the room|room menu|lucky room|death battle|bedroom arena|enter the room|ready to fight|loading the room|click anywhere|^\\s*room\\s*$/i.test(cur) || (saved && saved.repl !== cur)) {
+            const next = transformBrandText(cur);
+            if (next !== cur) { brandSaved.set(node, { orig: cur, repl: next }); node.nodeValue = next; }
+            else if (saved) brandSaved.delete(node);
+          }
+        }
+        if (document.title !== 'REALITY.ENGINE') document.title = 'REALITY.ENGINE';
+      } else {
+        for (const [node, saved] of brandSaved) {
+          try { if (node.nodeValue === saved.repl) node.nodeValue = saved.orig; } catch (e) { }
+        }
+        brandSaved.clear();
+        if (ORIG_TITLE && document.title !== ORIG_TITLE) document.title = ORIG_TITLE;
+      }
+    } catch (e) { }
+    brandBusy = false;
+  }
+  function scheduleBrandText() {
+    if (brandSched) return; brandSched = true;
+    const run = () => { brandSched = false; applyBrandText(); };
+    try { setTimeout(run, 110); } catch (e) { try { requestAnimationFrame(run); } catch (e2) { } }
+  }
+  let brandObserver = null;
+  try {
+    brandObserver = new MutationObserver(() => { try { if (isReTheme(getMeta())) scheduleBrandText(); } catch (e) { } });
+    brandObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+  } catch (e) { }
+
+  /* injected "boring clean" REALITY.ENGINE theme (fully flat, monochrome, square, sparse) */
+  try {
+    const st = document.createElement('style'); st.id = 're-theme-style';
+    st.textContent =
+      'body.re-theme *:not(canvas){text-shadow:none!important;box-shadow:none!important;border-radius:0!important;background-image:none!important;backdrop-filter:none!important}' +
+      'body.re-theme #overlay{background:#000!important}' +
+      'body.re-theme .ui-menu,body.re-theme #mp,body.re-theme [id$="-modal"],body.re-theme .modal,body.re-theme .modal-card,body.re-theme .cas-modal,body.re-theme .cas-card,body.re-theme .cas-box{background:#000!important;color:#fff!important;border:1px solid #fff!important}' +
+      'body.re-theme .um-title{background:none!important;color:#fff!important;-webkit-text-fill-color:#fff!important;font-family:Consolas,"Courier New",monospace!important;font-weight:700!important;letter-spacing:.16em!important;font-size:clamp(26px,6.5vw,64px)!important;line-height:1.08!important}' +
+      'body.re-theme .um-kicker,body.re-theme .um-sub,body.re-theme .um-foot,body.re-theme .um-gh,body.re-theme .um-k,body.re-theme .mp-foot{font-family:Consolas,"Courier New",monospace!important;letter-spacing:.14em!important;color:#bdbdbd!important;text-transform:uppercase}' +
+      'body.re-theme .um-kicker span{display:none!important}' +
+      'body.re-theme .um-btn i{display:none!important}' +
+      'body.re-theme button,body.re-theme input,body.re-theme select,body.re-theme textarea,body.re-theme .um-btn,body.re-theme .cta{background:#000!important;color:#fff!important;border:1px solid #fff!important;font-family:Consolas,"Courier New",monospace!important;font-weight:700!important;letter-spacing:.07em!important}' +
+      'body.re-theme button:hover,body.re-theme .um-btn:hover,body.re-theme .cta:hover,body.re-theme button:focus-visible{background:#fff!important;color:#000!important;outline:none!important}' +
+      'body.re-theme .mp-sec,body.re-theme #mp-social,body.re-theme #cas-wallet,body.re-theme #selfcard,body.re-theme #drug-stash .ds-slot,body.re-theme #radial-menu .rp-card{background:#000!important;border-color:#fff!important;color:#fff!important}' +
+      'body.re-theme .cw-money{background:#000!important;color:#fff!important;border:1px solid #fff!important;font-family:Consolas,"Courier New",monospace!important}' +
+      'body.re-theme #hud .bar i,body.re-theme .bar i,body.re-theme .sc-bar i{background:#fff!important}' +
+      'body.re-theme #crosshair{opacity:.65!important}' +
+      'body.re-theme .cas-title::before{content:"REALITY.ENGINE // ";font-weight:700;opacity:.8}' +
+      'body.re-theme ::selection{background:#fff;color:#000}';
+    document.head.appendChild(st);
+  } catch (e) { }
+
+  /* ---------------- unlock toggles (only appended once SIM is done) ---------------- */
+  let mainToggle = null, mpToggle = null;
+  function wireToggle(el, id) {
+    el.id = id; el.type = 'button'; el.className = (id === 'um-re-toggle') ? 'um-btn' : 'mp-wide';
+    const click = (e) => { try { e.preventDefault(); e.stopPropagation(); } catch (er) { } toggleClassic(); };
+    el.addEventListener('click', click);
+    el.addEventListener('pointerdown', (e) => { try { e.stopPropagation(); } catch (er) { } });
+  }
+  function ensureToggles(meta) {
+    if (meta.simDone) {
+      if (!mainToggle) {
+        try {
+          const row = $d('.um-row');
+          if (row) {
+            mainToggle = document.createElement('button'); wireToggle(mainToggle, 'um-re-toggle');
+            mainToggle.classList.add('re-no-brand');
+            row.appendChild(mainToggle);
+          }
+        } catch (e) { }
+      }
+      if (!mpToggle) {
+        try {
+          const mp = document.getElementById('mp');
+          if (mp) {
+            mpToggle = document.createElement('button'); wireToggle(mpToggle, 'mp-re-toggle');
+            mpToggle.classList.add('re-no-brand');
+            const foot = mp.querySelector('.mp-foot');
+            if (foot) mp.insertBefore(mpToggle, foot); else mp.appendChild(mpToggle);
+          }
+        } catch (e) { }
+      }
+    }
+    const re = isReTheme(meta);
+    if (mainToggle) {
+      mainToggle.style.display = meta.simDone ? '' : 'none';
+      mainToggle.textContent = re ? 'SWITCH UI · NORMAL' : 'SWITCH UI · REALITY.ENGINE';
+      mainToggle.title = re ? 'Return to the classic room menu / UI' : 'Switch to the REALITY.ENGINE monochrome UI';
+    }
+    if (mpToggle) {
+      mpToggle.style.display = meta.simDone ? '' : 'none';
+      mpToggle.textContent = re ? 'UI STYLE: REALITY.ENGINE → NORMAL' : 'UI STYLE: NORMAL → REALITY.ENGINE';
+    }
+  }
+  function toggleClassic() {
+    const meta = metaMutable(); if (!meta) return false;
+    if (!meta.simDone) return false;
+    meta.classicUI = !meta.classicUI;
+    saveMeta();
+    applyAll(true);
+    toast(meta.classicUI ? 'UI RESTORED TO NORMAL' : 'REALITY.ENGINE UI ENABLED', false);
+    return true;
+  }
+
+  /* ---------------- apply meta to trophy meshes / branding / toggles ---------------- */
+  let booted = false, lastAll = false;
+  function applyAll() {
+    const meta = getMeta();
+    applyTrophies(meta);
+    const re = isReTheme(meta);
+    try { document.body.classList.toggle('re-theme', re); } catch (e) { }
+    ensureToggles(meta);
+    applyBrandText(); // transforms when re-theme is on, restores originals when it is off
+    const all = allTrophies(meta);
+    if (all && !lastAll) {
+      if (booted) {
+        toast('ALL TROPHIES COLLECTED · REALITY.ENGINE // ???', true);
+        try { W.dispatchEvent(new CustomEvent('all-trophies-collected', { detail: meta })); } catch (e) { }
+        try { if (typeof W.__onAllTrophies === 'function') W.__onAllTrophies(meta); } catch (e) { }
+      }
+    }
+    lastAll = all;
+  }
+  function unlockTrophy(id) {
+    if (TROPHY_IDS.indexOf(id) < 0) return false;
+    const meta = metaMutable(); if (!meta) return false;
+    const m = normMeta(meta);
+    let changed = false;
+    if (!m.trophies[id]) { m.trophies[id] = true; changed = true; }
+    if (id === 'sim' && !m.simDone) { m.simDone = true; changed = true; }
+    if (!changed) return false;
+    M.meta = m;
+    saveMeta();
+    applyAll();
+    const def = TROPHY_DEFS[id];
+    toast('ENCOUNTER COMPLETE · ' + def.name.toUpperCase() + ' TROPHY PLACED ON YOUR ROOM DESK', true);
+    if (id === 'sim') toast('REALITY.ENGINE UNLOCKED — MAIN MENU UPDATED', true);
+    if (allTrophies(m) && !lastAll) {
+      lastAll = true;
+      toast('ALL TROPHIES COLLECTED · REALITY.ENGINE // ???', true);
+      try { W.dispatchEvent(new CustomEvent('all-trophies-collected', { detail: m })); } catch (e) { }
+      try { if (typeof W.__onAllTrophies === 'function') W.__onAllTrophies(m); } catch (e) { }
+    }
+    return true;
+  }
+  function forceUiMode(mode) {
+    const meta = metaMutable(); if (!meta) return false;
+    if (mode === 'classic') meta.classicUI = true;
+    else if (mode === 'engine') meta.classicUI = false;
+    saveMeta(); applyAll(); return true;
+  }
+
+  /* ---------------- encounter hooks ---------------- */
+  // SIM encounter (part_32 calls this when the reboot/exit finishes)
+  W.__onSimEncounterDone = function () { return unlockTrophy('sim'); };
+  try { W.addEventListener('sim-encounter-done', () => unlockTrophy('sim')); } catch (e) { }
+
+  // Prophet boss: wrap the public stop() and award the orange trophy only on victory
+  try {
+    const bs = W.__bossStage;
+    if (bs && typeof bs.stop === 'function' && !bs.__metaTrophyWrapped) {
+      const origStop = bs.stop;
+      bs.stop = function () {
+        let win = false;
+        try { const st = (typeof bs.state === 'function') ? bs.state() : null; win = !!(st && st.victory); } catch (e) { }
+        const res = origStop.apply(this, arguments);
+        if (win) { try { unlockTrophy('prophet'); } catch (e) { } }
+        return res;
+      };
+      bs.__metaTrophyWrapped = true;
+    }
+  } catch (e) { }
+
+  // D4N1GX-48: hook the existing spare-room awardTrophy (called on victory) and move the blue trophy to the ROOM desk
+  try {
+    const sg = W.__spareGame;
+    try { if (sg && sg.SG && sg.SG.trophyG) sg.SG.trophyG.visible = false; } catch (e) { }
+    if (sg && typeof sg.awardTrophy === 'function' && !sg.__metaTrophyWrapped) {
+      const origAward = sg.awardTrophy;
+      sg.awardTrophy = function () {
+        let res;
+        try { res = origAward.apply(this, arguments); } catch (e) { res = true; }
+        try { if (sg.SG && sg.SG.trophyG) sg.SG.trophyG.visible = false; } catch (e) { }
+        try { unlockTrophy('d4'); } catch (e) { }
+        return res === undefined ? true : res;
+      };
+      sg.__metaTrophyWrapped = true;
+    }
+  } catch (e) { }
+
+  // Jazzy boss + Prophet: poll the encounter states; award trophies when the fights finish
+  let jzPrevActive = false, jzPrevSub = '', prophetAwarded = false;
+  try {
+    frameHooks.push(function metaFrame(dt) {
+      try {
+        const bs = W.__bossStage;
+        if (bs && typeof bs.state === 'function') {
+          const pst = bs.state();
+          if (pst && !pst.active && pst.victory) {
+            if (!prophetAwarded) { prophetAwarded = true; unlockTrophy('prophet'); }
+          } else if (pst && pst.active) prophetAwarded = false;
+          else if (pst && !pst.victory) prophetAwarded = false;
+        }
+      } catch (e) { }
+      try {
+        const jb = W.__jazzyBoss;
+        if (jb && typeof jb.state === 'function') {
+          const st = jb.state();
+          if (st && st.active) { jzPrevActive = true; jzPrevSub = st.sub || ''; }
+          else if (jzPrevActive) {
+            const sub = jzPrevSub;
+            jzPrevActive = false; jzPrevSub = '';
+            if (sub === 'win' || sub === 'lose' || sub === 'laserdeath' || sub === 'end') unlockTrophy('jazzy');
+          }
+        }
+      } catch (e) { }
+    });
+  } catch (e) { }
+
+  // account switch / login / logout updates apply via this hook (casSetWallet, casApplyServerWallet, casApplySession)
+  W.__metaChanged = function () { try { applyAll(); } catch (e) { } };
+
+  /* ---------------- boot ---------------- */
+  try { buildTrophies(); } catch (e) { console.warn('[meta] trophies', e); }
+  try { applyAll(); } catch (e) { }
+  booted = true;
+  try {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { try { applyAll(); } catch (e) { } });
+  } catch (e) { }
+
+  /* ---------------- debug API ---------------- */
+  W.__meta = {
+    state: () => { const m = getMeta(); return { simDone: m.simDone, classicUI: m.classicUI, reTheme: isReTheme(m), trophies: Object.assign({}, m.trophies), allCollected: allTrophies(m), groups: Object.keys(TROPHY_GROUPS).length, visible: TROPHY_IDS.reduce((o, k) => { o[k] = !!(TROPHY_GROUPS[k] && TROPHY_GROUPS[k].visible); return o; }, {}) }; },
+    unlock: unlockTrophy, toggleClassic, forceUiMode, apply: applyAll,
+    setUI: (mode) => forceUiMode(mode),
+    reset: () => { if (!M) return false; M.meta = normMeta(null); saveMeta(); applyAll(); return true; }
+  };
+})();

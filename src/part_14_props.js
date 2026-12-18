@@ -1000,25 +1000,49 @@
     }
   }
 
-  /* ---------- combat strike hook: knock/tumble props (and the fan) in a ~100° arc ---------- */
+  /* ---------- combat strike hook: knock/tumble props (and the fan) the swing actually reaches ---------- */
+  function strikeBlocked(tx, ty, tz) {
+    // line-of-sight from the player's hand/chest to a prop: furniture / walls between the two block the hit
+    const ax = player.x, ay = player.y + 1.1, az = player.z;
+    const dx = tx - ax, dy = ty - ay, dz = tz - az;
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i]; if (c.off) continue;
+      if (c.top <= ay + 0.02) continue;
+      for (let s = 1; s <= 6; s++) {
+        const t = s / 7;
+        const px = ax + dx * t, py = ay + dy * t, pz = az + dz * t;
+        if (py >= c.top - 0.01) continue;
+        if (px > c.x1 - 0.02 && px < c.x2 + 0.02 && pz > c.z1 - 0.02 && pz < c.z2 + 0.02) return true;
+      }
+    }
+    return false;
+  }
   function strikeSweep(x, y, z, yaw, range, power) {
     if (range == null) range = 1.6;
     if (power == null) power = 1;
     if (y == null) y = player.y + 1.0;
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-    const cosArc = Math.cos(Math.PI * 50 / 180);      // half of a ~100° forward arc
     const impBase = 3.2 + 3.4 * power;
     const doTopple = power >= 0.3;
+    const chestY = player.y + 1.12;
     let hits = 0;
     for (let i = 0; i < PROPS.length; i++) {
       const p = PROPS[i];
       if (p.held || p.heldBy) continue;
-      if (p.y > y + 1.0 || p.y < y - 1.7) continue;
+      const cy = p.y + p.hy;
+      // only props around hand/torso height relative to the player (no shelf/floor reach-through)
+      if (cy < chestY - 0.95 || cy > chestY + 0.85) continue;
       const dx = p.x - x, dz = p.z - z;
       const d = Math.hypot(dx, dz);
-      const reach = range + p.rad2 + 0.15;
-      if (d > reach) continue;
-      if (d > 0.35 && (dx * fx + dz * fz) / d < cosArc) continue;
+      // centre-to-centre reach without adding the prop's radius (old code stretched bat/katana hits to ~1.6 m)
+      if (d > range + 0.06) continue;
+      // 3D aim gate: the crosshair/view direction (yaw + pitch) must actually be on the prop
+      let aimed = false;
+      if (d < 0.28) aimed = typeof lookingAt !== 'function' || aimDotTo(p.x, cy, p.z) > 0.35;
+      else if (typeof aimDotTo === 'function') aimed = aimDotTo(p.x, cy, p.z) >= 0.86;
+      else aimed = (dx * fx + dz * fz) / (d || 1) > 0.7;
+      if (!aimed) continue;
+      if (strikeBlocked(p.x, cy, p.z)) continue;
       if (REMOTE_TGT.has(p.id)) REMOTE_TGT.delete(p.id);
       p.rest = false; p.needFinal = true; p.owner = myTag();
       let nx = fx * 0.8 + (dx / (d || 1)) * 0.2, nz = fz * 0.8 + (dz / (d || 1)) * 0.2;
@@ -1033,7 +1057,9 @@
     }
     if (!FAN.toppled) {
       const dx = FAN.x - x, dz = FAN.z - z, d = Math.hypot(dx, dz);
-      if (d <= range + FAN.rad * 0.5 && (d < 0.35 || (dx * fx + dz * fz) / d > cosArc)) {
+      const fanY = (FAN.y || 0) + 0.55;
+      const fanAim = (typeof aimDotTo === 'function') ? aimDotTo(FAN.x, fanY, FAN.z) : 1;
+      if (d <= range + 0.05 && fanAim >= (d < 0.3 ? 0.35 : 0.82) && !strikeBlocked(FAN.x, fanY, FAN.z)) {
         fanTopple(FAN.x - x, FAN.z - z, false);
         hits++;
       }

@@ -174,6 +174,8 @@ function stepSfx(x, z, speed, crouch) {
       if (ls > 0.3) kickLand(selfSpr, Math.min(0.09, 0.028 + 0.075 * ls));
     } else if (!grounded && prevGround && player.vy > 1.6) {
       kickJump(selfSpr, Math.min(0.055, 0.02 + 0.035 * Math.min(1, player.vy / 5.5)));
+      const Pj = (typeof window !== 'undefined') ? window.__polish26 : null;
+      if (Pj && Pj.dust) Pj.dust(player.x, player.y + 0.05, player.z, 3, 0.8, 0.08, 0.3, 0.35, 0.18, 0xcbbfae);
     }
     prevGround = grounded;
 
@@ -181,7 +183,9 @@ function stepSfx(x, z, speed, crouch) {
     if (inFight && inFight.atk) {
       const atk = inFight.atk;
       if (atk.on && atk.hitDone && !prevHitDone && inFight.hitMark > 0.15) {
-        kickPunch(selfSpr, (atk.def && atk.def.heavy) ? 0.075 : 0.05);
+        const heavyHit = !!(atk.def && atk.def.heavy);
+        kickPunch(selfSpr, heavyHit ? 0.075 : 0.05);
+        if (typeof screenFxPulse === 'function') screenFxPulse('hit', heavyHit ? 0.75 : 0.5);
       }
       prevHitDone = atk.hitDone;
     }
@@ -198,6 +202,9 @@ function stepSfx(x, z, speed, crouch) {
       splatCd = 0.45;
       kickSplat(selfSpr, Math.min(0.08, 0.028 + prevSpd * 0.012));
       if (typeof sfx === 'function') sfx('splat', Math.min(0.85, 0.35 + prevSpd * 0.08));
+      if (typeof screenFxPulse === 'function') screenFxPulse('land', 0.85);
+      const Pw = (typeof window !== 'undefined') ? window.__polish26 : null;
+      if (Pw && Pw.dust) Pw.dust(player.x, player.y + 0.08, player.z, 4, 1.4, 0.1, 0.42, 0.42, 0.24, 0xcfc4b2);
     }
     prevSpd = curSpd;
 
@@ -227,6 +234,12 @@ function stepSfx(x, z, speed, crouch) {
           if (strength > 1) strength = 1; else if (strength < 0.16) strength = 0.16;
           if (toppled && strength < 0.32) strength = 0.32;
           sfxAt(CLAT[p.kind] || 'clat_wood', p.x, p.z, 0.25 + 0.55 * strength);
+          const Pi = (typeof window !== 'undefined') ? window.__polish26 : null;
+          if (Pi) {
+            const fy = Math.max(0.05, (typeof supportAt === 'function' ? supportAt(p.x, p.z) : 0) + 0.05);
+            if (Pi.dust) Pi.dust(p.x, fy, p.z, 2 + ((strength * 3) | 0), 0.7 + strength * 0.8, 0.08, 0.3 + strength * 0.15, 0.4, 0.16 + strength * 0.1, 0xd6c8b2);
+            if (strength > 0.55 && Pi.sparks) Pi.sparks(p.x, (p.y || fy) + 0.05, p.z, dvx, dvz, 3, 1.8, 0xffd8a0, false);
+          }
         }
       }
     }

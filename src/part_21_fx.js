@@ -27,14 +27,16 @@
     built: false, geo: null,
     reticle: null, rimRing: null, rimHalo: null,
     chev: null, chevIn: null,
-    warmSlots: [-1, -1, -1], warmRet: false, warmRim: false
+    slash: null, slash2: null, slashMat: null, slashMat2: null,
+    warmSlots: [-1, -1, -1], warmRet: false, warmRim: false, warmSlash: false
   };
   const ST = {
     head: 0, wasRoll: false, pSp: 0,
     lastRollT: -10, lastWallT: -10, lastPudT: -10, lastNetT: -10,
     pvx: null, pvy: null, pvz: null, pCool: null,
     retK: 0, landX: 0, landY: 0, landZ: 0, rimK: 0,
-    chevOn: false, chevPx: -9999, chevPy: -9999, chevRot: -9999
+    chevOn: false, chevPx: -9999, chevPy: -9999, chevRot: -9999,
+    slashOn: false
   };
   const FXH = { fx: 0, fy: 0, fz: -1, hx: 0, hz: -1 };
   const PICK = { nearR: null, nearD: 1e9, rimR: null, rimD: 1e9 };
@@ -165,6 +167,29 @@
       rg.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = rg; g.fillRect(0, 0, w, h);
     });
+
+    /* (f) melee swing slash trail: feathered crescent sweep + thin motion streaks (white -> tinted per weapon) */
+    TEX.slash = canvasTex(256, 128, (g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      const cx = 128, cy = 170;
+      const bands = [[118, 26, 0.15], [112, 18, 0.28], [104, 10, 0.52], [96, 4.5, 0.92]];
+      for (let i = 0; i < bands.length; i++) {
+        const r = bands[i][0], lw = bands[i][1], a = bands[i][2];
+        const gr = g.createLinearGradient(0, 0, w, 0);
+        gr.addColorStop(0, 'rgba(255,255,255,0)');
+        gr.addColorStop(0.32, 'rgba(255,255,255,' + a + ')');
+        gr.addColorStop(0.72, 'rgba(255,255,255,' + (a * 0.72).toFixed(3) + ')');
+        gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.strokeStyle = gr; g.lineWidth = lw; g.lineCap = 'round';
+        g.beginPath(); g.arc(cx, cy, r, Math.PI * 1.18, Math.PI * 1.82); g.stroke();
+      }
+      g.lineCap = 'round';
+      for (let i = 0; i < 9; i++) {
+        const rr2 = 76 + i * 6, a = 0.32 - (i % 3) * 0.08;
+        g.strokeStyle = 'rgba(255,255,255,' + a.toFixed(2) + ')'; g.lineWidth = 1.6;
+        g.beginPath(); g.arc(cx, cy, rr2, Math.PI * (1.24 + (i % 3) * 0.05), Math.PI * (1.68 - (i % 4) * 0.04)); g.stroke();
+      }
+    });
   }
 
   /* ================================================================================================
@@ -214,6 +239,20 @@
     haloMesh.visible = false; haloMesh.renderOrder = 5; haloMesh.frustumCulled = false;
     scene.add(haloMesh);
     FX.rimHalo = { mesh: haloMesh, mat: haloMat };
+
+    // melee swing slash trail: camera-attached additive arc (primary + heavier ghost afterimage)
+    const slashMat = new THREE.MeshBasicMaterial({
+      map: TEX.slash, color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, depthTest: false,
+      blending: THREE.AdditiveBlending, toneMapped: false, fog: false, side: THREE.DoubleSide
+    });
+    const slashMat2 = slashMat.clone(); slashMat2.opacity = 0;
+    const sMesh = new THREE.Mesh(FX.geo, slashMat);
+    sMesh.visible = false; sMesh.renderOrder = 9; sMesh.frustumCulled = false;
+    camera.add(sMesh);
+    const sMesh2 = new THREE.Mesh(FX.geo, slashMat2);
+    sMesh2.visible = false; sMesh2.renderOrder = 8; sMesh2.frustumCulled = false;
+    camera.add(sMesh2);
+    FX.slash = sMesh; FX.slash2 = sMesh2; FX.slashMat = slashMat; FX.slashMat2 = slashMat2;
 
     // prop impact tracker (sized to the fixed prop list built in part_14)
     const P = window.__props;
@@ -525,6 +564,65 @@
   }
 
   /* ================================================================================================
+     MELEE SWING SLASH TRAIL (camera-attached additive crescent; primary + ghost afterimage on heavy swings)
+     ================================================================================================ */
+  function updateSlash() {
+    if (!FX.slash) return;
+    const F = (typeof FIGHT !== 'undefined') ? FIGHT : null;
+    const atk = (F && F.atk) ? F.atk : null;
+    let show = false, k = 0, heavy = false, weapon = false, def = null;
+    if (atk && atk.on && atk.def && !atk.def.ranged && (typeof playing === 'undefined' || playing) && !(F.dead || F.downed)) {
+      def = atk.def;
+      const dur = Math.max(0.05, def.dur || 0.34);
+      const hitFrac = Math.min(0.78, Math.max(0.10, (def.hitT || 0.12) / dur));
+      const prev = hitFrac - 0.16, span = 0.44;
+      k = (atk.t / dur - prev) / span;
+      if (k > 0 && k < 1) {
+        show = true;
+        heavy = !!def.heavy;
+        weapon = def.key !== 'punch' && def.key !== 'kick';
+      }
+    }
+    if (!show) {
+      if (ST.slashOn) {
+        ST.slashOn = false;
+        FX.slash.visible = false; FX.slash2.visible = false;
+        FX.slashMat.opacity = 0; FX.slashMat2.opacity = 0;
+      }
+      return;
+    }
+    ST.slashOn = true;
+    const env = Math.sin(Math.min(1, k) * Math.PI);
+    const dir = (atk.step & 1) ? -1 : 1;
+    let sc = (heavy ? 1.24 : 0.88) * (0.84 + 0.30 * k);
+    if (!weapon) sc *= 0.76;
+    if (atk.action === 'kick') sc *= 0.86;
+    const baseRot = (atk.action === 'kick') ? -0.35 : (dir > 0 ? 1.12 : -1.12);
+    const sweep = dir * (heavy ? 2.55 : 2.15);
+    const rot = baseRot - sweep * k;
+    let col = (def && def.color) ? def.color : 0xffffff;
+    if (!weapon) col = 0xffe9cf;
+    const M = FX.slash;
+    M.visible = true;
+    M.position.set(dir * 0.20, heavy ? -0.16 : -0.12, -1.02);
+    M.rotation.set(0, 0, rot);
+    M.scale.set(sc * 1.85, sc * 1.2, 1);
+    FX.slashMat.color.setHex(col);
+    FX.slashMat.opacity = env * (heavy ? 0.70 : 0.46) * (atk.action === 'kick' ? 0.8 : 1);
+    const M2 = FX.slash2;
+    if (heavy) {
+      M2.visible = true;
+      M2.position.set(M.position.x, M.position.y - 0.02, -1.07);
+      M2.rotation.set(0, 0, rot + dir * 0.26);
+      M2.scale.set(sc * 2.1, sc * 1.36, 1);
+      FX.slashMat2.color.setHex(col);
+      FX.slashMat2.opacity = env * 0.30;
+    } else if (M2.visible) {
+      M2.visible = false; FX.slashMat2.opacity = 0;
+    }
+  }
+
+  /* ================================================================================================
      PER-FRAME HOOK (runs after part_14's physics hook: sees post-collision velocities)
      ================================================================================================ */
   frameHooks.push(function fx21Frame(dt) {
@@ -557,7 +655,14 @@
         ST.lastWallT = totalT;
         const spin = ((PR.px * 13.7 + PR.pz * 7.9) % 1) * 0.7 - 0.35;
         const wy = Math.min(player.y + 1.18, PR.top - 0.06);
-        if (wy > 0.3) spawnWall(PR.px, wy, PR.pz, PR.nx, PR.nz, 0.32 + Math.min(0.14, (ST.pSp - pSp) * 0.03), spin, true);
+        if (wy > 0.3) {
+          spawnWall(PR.px, wy, PR.pz, PR.nx, PR.nz, 0.32 + Math.min(0.14, (ST.pSp - pSp) * 0.03), spin, true);
+          const P26 = (typeof window !== 'undefined') ? window.__polish26 : null;
+          if (P26) {
+            if (P26.sparks) P26.sparks(PR.px + PR.nx * 0.04, wy, PR.pz + PR.nz * 0.04, PR.nx, PR.nz, 7, 2.3, 0xffd8a0, false);
+            if (P26.dust) P26.dust(PR.px + PR.nx * 0.06, wy, PR.pz + PR.nz * 0.06, 3, 1.4, 0.1, 0.38, 0.36, 0.2, 0xd8ccb8);
+          }
+        }
       }
     }
     ST.pSp = pSp;
@@ -587,6 +692,12 @@
             const spin = ((PR.px * 9.1 + PR.pz * 5.3) % 1) * 0.7 - 0.35;
             spawnWall(PR.px, clamp(wy, 0.18, 2.25), PR.pz, PR.nx, PR.nz,
               0.24 + Math.min(0.16, decel * 0.03), spin, true);
+            const P26 = (typeof window !== 'undefined') ? window.__polish26 : null;
+            if (P26) {
+              const wcy = clamp(wy, 0.18, 2.25);
+              if (P26.sparks) P26.sparks(PR.px + PR.nx * 0.04, wcy, PR.pz + PR.nz * 0.04, PR.nx, PR.nz, 4, 1.9, 0xffd8a0, false);
+              if (P26.dust) P26.dust(PR.px + PR.nx * 0.05, wcy, PR.pz + PR.nz * 0.05, 2, 1.1, 0.08, 0.32, 0.34, 0.16, 0xd8ccb8);
+            }
           }
         }
         if (p.kind === 'bottle' && totalT - ST.lastPudT > 0.12) {
@@ -648,6 +759,7 @@
     }
 
     updateChevron(alive && !roundOver);
+    updateSlash();
   });
 
   /* ================================================================================================
@@ -720,6 +832,11 @@
           RR.mesh.visible = true; RR.mesh.position.set(ox + 0.35, fy + 0.05, oz); RR.mesh.scale.set(0.8, 0.8, 1); RR.mesh.rotation.set(-Math.PI / 2, 0, 0); RR.mat.opacity = 0.5;
           RH.mesh.visible = true; RH.mesh.position.set(ox + 0.35, fy + 1.1, oz); RH.mesh.quaternion.copy(camera.quaternion); RH.mesh.scale.set(1, 1, 1); RH.mat.opacity = 0.3;
           FX.warmRet = true; FX.warmRim = true;
+          if (FX.slash) {
+            FX.slash.visible = true; FX.slash.position.set(0.22, -0.16, -1.0); FX.slash.rotation.set(0, 0, 0.4);
+            FX.slash.scale.set(1.6, 1.0, 1); FX.slashMat.color.setHex(0xffd9a0); FX.slashMat.opacity = 0.8;
+            FX.warmSlash = true;
+          }
         } catch (e) { }
       },
       hide: function () {
@@ -735,6 +852,7 @@
             FX.rimRing.mesh.visible = false; FX.rimRing.mat.opacity = 0;
             FX.rimHalo.mesh.visible = false; FX.rimHalo.mat.opacity = 0; FX.warmRim = false;
           }
+          if (FX.warmSlash) { FX.slash.visible = false; FX.slashMat.opacity = 0; FX.warmSlash = false; }
         } catch (e) { }
       }
     });
@@ -758,6 +876,7 @@
         reticle: { visible: FX.reticle.mesh.visible, x: +ST.landX.toFixed(2), y: +ST.landY.toFixed(2), z: +ST.landZ.toFixed(2), k: +ST.retK.toFixed(2), opacity: +FX.reticle.mat.opacity.toFixed(2) },
         rim: { visible: FX.rimRing.mesh.visible, k: +ST.rimK.toFixed(2), opacity: +FX.rimRing.mat.opacity.toFixed(2), hasTarget: !!PICK.rimR },
         chev: { on: ST.chevOn, x: ST.chevPx, y: ST.chevPy, rot: ST.chevRot, el: !!FX.chev, target: !!PICK.nearR },
+        slash: { on: !!ST.slashOn, visible: !!(FX.slash && FX.slash.visible), opacity: FX.slashMat ? +FX.slashMat.opacity.toFixed(2) : 0 },
         carrying: typeof window.__carryK === 'number' ? window.__carryK : 0
       };
     },

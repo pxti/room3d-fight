@@ -168,10 +168,10 @@ function spareDoorTick(dt) {
 
   /* lighting: warm ceiling lamp + cool window fill + shadow-casting daylight spot from the window */
   cyl(0.13, 0.13, 0.018, P2.M('halllampbase', { color: 0xdcd6c8, roughness: 0.5, metalness: 0.1 }), CX, H - 0.009, CZ, { parent: livingG, cast: false, seg: 20 });
-  cyl(0.115, 0.115, 0.032, P2.M('halllampglass', { color: 0xf3ecdc, roughness: 0.3, emissive: 0xfff0dc, emissiveIntensity: 0.85 }), CX, H - 0.026, CZ, { parent: livingG, cast: false, seg: 20 });
-  const lampL = new THREE.PointLight(0xffe8d2, 0.42, 6.0, 2); lampL.position.set(CX, H - 0.24, CZ); livingG.add(lampL);
-  const winFillL = new THREE.PointLight(0xdfe8ff, 0.28, 4.6, 2); winFillL.position.set(5.35, 1.62, 6.52); livingG.add(winFillL);
-  const winSpot = new THREE.SpotLight(0xe8f0ff, 1.25, 7.2, 0.86, 0.68, 1.6);
+  cyl(0.115, 0.115, 0.032, P2.M('halllampglass', { color: 0xf3ecdc, roughness: 0.3, emissive: 0xfff0dc, emissiveIntensity: 0.52 }), CX, H - 0.026, CZ, { parent: livingG, cast: false, seg: 20 });
+  const lampL = new THREE.PointLight(0xffe8d2, 0.28, 6.0, 2); lampL.position.set(CX, H - 0.24, CZ); livingG.add(lampL);
+  const winFillL = new THREE.PointLight(0xdfe8ff, 0.19, 4.6, 2); winFillL.position.set(5.35, 1.62, 6.52); livingG.add(winFillL);
+  const winSpot = new THREE.SpotLight(0xe8f0ff, 0.88, 7.2, 0.86, 0.68, 1.6);
   winSpot.position.set(5.35, 1.98, 6.84); winSpot.target.position.set(5.10, 0.1, 4.95); livingG.add(winSpot); livingG.add(winSpot.target);
   winSpot.castShadow = !IS_MOBILE; winSpot.shadow.mapSize.set(512, 512); winSpot.shadow.camera.near = 0.25; winSpot.shadow.camera.far = 10; winSpot.shadow.bias = -0.0005; winSpot.shadow.normalBias = 0.03; winSpot.shadow.radius = 2.5;
 })();
@@ -229,15 +229,15 @@ function spareDoorTick(dt) {
   const screenTex = canvasTex(512, 288, screenDraw);
   SG.screenTex = screenTex; SG.screenDraw = screenDraw; SG.screenW = 512; SG.screenH = 288;
   try { SG.screenCtx = screenTex.image.getContext('2d'); } catch (e) { SG.screenCtx = null; }
-  const screenM = P2.M('sparescreen', { map: screenTex, roughness: 0.32, metalness: 0, emissive: 0xffffff, emissiveMap: screenTex, emissiveIntensity: 0.75 });
+  const screenM = P2.M('sparescreen', { map: screenTex, roughness: 0.32, metalness: 0, emissive: 0xffffff, emissiveMap: screenTex, emissiveIntensity: 0.52 });
   SG.screenM = screenM;
   rbox(0.24, 0.016, 0.16, 0.012, monBlack, 6.08, TOP + 0.008, 6.72, { parent: livingG });
   rbox(0.055, 0.18, 0.035, 0.012, monBlack, 6.08, TOP + 0.10, 6.755, { parent: livingG, cast: false });
   const monG = new THREE.Group(); monG.position.set(6.08, TOP + 0.17, 6.73); monG.rotation.x = 0.07; livingG.add(monG);
   rbox(0.62, 0.37, 0.028, 0.01, monBlack, 0, 0.185, 0, { parent: monG });
   plane(0.588, 0.338, screenM, 0, 0.185, -0.0155, { ry: Math.PI, parent: monG, cast: false, recv: false });
-  sph(0.004, P2.M('tvled', { color: 0x200404, emissive: 0xff3020, emissiveIntensity: 1.8, roughness: 0.3 }), 0.27, 0.02, -0.016, { parent: monG, ws: 8, hs: 6, cast: false, recv: false });
-  const monL = new THREE.PointLight(0x88a6ff, 0.2, 2.0, 2); monL.position.set(6.08, TOP + 0.3, 6.5); livingG.add(monL);
+  sph(0.004, P2.M('tvled', { color: 0x200404, emissive: 0xff3020, emissiveIntensity: 1.05, roughness: 0.3 }), 0.27, 0.02, -0.016, { parent: monG, ws: 8, hs: 6, cast: false, recv: false });
+  const monL = new THREE.PointLight(0x88a6ff, 0.13, 2.0, 2); monL.position.set(6.08, TOP + 0.3, 6.5); livingG.add(monL);
   SG.monL = monL;
 
   /* PS4 console on the return wing near the corner (left of the monitor), front + blue LED strip facing the room (-x) */
@@ -258,7 +258,7 @@ function spareDoorTick(dt) {
 
   /* little blue victory trophy on the wing next to the PS4 — hidden until D4N1GX-48 is beaten (session only) */
   const trophyG = new THREE.Group(); trophyG.position.set(6.82, TOP, 5.84); trophyG.rotation.y = -0.35; trophyG.visible = false; livingG.add(trophyG);
-  const trophyM = P2.M('sparetrophy', { color: 0x2f7fff, roughness: 0.22, metalness: 0.85, emissive: 0x0a2a6a, emissiveIntensity: 0.45 });
+  const trophyM = P2.M('sparetrophy', { color: 0x2f7fff, roughness: 0.22, metalness: 0.85, emissive: 0x0a2a6a, emissiveIntensity: 0.30 });
   const trophyDk = P2.lam('sparetrophybase', 0x14203a, { roughness: 0.35, metalness: 0.5 });
   rbox(0.10, 0.022, 0.10, 0.006, trophyDk, 0, 0.011, 0, { parent: trophyG });
   rbox(0.07, 0.014, 0.07, 0.004, trophyM, 0, 0.029, 0, { parent: trophyG, cast: false });
@@ -283,7 +283,7 @@ function spareDoorTick(dt) {
   });
   const kbG = new THREE.Group(); kbG.position.set(6.08, TOP, 6.42); kbG.rotation.y = 0.03; livingG.add(kbG);
   rbox(0.42, 0.018, 0.15, 0.008, P2.lam('sparekb', 0x1a1b20, { roughness: 0.42 }), 0, 0.009, 0, { parent: kbG });
-  plane(0.405, 0.138, P2.M('sparekbkeys', { map: kbTex, roughness: 0.5, emissive: 0xffffff, emissiveMap: kbTex, emissiveIntensity: 0.12 }), 0, 0.0187, 0, { rx: -Math.PI / 2, parent: kbG, cast: false, recv: false });
+  plane(0.405, 0.138, P2.M('sparekbkeys', { map: kbTex, roughness: 0.5, emissive: 0xffffff, emissiveMap: kbTex, emissiveIntensity: 0.07 }), 0, 0.0187, 0, { rx: -Math.PI / 2, parent: kbG, cast: false, recv: false });
 
   /* mouse (right of the keyboard) + cable looping back toward the monitor */
   rbox(0.07, 0.032, 0.115, 0.03, P2.plastic('sparemouse', 0x1d1f24, { roughness: 0.4 }), 5.72, TOP + 0.016, 6.44, { ry: 0.22, parent: livingG });
@@ -490,12 +490,12 @@ function sgRedrawScreen(prog) {
 }
 function sgPowerPS4(on, silent) {
   on = !!on; const was = SG.ps4On; SG.ps4On = on;
-  if (SG.ledMat) { if (on) SG.ledMat.color.setRGB(0.35, 0.72, 2.3); else SG.ledMat.color.setRGB(0.05, 0.10, 0.30); }
+  if (SG.ledMat) { if (on) SG.ledMat.color.setRGB(0.26, 0.55, 1.5); else SG.ledMat.color.setRGB(0.05, 0.10, 0.30); }
   if (SG.screenM) {
-    if (on) { SG.screenM.color.setRGB(1, 1, 1); SG.screenM.emissiveIntensity = 0.9; }
+    if (on) { SG.screenM.color.setRGB(1, 1, 1); SG.screenM.emissiveIntensity = 0.62; }
     else { SG.screenM.color.setRGB(0.06, 0.07, 0.10); SG.screenM.emissiveIntensity = 0.02; }
   }
-  if (SG.monL) SG.monL.intensity = on ? 0.55 : 0.2;
+  if (SG.monL) SG.monL.intensity = on ? 0.38 : 0.13;
   if (SG.ps4Light && !on) SG.ps4Light.intensity = 0;
   if (on && !was) {
     SG.bootT = 0;
@@ -570,20 +570,20 @@ function sgFrame(dt) {
   if (SG.bootT >= 0 && SG.bootT < 1.6) {
     SG.bootT += dt; const t = SG.bootT;
     const k = t < 1.2 ? Math.max(0, 0.5 + 0.5 * Math.sin(t * 24)) * Math.min(1, t / 0.06) : 1;
-    if (SG.ledMat) SG.ledMat.color.setRGB(0.30 * k + 0.05, 0.62 * k + 0.1, 2.25 * k + 0.1);
-    if (SG.ps4Light) SG.ps4Light.intensity = 0.6 * k;
-    if (SG.monL && !SG.busy) SG.monL.intensity = 0.55 + 0.22 * Math.sin(t * 31);
-    if (SG.screenM && !SG.busy) SG.screenM.emissiveIntensity = 0.9 + 0.25 * Math.sin(t * 44) * (1 - t / 1.6);
+    if (SG.ledMat) SG.ledMat.color.setRGB(0.22 * k + 0.04, 0.46 * k + 0.08, 1.5 * k + 0.1);
+    if (SG.ps4Light) SG.ps4Light.intensity = 0.40 * k;
+    if (SG.monL && !SG.busy) SG.monL.intensity = 0.38 + 0.14 * Math.sin(t * 31);
+    if (SG.screenM && !SG.busy) SG.screenM.emissiveIntensity = 0.62 + 0.16 * Math.sin(t * 44) * (1 - t / 1.6);
     if (t >= 1.6) {
       SG.bootT = -1;
-      if (SG.ledMat) SG.ledMat.color.setRGB(0.35, 0.72, 2.3);
-      if (SG.ps4Light) SG.ps4Light.intensity = 0.55;
-      if (SG.monL && !SG.busy) SG.monL.intensity = 0.55;
-      if (SG.screenM && !SG.busy) SG.screenM.emissiveIntensity = 0.9;
+      if (SG.ledMat) SG.ledMat.color.setRGB(0.26, 0.55, 1.5);
+      if (SG.ps4Light) SG.ps4Light.intensity = 0.36;
+      if (SG.monL && !SG.busy) SG.monL.intensity = 0.38;
+      if (SG.screenM && !SG.busy) SG.screenM.emissiveIntensity = 0.62;
     }
   } else if (!SG.busy) {
-    if (SG.ps4Light) SG.ps4Light.intensity = 0.55 + 0.06 * Math.sin(totalT * 2.4);
-    if (SG.monL) SG.monL.intensity = 0.55 + 0.03 * Math.sin(totalT * 7.1);
+    if (SG.ps4Light) SG.ps4Light.intensity = 0.36 + 0.04 * Math.sin(totalT * 2.4);
+    if (SG.monL) SG.monL.intensity = 0.38 + 0.02 * Math.sin(totalT * 7.1);
   }
 }
 window.__spareGame = {
@@ -591,7 +591,7 @@ window.__spareGame = {
   get ps4On() { return SG.ps4On; }, get screenM() { return SG.screenM; }, get monL() { return SG.monL; },
   monitorWorld: SG.monitorWorld, ps4World: SG.ps4World,
   setBusy: (v) => { SG.busy = !!v; },
-  onReturn: () => { SG.bootT = -1; if (SG.ledMat) SG.ledMat.color.setRGB(0.35, 0.72, 2.3); if (SG.ps4Light) SG.ps4Light.intensity = 0.55; },
+  onReturn: () => { SG.bootT = -1; if (SG.ledMat) SG.ledMat.color.setRGB(0.26, 0.55, 1.5); if (SG.ps4Light) SG.ps4Light.intensity = 0.36; },
   awardTrophy: () => { SG.trophy = true; if (SG.trophyG) SG.trophyG.visible = true; return true; },
   get trophy() { return SG.trophy; },
   state: () => ({ ps4On: SG.ps4On, busy: SG.busy, bootT: +SG.bootT.toFixed(2), punches: SG.punches, prompt: spareGamePrompt(), led: SG.ledMat ? SG.ledMat.color.toArray().map(v => +v.toFixed(2)) : null, emissive: SG.screenM ? +SG.screenM.emissiveIntensity.toFixed(2) : null, trophy: SG.trophy })

@@ -1,32 +1,32 @@
 /* ================= COMBAT: WEAPONS, PUNCHING, ANIMATIONS, ROUNDS ================= */
 const WEAPONS = {
-  bat:      { key: 'bat',      name: 'BASEBALL BAT', dmg: 30, range: 1.05, cd: 0.62, dur: 0.42, hitT: 0.17, color: 0xffc14d },
-  crowbar:  { key: 'crowbar',  name: 'CROWBAR',      dmg: 34, range: 0.98, cd: 0.64, dur: 0.42, hitT: 0.17, color: 0xff6a4d },
-  dumbbell: { key: 'dumbbell', name: 'DUMBBELL',     dmg: 46, range: 0.92, cd: 0.98, dur: 0.62, hitT: 0.27, color: 0xff4d6a },
-  knife:    { key: 'knife',    name: 'KNIFE',        dmg: 22, range: 0.82, cd: 0.36, dur: 0.28, hitT: 0.09, color: 0x8fd0ff },
-  pan:      { key: 'pan',      name: 'FRYING PAN',   dmg: 28, range: 0.98, cd: 0.72, dur: 0.46, hitT: 0.19, color: 0xb8bec8 },
-  katana:   { key: 'katana',   name: 'KATANA',       dmg: 27, range: 1.20, cd: 0.50, dur: 0.34, hitT: 0.13, color: 0x9fe8ff },
-  sledge:   { key: 'sledge',   name: 'SLEDGEHAMMER', dmg: 50, range: 1.12, cd: 1.08, dur: 0.72, hitT: 0.34, color: 0xff8c42 },
-  wrench:   { key: 'wrench',   name: 'PIPE WRENCH',  dmg: 26, range: 1.00, cd: 0.56, dur: 0.40, hitT: 0.16, color: 0xc7d1e0 },
-  golf:     { key: 'golf',     name: 'GOLF CLUB',    dmg: 23, range: 1.24, cd: 0.48, dur: 0.36, hitT: 0.13, color: 0xa7f0c0 },
+  bat:      { key: 'bat',      name: 'BASEBALL BAT', dmg: 21, range: 1.05, cd: 0.62, dur: 0.42, hitT: 0.17, color: 0xffc14d },
+  crowbar:  { key: 'crowbar',  name: 'CROWBAR',      dmg: 24, range: 0.98, cd: 0.64, dur: 0.42, hitT: 0.17, color: 0xff6a4d },
+  dumbbell: { key: 'dumbbell', name: 'DUMBBELL',     dmg: 32, range: 0.92, cd: 0.98, dur: 0.62, hitT: 0.27, color: 0xff4d6a },
+  knife:    { key: 'knife',    name: 'KNIFE',        dmg: 15, range: 0.82, cd: 0.36, dur: 0.28, hitT: 0.09, color: 0x8fd0ff },
+  pan:      { key: 'pan',      name: 'FRYING PAN',   dmg: 20, range: 0.98, cd: 0.72, dur: 0.46, hitT: 0.19, color: 0xb8bec8 },
+  katana:   { key: 'katana',   name: 'KATANA',       dmg: 19, range: 1.20, cd: 0.50, dur: 0.34, hitT: 0.13, color: 0x9fe8ff },
+  sledge:   { key: 'sledge',   name: 'SLEDGEHAMMER', dmg: 35, range: 1.12, cd: 1.08, dur: 0.72, hitT: 0.34, color: 0xff8c42 },
+  wrench:   { key: 'wrench',   name: 'PIPE WRENCH',  dmg: 18, range: 1.00, cd: 0.56, dur: 0.40, hitT: 0.16, color: 0xc7d1e0 },
+  golf:     { key: 'golf',     name: 'GOLF CLUB',    dmg: 16, range: 1.24, cd: 0.48, dur: 0.36, hitT: 0.13, color: 0xa7f0c0 },
   /* boss-reward greatsword: NEVER in the random drop pool — only ever spawned explicitly
      (addWeaponModel('holy', x, z) / setWeapons([{k:'holy',...}])). No ammo. */
-  holy:     { key: 'holy',     name: 'HOLY BLADE',   dmg: 42, range: 1.45, cd: 0.46, dur: 0.36, hitT: 0.14, color: 0xffd76a, rare: true },
+  holy:     { key: 'holy',     name: 'HOLY BLADE',   dmg: 30, range: 1.45, cd: 0.46, dur: 0.36, hitT: 0.14, color: 0xffd76a, rare: true },
   gun:      { key: 'gun',      name: 'GOLDEN REVOLVER', dmg: 30, range: 20.0, cd: 0.46, dur: 0.32, hitT: 0.07, color: 0xffd166, ammo: 6, ranged: true, rare: true }
 };
-const PUNCH = { key: 'punch', name: 'FISTS', dmg: 10, range: 0.86, cd: 0.40, dur: 0.34, hitT: 0.12, color: 0xffffff };
+const PUNCH = { key: 'punch', name: 'FISTS', dmg: 7, range: 0.86, cd: 0.40, dur: 0.34, hitT: 0.12, color: 0xffffff };
 const ACTIONS = {
   light: { name: 'LIGHT', dmgMul: 1.00, durMul: 1.00, cdMul: 1.00, rangeMul: 1.00, knock: 2.0, heavy: false },
   heavy: { name: 'HEAVY', dmgMul: 1.60, durMul: 1.55, cdMul: 1.65, rangeMul: 1.12, knock: 4.2, heavy: true },
   kick:  { name: 'KICK',  dmgMul: 1.00, durMul: 1.00, cdMul: 1.00, rangeMul: 1.00, knock: 3.6, heavy: false }
 };
-const ENERGY = { max: 100, regen: 16, costs: { light: 10, heavy: 26, kick: 18, roll: 22 } };
+const ENERGY = { max: 100, regen: 28, costs: { light: 2, heavy: 6, kick: 4, roll: 6 } };   // low stamina costs: keeps attacks flowing
 const GUN_MAG = 6, GUN_RELOAD = 1.0;   // revolver: 6 bullets per cylinder, auto reload in 1 s, no energy cost
 const CD_SCALE = 0.78, CD_SCALE_GUN = 0.85;   // global hit-cooldown trim (melee ~22 % shorter, gun ~15 %)
 function maxHpVal() { return 300; }   // long fights: 3x the old 100 HP
 function attackSpec(wpn, action = 'light') {
   const a = action || 'light';
-  if (a === 'kick') return { key: 'kick', name: 'KICK', action: 'kick', dmg: 18, range: 1.04, cd: 0.74 * CD_SCALE, dur: 0.46, hitT: 0.16, knock: 3.6, color: 0xffffff, heavy: false };
+  if (a === 'kick') return { key: 'kick', name: 'KICK', action: 'kick', dmg: 13, range: 1.04, cd: 0.74 * CD_SCALE, dur: 0.46, hitT: 0.16, knock: 3.6, color: 0xffffff, heavy: false };
   const base = (wpn && WEAPONS[wpn]) || PUNCH;
   const act = ACTIONS[a] || ACTIONS.light;
   return {
@@ -70,10 +70,17 @@ function mpOpenConns() {
 
 var FIGHT = {
   hp: 300, dead: false, deadAt: -99, deathK: 0, wpn: '', ammo: 0, en: 100, noEnT: 0, cd: 0, reloadT: 0, hitFlash: 0, hitMark: 0, hitCount: 0,
+  throwCd: 0,
   atk: { on: false, t: 0, def: attackSpec('', 'light'), ac: 0, hitDone: false, kind: 'light', action: 'light', step: 1, stopT: 0 },
   downed: false, downT: 0, killedBy: '', buffer: null, comboN: 0, comboT: 0, comboShow: 0, finisher: null, hitLog: {}, propHitT: 0,
   weapons: new Map(), round: { st: 'idle', t: 0, seq: 0, order: [], winner: null, wpnSpawned: false, room: 'bedroom' }
 };
+/* ---------- thrown weapons: active flying props (world visuals; landing spawns a normal pickup) ---------- */
+const THROWN = [];
+const THROW_CFG = { speed: 13.0, lift: 1.4, grav: (typeof GRAV === 'number') ? GRAV : 14.5, life: 4.5, cooldown: 0.75 };
+const WPN_SPOT = { x: 0, z: 0 };
+const THROW_HIT = { id: '', x: 0, y: 0, z: 0 };
+const THROW_BOSS = { pActive: false, pAuth: false, px: 0, pz: 0, dActive: false, dAuth: false, dx: 0, dz: 0 };
 /* ---- combos, critical hits & downed-state finishers ---- */
 /* Crit chances (see rollCrit): light attacks/kicks can only crit from the 3rd combo hit onward; heavies can crit
    at any step (extra bonus from step 3); counter hits add critCounter to either class.
@@ -865,7 +872,7 @@ function makeWeapon(key) {
 /* ---------- first-person view model: fist + weapon hand + kick boot ---------- */
 const viewG = new THREE.Group(); camera.add(viewG);
 const viewSleeveM = mat({ color: 0x30456b, roughness: 0.9, bumpMap: fabricBump, bumpScale: 0.01 });
-const viewSkinM = mat({ color: 0xd7a07e, roughness: 0.68 });
+const viewSkinM = mat({ color: new THREE.Color(0x7a4a2d).convertSRGBToLinear(), roughness: 0.68 });
 const viewSkinDk = mat({ color: 0xb88362, roughness: 0.72 });
 const viewCuffM = mat({ color: 0x243753, roughness: 0.94, bumpMap: fabricBump, bumpScale: 0.006 });
 const kickPantsM = mat({ color: 0x1d1f27, roughness: 0.92, bumpMap: fabricBump, bumpScale: 0.012 });
@@ -875,11 +882,11 @@ const kickBandM = mat({ color: 0x303b55, roughness: 0.95 });
 const kickLaceM = mat({ color: 0xc9cbd0, roughness: 0.9 });
 function applyPlayerLookToView() {
   const L = (typeof PLAYER_LOOK !== 'undefined') ? PLAYER_LOOK : null; if (!L) return;
-  const skin = L.skin ?? 0xd7a07e, shirt = L.shirt ?? 0x3b6ea8, pants = L.pants ?? 0x23252e, shoes = L.shoes ?? 0x14151a;
+  const skin = L.skin ?? 0x7a4a2d, shirt = L.shirt ?? 0x3b6ea8, pants = L.pants ?? 0x23252e, shoes = L.shoes ?? 0x14151a;
   viewSleeveM.color.setHex(shirt);
   viewCuffM.color.setHex(new THREE.Color(shirt).multiplyScalar(0.76).getHex());
-  viewSkinM.color.setHex(skin);
-  viewSkinDk.color.setHex(new THREE.Color(skin).multiplyScalar(0.82).getHex());
+  viewSkinM.color.set(skin).convertSRGBToLinear();
+  viewSkinDk.color.copy(viewSkinM.color).multiplyScalar(0.82);
   kickPantsM.color.setHex(pants);
   kickShoeM.color.setHex(shoes);
   kickBandM.color.setHex(new THREE.Color(pants).multiplyScalar(0.72).getHex());
@@ -967,7 +974,7 @@ kickLeg.traverse(o => { if (o.isMesh) o.castShadow = false; });
    ====================================================================================== */
 const FP_OLD_VIEW_MESHES = [];
 for (const g of [fistL, fistR, wpnHand, wpnArmG]) g.traverse(o => { if (o.isMesh) FP_OLD_VIEW_MESHES.push(o); });
-const FP_HERO = { built: false, top: '', list: [], meshes: [], coverMeshes: [] };
+const FP_HERO = { built: false, top: '', bare: true, list: [], meshes: [], coverMeshes: [] };
 /* tune table: target = hand-centre position in the parent pivot's local space (same spot the old
    fist/palm occupied), rot = extra euler applied in parent space (rotates about the hand centre),
    scale = uniform scale of the arm rig. */
@@ -1079,60 +1086,59 @@ function fpHeroMakeArmInstance(side, key, tpl) {
   for (const nm of ['pelvis', 'torso', cfg.arm, cfg.forearm, cfg.hand]) { if (!map[nm]) return null; chain[nm] = map[nm]; }
   // neutralise the baked 12 deg A-pose out-swing so the FP arm reads as a straight forward arm
   chain[cfg.arm].rotation.z += side === 'R' ? 0.21 : -0.21;
-  // collapse the flat open hand onto its wrist and parent the closed-fist cover to the same hand bone
+  // collapse the flat open hand onto its wrist; the old cropped CC0 forearm sleeve skinned meshes are NOT built
+  // any more — the first person arm is now a dedicated clean forearm/sleeve + sculpted fist (context-aware by top).
   const fistScale = (typeof HERO_FIST !== 'undefined') ? HERO_FIST.scale : 1;
   chain[cfg.hand].scale.setScalar(fistScale);
-  const meshes = [];
-  for (const t of tl) {
-    const skel = new THREE.Skeleton(t.jointNames.map(nm => map[nm] || map.torso), t.inverses);
-    const m = new THREE.SkinnedMesh(t.geo, viewSkinM);          // placeholder material; fpHeroArmApplyLook swaps in the look kit
-    m.bind(skel, t.bindMatrix);
-    m.frustumCulled = false; m.castShadow = false; m.receiveShadow = false;
-    m.userData.fpSlot = t.slot;
-    wrap.add(m); meshes.push(m);
-  }
   wrap.updateMatrixWorld(true);
   const pivot = tpl.handLocal[side].clone().applyMatrix4(chain[cfg.hand].matrixWorld);
-  const inst = { key, side, wrap, meshes, chain, pivot, tune: FP_ARM_TUNE[key], cover: null, coverMeshes: [] };
+  const L = (typeof PLAYER_LOOK !== 'undefined') ? PLAYER_LOOK : {};
+  const bare = !(L && (L.top === 'hoodie' || L.top === 'jacket'));
+  const inst = { key, side, wrap, meshes: [], chain, pivot, tune: FP_ARM_TUNE[key], cover: null, coverMeshes: [], bare: bare };
   if (typeof chHeroFistBuild === 'function') {
-    const L = (typeof PLAYER_LOOK !== 'undefined') ? PLAYER_LOOK : {};
-    const kit = chHeroMatKit(L.skin ?? 0xd7a07e, L.shirt ?? 0x3b6ea8, L.pants ?? 0x23252e, L.shoes ?? 0x14151a, L.hair ?? 0x2a1c14, L.eye ?? 0x4a3221);
-    const cov = chHeroFistBuild(side, kit, { cast: false });
+    const kit = chHeroMatKit(L.skin ?? 0x7a4a2d, L.shirt ?? 0x3b6ea8, L.pants ?? 0x23252e, L.shoes ?? 0x14151a, L.hair ?? 0x2a1c14, L.eye ?? 0x4a3221);
+    const cov = chHeroFistBuild(side, kit, { cast: false, bare: bare });
     cov.scale.setScalar(1 / fistScale);
     cov.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; o.userData.fpSlot = o.userData.fistSlot || 'skin'; } });
     chain[cfg.hand].add(cov);
     inst.cover = cov;
     cov.traverse(o => { if (o.isMesh) inst.coverMeshes.push(o); });
+    if (typeof chHeroForearmBuild === 'function') {
+      const arm = chHeroForearmBuild(side, kit, { bare: bare });
+      arm.scale.setScalar(1 / fistScale);
+      arm.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; o.userData.fpSlot = o.userData.fistSlot || (bare ? 'skin' : 'outfit_primary'); } });
+      chain[cfg.hand].add(arm);
+      inst.forearm = arm; inst.forearmMeshes = [];
+      arm.traverse(o => { if (o.isMesh) { inst.coverMeshes.push(o); inst.forearmMeshes.push(o); } });
+    }
   }
   fpHeroApplyInstancePose(inst);
   return inst;
 }
 function fpHeroArmApplyLook() {
-  if (!FP_HERO.built || !FP_HERO.meshes.length) return;
+  if (!FP_HERO.built && !FP_HERO.coverMeshes.length) return;
   const L = (typeof PLAYER_LOOK !== 'undefined') ? PLAYER_LOOK : {};
-  const kit = chHeroMatKit(L.skin ?? 0xd7a07e, L.shirt ?? 0x3b6ea8, L.pants ?? 0x23252e, L.shoes ?? 0x14151a, L.hair ?? 0x2a1c14, L.eye ?? 0x4a3221);
-  for (let i = 0; i < FP_HERO.meshes.length; i++) {
-    const m = FP_HERO.meshes[i], mat = kit[m.userData.fpSlot];
-    if (mat && m.material !== mat) m.material = mat;
-  }
+  // outfit top change (tee / hoodie / jacket) swaps sleeve style: tee = bare forearm, hoodie/jacket = fitted sleeve
+  const topName = (typeof HERO_TOP_NODE !== 'undefined' && HERO_TOP_NODE[L.top]) || 'top_tshirt';
+  const bare = !(L && (L.top === 'hoodie' || L.top === 'jacket'));
+  if (topName !== FP_HERO.top || bare !== FP_HERO.bare) { fpHeroBuildArms(true); return; }
+  const kit = chHeroMatKit(L.skin ?? 0x7a4a2d, L.shirt ?? 0x3b6ea8, L.pants ?? 0x23252e, L.shoes ?? 0x14151a, L.hair ?? 0x2a1c14, L.eye ?? 0x4a3221);
   for (let i = 0; i < FP_HERO.coverMeshes.length; i++) {
     const m = FP_HERO.coverMeshes[i], mat = kit[m.userData.fpSlot];
     if (mat && m.material !== mat) m.material = mat;
   }
-  // outfit top change (tee / hoodie / jacket) swaps sleeve geometry
-  const topName = (typeof HERO_TOP_NODE !== 'undefined' && HERO_TOP_NODE[L.top]) || 'top_tshirt';
-  if (topName !== FP_HERO.top) fpHeroBuildArms(true);
 }
 function fpHeroBuildArms(force) {
   if (typeof HERO === 'undefined' || !HERO.ready || !HERO.proto) return false;
   const L = (typeof PLAYER_LOOK !== 'undefined') ? PLAYER_LOOK : {};
   const topName = (typeof HERO_TOP_NODE !== 'undefined' && HERO_TOP_NODE[L.top]) || 'top_tshirt';
-  if (FP_HERO.built && !force && FP_HERO.top === topName) { fpHeroArmApplyLook(); return true; }
+  const bare = !(L && (L.top === 'hoodie' || L.top === 'jacket'));
+  if (FP_HERO.built && !force && FP_HERO.top === topName && FP_HERO.bare === bare) { fpHeroArmApplyLook(); return true; }
   for (const inst of FP_HERO.list) if (inst.wrap.parent) inst.wrap.parent.remove(inst.wrap);
   FP_HERO.list.length = 0; FP_HERO.meshes.length = 0; FP_HERO.coverMeshes.length = 0; FP_HERO.built = false;
   const tpl = fpHeroBuildTemplates(topName);
   if (!tpl) return false;
-  FP_HERO.top = topName;
+  FP_HERO.top = topName; FP_HERO.bare = bare;
   const slots = [['fistR', fistR, 'R'], ['fistL', fistL, 'L'], ['wpn', wpnHand, 'R']];
   for (const [key, parent, side] of slots) {
     const inst = fpHeroMakeArmInstance(side, key, tpl);
@@ -1142,7 +1148,7 @@ function fpHeroBuildArms(force) {
     for (const m of inst.meshes) FP_HERO.meshes.push(m);
     for (const m of inst.coverMeshes) FP_HERO.coverMeshes.push(m);
   }
-  FP_HERO.built = FP_HERO.meshes.length > 0;
+  FP_HERO.built = FP_HERO.coverMeshes.length > 0;
   if (FP_HERO.built) {
     for (const o of FP_OLD_VIEW_MESHES) o.visible = false;   // old procedural hand/forearm meshes off (fallback stays when hero fails)
     fpHeroArmApplyLook();
@@ -1150,7 +1156,7 @@ function fpHeroBuildArms(force) {
   return FP_HERO.built;
 }
 window.__fpv = {
-  state: () => ({ built: FP_HERO.built, top: FP_HERO.top, meshes: FP_HERO.meshes.length, coverMeshes: FP_HERO.coverMeshes.length, tris: FP_HERO.meshes.reduce((n, m) => n + (m.geometry.index ? m.geometry.index.count / 3 : 0), 0), tune: FP_ARM_TUNE, list: FP_HERO.list.map(i => ({ key: i.key, side: i.side, pos: i.wrap.position.toArray().map(v => +v.toFixed(3)), pivot: i.pivot.toArray().map(v => +v.toFixed(3)) })) }),
+  state: () => ({ built: FP_HERO.built, top: FP_HERO.top, bare: FP_HERO.bare, meshes: FP_HERO.meshes.length, coverMeshes: FP_HERO.coverMeshes.length, tris: FP_HERO.meshes.reduce((n, m) => n + (m.geometry.index ? m.geometry.index.count / 3 : 0), 0), tune: FP_ARM_TUNE, list: FP_HERO.list.map(i => ({ key: i.key, side: i.side, bare: i.bare, pos: i.wrap.position.toArray().map(v => +v.toFixed(3)), pivot: i.pivot.toArray().map(v => +v.toFixed(3)) })) }),
   tune(key, patch) { if (!FP_ARM_TUNE[key]) return null; Object.assign(FP_ARM_TUNE[key], patch); for (const inst of FP_HERO.list) if (inst.key === key) fpHeroApplyInstancePose(inst); return FP_ARM_TUNE[key]; },
   bone: (key, name, euler) => { for (const inst of FP_HERO.list) if (inst.key === key && inst.chain[name]) inst.chain[name].rotation.set(euler[0], euler[1], euler[2]); return true; },
   bbox: () => FP_HERO.list.map(i => { const b = new THREE.Box3(); let n = 0; for (const m of i.meshes) { const pos = m.geometry.attributes.position, idx = m.geometry.index; for (let t = 0; t < idx.count; t++) { const v = idx.getX(t); b.expandByPoint(new THREE.Vector3(pos.getX(v), pos.getY(v), pos.getZ(v)).applyMatrix4(m.matrixWorld)); n++; } } const s = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()); return { key: i.key, verts: n, size: s.toArray().map(v => +v.toFixed(3)), center: c.toArray().map(v => +v.toFixed(3)) }; }),
@@ -1450,6 +1456,26 @@ function vmTick(dt, atk) {
     o[19] -= 0.17 * ramt; o[20] += 0.03 * ramt;
     o[21] += 0.62 * ramt; o[22] -= 0.18 * ramt; o[23] += 0.55 * ramt;
   }
+  /* weapon walking gait: additive stride bob / lateral sway / roll + step dip layered on the weapon hand for every
+     held weapon (revolver emphasized) so the gun never sits frozen while moving. Fades in/out with bobAmp, works on
+     both the rest and aim base poses, and layers cleanly with aim, idle, recoil, reload and swing clips. Fists-only
+     view-model behaviour is untouched. */
+  if (FIGHT.wpn && !FIGHT.dead && !FIGHT.downed) {
+    const wkScale = FIGHT.wpn === 'gun' ? 1.4 : (FIGHT.wpn === 'holy' ? 1.1 : 1.0);
+    const wk = bobAmp * wkScale * (1 - crouchAmt * 0.35) * (1 - VM.downK) * (MOVE.rollT > 0 ? 0.25 : 1);
+    if (wk > 0.0005) {
+      const ph = player.bob;
+      const s1 = Math.sin(ph), c1 = Math.cos(ph);
+      const s2 = Math.sin(ph * 2), c2 = Math.cos(ph * 2);
+      const dip = c2 < 0 ? -c2 : 0;                       // two footfall dips per stride (cos(2ph) minima)
+      o[18] += s1 * 0.021 * wk;                           // lateral sway left/right
+      o[19] += (s2 * 0.014 - dip * 0.012) * wk;           // rhythmic vertical bob + step dip
+      o[20] += -c1 * 0.006 * wk;                          // tiny forward/back push on each step
+      o[21] += s2 * 0.028 * wk;                           // muzzle nod
+      o[22] += c1 * 0.016 * wk;                           // slight yaw sway
+      o[23] += s1 * 0.040 * wk;                           // shoulder roll / tilt
+    }
+  }
   const wpnShown = showVM && !!FIGHT.wpn;
   const bareShown = showVM && !FIGHT.wpn;
   fistR.visible = bareShown;
@@ -1564,8 +1590,11 @@ function pickupParts(k) {
   };
   return c;
 }
-function addWeaponModel(k, x, z) {
+function addWeaponModel(k, x, z, ammo, pickDelay) {
   const def = WEAPONS[k]; if (!def) return;
+  const hasAmmo = !!def.ammo;
+  const aVal = hasAmmo ? (typeof ammo === 'number' && isFinite(ammo) ? Math.max(0, Math.min(def.ammo, ammo | 0)) : def.ammo) : 0;
+  const pDelay = Math.max(0, +pickDelay || 0);
   const g = new THREE.Group(); g.position.set(x, 0, z);
   const holder = new THREE.Group(); holder.position.y = 0.075; g.add(holder);
   const m = makeWeapon(k);
@@ -1588,14 +1617,14 @@ function addWeaponModel(k, x, z) {
   const glow = mesh(pp.glowGeo, pp.glowMat, 0, 0.006, 0, { rx: -Math.PI / 2, parent: g, cast: false, recv: false });
   const tag = weaponTag(def.rare ? def.name + '  ★' : def.name, def.color); tag.position.set(0, tagY, 0); g.add(tag);
   scene.add(g);
-  FIGHT.weapons.set(k, { g, holder, ring, tag, def, x, z, ph: Math.random() * 6, tagY, halo });
+  FIGHT.weapons.set(k, { g, holder, ring, tag, def, x, z, ph: Math.random() * 6, tagY, halo, ammo: aVal, pickT: pDelay });
 }
 function removeWeaponModel(k) {
   const w = FIGHT.weapons.get(k); if (!w) return;
   scene.remove(w.g); FIGHT.weapons.delete(k);
 }
 function clearWeapons() { [...FIGHT.weapons.keys()].forEach(removeWeaponModel); FIGHT.wpnSpawned = false; }
-function setWeapons(list) { clearWeapons(); (list || []).forEach(w => addWeaponModel(w.k, w.x, w.z)); FIGHT.wpnSpawned = true; }
+function setWeapons(list) { clearWeapons(); (list || []).forEach(w => addWeaponModel(w.k, w.x, w.z, w.a, w.dl)); FIGHT.wpnSpawned = true; }
 
 /* ---------- free roam: 5 spread-out weapons across all rooms, auto respawn on death ---------- */
 const FREE = { spawnT: 0, snapT: 0, MAX: 5 };
@@ -1617,7 +1646,7 @@ function addFreeWeapon() {
   if (usedKeys.has(key)) key = pickDropKey(true, '');
   if (usedKeys.has(key)) return false;
   addWeaponModel(key, best[0], best[1]);
-  if (mpNetActive() && MP.isHost) mpRelay({ t: 'wpnAdd', k: key, x: best[0], z: best[1] }, null);
+  if (mpNetActive() && MP.isHost) mpRelay({ t: 'wpnAdd', k: key, x: best[0], z: best[1], a: (WEAPONS[key] && WEAPONS[key].ammo) || 0, dl: 0 }, null);
   return true;
 }
 function hostFreeInitial() {
@@ -1632,7 +1661,7 @@ function hostFreeTick(dt) {
     FREE.snapT = 1.6;
     if (mpNetActive() && MP.isHost) {
       const list = [];
-      FIGHT.weapons.forEach((w, k) => list.push({ k, x: w.x, z: w.z }));
+      FIGHT.weapons.forEach((w, k) => list.push({ k, x: w.x, z: w.z, a: w.ammo, dl: w.pickT > 0 ? +w.pickT.toFixed(2) : 0 }));
       mpRelay({ t: 'wpn', list }, null);
     }
   }
@@ -1648,7 +1677,8 @@ function teleportPlayer(x, z, yaw) {
   MOVE.blocking = false; MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.invuln = 0; MOVE.guardBreak = 0;
 }
 function resetSelf() {
-  FIGHT.hp = maxHpVal(); FIGHT.dead = false; FIGHT.deathK = 0; FIGHT.wpn = ''; FIGHT.ammo = 0; FIGHT.en = ENERGY.max; FIGHT.noEnT = 0; FIGHT.cd = 0; FIGHT.reloadT = 0; FIGHT.hitFlash = 0; FIGHT.hitMark = 0;
+  FIGHT.hp = maxHpVal(); FIGHT.dead = false; FIGHT.deathK = 0; FIGHT.wpn = ''; FIGHT.ammo = 0; FIGHT.en = ENERGY.max; FIGHT.noEnT = 0; FIGHT.cd = 0; FIGHT.reloadT = 0; FIGHT.hitFlash = 0; FIGHT.hitMark = 0; FIGHT.throwCd = 0;
+  clearThrownWeapons();
   FIGHT.atk.on = false; FIGHT.atk.t = 0; FIGHT.atk.action = 'light'; FIGHT.atk.kind = 'light'; FIGHT.atk.def = attackSpec('', 'light'); FIGHT.atk.step = 1; FIGHT.atk.stopT = 0;
   FIGHT.downed = false; FIGHT.downT = 0; FIGHT.killedBy = ''; FIGHT.buffer = null; FIGHT.comboN = 0; FIGHT.comboT = 0; FIGHT.comboShow = 0;
   if (FIGHT.finisher && FIGHT.finisher.cut) finCutAbort();   // round reset / respawn clears the cutscene state + camera
@@ -1749,7 +1779,8 @@ function sendFight(msg) {
 function onFightMsg(d) {
   if (d.t === 'hit') { if (d.to === MP.myId) applyHit(d); else if (typeof botRecvFight === 'function') botRecvFight(d); }
   else if (d.t === 'wpn') { if (!MP.isHost) setWeapons(d.list); }
-  else if (d.t === 'wpnAdd') { if (!MP.isHost && !FIGHT.weapons.has(d.k)) addWeaponModel(d.k, d.x, d.z); }
+  else if (d.t === 'wpnAdd') { if (!MP.isHost && !FIGHT.weapons.has(d.k)) addWeaponModel(d.k, d.x, d.z, d.a, d.dl); }
+  else if (d.t === 'wpnDrop') { if (FIGHT.weapons.has(d.k)) removeWeaponModel(d.k); addWeaponModel(d.k, d.x, d.z, d.a, d.dl); }
   else if (d.t === 'take') { removeWeaponModel(d.k); }
   else if (d.t === 'round') { if (!MP.isHost) applyRound(d); }
   else if (d.t === 'toast') { showToast(d.text || '', !!d.rare); }
@@ -1762,7 +1793,7 @@ let toastTimer = 0;
   if (typeof document === 'undefined' || document.getElementById('crit-toast-style')) return;
   const st = document.createElement('style'); st.id = 'crit-toast-style';
   st.textContent =
-    '#toast.crit{top:132px;font-size:22px;font-weight:900;letter-spacing:.2em;padding:12px 30px;border-radius:14px;border:2px solid #ffd24a;color:#fff6cf;background:linear-gradient(180deg,rgba(120,70,8,.92),rgba(34,18,4,.9));box-shadow:0 0 38px rgba(255,190,50,.65),0 0 110px rgba(255,90,20,.45),0 8px 24px rgba(0,0,0,.6);text-shadow:0 0 20px rgba(255,205,80,.95),0 3px 0 #6b3200,0 2px 6px #000}' +
+    '#toast.crit{top:132px;font-size:22px;font-weight:900;letter-spacing:.2em;padding:12px 30px;border-radius:3px;border:2px solid #fff !important;color:#000 !important;background:#fff !important;box-shadow:0 0 38px rgba(255,255,255,.55),0 0 110px rgba(255,255,255,.28),0 8px 24px rgba(0,0,0,.65);text-shadow:none}' +
     '#toast.crit.show{animation:critPop .32s cubic-bezier(.2,1.7,.4,1)}' +
     '@keyframes critPop{0%{transform:translate(-50%,0) scale(.4) rotate(-5deg);opacity:.15}55%{transform:translate(-50%,0) scale(1.22) rotate(1.5deg);opacity:1}78%{transform:translate(-50%,0) scale(.96) rotate(-.5deg)}100%{transform:translate(-50%,0) scale(1) rotate(0deg);opacity:1}}';
   (document.head || document.documentElement).appendChild(st);
@@ -1786,6 +1817,260 @@ function roundAllowsFight() {
   // (or after the round has ended)
   const st = FIGHT.round && FIGHT.round.st;
   return st !== 'countdown' && st !== 'ended';
+}
+
+/* ---------- weapon drop / throw ----------
+   G drops the equipped weapon as a normal pickup slightly ahead of the player (revolver keeps its remaining ammo).
+   T throws it spinning from eye height along the view direction; it damages the first living target once, then
+   falls and becomes a pickup where it lands. Both actions are blocked while dead/downed, stunned/rolling,
+   in a cutscene or when the round is not live (countdown/ended). World pickups stay keyed by weapon key as before. */
+function combatSceneLocked() {
+  if (typeof window !== 'undefined') {
+    if (window.__cutscene && window.__cutscene.active) return true;
+    try { if (window.__d4Stage && typeof window.__d4Stage.cutActive === 'function' && window.__d4Stage.cutActive()) return true; } catch (e) { }
+    try { if (window.__jazzyBoss && typeof window.__jazzyBoss.cutActive === 'function' && window.__jazzyBoss.cutActive()) return true; } catch (e) { }
+    try { if (window.__screen && typeof window.__screen.state === 'function' && window.__screen.state().focus) return true; } catch (e) { }
+  }
+  return false;
+}
+function weaponActionReady() {
+  if (typeof playing !== 'undefined' && !playing) return false;
+  if (typeof FIGHT === 'undefined' || !FIGHT || FIGHT.dead || FIGHT.downed) return false;
+  if (!roundAllowsFight()) return false;
+  if (FIGHT.finisher && (FIGHT.finisher.cut || FIGHT.finisher.active)) return false;
+  if (combatSceneLocked()) return false;
+  if (typeof MOVE !== 'undefined' && MOVE && (MOVE.stunT > 0 || MOVE.rollT > 0)) return false;
+  if (!FIGHT.wpn || !WEAPONS[FIGHT.wpn]) return false;
+  return true;
+}
+/* choose a walkable floor spot for a dropped/landed pickup: current point -> small ring -> fallback -> player */
+function safePickupSpot(x, z, fbx, fbz) {
+  const h = (typeof hits === 'function') ? hits : null;
+  if (!h || !h(x, z, 0)) { WPN_SPOT.x = x; WPN_SPOT.z = z; return WPN_SPOT; }
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4, r = (i & 1) ? 0.75 : 0.5;
+    const nx = x + Math.cos(a) * r, nz = z + Math.sin(a) * r;
+    if (!h(nx, nz, 0)) { WPN_SPOT.x = nx; WPN_SPOT.z = nz; return WPN_SPOT; }
+  }
+  if (typeof fbx === 'number' && typeof fbz === 'number' && !h(fbx, fbz, 0)) { WPN_SPOT.x = fbx; WPN_SPOT.z = fbz; return WPN_SPOT; }
+  if (typeof player !== 'undefined' && player && !h(player.x, player.z, 0)) { WPN_SPOT.x = player.x; WPN_SPOT.z = player.z; return WPN_SPOT; }
+  WPN_SPOT.x = x; WPN_SPOT.z = z; return WPN_SPOT;
+}
+function spawnWeaponPickup(k, x, z, ammo, pickDelay, broadcast) {
+  if (!WEAPONS[k]) return false;
+  if (FIGHT.weapons.has(k)) removeWeaponModel(k);      // map is keyed by weapon key: never leak an overwritten model
+  addWeaponModel(k, x, z, ammo, pickDelay);
+  if (broadcast !== false) {
+    sendFight({ t: 'wpnDrop', k, x: +(+x).toFixed(2), z: +(+z).toFixed(2), a: (typeof ammo === 'number' ? ammo : 0), dl: +(pickDelay || 0).toFixed(2) });
+  }
+  return true;
+}
+function dropWeapon() {
+  if (!weaponActionReady()) return false;
+  const k = FIGHT.wpn, def = WEAPONS[k]; if (!def) return false;
+  const ammo = k === 'gun' ? Math.max(0, Math.min(WEAPONS.gun.ammo || 0, FIGHT.ammo | 0)) : 0;
+  // clear the hand/view-model + safely cancel any attack/reload state
+  FIGHT.wpn = ''; FIGHT.ammo = 0; FIGHT.reloadT = 0;
+  FIGHT.atk.on = false; FIGHT.atk.t = 0; FIGHT.atk.hitDone = false; FIGHT.buffer = null; FIGHT.cd = Math.max(FIGHT.cd, 0.12);
+  refreshViewWeapon();
+  if (seated) standUp();
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  const spot = safePickupSpot(player.x + fx * 0.72, player.z + fz * 0.72, player.x + fx * 0.35, player.z + fz * 0.35);
+  spawnWeaponPickup(k, spot.x, spot.z, ammo, 0.35, true);
+  if (typeof sfx === 'function') sfx('pickup', 0.7);
+  if (typeof showToast === 'function') showToast('DROPPED · ' + def.name, false);
+  if (typeof mpNetActive === 'function' && typeof mpSendState === 'function' && mpNetActive()) { try { mpSendState(); } catch (e) { } }
+  return true;
+}
+function throwHitsSolid(x, y, z) {
+  if (typeof colliders === 'undefined' || !colliders) return false;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i]; if (!c || c.off) continue;
+    if (x > c.x1 - 0.06 && x < c.x2 + 0.06 && z > c.z1 - 0.06 && z < c.z2 + 0.06 && y < c.top + 0.06 && y > -0.1) return true;
+  }
+  return false;
+}
+function findThrowTarget(p) {
+  if (typeof MP === 'undefined' || !MP || !MP.remotes || !MP.remotes.size) return false;
+  let found = false;
+  MP.remotes.forEach((r, id) => {
+    if (found || !r || !r.cur || !r.tgt || r.tgt.dead || r.tgt.dn) return;
+    const seatedR = r.cur.se > 0.5, crouchR = r.cur.cr > 0.5, ry = r.cur.y || 0;
+    const by = ry + (seatedR ? 0.70 : (crouchR ? 0.58 : 0.93));
+    let dx = p.x - r.cur.x, dy = p.y - by, dz = p.z - r.cur.z;
+    let hit = (dx * dx + dy * dy + dz * dz) <= 0.52 * 0.52;
+    if (!hit) {
+      const hy = ry + (seatedR ? 1.36 : (crouchR ? 1.26 : 1.63));
+      dx = p.x - r.cur.x; dy = p.y - hy; dz = p.z - r.cur.z;
+      hit = (dx * dx + dy * dy + dz * dz) <= 0.34 * 0.34;
+    }
+    if (!hit) return;
+    found = true; THROW_HIT.id = id; THROW_HIT.x = p.x; THROW_HIT.y = p.y; THROW_HIT.z = p.z;
+  });
+  return found;
+}
+function updateThrowBossCache() {
+  const C = THROW_BOSS; C.pActive = false; C.dActive = false;
+  if (typeof window === 'undefined') return;
+  const bs = window.__bossStage;
+  if (bs && bs.active && typeof bs.state === 'function') {
+    try {
+      const st = bs.state();
+      if (st && st.active && !st.dead && !st.over && st.boss) { C.pActive = true; C.pAuth = !!st.authority; C.px = st.boss.x; C.pz = st.boss.z; }
+    } catch (e) { }
+  }
+  const ds = window.__d4Stage;
+  if (ds && ds.active && typeof ds.state === 'function') {
+    try {
+      if (!(typeof ds.cutActive === 'function' && ds.cutActive())) {
+        const st = ds.state();
+        if (st && st.active && st.boss) { C.dActive = true; C.dAuth = !!st.authority; C.dx = st.boss.x; C.dz = st.boss.z; }
+      }
+    } catch (e) { }
+  }
+}
+function damageThrowBoss(isD4, p) {
+  const C = THROW_BOSS;
+  const dmg = Math.max(1, Math.round((p.def.dmg || 20) * p.mul));
+  const auth = isD4 ? C.dAuth : C.pAuth;
+  const msg = isD4 ? { t: 'd4', a: 'dmg', n: dmg } : { t: 'boss', a: 'dmg', n: dmg, i: MP.myId, x: +p.x.toFixed(2), z: +p.z.toFixed(2) };
+  if (auth) {
+    const api = isD4 ? window.__d4Stage : window.__bossStage;
+    if (api && typeof api.handleMsg === 'function') { try { api.handleMsg(msg); } catch (e) { } }
+  } else if (typeof extraSend === 'function') { try { extraSend(msg); } catch (e) { } }
+  FIGHT.hitMark = 0.3; camShake = Math.max(camShake, 0.28);
+  if (typeof spawnHitFx === 'function') {
+    const L = Math.hypot(p.vx, p.vz) || 1;
+    try { spawnHitFx({ x: p.x, y: p.y, z: p.z }, { x: p.vx / L, z: p.vz / L }, { heavy: (p.def.dmg || 0) >= 28, blocked: false, weapon: p.def.key }); } catch (e) { }
+  }
+  if (typeof sfx === 'function') sfx('impact', 0.9);
+  if (typeof onDealtDamage === 'function') { try { onDealtDamage({ key: p.def.key, dmg, heavy: (p.def.dmg || 0) >= 28 }); } catch (e) { } }
+}
+function throwBounce(p) {
+  p.vx *= -0.22; p.vz *= -0.22;
+  p.vy = Math.max(0.9, Math.abs(p.vy) * 0.22 + 0.8);
+  p.rvx *= 0.55; p.rvy *= 0.55; p.rvz *= 0.55;
+}
+function finalizeThrown(i, p) {
+  if (p.pivot) scene.remove(p.pivot);
+  THROWN.splice(i, 1);
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  const spot = safePickupSpot(p.x, p.z, player.x + fx * 0.72, player.z + fz * 0.72);
+  spawnWeaponPickup(p.k, spot.x, spot.z, p.ammo, 0.45, true);
+}
+function clearThrownWeapons() {
+  for (let i = THROWN.length - 1; i >= 0; i--) { const p = THROWN[i]; if (p && p.pivot) scene.remove(p.pivot); }
+  THROWN.length = 0;
+}
+function throwWeapon() {
+  if (!weaponActionReady()) return false;
+  if (FIGHT.throwCd > 0) return false;
+  const k = FIGHT.wpn, def = WEAPONS[k]; if (!def) return false;
+  const ammo = k === 'gun' ? Math.max(0, Math.min(WEAPONS.gun.ammo || 0, FIGHT.ammo | 0)) : 0;
+  // spinning world projectile built from the cached weapon template clone (shares geometry/materials)
+  const pivot = new THREE.Group();
+  const mesh = makeWeapon(k);
+  if (mesh) {
+    mesh.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(mesh);
+    if (!box.isEmpty()) {
+      const ctr = box.getCenter(new THREE.Vector3());
+      mesh.position.x -= ctr.x; mesh.position.y -= ctr.y; mesh.position.z -= ctr.z;
+    }
+    mesh.scale.setScalar(k === 'holy' ? 0.95 : 1.0);
+    pivot.add(mesh);
+    scene.add(pivot);
+  }
+  // clear the hand/view-model immediately + safely cancel attack/reload state
+  FIGHT.wpn = ''; FIGHT.ammo = 0; FIGHT.reloadT = 0;
+  FIGHT.atk.on = false; FIGHT.atk.t = 0; FIGHT.atk.hitDone = false; FIGHT.buffer = null; FIGHT.cd = Math.max(FIGHT.cd, 0.20);
+  FIGHT.throwCd = THROW_CFG.cooldown;
+  refreshViewWeapon();
+  if (seated) standUp();
+  if (typeof poseAct === 'function') { try { poseAct('throw', 0.45); } catch (e) { } }
+  const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
+  const fx = -Math.sin(player.yaw) * cp, fy = sp, fz = -Math.cos(player.yaw) * cp;
+  const ox = player.x + fx * 0.30, oy = player.y + eyeH - 0.04 + fy * 0.18, oz = player.z + fz * 0.30;
+  const entry = {
+    k, def, pivot: mesh ? pivot : null, x: ox, y: oy, z: oz,
+    vx: fx * THROW_CFG.speed + player.vx * 0.35, vy: fy * THROW_CFG.speed + THROW_CFG.lift + player.vy * 0.15, vz: fz * THROW_CFG.speed + player.vz * 0.35,
+    rx: 0, ry: player.yaw, rz: 0.35, rvx: 11 + Math.random() * 5, rvy: 4 + Math.random() * 3, rvz: (Math.random() < 0.5 ? -1 : 1) * (7 + Math.random() * 4),
+    age: 0, hit: false, ammo, mul: 0.9 + Math.random() * 0.35
+  };
+  if (entry.pivot) { entry.pivot.position.set(entry.x, entry.y, entry.z); entry.pivot.rotation.set(entry.rx, entry.ry, entry.rz); }
+  THROWN.push(entry);
+  if (typeof sfx === 'function') sfx('swing_heavy', 0.55);
+  if (typeof showToast === 'function') showToast('THREW · ' + def.name, false);
+  if (typeof mpNetActive === 'function' && typeof mpSendState === 'function' && mpNetActive()) { try { mpSendState(); } catch (e) { } }
+  return true;
+}
+function updateThrownWeapons(dt) {
+  if (!THROWN.length) return;
+  updateThrowBossCache();
+  const C = THROW_BOSS;
+  for (let i = THROWN.length - 1; i >= 0; i--) {
+    const p = THROWN[i];
+    p.age += dt;
+    if (p.age >= THROW_CFG.life) { finalizeThrown(i, p); continue; }
+    const steps = dt > 0.018 ? Math.ceil(dt / 0.016) : 1;
+    const h = dt / steps;
+    let landed = false;
+    for (let s = 0; s < steps && !landed; s++) {
+      const prevX = p.x, prevZ = p.z;
+      p.vy -= THROW_CFG.grav * h;
+      p.x += p.vx * h; p.y += p.vy * h; p.z += p.vz * h;
+      p.rx += p.rvx * h; p.ry += p.rvy * h; p.rz += p.rvz * h;
+      if (!p.hit) {
+        if (C.pActive) {
+          const dx = p.x - C.px, dz = p.z - C.pz;
+          if (dx * dx + dz * dz < 1.95 * 1.95 && p.y > -0.1 && p.y < 5.4) { damageThrowBoss(false, p); p.hit = true; throwBounce(p); }
+        }
+        if (!p.hit && C.dActive) {
+          const dx = p.x - C.dx, dz = p.z - C.dz;
+          if (dx * dx + dz * dz < 1.90 * 1.90 && p.y > -0.1 && p.y < 5.4) { damageThrowBoss(true, p); p.hit = true; throwBounce(p); }
+        }
+        if (!p.hit && findThrowTarget(p)) {
+          const id = THROW_HIT.id;
+          const dmg = Math.max(1, Math.round((p.def.dmg || 20) * p.mul));
+          const kb = 3.2 + (p.def.dmg || 20) * 0.06;
+          sendFight({ t: 'hit', i: MP.myId, to: id, d: dmg, w: p.def.key, a: 'light', kb: +kb.toFixed(2), thrown: 1 });
+          FIGHT.hitLog[id] = totalT;
+          FIGHT.hitMark = 0.3; camShake = Math.max(camShake, 0.26);
+          if (typeof spawnHitFx === 'function') {
+            const L = Math.hypot(p.vx, p.vz) || 1;
+            try { spawnHitFx({ x: THROW_HIT.x, y: THROW_HIT.y, z: THROW_HIT.z }, { x: p.vx / L, z: p.vz / L }, { heavy: (p.def.dmg || 0) >= 28, blocked: false, weapon: p.def.key }); } catch (e) { }
+          }
+          if (typeof sfx === 'function') sfx('impact', 0.85);
+          if (typeof onDealtDamage === 'function') { try { onDealtDamage({ key: p.def.key, dmg, heavy: (p.def.dmg || 0) >= 28 }); } catch (e) { } }
+          p.hit = true; throwBounce(p);
+        }
+      }
+      if (p.y <= 0.08) { if (p.y < 0) p.y = 0; landed = true; break; }
+      if (typeof inWorld === 'function' && !inWorld(p.x, p.z, 0.05)) { p.x = prevX; p.z = prevZ; landed = true; break; }
+      if (throwHitsSolid(p.x, p.y, p.z)) { p.x = prevX; p.z = prevZ; landed = true; break; }
+    }
+    if (landed) { finalizeThrown(i, p); continue; }
+    if (p.pivot) { p.pivot.position.set(p.x, p.y, p.z); p.pivot.rotation.set(p.rx, p.ry, p.rz); }
+  }
+}
+/* capture-phase keys: G drops the weapon (unless a carried prop already owns G in part_14), H throws the weapon.
+   T remains the third-person toggle. */
+function weaponKeyTypingTarget() {
+  const ae = typeof document !== 'undefined' ? document.activeElement : null;
+  return !!(ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable));
+}
+if (typeof window !== 'undefined') {
+  addEventListener('keydown', e => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (document.body.classList.contains('modal-open')) return;
+    if (weaponKeyTypingTarget()) return;
+    if (e.code === 'KeyG') {
+      if (typeof window !== 'undefined' && window.__carryK > 0.5) return;   // part_14 prop throw owns G while carrying
+      if (dropWeapon()) { e.stopImmediatePropagation(); e.preventDefault(); }
+    } else if (e.code === 'KeyH') {
+      if (throwWeapon()) { e.stopImmediatePropagation(); e.preventDefault(); }
+    }
+  }, true);
 }
 
 /* ---------- attack / damage ---------- */
@@ -2060,7 +2345,7 @@ function doHit(def) {
   }
 }
 function killSelf() {
-  FIGHT.dead = true; FIGHT.deadAt = totalT; FIGHT.atk.on = false; FIGHT.wpn = ''; FIGHT.ammo = 0; refreshViewWeapon();
+  FIGHT.dead = true; FIGHT.deadAt = totalT; FIGHT.atk.on = false; FIGHT.wpn = ''; FIGHT.ammo = 0; FIGHT.reloadT = 0; refreshViewWeapon();
   if (seated) standUp();
   if (mpNetActive()) mpSendState();
 }
@@ -2161,10 +2446,10 @@ function updateFightUI(dt) {
   if (hmOp !== HUDST.hm) { HUDST.hm = hmOp; HUD.hm.style.opacity = hmOp; }
   // own card
   const hpPc = Math.max(0, Math.min(100, FIGHT.hp / maxHpVal() * 100));
-  const sbW = hpPc + '%', sbC = hpPc > 55 ? '#4dd47a' : hpPc > 25 ? '#f0b040' : '#f04a3a';
+  const sbW = hpPc + '%', sbC = hpPc > 55 ? '#ffffff' : hpPc > 25 ? '#c0c0c0' : '#8f8f8f';
   if (sbW !== HUDST.sbW) { HUDST.sbW = sbW; HUD.selfbar.style.width = sbW; }
   if (sbC !== HUDST.sbC) { HUDST.sbC = sbC; HUD.selfbar.style.background = sbC; }
-  const seW = FIGHT.en + '%', seC = FIGHT.en > 35 ? '#65d8ff' : FIGHT.en > 15 ? '#f0b040' : '#f04a3a';
+  const seW = FIGHT.en + '%', seC = FIGHT.en > 35 ? '#d0d0d0' : FIGHT.en > 15 ? '#a8a8a8' : '#7d7d7d';
   if (seW !== HUDST.seW) { HUDST.seW = seW; HUD.selfen.style.width = seW; }
   if (seC !== HUDST.seC) { HUDST.seC = seC; HUD.selfen.style.background = seC; }
   HUD.selfcard.classList.toggle('tired', FIGHT.noEnT > 0 || FIGHT.en < 18);
@@ -2211,8 +2496,9 @@ function updateFightUI(dt) {
       else { main = ''; sub = MATCH.started ? 'NEXT ROUND SOON…' : ''; }
     } else { sub = ''; }
   } else {
-    if (FIGHT.dead) { main = 'KNOCKED OUT'; sub = 'PRESS R TO RESET'; }
+    if (FIGHT.dead || FIGHT.downed) { main = 'KNOCKED OUT'; sub = IS_MOBILE ? 'TAP RESET' : 'PRESS R TO RESET'; }
   }
+  { const ko = !!(FIGHT.dead || FIGHT.downed); if (document.body.classList.contains('ko') !== ko) document.body.classList.toggle('ko', ko); }
   const cache = main + '|' + sub;
   if (cache !== bannerCache) {
     bannerCache = cache;
@@ -2230,9 +2516,9 @@ function updateFightUI(dt) {
   if (sig !== hpSig) {
     hpSig = sig;
     const cards = list.map(p => {
-      const col = hex6(p.c || 0x3b6ea8);
+      const col = '#ffffff';
       const pc = Math.max(0, Math.min(100, p.hp / maxHpVal() * 100));
-      const bc = pc > 55 ? '#4dd47a' : pc > 25 ? '#f0b040' : '#f04a3a';
+      const bc = pc > 55 ? '#ffffff' : pc > 25 ? '#c0c0c0' : '#8a8a8a';
       return '<div class="hpc' + (p.dead ? ' dead' : '') + (p.me ? ' me' : '') + '" style="--pc:' + col + '"><div class="hpn"><i style="background:' + col + '"></i><span class="hpname">' + String(p.n).slice(0, 12) + (p.dead ? ' ☠' : '') + '</span><span class="hpnum">' + Math.max(0, Math.round(p.hp)) + '</span></div><div class="hpbar"><i style="width:' + pc + '%;background:' + bc + '"></i></div></div>';
     });
     HUD.hpbars.innerHTML = cards.length === 2 ? cards[0] + '<div class="vs">VS</div>' + cards[1] : cards.join('');
@@ -2289,6 +2575,8 @@ frameHooks.push((dt) => {
   }
   updateFinisher(dt);
   FIGHT.cd = Math.max(0, FIGHT.cd - dt);
+  FIGHT.throwCd = Math.max(0, FIGHT.throwCd - dt);
+  updateThrownWeapons(dt);
   if (FIGHT.propHitT > 0) FIGHT.propHitT = Math.max(0, FIGHT.propHitT - dt);
   FIGHT.hitFlash = Math.max(0, FIGHT.hitFlash - dt * 2.2);
   FIGHT.hitMark = Math.max(0, FIGHT.hitMark - dt);
@@ -2317,15 +2605,14 @@ frameHooks.push((dt) => {
   } else if (!atk.on && FIGHT.wpn === 'gun' && FIGHT.ammo <= 0 && !FIGHT.dead && !FIGHT.downed) {
     startGunReload();
   }
-  document.body.classList.toggle('gun', FIGHT.wpn === 'gun');
-  document.body.classList.toggle('blocking', MOVE.blocking);
-  document.body.classList.toggle('rolling', MOVE.rollT > 0);
+  { const _cls = (FIGHT.wpn === 'gun' ? 1 : 0) | (MOVE.blocking ? 2 : 0) | (MOVE.rollT > 0 ? 4 : 0); if (window.__bodyClsSig !== _cls) { window.__bodyClsSig = _cls; document.body.classList.toggle('gun', !!(FIGHT.wpn === 'gun')); document.body.classList.toggle('blocking', !!MOVE.blocking); document.body.classList.toggle('rolling', MOVE.rollT > 0); } }
   // weapon pickup (walk over it)
   if (!FIGHT.dead && !FIGHT.wpn && player.y < 0.4 && FIGHT.weapons.size && !(FIGHT.finisher && FIGHT.finisher.cut)) {
     FIGHT.weapons.forEach((w, k) => {
       if (FIGHT.wpn) return;
+      if (w.pickT > 0) return;
       if (Math.hypot(player.x - w.x, player.z - w.z) < 0.55) {
-        FIGHT.wpn = k; FIGHT.ammo = WEAPONS[k].ammo || 0; FIGHT.reloadT = 0; refreshViewWeapon(); removeWeaponModel(k);
+        FIGHT.wpn = k; FIGHT.ammo = (typeof w.ammo === 'number') ? w.ammo : (WEAPONS[k].ammo || 0); FIGHT.reloadT = 0; refreshViewWeapon(); removeWeaponModel(k);
         if (typeof sfx === 'function') sfx('pickup');
         sendFight({ t: 'take', k, by: MP.myId });
         FIGHT.hitMark = 0.3;
@@ -2334,6 +2621,7 @@ frameHooks.push((dt) => {
   }
   // world pickup animation
   FIGHT.weapons.forEach(w => {
+    if (w.pickT > 0) w.pickT = Math.max(0, w.pickT - dt);
     w.ph += dt; w.tag.position.y = (w.tagY || 0.66) + Math.sin(w.ph * 2.2) * 0.035;
     w.holder.rotation.y += dt * 1.1;
     const s = 1 + Math.sin(w.ph * 3.1) * 0.06; w.ring.scale.set(s, s, 1);
@@ -2366,7 +2654,7 @@ frameHooks.push((dt) => {
     else if (!MATCH.started) {
       // manual start: everyone hangs out in free roam until the host presses START MATCH
       if (R.st !== 'free') { hostSetRound('free', { room: R.room || 'bedroom' }); hostFreeInitial(); }
-      else { hostFreeTick(dt); if (changed && mpNetActive() && MP.isHost) { const list = []; FIGHT.weapons.forEach((w, k) => list.push({ k, x: w.x, z: w.z })); mpRelay({ t: 'wpn', list }, null); } }
+      else { hostFreeTick(dt); if (changed && mpNetActive() && MP.isHost) { const list = []; FIGHT.weapons.forEach((w, k) => list.push({ k, x: w.x, z: w.z, a: w.ammo, dl: w.pickT > 0 ? +w.pickT.toFixed(2) : 0 })); mpRelay({ t: 'wpn', list }, null); } }
     }
     else if (R.st === 'idle' || R.st === 'free') { hostStartCountdown(); }
     else if (R.st === 'countdown') { R.t -= dt; if (R.t <= 0) hostSetRound('live'); }
@@ -2431,9 +2719,10 @@ window.__fight = {
   vm: { clips: VM_CLIPS, state: VM, play: vmPlay, eval: vmEval, channels: VM_CH, rest: VM_REST, block: VM_BLOCK, out: vmOut, tick: vmTick },
   fin: { cuts: FIN_CUT, lead: FIN_LEAD, tail: FIN_TAIL, advance: finAdvance, apply: finApply, beginAtt: finBeginCutAtt, beginVic: finBeginCutVic, abort: finCutAbort, selfRole: finSelfRole, remoteRole: finRemoteRole, evalAtt: finEvalAtt, evalVic: finEvalVic, k: finCutK, grip: (typeof WPN_GRIP !== 'undefined') ? WPN_GRIP : null, viewGrip: VIEW_GRIP,
     state: () => { const F = FIGHT.finisher; return F && F.cut ? { cut: true, role: finSelfRole(), style: F.style | 0, ct: +F.ct.toFixed(3), dur: F.dur, kill: F.kill, killed: !!F.killed, ev: F.ev, att: F.att, victim: F.victim, active: !!F.active, incoming: !!F.incoming } : null; } },
-  WEAPONS, PUNCH, ACTIONS, FIGHT, MATCH, SPAWN_ROOMS, ROOM_WSPOTS, FREE_SPOTS, COMBOS, FINISHERS, attack: triggerAttack, roll: startRoll, applyHit, killSelf, resetSelf, hostSpawnWeapons, setWeapons, attackSpec, pickDropKey, showToast, startMatch, endMatch, hostStartCountdown, hostFreeInitial, chooseFinisher, enterDowned, onFinishMsg,
+  WEAPONS, PUNCH, ACTIONS, FIGHT, MATCH, SPAWN_ROOMS, ROOM_WSPOTS, FREE_SPOTS, COMBOS, FINISHERS, THROWN, attack: triggerAttack, roll: startRoll, applyHit, killSelf, resetSelf, reviveAtSpawn, hostSpawnWeapons, setWeapons, attackSpec, pickDropKey, showToast, startMatch, endMatch, hostStartCountdown, hostFreeInitial, chooseFinisher, enterDowned, onFinishMsg,
+  dropWeapon, throwWeapon,
   viewMesh: () => viewWeaponMesh,   // debug: current first-person view-model group (part_22 revolver clone when loaded)
-  state: () => ({ hp: FIGHT.hp, dead: FIGHT.dead, wpn: FIGHT.wpn, ammo: FIGHT.ammo, en: +FIGHT.en.toFixed(1), noEnT: +FIGHT.noEnT.toFixed(2), round: { ...FIGHT.round }, weapons: [...FIGHT.weapons.keys()], atk: { on: FIGHT.atk.on, t: +FIGHT.atk.t.toFixed(2), kind: FIGHT.atk.kind, action: FIGHT.atk.action }, block: MOVE.blocking, rollT: +MOVE.rollT.toFixed(2), rollCd: +MOVE.rollCd.toFixed(2), invuln: +MOVE.invuln.toFixed(2), stun: +MOVE.stunT.toFixed(2), hitMark: FIGHT.hitMark, gunFx: gunFx.length, doHit })
+  state: () => ({ hp: FIGHT.hp, dead: FIGHT.dead, wpn: FIGHT.wpn, ammo: FIGHT.ammo, throwCd: +FIGHT.throwCd.toFixed(2), thrown: THROWN.length, thrownActive: THROWN.map(t => ({ k: t.k, x: +t.x.toFixed(2), y: +t.y.toFixed(2), z: +t.z.toFixed(2), hit: !!t.hit, age: +t.age.toFixed(2) })), en: +FIGHT.en.toFixed(1), noEnT: +FIGHT.noEnT.toFixed(2), round: { ...FIGHT.round }, weapons: [...FIGHT.weapons.keys()], atk: { on: FIGHT.atk.on, t: +FIGHT.atk.t.toFixed(2), kind: FIGHT.atk.kind, action: FIGHT.atk.action }, block: MOVE.blocking, rollT: +MOVE.rollT.toFixed(2), rollCd: +MOVE.rollCd.toFixed(2), invuln: +MOVE.invuln.toFixed(2), stun: +MOVE.stunT.toFixed(2), hitMark: FIGHT.hitMark, gunFx: gunFx.length, doHit })
 };
 /* ================= PREWARM TASK (built during the loader, see build.py) =================
    Builds every weapon template + pickup prop (rings, ground glow, label canvases) once, then the warm-up renders

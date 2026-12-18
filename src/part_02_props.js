@@ -185,7 +185,7 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
   rbox(0.46, 0.134, 0.36, 0.066, pilB, 1.54, 0.578, -1.54, { ry: -0.18, rx: 0.04 });
   // tablet + small white earbuds case on the bed (calibrated glossy glass / rubber case)
   rbox(0.24, 0.011, 0.17, 0.004, P2.lam('tablet', 0x15161a, { roughness: 0.26, metalness: 0.2 }), 0.62, 0.511, -1.36, { ry: 0.42 });
-  plane(0.215, 0.145, mat({ color: 0x1d232e, roughness: 0.09, metalness: 0.3, emissive: 0x141c30, emissiveIntensity: 0.22 }), 0.62, 0.518, -1.36, { rx: -Math.PI / 2, rz: -0.42, cast: false });
+  plane(0.215, 0.145, mat({ color: 0x1d232e, roughness: 0.09, metalness: 0.3, emissive: 0x141c30, emissiveIntensity: 0.15 }), 0.62, 0.518, -1.36, { rx: -Math.PI / 2, rz: -0.42, cast: false });
   rbox(0.055, 0.022, 0.044, 0.01, P2.plastic('earbuds', 0xf0eee8, { roughness: 0.4 }), 0.86, 0.518, -1.16, { ry: 0.25 });
   addCol(0.31, -1.78, 1.80, 0.36, 0.57);
 })();
@@ -229,7 +229,7 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
   const bGrille = P2.fabric('boomgrille', 0x08090c, { bumpScale: 0.004 });
   const bMetal = P2.metal('boommetal', 0x9aa0ac);
   const bOrange = P2.plastic('boomorange', 0xd65b24, { roughness: 0.38, metalness: 0.25 });
-  const bLedMat = new THREE.MeshStandardMaterial({ color: 0x16354f, emissive: 0x2b8fff, emissiveIntensity: 0.14, roughness: 0.24, metalness: 0.2 });
+  const bLedMat = new THREE.MeshStandardMaterial({ color: 0x16354f, emissive: 0x2b8fff, emissiveIntensity: 0.09, roughness: 0.24, metalness: 0.2 });
   BOOMBOX.ledMat = bLedMat;
   rbox(0.50, 0.24, 0.14, 0.045, bBody, 0, 0, 0, { parent: B });
   // rubber feet so the unit sits on the shelf instead of hovering
@@ -251,7 +251,7 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
   for (let i = 0; i < 4; i++) box(0.026, 0.022, 0.012, i === 2 ? bOrange : bMetal, -0.075 + i * 0.05, -0.076, 0.083, { parent: B, cast: false });
   box(0.18, 0.01, 0.005, bLedMat, 0, 0.094, 0.081, { parent: B, cast: false });
   // tiny orange power LED beside the display strip
-  box(0.012, 0.008, 0.005, new THREE.MeshBasicMaterial({ color: 0xff9a3c, toneMapped: false }), -0.105, 0.094, 0.081, { parent: B, cast: false });
+  box(0.012, 0.008, 0.005, new THREE.MeshBasicMaterial({ color: 0xc47a30, toneMapped: false }), -0.105, 0.094, 0.081, { parent: B, cast: false });
   mesh(new THREE.TorusGeometry(0.135, 0.014, 6, 20, Math.PI), bMetal, 0, 0.118, 0, { parent: B, cast: false, sc: [1, 0.55, 1] });
   cyl(0.004, 0.004, 0.20, bMetal, -0.22, 0.23, 0.03, { parent: B, cast: false, rz: 0.25 });
   cyl(0.015, 0.015, 0.02, bMetal, -0.22, 0.13, 0.03, { parent: B, cast: false });
@@ -384,7 +384,7 @@ function framedPoster(texKey, z, y, w, h, matW, matH) {
   P2.wallShadow(matW + 0.15, matH + 0.15, 1.7986, y - 0.012, z, { ry: -Math.PI / 2 });
   rbox(0.03, matH + 0.03, matW + 0.03, 0.007, P2.lam('posterframe', 0x0f0f12, { roughness: 0.42 }), x - 0.028, y, z);
   plane(matW, matH, P2.paint('postermat', 0xf1eee6, { roughness: 0.9 }), x - 0.046, y, z, { ry: -Math.PI / 2, cast: false });
-  plane(w, h, mat({ map: tx, roughness: 0.52, metalness: 0.0, bumpMap: P2.weaveB, bumpScale: 0.001, emissive: 0xffffff, emissiveMap: tx, emissiveIntensity: 0.18 }), x - 0.049, y, z, { ry: -Math.PI / 2, cast: false });
+  plane(w, h, mat({ map: tx, roughness: 0.52, metalness: 0.0, bumpMap: P2.weaveB, bumpScale: 0.001, emissive: 0xffffff, emissiveMap: tx, emissiveIntensity: 0.10 }), x - 0.049, y, z, { ry: -Math.PI / 2, cast: false });
   // beveled inner slip-frame lip around the print opening
   const lipM = P2.lam('posterlip', 0x1a1a1e, { roughness: 0.4 });
   for (const sz of [-1, 1]) box(0.014, h + 0.03, 0.014, lipM, x - 0.0435, y, z + sz * (w / 2 + 0.009), { cast: false });
@@ -403,7 +403,7 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
     const gr = g.createLinearGradient(0, 10, 0, h - 10); gr.addColorStop(0, '#f0dc9a'); gr.addColorStop(0.5, '#c9a959'); gr.addColorStop(1, '#8d7434');
     g.fillStyle = gr; g.fillText('WU-TANG', w / 2, h / 2 + 4);
   });
-  plane(0.3, 0.094, new THREE.MeshStandardMaterial({ map: wt, transparent: true, alphaTest: 0.25, roughness: 0.34, metalness: 0.55, bumpMap: P2.brush, bumpScale: 0.001, emissive: 0xffffff, emissiveMap: wt, emissiveIntensity: 0.55 }), 1.76, 2.01, 0.925, { ry: -Math.PI / 2, cast: false });
+  plane(0.3, 0.094, new THREE.MeshStandardMaterial({ map: wt, transparent: true, alphaTest: 0.25, roughness: 0.34, metalness: 0.55, bumpMap: P2.brush, bumpScale: 0.001, emissive: 0xffffff, emissiveMap: wt, emissiveIntensity: 0.26 }), 1.76, 2.01, 0.925, { ry: -Math.PI / 2, cast: false });
   P2.wallShadow(0.40, 0.30, 1.7985, 1.86, 0.925, { ry: -Math.PI / 2 });
   cyl(0.115, 0.115, 0.012, P2.M('vinyl', { color: 0x0c0c0e, roughness: 0.3, metalness: 0.25, bumpMap: P2.brush, bumpScale: 0.0008 }), 1.772, 1.77, 0.925, { rz: Math.PI / 2 });
   cyl(0.038, 0.038, 0.016, P2.plastic('vincylabel', 0xd8401c, { roughness: 0.5 }), 1.764, 1.77, 0.925, { rz: Math.PI / 2 });
@@ -601,7 +601,7 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
     rbox(0.012, h, 0.016, 0.004, caseM, cx + w / 2 + 0.001, h / 2, z - 0.038, { cast: false });
     box(w, 0.012, 0.016, caseM, cx, h + 0.002, z - 0.038, { cast: false });
     // beveled door slab with wood-grain bump + satin roughness
-    rbox(w - 0.02, h - 0.02, 0.045, 0.008, mat({ map: tex, roughness: 1, metalness: 0, bumpMap: woodBump, bumpScale: 0.003, roughnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.3, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.16 }), cx, (h - 0.02) / 2, z - 0.035);
+    rbox(w - 0.02, h - 0.02, 0.045, 0.008, mat({ map: tex, roughness: 1, metalness: 0, bumpMap: woodBump, bumpScale: 0.003, roughnessMap: woodORM, aoMap: woodORM, aoMapIntensity: 0.3, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.09 }), cx, (h - 0.02) / 2, z - 0.035);
     // bottom gap shadow strip at the floor threshold
     box(w - 0.06, 0.02, 0.02, gapM, cx, 0.01, z - 0.056, { cast: false });
     const hx = cx + handleSide * (w / 2 - 0.075), hz = z - 0.075;
@@ -710,10 +710,10 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
       ? new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })
       : new THREE.MeshPhysicalMaterial({ color: 0x07080c, roughness: 0.10, metalness: 0.15, clearcoat: 0.9, clearcoatRoughness: 0.08 });
     const scr = plane(mw, mh, scrMat, 0, 0.004, 0.015, { parent: mg, cast: false, recv: false });
-    if (tex) scr.material.color.setScalar(1.06);
+    if (tex) scr.material.color.setScalar(0.88);
     box(0.018, 0.010, 0.018, P2.plastic('monbtn', 0xdcdad4, { roughness: 0.44 }), 0, -mh / 2 - 0.008, 0.018, { parent: mg, cast: false });
     // tiny power LED on the chin bezel (emissive cue)
-    sph(0.0028, P2.M('monled', { color: 0x1a2030, emissive: 0xbfe0ff, emissiveIntensity: 2.2, roughness: 0.3 }), mw / 2 - 0.030, -mh / 2 - 0.008, 0.0145, { parent: mg, ws: 8, hs: 6, cast: false, recv: false });
+    sph(0.0028, P2.M('monled', { color: 0x1a2030, emissive: 0xbfe0ff, emissiveIntensity: 1.15, roughness: 0.3 }), mw / 2 - 0.030, -mh / 2 - 0.008, 0.0145, { parent: mg, ws: 8, hs: 6, cast: false, recv: false });
     return mg;
   }
   monitor(0.04, 1.07, 1.60, deskTex, Math.PI + 0.06, 0.58, 0.32);   // main center-right monitor
@@ -786,10 +786,10 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
   plane(0.40, 0.43, P2.glassPanel('pcglass', 0x111324, 0.62), pcx + 0.107, 0.255, pcz, { ry: Math.PI / 2, cast: false });
   // front fascia recessed panel + top I/O strip (fans mount proud of it)
   rbox(0.17, 0.41, 0.012, 0.01, P2.lam('pcfront', 0x0d0e11, { roughness: 0.4 }), pcx, 0.255, pcz - 0.223, { cast: false });
-  box(0.12, 0.008, 0.006, P2.M('pcstrip', { color: 0x0a0c14, emissive: 0x7d94ff, emissiveIntensity: 1.6, roughness: 0.3 }), pcx, 0.462, pcz - 0.228, { cast: false });
+  box(0.12, 0.008, 0.006, P2.M('pcstrip', { color: 0x0a0c14, emissive: 0x7d94ff, emissiveIntensity: 1.0, roughness: 0.3 }), pcx, 0.462, pcz - 0.228, { cast: false });
   // ring fans: HDR-cool MeshBasic rings + inner hub glow + blade silhouettes (in front of the fascia)
-  const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.85, 1.15, 2.45), toneMapped: false });
-  const discMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.22, 0.34, 1.25), toneMapped: false });
+  const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.56, 0.76, 1.48), toneMapped: false });
+  const discMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.15, 0.23, 0.78), toneMapped: false });
   const bladeMat = P2.lam('pcblade', 0x151a2e, { roughness: 0.38, metalness: 0.2 });
   const fanGlow = [];
   for (const fy of [0.35, 0.17]) {
@@ -800,15 +800,15 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
     cyl(0.016, 0.016, 0.008, bladeMat, pcx, fy, pcz - 0.236, { rx: Math.PI / 2, seg: 12, cast: false });
     fanGlow.push(ring, disc);
   }
-  const pcLight = new THREE.PointLight(0x465cff, 0.65, 1.8, 2); pcLight.position.set(pcx, 0.28, pcz - 0.36); scene.add(pcLight);
+  const pcLight = new THREE.PointLight(0x465cff, 0.42, 1.8, 2); pcLight.position.set(pcx, 0.28, pcz - 0.36); scene.add(pcLight);
   // small square Tulsi print mounted above main monitor (matches photo 4)
   (() => {
     const tx = imgTex('tulsi');
     rbox(0.28, 0.28, 0.014, 0.004, P2.lam('tulsiframe', 0x121316, { roughness: 0.42 }), 0.04, 1.56, 1.792, { cast: false });
-    plane(0.268, 0.268, mat({ map: tx, roughness: 0.54, bumpMap: P2.weaveB, bumpScale: 0.001, emissive: 0xffffff, emissiveMap: tx, emissiveIntensity: 0.28 }), 0.04, 1.56, 1.7835, { ry: Math.PI, cast: false });
+    plane(0.268, 0.268, mat({ map: tx, roughness: 0.54, bumpMap: P2.weaveB, bumpScale: 0.001, emissive: 0xffffff, emissiveMap: tx, emissiveIntensity: 0.16 }), 0.04, 1.56, 1.7835, { ry: Math.PI, cast: false });
   })();
   // monitor glow fill
-  const monLight = new THREE.PointLight(0x6d7cff, 0.42, 1.8, 2); monLight.position.set(0.04, 1.05, 1.28); scene.add(monLight);
+  const monLight = new THREE.PointLight(0x6d7cff, 0.27, 1.8, 2); monLight.position.set(0.04, 1.05, 1.28); scene.add(monLight);
   addCol(-0.46, 1.13, 0.78, 1.80, 0.77);
 })();
 
@@ -953,7 +953,7 @@ for (let i = 0; i < dustN; i++) {
 const dustGeo = new THREE.BufferGeometry();
 dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
 const dustPts = new THREE.Points(dustGeo, new THREE.PointsMaterial({
-  size: 0.017 * WORLD_SCALE, map: dustTex, transparent: true, opacity: 0.24, depthWrite: false,
+  size: 0.017 * WORLD_SCALE, map: dustTex, transparent: true, opacity: 0.16, depthWrite: false,
   blending: THREE.AdditiveBlending, color: 0xfff0d6, sizeAttenuation: true, fog: false, toneMapped: false
 }));
 scene.add(dustPts);

@@ -1592,16 +1592,16 @@
         '#boss-hud{position:fixed;left:50%;top:calc(18px + env(safe-area-inset-top,0px));transform:translate(-50%,-14px);width:min(680px,86vw);z-index:24;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .35s ease,transform .35s ease;font-family:"Segoe UI",Arial,sans-serif}' +
         '#boss-hud.show{opacity:1;visibility:visible;transform:translate(-50%,0)}' +
         '#boss-hud .bh-head{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:6px;padding:0 4px}' +
-        '#boss-hud .bh-name{font-size:clamp(18px,3.4vw,30px);font-weight:800;line-height:1;letter-spacing:.14em;color:#fff3e4;text-shadow:0 0 14px rgba(255,90,30,.85),0 2px 6px rgba(0,0,0,.85)}' +
-        '#boss-hud .bh-phase{font-size:11px;font-weight:700;line-height:1;letter-spacing:.18em;padding:5px 9px;border-radius:99px;background:rgba(255,80,30,.22);border:1px solid rgba(255,120,60,.6);color:#ffb98a;transition:background .3s,color .3s}' +
-        '#boss-hud.phase2 .bh-phase{background:rgba(255,40,20,.5);border-color:#ff6a3a;color:#fff;box-shadow:0 0 14px rgba(255,70,20,.85);animation:bossPulse .5s ease-in-out infinite alternate}' +
-        '#boss-hud .bh-bar{position:relative;height:20px;border-radius:6px;background:rgba(12,6,8,.78);border:1px solid rgba(255,110,60,.55);box-shadow:0 0 0 1px rgba(0,0,0,.6),0 6px 22px rgba(0,0,0,.55),inset 0 0 12px rgba(0,0,0,.8);overflow:hidden}' +
-        '#boss-hud .bh-bar i{display:block;height:100%;width:100%;background:linear-gradient(180deg,#ff8a5a 0%,#ff3b1e 45%,#a80f0c 100%);box-shadow:inset 0 0 18px rgba(255,90,40,.75);transition:width .28s cubic-bezier(.2,.8,.2,1)}' +
-        '#boss-hud.phase2 .bh-bar i{background:linear-gradient(180deg,#ffd06a 0%,#ff5a1e 45%,#c0100a 100%)}' +
-        '#boss-hud .bh-mid{position:absolute;left:50%;top:0;bottom:0;width:2px;background:rgba(255,255,255,.35)}' +
-        '#boss-hud .bh-foot{display:flex;justify-content:space-between;margin-top:6px;padding:0 4px;font-size:11px;font-weight:600;line-height:1;letter-spacing:.14em}' +
-        '#boss-hud .bh-egg{color:#ffb469;opacity:.85}' +
-        '#boss-hud .bh-num{color:#ffd9c0;opacity:.85;font-variant-numeric:tabular-nums}' +
+        '#boss-hud .bh-name{font-size:clamp(18px,3.4vw,30px);font-weight:900;line-height:1;letter-spacing:.14em;color:#fff;text-shadow:0 0 14px rgba(255,255,255,.5),0 2px 6px rgba(0,0,0,.85)}' +
+        '#boss-hud .bh-phase{font-size:11px;font-weight:800;line-height:1;letter-spacing:.18em;padding:5px 9px;border-radius:3px;background:rgba(0,0,0,.88);border:1px solid rgba(255,255,255,.6);color:#fff;transition:background .3s,color .3s}' +
+        '#boss-hud.phase2 .bh-phase{background:#fff;border-color:#fff;color:#000;box-shadow:0 0 14px rgba(255,255,255,.45);animation:bossPulse .5s ease-in-out infinite alternate}' +
+        '#boss-hud .bh-bar{position:relative;height:20px;border-radius:3px;background:rgba(0,0,0,.9);border:1px solid rgba(255,255,255,.75);box-shadow:0 0 0 1px rgba(0,0,0,.6),0 6px 22px rgba(0,0,0,.55),inset 0 0 12px rgba(0,0,0,.8);overflow:hidden}' +
+        '#boss-hud .bh-bar i{display:block;height:100%;width:100%;background:linear-gradient(180deg,#fff 0%,#d6d6d6 45%,#8a8a8a 100%);box-shadow:inset 0 0 14px rgba(255,255,255,.35);transition:width .28s cubic-bezier(.2,.8,.2,1)}' +
+        '#boss-hud.phase2 .bh-bar i{background:linear-gradient(180deg,#fff 0%,#e8e8e8 45%,#b0b0b0 100%)}' +
+        '#boss-hud .bh-mid{position:absolute;left:50%;top:0;bottom:0;width:2px;background:rgba(255,255,255,.4)}' +
+        '#boss-hud .bh-foot{display:flex;justify-content:space-between;margin-top:6px;padding:0 4px;font-size:11px;font-weight:700;line-height:1;letter-spacing:.14em}' +
+        '#boss-hud .bh-egg{color:#cfcfcf;opacity:.9}' +
+        '#boss-hud .bh-num{color:#fff;opacity:.9;font-variant-numeric:tabular-nums}' +
         '@keyframes bossPulse{from{transform:scale(1)}to{transform:scale(1.08)}}' +
         'body.boss-active #minimap{display:none!important}';
       document.head.appendChild(hudStyle);
@@ -2852,10 +2852,12 @@
       if (typeof resetSelf === 'function') resetSelf();
       else { FIGHT.dead = false; FIGHT.downed = false; FIGHT.deathK = 0; if (typeof maxHpVal === 'function') FIGHT.hp = maxHpVal(); }
     }
-    if (s) {
-      player.x = s.x; player.y = s.y; player.z = s.z; player.yaw = s.yaw; player.pitch = s.pitch;
+    // after the Prophet encounter ends, always spawn back in the main room (bedroom start), not where the player entered
+    {
+      const hs = (typeof START !== 'undefined' && START) ? START : { x: -0.58 * (typeof WORLD_SCALE !== 'undefined' ? WORLD_SCALE : 1.25), z: 0.46 * (typeof WORLD_SCALE !== 'undefined' ? WORLD_SCALE : 1.25), yaw: -0.24, pitch: -0.04 };
+      player.x = hs.x; player.y = 0; player.z = hs.z; player.yaw = hs.yaw; player.pitch = hs.pitch;
       player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = true;
-      yVis = s.y; seated = false; sitBlend = 0;
+      yVis = 0; seated = false; sitBlend = 0;
     }
     try { if (typeof applyPose === 'function') applyPose(); } catch (e) { }
     if (typeof mpSendState === 'function') { try { mpSendState(); } catch (e) { } }
