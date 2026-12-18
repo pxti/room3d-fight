@@ -85,40 +85,64 @@ else:
     print("fp hands: vendor/fp_hands_psx.glb missing -> procedural fallback stays")
 glbjs += '\nwindow.__FP_HANDS_GLB_B64="' + _fp_hands_b64 + '";'
 
-# D4N1GX fight music (cust_audio/d4_audio/PHASE{1,2,3}_MUSIC.mp3) -> base64 data URLs so the single-file build plays
-# them offline and on Pages without a sibling folder. Missing file => key omitted => part_23 keeps its synth fallback.
+# Audio slots are emitted as sibling scripts in dist/assets/ instead of inline in the HTML. Cloudflare Pages rejects
+# files over 25 MiB and the base64 audio alone is ~22 MiB; classic <script src="assets/..."> works on Pages, GitHub
+# Pages and file:// alike. Each track gets its own small file so no single asset approaches the limit.
+AUDIO_ASSET_DIR = os.path.join(DIST, "assets")
+os.makedirs(AUDIO_ASSET_DIR, exist_ok=True)
+for _old in glob.glob(os.path.join(AUDIO_ASSET_DIR, "audio_*.js")):
+    try:
+        os.remove(_old)
+    except OSError:
+        pass
+media_scripts = []
+
+
+def emit_audio_asset(fname, js):
+    p = os.path.join(AUDIO_ASSET_DIR, fname)
+    open(p, "w", encoding="utf-8").write(js.replace("</script", "<\\/script"))
+    media_scripts.append("assets/" + fname)
+
+
+# D4N1GX fight music (cust_audio/d4_audio/PHASE{1,2,3}_MUSIC.mp3) -> per-track base64 asset scripts.
+# Missing file => key omitted => part_23 keeps its synth fallback.
 _D4_AUDIO = [("d4_p1", "cust_audio/d4_audio/PHASE1_MUSIC.mp3"), ("d4_p2", "cust_audio/d4_audio/PHASE2_MUSIC.mp3"),
              ("d4_p3", "cust_audio/d4_audio/PHASE3_MUSIC.mp3")]
-_d4_items = []
+glbjs += '\nwindow.__D4_AUDIO_B64=window.__D4_AUDIO_B64||{};'
 for _ak, _ap in _D4_AUDIO:
     _full = os.path.join(ROOT, _ap)
     if os.path.exists(_full):
-        _d4_items.append('"%s":"data:audio/mpeg;base64,%s"' % (_ak, base64.b64encode(open(_full, "rb").read()).decode("ascii")))
+        _url = "data:audio/mpeg;base64," + base64.b64encode(open(_full, "rb").read()).decode("ascii")
+        emit_audio_asset("audio_%s.js" % _ak,
+                         'window.__D4_AUDIO_B64=window.__D4_AUDIO_B64||{};window.__D4_AUDIO_B64[%s]=%s;' % (json.dumps(_ak), json.dumps(_url)))
     else:
         print("d4 audio: %s missing -> key '%s' skipped (synth fallback stays)" % (_ap, _ak))
-glbjs += '\nwindow.__D4_AUDIO_B64={' + ",".join(_d4_items) + '};'
 
-# THE PROPHET boss audio (cust_audio/ostr_ost.mp3 + ostr_voice.mp3) -> base64 data URLs so the single-file
-# build on GitHub Pages plays the real tracks instead of falling back to the WebAudio synth.
+# THE PROPHET boss audio (cust_audio/ostr_ost.mp3 + ostr_voice.mp3) -> base64 asset script.
 _OSTR_AUDIO = [("ostr_music", "cust_audio/ostr_ost.mp3"), ("ostr_voice", "cust_audio/ostr_voice.mp3")]
-_ostr_items = []
+glbjs += '\nwindow.__OSTR_AUDIO_B64=window.__OSTR_AUDIO_B64||{};'
+_ostr_js = 'window.__OSTR_AUDIO_B64=window.__OSTR_AUDIO_B64||{};'
+_ostr_any = False
 for _ak, _ap in _OSTR_AUDIO:
     _full = os.path.join(ROOT, _ap)
     if os.path.exists(_full):
-        _ostr_items.append('"%s":"data:audio/mpeg;base64,%s"' % (_ak, base64.b64encode(open(_full, "rb").read()).decode("ascii")))
+        _url = "data:audio/mpeg;base64," + base64.b64encode(open(_full, "rb").read()).decode("ascii")
+        _ostr_js += 'window.__OSTR_AUDIO_B64[%s]=%s;' % (json.dumps(_ak), json.dumps(_url))
+        _ostr_any = True
     else:
         print("prophet audio: %s missing -> key '%s' skipped (synth fallback stays)" % (_ap, _ak))
-glbjs += '\nwindow.__OSTR_AUDIO_B64={' + ",".join(_ostr_items) + '};'
+if _ostr_any:
+    emit_audio_asset("audio_ostr.js", _ostr_js)
 
-# main-room song loop (cust_audio/ost_main_1.mp3) -> single base64 data URL slot read by part_38_main_song.js.
+# main-room song loop (cust_audio/ost_main_1.mp3) -> base64 asset script read by part_38_main_song.js.
 # Missing file => empty string => part_38 stays silent (no errors).
 _main_song_p = os.path.join(ROOT, "cust_audio", "ost_main_1.mp3")
-_main_song_url = ""
 if os.path.exists(_main_song_p):
     _main_song_url = "data:audio/mpeg;base64," + base64.b64encode(open(_main_song_p, "rb").read()).decode("ascii")
+    emit_audio_asset("audio_main_song.js", 'window.__MAIN_SONG_B64=' + json.dumps(_main_song_url) + ';')
 else:
     print("main song: cust_audio/ost_main_1.mp3 missing -> key '__MAIN_SONG_B64' left empty (silent)")
-glbjs += '\nwindow.__MAIN_SONG_B64=' + json.dumps(_main_song_url) + ';'
+glbjs += '\nwindow.__MAIN_SONG_B64="";'
 
 # Accounts/casino/levels backend URL (Cloudflare Worker + D1 in server/).
 # Priority: ROOM_API_BASE env var -> server/api_base.txt -> api_base.txt (first non-comment line)
@@ -256,8 +280,13 @@ game = ("window.__startRoomGame = function () { return (async function () {\n"
         + ".catch(function (e) { console.error(e); try { if (window.__boot) window.__boot.fail(e); } catch (_) { } }); };\n")
 game = game.replace("</script", "<\\/script")
 
-out = tpl.replace("/*__CSS__*/", css).replace("/*__THREE__*/", three).replace("/*__TEX__*/", texjs).replace("/*__DOGGLB__*/", glbjs).replace("/*__GAME__*/", game)
+media_tags = "\n".join('<script src="%s"></script>' % src for src in media_scripts)
+out = (tpl.replace("/*__CSS__*/", css).replace("/*__THREE__*/", three).replace("/*__TEX__*/", texjs)
+       .replace("/*__DOGGLB__*/", glbjs).replace("/*__MEDIA_SCRIPTS__*/", media_tags).replace("/*__GAME__*/", game))
 for name in ("room3d.html", "index.html"):
     dst = os.path.join(DIST, name)
     open(dst, "w", encoding="utf-8").write(out)
     print("built", dst, f"{os.path.getsize(dst)/1024:.0f} KB", "parts:", [os.path.basename(p) for p in parts])
+for _src in media_scripts:
+    _p = os.path.join(DIST, _src.replace("/", os.sep))
+    print("built", _p, f"{os.path.getsize(_p)/1024:.0f} KB")
