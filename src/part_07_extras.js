@@ -28,7 +28,50 @@ function poseAct(type, dur, style) {
 /* ---------- customizer modal ---------- */
 const custWrap = document.createElement('div');
 custWrap.id = 'customizer'; custWrap.className = 'modal-root hidden';
+const CUST_LABELS = {
+  body: { slim: 'Slim', average: 'Average', athletic: 'Athletic', heavy: 'Heavy', buff: 'Buff' },
+  hairStyle: { short: 'Short', buzz: 'Buzz', long: 'Long', bun: 'Bun', mohawk: 'Mohawk', quiff: 'Quiff', afro: 'Afro', ponytail: 'Ponytail', spiky: 'Spiky', braids: 'Braids', bald: 'Bald' },
+  top: { tee: 'T-Shirt', hoodie: 'Hoodie', jacket: 'Jacket', tank: 'Tank Top', polo: 'Polo', flannel: 'Flannel' },
+  bottom: { jeans: 'Jeans', shorts: 'Shorts', cargo: 'Cargo Pants', joggers: 'Joggers' },
+  shoeStyle: { sneakers: 'Sneakers', canvas: 'Canvas', boots: 'Boots', sandals: 'Sandals' },
+  pattern: { solid: 'Solid', stripes: 'Stripes', hoops: 'Hoops', plaid: 'Plaid', camo: 'Camo', graphic: 'Graphic' },
+  faceShape: { oval: 'Oval', round: 'Round', square: 'Square', long: 'Long', heart: 'Heart' },
+  eyeShape: { round: 'Round', almond: 'Almond', narrow: 'Narrow', wide: 'Wide' },
+  browStyle: { natural: 'Natural', thick: 'Thick', thin: 'Thin', arched: 'Arched', angry: 'Angry' },
+  expression: { neutral: 'Neutral', smile: 'Smile', grin: 'Grin', serious: 'Serious' },
+  facialHair: { none: 'Clean', stubble: 'Stubble', goatee: 'Goatee', moustache: 'Moustache', full: 'Full Beard' },
+  glassesStyle: { round: 'Round', square: 'Square', shades: 'Sunglasses', aviator: 'Aviator' },
+  hatStyle: { none: 'None', cap: 'Cap', beanie: 'Beanie', bucket: 'Bucket', cowboy: 'Cowboy' }
+};
+function custOpts(list, labels) { return list.map(v => '<option value="' + v + '">' + (labels[v] || v) + '</option>').join(''); }
+const CUST_SKIN_SWATCHES = ['#f6d6bd', '#e8b894', '#d49a6a', '#c48a61', '#b97a4f', '#8a5a3a', '#6b4429', '#4a2e1e'];
+const CUST_HAIR_SWATCHES = ['#0e0c0b', '#2a1c14', '#4a3020', '#6d4b2c', '#9a6b3a', '#c89a55', '#d9c08a', '#8a8a8a', '#b03030', '#3a4fa0', '#6a3a9a', '#e8e6e0'];
+const CUST_EYE_SWATCHES = ['#4a3221', '#2c5a8a', '#3a7a52', '#5a6670', '#7a5a2a', '#1d1f24', '#6b8f9c', '#8a6a3a'];
+const CUST_PRESETS = {
+  street: { hairStyle: 'short', top: 'hoodie', bottom: 'cargo', shoeStyle: 'sneakers', pattern: 'graphic', faceShape: 'oval', eyeShape: 'almond', browStyle: 'natural', expression: 'smile', facialHair: 'stubble', hatStyle: 'cap', chain: true, earrings: false, watch: false, bandana: false, mask: false, headphones: false, glasses: false, belt: true, body: 'average', height: 1.0, build: 1.0, skin: 0xc48a61, shirt: 0x2d3038, pants: 0x3d4656, shoes: 0xe8e6e0, hair: 0x1a1310, eye: 0x4a3221 },
+  athlete: { hairStyle: 'buzz', top: 'tank', bottom: 'shorts', shoeStyle: 'sneakers', pattern: 'solid', faceShape: 'square', eyeShape: 'wide', browStyle: 'thick', expression: 'grin', facialHair: 'none', hatStyle: 'none', chain: true, earrings: false, watch: true, bandana: true, mask: false, headphones: true, glasses: false, belt: false, body: 'athletic', height: 1.03, build: 1.08, skin: 0x8a5a3a, shirt: 0xd9b23a, pants: 0x23252e, shoes: 0x14151a, hair: 0x161310, eye: 0x3a7a52 },
+  goth: { hairStyle: 'long', top: 'jacket', bottom: 'jeans', shoeStyle: 'boots', pattern: 'solid', faceShape: 'long', eyeShape: 'narrow', browStyle: 'thin', expression: 'serious', facialHair: 'none', hatStyle: 'none', chain: true, earrings: true, watch: false, bandana: false, mask: false, headphones: false, glasses: true, glassesStyle: 'shades', belt: true, body: 'slim', height: 1.0, build: 0.9, skin: 0xe8c8b0, shirt: 0x16161c, pants: 0x14151a, shoes: 0x111216, hair: 0x0e0c0b, eye: 0x6b8f9c },
+  neon: { hairStyle: 'spiky', top: 'tee', bottom: 'joggers', shoeStyle: 'canvas', pattern: 'stripes', faceShape: 'heart', eyeShape: 'round', browStyle: 'arched', expression: 'grin', facialHair: 'none', hatStyle: 'bucket', chain: true, earrings: true, watch: true, bandana: false, mask: false, headphones: true, glasses: true, glassesStyle: 'square', belt: false, body: 'slim', height: 0.98, build: 0.95, skin: 0xb97a4f, shirt: 0x2a8a8a, pants: 0x2f2a38, shoes: 0xf2efe9, hair: 0xb03030, eye: 0x2c5a8a },
+  cowboy: { hairStyle: 'quiff', top: 'flannel', bottom: 'jeans', shoeStyle: 'boots', pattern: 'plaid', faceShape: 'square', eyeShape: 'almond', browStyle: 'thick', expression: 'smile', facialHair: 'full', hatStyle: 'cowboy', chain: false, earrings: false, watch: true, bandana: true, mask: false, headphones: false, glasses: false, belt: true, body: 'average', height: 1.02, build: 1.04, skin: 0xd49a6a, shirt: 0xc0504d, pants: 0x3d4656, shoes: 0x3e2b20, hair: 0x6d4b2c, eye: 0x4a3221 },
+  cyber: { hairStyle: 'braids', top: 'jacket', bottom: 'cargo', shoeStyle: 'boots', pattern: 'camo', faceShape: 'oval', eyeShape: 'wide', browStyle: 'angry', expression: 'serious', facialHair: 'goatee', hatStyle: 'beanie', chain: true, earrings: true, watch: true, bandana: false, mask: true, headphones: true, glasses: true, glassesStyle: 'aviator', belt: true, body: 'buff', height: 1.05, build: 1.12, skin: 0x6b4429, shirt: 0x1f8a9e, pants: 0x1f2a3a, shoes: 0x111216, hair: 0xd9c08a, eye: 0x8a6a3a }
+};
 custWrap.innerHTML = `
+  <style>
+    #customizer .cust-card{max-width:min(920px,96vw)}
+    #customizer .cust-body{gap:16px}
+    #customizer .cust-fields{max-height:min(64vh,540px);overflow-y:auto;padding-right:5px;scrollbar-width:thin}
+    #customizer .cust-sec{grid-column:1/-1;display:flex;align-items:center;gap:8px;margin-top:3px;font-size:9px;letter-spacing:.18em;color:#9fb0c8;text-transform:uppercase}
+    #customizer .cust-sec::after{content:"";flex:1;height:1px;background:rgba(255,255,255,.12)}
+    #customizer .cust-presets{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+    #customizer .cust-preset{padding:6px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#e6e6e6;font:600 9px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.08em;cursor:pointer}
+    #customizer .cust-preset:hover{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.34)}
+    #customizer .cust-swatches{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+    #customizer .cust-swatches b{font-size:8px;letter-spacing:.12em;color:#9a9a9a;margin-right:3px;font-weight:600}
+    #customizer .cust-swatch{width:20px;height:20px;border-radius:50%;border:1.5px solid rgba(255,255,255,.28);cursor:pointer;padding:0;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+    #customizer .cust-swatch:hover{transform:scale(1.12);border-color:#fff}
+    #customizer .cust-field select{max-width:132px}
+    #customizer .cust-note{grid-column:1/-1;font-size:9px;line-height:1.4;color:#8c8c8c}
+  </style>
   <div class="modal-card cust-card">
     <div class="modal-head">
       <div><div class="modal-kicker">CHARACTER</div><div class="modal-title">Make it yours</div></div>
@@ -40,24 +83,54 @@ custWrap.innerHTML = `
         <div class="cust-stage-label">LIVE PREVIEW</div>
       </div>
       <div class="cust-fields">
-        <label class="cust-field"><span>BODY</span><select id="cust-body"><option value="slim">Slim</option><option value="average">Average</option><option value="athletic">Athletic</option><option value="heavy">Heavy</option></select></label>
-        <label class="cust-field"><span>HAIR STYLE</span><select id="cust-hairstyle"><option value="short">Short</option><option value="buzz">Buzz</option><option value="long">Long</option><option value="bun">Bun</option><option value="mohawk">Mohawk</option></select></label>
-        <label class="cust-field"><span>TOP</span><select id="cust-top"><option value="tee">T-Shirt</option><option value="hoodie">Hoodie</option><option value="jacket">Jacket</option></select></label>
-        <label class="cust-field"><span>BOTTOM</span><select id="cust-bottom"><option value="jeans">Jeans</option><option value="shorts">Shorts</option></select></label>
-        <label class="cust-field"><span>SHOES STYLE</span><select id="cust-shoestyle"><option value="sneakers">Sneakers</option><option value="canvas">Canvas</option></select></label>
-        <label class="cust-field cust-range"><span>HEIGHT</span><input type="range" id="cust-height" min="0.9" max="1.1" step="0.01"></label>
-        <label class="cust-field"><span>EYE</span><input type="color" id="cust-eye"></label>
-        <label class="cust-field"><span>SHIRT</span><input type="color" id="cust-shirt"></label>
-        <label class="cust-field"><span>PANTS</span><input type="color" id="cust-pants"></label>
-        <label class="cust-field"><span>SHOES</span><input type="color" id="cust-shoes"></label>
-        <label class="cust-field"><span>HAIR</span><input type="color" id="cust-hair"></label>
+        <div class="cust-sec">Presets</div>
+        <div class="cust-presets">
+          <button type="button" class="cust-preset" data-preset="street">STREET</button>
+          <button type="button" class="cust-preset" data-preset="athlete">ATHLETE</button>
+          <button type="button" class="cust-preset" data-preset="goth">GOTH</button>
+          <button type="button" class="cust-preset" data-preset="neon">NEON</button>
+          <button type="button" class="cust-preset" data-preset="cowboy">COWBOY</button>
+          <button type="button" class="cust-preset" data-preset="cyber">CYBER</button>
+        </div>
+        <div class="cust-sec">Face</div>
+        <label class="cust-field"><span>FACE SHAPE</span><select id="cust-faceshape">${custOpts(FACE_SHAPES, CUST_LABELS.faceShape)}</select></label>
+        <label class="cust-field"><span>EYE SHAPE</span><select id="cust-eyeshape">${custOpts(EYE_SHAPES, CUST_LABELS.eyeShape)}</select></label>
+        <label class="cust-field"><span>EYE COLOR</span><input type="color" id="cust-eye"></label>
+        <label class="cust-field"><span>EYEBROWS</span><select id="cust-browstyle">${custOpts(BROW_STYLES, CUST_LABELS.browStyle)}</select></label>
+        <label class="cust-field"><span>EXPRESSION</span><select id="cust-expression">${custOpts(EXPRESSIONS, CUST_LABELS.expression)}</select></label>
+        <label class="cust-field"><span>FACIAL HAIR</span><select id="cust-facialhair">${custOpts(BEARD_STYLES, CUST_LABELS.facialHair)}</select></label>
         <label class="cust-field"><span>SKIN</span><input type="color" id="cust-skin"></label>
+        <div class="cust-swatches"><b>SKIN TONES</b>${CUST_SKIN_SWATCHES.map(c => `<button type="button" class="cust-swatch" data-look="skin" data-color="${c}" style="background:${c}" aria-label="Skin ${c}"></button>`).join('')}</div>
+        <div class="cust-sec">Hair &amp; Headwear</div>
+        <label class="cust-field"><span>HAIR STYLE</span><select id="cust-hairstyle">${custOpts(HAIR_STYLES, CUST_LABELS.hairStyle)}</select></label>
+        <label class="cust-field"><span>HAIR COLOR</span><input type="color" id="cust-hair"></label>
+        <label class="cust-field"><span>HAT</span><select id="cust-hatstyle">${custOpts(HAT_STYLES, CUST_LABELS.hatStyle)}</select></label>
+        <label class="cust-field"><span>EYEWEAR</span><select id="cust-glassesstyle">${custOpts(GLASSES_STYLES, CUST_LABELS.glassesStyle)}</select></label>
+        <div class="cust-swatches"><b>HAIR COLORS</b>${CUST_HAIR_SWATCHES.map(c => `<button type="button" class="cust-swatch" data-look="hair" data-color="${c}" style="background:${c}" aria-label="Hair ${c}"></button>`).join('')}</div>
+        <div class="cust-swatches"><b>EYE COLORS</b>${CUST_EYE_SWATCHES.map(c => `<button type="button" class="cust-swatch" data-look="eye" data-color="${c}" style="background:${c}" aria-label="Eye ${c}"></button>`).join('')}</div>
         <div class="cust-checks">
           <label class="cust-check"><input type="checkbox" id="cust-headphones"><span>Headphones</span></label>
           <label class="cust-check"><input type="checkbox" id="cust-glasses"><span>Glasses</span></label>
-          <label class="cust-check"><input type="checkbox" id="cust-cap"><span>Cap</span></label>
+        </div>
+        <div class="cust-sec">Body &amp; Outfit</div>
+        <label class="cust-field"><span>BODY</span><select id="cust-body">${custOpts(['slim', 'average', 'athletic', 'heavy', 'buff'], CUST_LABELS.body)}</select></label>
+        <label class="cust-field"><span>HEIGHT</span><input type="range" id="cust-height" min="0.86" max="1.14" step="0.01"></label>
+        <label class="cust-field cust-range"><span>BUILD</span><input type="range" id="cust-build" min="0.85" max="1.2" step="0.01"></label>
+        <label class="cust-field"><span>TOP</span><select id="cust-top">${custOpts(TOP_STYLES, CUST_LABELS.top)}</select></label>
+        <label class="cust-field"><span>PATTERN</span><select id="cust-pattern">${custOpts(PATTERNS, CUST_LABELS.pattern)}</select></label>
+        <label class="cust-field"><span>SHIRT COLOR</span><input type="color" id="cust-shirt"></label>
+        <label class="cust-field"><span>BOTTOM</span><select id="cust-bottom">${custOpts(BOTTOM_STYLES, CUST_LABELS.bottom)}</select></label>
+        <label class="cust-field"><span>PANTS COLOR</span><input type="color" id="cust-pants"></label>
+        <label class="cust-field"><span>SHOES STYLE</span><select id="cust-shoestyle">${custOpts(SHOE_STYLES, CUST_LABELS.shoeStyle)}</select></label>
+        <label class="cust-field"><span>SHOES COLOR</span><input type="color" id="cust-shoes"></label>
+        <div class="cust-sec">Accessories</div>
+        <div class="cust-checks">
           <label class="cust-check"><input type="checkbox" id="cust-belt"><span>Belt</span></label>
-          <label class="cust-check"><input type="checkbox" id="cust-beard"><span>Beard</span></label>
+          <label class="cust-check"><input type="checkbox" id="cust-chain"><span>Chain</span></label>
+          <label class="cust-check"><input type="checkbox" id="cust-earrings"><span>Earrings</span></label>
+          <label class="cust-check"><input type="checkbox" id="cust-watch"><span>Watch</span></label>
+          <label class="cust-check"><input type="checkbox" id="cust-bandana"><span>Bandana</span></label>
+          <label class="cust-check"><input type="checkbox" id="cust-mask"><span>Face Mask</span></label>
         </div>
         <div class="cust-saved">Saved on this device and shared with everyone in the room.</div>
       </div>
@@ -73,9 +146,13 @@ let custOpen = false, custPreviewReady = false, custPreviewFailed = false;
 let custRenderer = null, custScene = null, custCam = null, custChar = null, custRAF = 0;
 let custSendTimer = 0;
 const custColorInputs = { shirt: $('#cust-shirt'), pants: $('#cust-pants'), shoes: $('#cust-shoes'), hair: $('#cust-hair'), skin: $('#cust-skin'), eye: $('#cust-eye') };
-const custChecks = { headphones: $('#cust-headphones'), glasses: $('#cust-glasses'), cap: $('#cust-cap'), belt: $('#cust-belt'), beard: $('#cust-beard') };
-const custSelects = { body: $('#cust-body'), hairStyle: $('#cust-hairstyle'), top: $('#cust-top'), bottom: $('#cust-bottom'), shoeStyle: $('#cust-shoestyle') };
-const custHeight = $('#cust-height');
+const custChecks = { headphones: $('#cust-headphones'), glasses: $('#cust-glasses'), belt: $('#cust-belt'), chain: $('#cust-chain'), earrings: $('#cust-earrings'), watch: $('#cust-watch'), bandana: $('#cust-bandana'), mask: $('#cust-mask') };
+const custSelects = {
+  body: $('#cust-body'), hairStyle: $('#cust-hairstyle'), top: $('#cust-top'), bottom: $('#cust-bottom'), shoeStyle: $('#cust-shoestyle'),
+  pattern: $('#cust-pattern'), faceShape: $('#cust-faceshape'), eyeShape: $('#cust-eyeshape'), browStyle: $('#cust-browstyle'),
+  expression: $('#cust-expression'), facialHair: $('#cust-facialhair'), glassesStyle: $('#cust-glassesstyle'), hatStyle: $('#cust-hatstyle')
+};
+const custHeight = $('#cust-height'), custBuild = $('#cust-build');
 
 function colorHex(v) { return '#' + (v >>> 0 & 0xffffff).toString(16).padStart(6, '0'); }
 function syncCustInputs() {
@@ -83,9 +160,12 @@ function syncCustInputs() {
   for (const k in custChecks) { const el = custChecks[k]; if (el) el.checked = !!PLAYER_LOOK[k]; }
   for (const k in custSelects) { const el = custSelects[k]; if (el) el.value = PLAYER_LOOK[k]; }
   if (custHeight) custHeight.value = String(PLAYER_LOOK.height);
+  if (custBuild) custBuild.value = String(PLAYER_LOOK.build ?? 1);
 }
 function savePlayerLook() { try { localStorage.setItem('room3d-look', JSON.stringify(PLAYER_LOOK)); } catch (e) { } }
 function pushCustLook() {
+  const norm = sanitizeLook(PLAYER_LOOK);
+  for (const k in norm) PLAYER_LOOK[k] = norm[k];
   applyCharacterLook(selfBody, PLAYER_LOOK);
   if (typeof applyPlayerLookToView === 'function') applyPlayerLookToView();
   if (custChar) applyCharacterLook(custChar, PLAYER_LOOK);
@@ -101,13 +181,35 @@ function applyLookFromInputs() {
   }
   for (const k in custChecks) { const el = custChecks[k]; if (el) PLAYER_LOOK[k] = !!el.checked; }
   for (const k in custSelects) { const el = custSelects[k]; if (el) PLAYER_LOOK[k] = el.value; }
-  if (custHeight) PLAYER_LOOK.height = Math.max(0.9, Math.min(1.1, parseFloat(custHeight.value) || 1));
+  if (custHeight) PLAYER_LOOK.height = Math.max(0.86, Math.min(1.14, parseFloat(custHeight.value) || 1));
+  if (custBuild) PLAYER_LOOK.build = Math.max(0.85, Math.min(1.2, parseFloat(custBuild.value) || 1));
+  // keep compatibility flags in sync for old clients / saved looks
+  PLAYER_LOOK.cap = PLAYER_LOOK.hatStyle !== 'none';
+  PLAYER_LOOK.beard = PLAYER_LOOK.facialHair !== 'none';
   pushCustLook();
 }
 for (const k in custColorInputs) custColorInputs[k].addEventListener('input', applyLookFromInputs);
 for (const k in custChecks) custChecks[k].addEventListener('change', applyLookFromInputs);
 for (const k in custSelects) custSelects[k].addEventListener('change', applyLookFromInputs);
 if (custHeight) custHeight.addEventListener('input', applyLookFromInputs);
+if (custBuild) custBuild.addEventListener('input', applyLookFromInputs);
+custWrap.querySelectorAll('.cust-swatch').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const k = btn.getAttribute('data-look'), c = btn.getAttribute('data-color');
+    const v = parseInt(String(c).replace('#', ''), 16);
+    if (LOOK_COLOR_KEYS.includes(k) && Number.isFinite(v)) { PLAYER_LOOK[k] = v & 0xffffff; syncCustInputs(); pushCustLook(); }
+  });
+});
+function applyCustPreset(name) {
+  const p = CUST_PRESETS[name]; if (!p) return false;
+  const lk = sanitizeLook(Object.assign({}, DEFAULT_LOOK, PLAYER_LOOK, p));
+  for (const k in lk) PLAYER_LOOK[k] = lk[k];
+  syncCustInputs(); pushCustLook();
+  return true;
+}
+custWrap.querySelectorAll('.cust-preset').forEach(btn => {
+  btn.addEventListener('click', () => applyCustPreset(btn.getAttribute('data-preset')));
+});
 
 function initCustPreview() {
   if (custPreviewReady || custPreviewFailed) return;
@@ -188,18 +290,30 @@ function closeCustomizer() {
   if (custRAF) { cancelAnimationFrame(custRAF); custRAF = 0; }
 }
 function randomizeLook() {
-  const shirt = [0x3b6ea8, 0x2e8b57, 0xc0504d, 0x8064a2, 0xe07b39, 0x1f8a9e, 0xd8b64a, 0xd16a9a, 0x2d3038, 0xf2efe9];
-  const pants = [0x23252e, 0x1a1c24, 0x32343e, 0x3d4656, 0x4c3b2e, 0x232c23, 0x2f2a38, 0x3a3a3a];
-  const skins = [0xf1c6a4, 0x9a6a48, 0x7a4a2d, 0x8a583c, 0x5f3c2a, 0xe8b894];
-  const hairs = [0x1a1310, 0x2a1c14, 0x4a3020, 0x6d4b2c, 0x9a6b3a, 0x1f242a, 0x6b6b6b, 0xd9b06a];
   const pick = a => a[Math.floor(Math.random() * a.length)];
-  PLAYER_LOOK.shirt = pick(shirt); PLAYER_LOOK.pants = pick(pants); PLAYER_LOOK.shoes = pick([0x14151a, 0x2a2c33, 0x3e2b20, 0xdddad2, 0x5c2e2e, 0x2f4a3a]);
-  PLAYER_LOOK.skin = pick(skins); PLAYER_LOOK.hair = pick(hairs);
-  PLAYER_LOOK.headphones = Math.random() < 0.55; PLAYER_LOOK.glasses = Math.random() < 0.3; PLAYER_LOOK.cap = Math.random() < 0.35; PLAYER_LOOK.beard = Math.random() < 0.3;
-  PLAYER_LOOK.belt = Math.random() < 0.8;
-  PLAYER_LOOK.body = pick(['slim', 'average', 'athletic', 'heavy']); PLAYER_LOOK.hairStyle = pick(['short', 'buzz', 'long', 'bun', 'mohawk']);
-  PLAYER_LOOK.top = pick(['tee', 'hoodie', 'jacket']); PLAYER_LOOK.bottom = pick(['jeans', 'shorts']); PLAYER_LOOK.shoeStyle = pick(['sneakers', 'canvas']);
-  PLAYER_LOOK.eye = pick([0x4a3221, 0x2c5a8a, 0x3a7a52, 0x5a6670, 0x7a5a2a, 0x1d1f24]); PLAYER_LOOK.height = Math.round((0.93 + Math.random() * 0.13) * 100) / 100;
+  const shirt = [0x3b6ea8, 0x2e8b57, 0xc0504d, 0x8064a2, 0xe07b39, 0x1f8a9e, 0xd8b64a, 0xd16a9a, 0x2d3038, 0xf2efe9, 0x8a3a2e, 0xc94f7a];
+  const pants = [0x23252e, 0x1a1c24, 0x32343e, 0x3d4656, 0x4c3b2e, 0x232c23, 0x2f2a38, 0x3a3a3a, 0x555a66, 0x2f3f5a];
+  const skins = [0xf6d6bd, 0xf1c6a4, 0xe8b894, 0xd49a6a, 0xc98f68, 0xb97a4f, 0x9a6a48, 0x8a583c, 0x7a4a2d, 0x5f3c2a, 0x4a2e1e];
+  const hairs = [0x1a1310, 0x2a1c14, 0x4a3020, 0x6d4b2c, 0x9a6b3a, 0xc89a55, 0x1f242a, 0x6b6b6b, 0xd9b06a, 0xb03030, 0x3a4fa0, 0x6a3a9a, 0xe8e6e0];
+  const eyes = [0x4a3221, 0x2c5a8a, 0x3a7a52, 0x5a6670, 0x7a5a2a, 0x1d1f24, 0x6b8f9c, 0x8a6a3a];
+  const hat = pick(['none', 'none', 'cap', 'beanie', 'bucket', 'cowboy']);
+  const facialHair = pick(['none', 'none', 'none', 'stubble', 'goatee', 'moustache', 'full']);
+  PLAYER_LOOK.skin = pick(skins); PLAYER_LOOK.shirt = pick(shirt); PLAYER_LOOK.pants = pick(pants);
+  PLAYER_LOOK.shoes = pick([0x14151a, 0x2a2c33, 0x3e2b20, 0xdddad2, 0x5c2e2e, 0x2f4a3a, 0xcfd2d8, 0x111216]);
+  PLAYER_LOOK.hair = pick(hairs); PLAYER_LOOK.eye = pick(eyes);
+  PLAYER_LOOK.headphones = Math.random() < 0.42; PLAYER_LOOK.glasses = Math.random() < 0.38;
+  PLAYER_LOOK.glassesStyle = pick(GLASSES_STYLES);
+  PLAYER_LOOK.hatStyle = hat; PLAYER_LOOK.cap = hat !== 'none';
+  PLAYER_LOOK.facialHair = facialHair; PLAYER_LOOK.beard = facialHair !== 'none';
+  PLAYER_LOOK.belt = Math.random() < 0.78;
+  PLAYER_LOOK.chain = Math.random() < 0.34; PLAYER_LOOK.earrings = Math.random() < 0.28;
+  PLAYER_LOOK.watch = Math.random() < 0.28; PLAYER_LOOK.bandana = Math.random() < 0.18; PLAYER_LOOK.mask = Math.random() < 0.14;
+  PLAYER_LOOK.body = pick(Object.keys(BODY_TYPES)); PLAYER_LOOK.build = Math.round((0.88 + Math.random() * 0.26) * 100) / 100;
+  PLAYER_LOOK.hairStyle = pick(HAIR_STYLES); PLAYER_LOOK.top = pick(TOP_STYLES); PLAYER_LOOK.bottom = pick(BOTTOM_STYLES);
+  PLAYER_LOOK.shoeStyle = pick(SHOE_STYLES); PLAYER_LOOK.pattern = pick(PATTERNS);
+  PLAYER_LOOK.faceShape = pick(FACE_SHAPES); PLAYER_LOOK.eyeShape = pick(EYE_SHAPES);
+  PLAYER_LOOK.browStyle = pick(BROW_STYLES); PLAYER_LOOK.expression = pick(EXPRESSIONS);
+  PLAYER_LOOK.height = Math.round((0.90 + Math.random() * 0.19) * 100) / 100;
   syncCustInputs(); pushCustLook();
 }
 $('#cust-close').addEventListener('click', closeCustomizer);
@@ -207,6 +321,7 @@ $('#cust-done').addEventListener('click', closeCustomizer);
 $('#cust-random').addEventListener('click', randomizeLook);
 custWrap.addEventListener('pointerdown', e => { if (e.target === custWrap) closeCustomizer(); });
 addEventListener('resize', () => { if (custOpen) resizeCustPreview(); });
+
 
 /* ---------- boombox modal + audio ---------- */
 const boomWrap = document.createElement('div');
@@ -604,5 +719,6 @@ frameHooks.push((dt) => {
 /* ---------- debug hooks ---------- */
 window.__extras = {
   openCustomizer, closeCustomizer, openBoombox, closeBoombox, PLAYER_LOOK, MUSIC, HEAL, BOTTLE_PROPS,
-  startMusicLocal, stopMusic, applyHealMsg, debugSpawnHeal, hostHealTick, anyModalOpen, poseAct
+  startMusicLocal, stopMusic, applyHealMsg, debugSpawnHeal, hostHealTick, anyModalOpen, poseAct,
+  applyPreset: applyCustPreset, PRESETS: CUST_PRESETS, randomizeLook
 };

@@ -595,9 +595,10 @@
       const gl = new THREE.Sprite(gmat); gl.position.set(eyeX, eyeY, sz * halfW); gl.scale.set(0.34, 0.34, 1); fx.add(gl);
       J.eyeOrbs.push(gl); J.eyeGlowMats.push(gmat);
     }
-    // mouth cavity
-    const mouthM = new THREE.MeshBasicMaterial({ color: 0x2a0606, toneMapped: false, fog: false });
-    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.07, 0.20), mouthM);
+    // mouth socket: the old untextured dark-red BoxGeometry showed as a stray red cube on Jazzy's head.
+    // Keep an invisible Object3D at the same spot so existing jaw scale.y animations / state resets still work,
+    // while the visible mouth reads from the teeth rows + hinged lower jaw alone.
+    const mouth = new THREE.Group(); mouth.name = 'JazzyMouthSocket';
     mouth.position.set(eyeX + 0.05, eyeY - 0.075, 0); fx.add(mouth);
     J.jawMesh = mouth;
     // long sharp teeth: upper row pointing down (head fx) + lower row on a hinged jaw + two huge upper fangs
@@ -1625,6 +1626,8 @@
     respawnInMainRoom();
     try { if (window.__cutscene) window.__cutscene.active = false; } catch (e) { }
     jzCine(false); jzHud(false);
+    // Encounter completion: both winning (debug win path) and losing to Jazzy award the green JAZZY trophy.
+    try { if (window.__meta && typeof window.__meta.unlock === 'function') window.__meta.unlock('jazzy'); } catch (e) { }
     if (victory) {
       jzScaredBadge(false);
       jzSfx('victory', 0.9);

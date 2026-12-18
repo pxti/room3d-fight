@@ -1,0 +1,1 @@
+﻿@CC0 rigged low-poly first-person arms (PSX First Person Arms by Drillimpact, CC0). Poses baked from the asset's own animations (jab.R, jab.L, knife_idle) and decimated/prepared for this project's FP viewmodel.

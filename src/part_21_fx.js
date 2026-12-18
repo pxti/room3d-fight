@@ -28,7 +28,8 @@
     reticle: null, rimRing: null, rimHalo: null,
     chev: null, chevIn: null,
     slash: null, slash2: null, slashMat: null, slashMat2: null,
-    warmSlots: [-1, -1, -1], warmRet: false, warmRim: false, warmSlash: false
+    shockRing: [], shockCone: [], shockStreak: [],
+    warmSlots: [-1, -1, -1], warmRet: false, warmRim: false, warmSlash: false, warmShock: false
   };
   const ST = {
     head: 0, wasRoll: false, pSp: 0,
@@ -36,7 +37,7 @@
     pvx: null, pvy: null, pvz: null, pCool: null,
     retK: 0, landX: 0, landY: 0, landZ: 0, rimK: 0,
     chevOn: false, chevPx: -9999, chevPy: -9999, chevRot: -9999,
-    slashOn: false
+    slashOn: false, shockArmed: false, shockRingN: 0, shockConeN: 0, shockStreakN: 0
   };
   const FXH = { fx: 0, fy: 0, fz: -1, hx: 0, hz: -1 };
   const PICK = { nearR: null, nearD: 1e9, rimR: null, rimD: 1e9 };
@@ -190,6 +191,62 @@
         g.beginPath(); g.arc(cx, cy, rr2, Math.PI * (1.24 + (i % 3) * 0.05), Math.PI * (1.68 - (i % 4) * 0.04)); g.stroke();
       }
     });
+
+    /* (g) air-pressure shockwave ring for punching: soft translucent compression disc with a crisp broken
+       leading rim + faint inner wake ring (white alpha, tinted cool-white by the material) */
+    TEX.shock = canvasTex(256, 256, (g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      const cx = 128, cy = 128;
+      const rg = g.createRadialGradient(cx, cy, 36, cx, cy, 124);
+      rg.addColorStop(0, 'rgba(255,255,255,0)');
+      rg.addColorStop(0.42, 'rgba(230,242,255,0.035)');
+      rg.addColorStop(0.66, 'rgba(240,247,255,0.14)');
+      rg.addColorStop(0.77, 'rgba(255,255,255,0.66)');
+      rg.addColorStop(0.83, 'rgba(228,242,255,0.20)');
+      rg.addColorStop(0.93, 'rgba(210,228,248,0.05)');
+      rg.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = rg; g.beginPath(); g.arc(cx, cy, 124, 0, 6.2832); g.fill();
+      g.lineCap = 'round';
+      for (let i = 0; i < 8; i++) {
+        const a0 = i * Math.PI / 4 + 0.10, a1 = a0 + Math.PI / 4 * 0.72;
+        g.strokeStyle = 'rgba(255,255,255,' + (0.34 + (i % 2) * 0.30).toFixed(2) + ')';
+        g.lineWidth = i % 3 === 0 ? 3.2 : 2.1;
+        g.beginPath(); g.arc(cx, cy, 96, a0, a1); g.stroke();
+      }
+      g.strokeStyle = 'rgba(245,250,255,0.26)'; g.lineWidth = 2.0;
+      g.beginPath(); g.arc(cx, cy, 80, 0, 6.2832); g.stroke();
+      for (let i = 0; i < 14; i++) {
+        const a = i / 14 * 6.2832 + 0.13, r0 = 84 + (i % 3) * 4, r1 = r0 + 12 + (i % 4) * 3;
+        g.strokeStyle = 'rgba(255,255,255,' + (0.11 + (i % 3) * 0.05).toFixed(2) + ')'; g.lineWidth = 1.4;
+        g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.stroke();
+      }
+    });
+    /* (h) pressure cone gradient (alpha fades at both ends; subtle longitudinal streaks) */
+    TEX.shockCone = canvasTex(64, 128, (g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      const lg = g.createLinearGradient(0, 0, 0, h);
+      lg.addColorStop(0, 'rgba(255,255,255,0)');
+      lg.addColorStop(0.22, 'rgba(232,244,255,0.55)');
+      lg.addColorStop(0.64, 'rgba(222,238,255,0.28)');
+      lg.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = lg; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 10; i++) { g.fillStyle = 'rgba(255,255,255,0.09)'; g.fillRect(6 + i * 5.2, 0, 1.6, h); }
+    });
+    /* (i) thin air streak used by the pooled punch shockwave particles */
+    TEX.streak = canvasTex(32, 128, (g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      const gr = g.createLinearGradient(0, 0, 0, h);
+      gr.addColorStop(0, 'rgba(255,255,255,0)');
+      gr.addColorStop(0.24, 'rgba(240,248,255,0.85)');
+      gr.addColorStop(0.66, 'rgba(228,242,255,0.42)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+      g.globalCompositeOperation = 'destination-in';
+      const gh = g.createLinearGradient(0, 0, w, 0);
+      gh.addColorStop(0, 'rgba(0,0,0,0)'); gh.addColorStop(0.5, 'rgba(0,0,0,1)'); gh.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gh; g.fillRect(0, 0, w, h);
+      g.globalCompositeOperation = 'source-over';
+    });
   }
 
   /* ================================================================================================
@@ -253,6 +310,41 @@
     sMesh2.visible = false; sMesh2.renderOrder = 8; sMesh2.frustumCulled = false;
     camera.add(sMesh2);
     FX.slash = sMesh; FX.slash2 = sMesh2; FX.slashMat = slashMat; FX.slashMat2 = slashMat2;
+
+    /* punch air-pressure shockwave pools (camera-attached, preallocated: no per-punch geometry/material churn):
+       4 expanding translucent pressure rings, 3 forward pressure cones, 14 thin air streaks */
+    for (let i = 0; i < 4; i++) {
+      const rm = new THREE.MeshBasicMaterial({
+        map: TEX.shock, color: 0xe8f2ff, transparent: true, opacity: 0, depthWrite: false, depthTest: false,
+        blending: THREE.NormalBlending, toneMapped: false, fog: false, side: THREE.DoubleSide
+      });
+      const rmesh = new THREE.Mesh(FX.geo, rm);
+      rmesh.visible = false; rmesh.renderOrder = 10; rmesh.frustumCulled = false;
+      camera.add(rmesh);
+      FX.shockRing.push({ mesh: rmesh, mat: rm, on: false, t: 0, dur: 0.22, x: 0, y: 0, z: 0, s0: 0.12, s1: 0.6, op: 0.3, rot: 0, spin: 0 });
+    }
+    const coneGeo = new THREE.CylinderGeometry(1, 0.16, 1, 20, 1, true);
+    coneGeo.rotateX(-Math.PI / 2);      // wide end at -Z (forward), narrow end at +Z (fist)
+    for (let i = 0; i < 3; i++) {
+      const cm = new THREE.MeshBasicMaterial({
+        map: TEX.shockCone, color: 0xe4f0ff, transparent: true, opacity: 0, depthWrite: false, depthTest: false,
+        blending: THREE.NormalBlending, toneMapped: false, fog: false, side: THREE.DoubleSide
+      });
+      const cmesh = new THREE.Mesh(coneGeo, cm);
+      cmesh.visible = false; cmesh.renderOrder = 9; cmesh.frustumCulled = false;
+      camera.add(cmesh);
+      FX.shockCone.push({ mesh: cmesh, mat: cm, on: false, t: 0, dur: 0.18, x: 0, y: 0, z: 0, rad: 0.24, len: 0.55, op: 0.1 });
+    }
+    for (let i = 0; i < 14; i++) {
+      const sm = new THREE.MeshBasicMaterial({
+        map: TEX.streak, color: 0xe6f1ff, transparent: true, opacity: 0, depthWrite: false, depthTest: false,
+        blending: THREE.NormalBlending, toneMapped: false, fog: false, side: THREE.DoubleSide
+      });
+      const smesh = new THREE.Mesh(FX.geo, sm);
+      smesh.visible = false; smesh.renderOrder = 8; smesh.frustumCulled = false;
+      camera.add(smesh);
+      FX.shockStreak.push({ mesh: smesh, mat: sm, on: false, t: 0, dur: 0.2, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rot: 0, wid: 0.012, len: 0.16, op: 0.22 });
+    }
 
     // prop impact tracker (sized to the fixed prop list built in part_14)
     const P = window.__props;
@@ -343,6 +435,10 @@
       }
     }
     ST.wasRoll = false;
+    ST.shockArmed = false;
+    for (let i = 0; i < FX.shockRing.length; i++) { const r = FX.shockRing[i]; r.on = false; r.mesh.visible = false; r.mat.opacity = 0; }
+    for (let i = 0; i < FX.shockCone.length; i++) { const c = FX.shockCone[i]; c.on = false; c.mesh.visible = false; c.mat.opacity = 0; }
+    for (let i = 0; i < FX.shockStreak.length; i++) { const s = FX.shockStreak[i]; s.on = false; s.mesh.visible = false; s.mat.opacity = 0; }
     NETQ.length = 0;
   }
 
@@ -578,9 +674,10 @@
       const prev = hitFrac - 0.16, span = 0.44;
       k = (atk.t / dur - prev) / span;
       if (k > 0 && k < 1) {
-        show = true;
         heavy = !!def.heavy;
         weapon = def.key !== 'punch' && def.key !== 'kick';
+        // bare-hand punches use the air-pressure shockwave below instead of this crescent "wind" slash
+        show = def.key !== 'punch';
       }
     }
     if (!show) {
@@ -619,6 +716,98 @@
       FX.slashMat2.opacity = env * 0.30;
     } else if (M2.visible) {
       M2.visible = false; FX.slashMat2.opacity = 0;
+    }
+  }
+
+  /* ================================================================================================
+     PUNCH AIR-PRESSURE SHOCKWAVE (replaces the old crescent "wind" slash on bare-hand punches)
+     Fires once on the strike frame (atk.hitDone rising edge): a subtle expanding translucent pressure ring,
+     a short forward pressure cone and a few thin air streaks emitted from the punching fist. Heavier punches
+     get a larger/stronger wave. Everything is pooled and updated allocation-free.
+     ================================================================================================ */
+  function fireShock(atk) {
+    const heavy = !!(atk && atk.def && atk.def.heavy);
+    const left = !heavy && (((atk ? atk.ac : 0) & 1) !== 0);
+    const ox = left ? -0.15 : 0.16, oy = -0.145, oz = -0.58, dx = left ? -1 : 1;
+    const stepSeed = ((atk && atk.step) || 1) + ((atk && atk.ac) || 0);
+    if (FX.shockRing.length) {
+      const r = FX.shockRing[ST.shockRingN = (ST.shockRingN + 1) % FX.shockRing.length];
+      r.on = true; r.t = 0; r.dur = heavy ? 0.30 : 0.22;
+      r.x = ox + dx * 0.015; r.y = oy; r.z = oz - 0.02;
+      r.s0 = heavy ? 0.15 : 0.10; r.s1 = heavy ? 0.98 : 0.56;
+      r.op = heavy ? 0.42 : 0.22;
+      r.rot = dx * 0.25 + (stepSeed % 3) * 0.16; r.spin = dx * (heavy ? 0.55 : 0.42);
+      r.mesh.visible = true; r.mesh.position.set(r.x, r.y, r.z); r.mesh.rotation.set(0, 0, r.rot);
+      r.mesh.scale.set(r.s0, r.s0, 1); r.mat.opacity = 0;
+    }
+    if (FX.shockCone.length) {
+      const c = FX.shockCone[ST.shockConeN = (ST.shockConeN + 1) % FX.shockCone.length];
+      c.on = true; c.t = 0; c.dur = heavy ? 0.22 : 0.16;
+      c.x = ox; c.y = oy + 0.005; c.z = oz + 0.02;
+      c.rad = heavy ? 0.34 : 0.20; c.len = heavy ? 0.78 : 0.48;
+      c.op = heavy ? 0.13 : 0.065;
+      c.mesh.visible = true; c.mesh.position.set(c.x, c.y, c.z - c.len * 0.5);
+      c.mesh.scale.set(c.rad, c.rad, c.len); c.mat.opacity = 0;
+    }
+    const n = heavy ? 8 : 4;
+    if (FX.shockStreak.length) {
+      for (let j = 0; j < n; j++) {
+        const s = FX.shockStreak[ST.shockStreakN = (ST.shockStreakN + 1) % FX.shockStreak.length];
+        const q1 = ((j * 7 + stepSeed * 5) % 11) / 11;
+        const q2 = ((j * 5 + stepSeed * 3) % 9) / 9;
+        const q3 = ((j * 3 + stepSeed * 7) % 13) / 13;
+        const sx = ox + dx * (0.01 + q1 * 0.03);
+        const sy = oy + (q2 - 0.5) * 0.08;
+        const sz = oz - 0.02 - q3 * 0.05;
+        const lat = dx * (0.30 + q1 * 0.42) + (q2 - 0.5) * 0.24;
+        const vy = (q3 - 0.5) * 0.62;
+        const vz = -(heavy ? 1.25 : 0.85) - q3 * (heavy ? 0.6 : 0.35);
+        s.on = true; s.t = 0; s.dur = heavy ? (0.20 + q1 * 0.09) : (0.13 + q1 * 0.06);
+        s.x = sx; s.y = sy; s.z = sz; s.vx = lat; s.vy = vy; s.vz = vz;
+        s.rot = Math.atan2(-lat, Math.abs(vy) < 0.001 ? 0.001 : vy);
+        s.wid = (heavy ? 0.016 : 0.011) * (0.7 + q2 * 0.6);
+        s.len = (heavy ? 0.20 : 0.12) * (0.75 + q3 * 0.5);
+        s.op = (heavy ? 0.34 : 0.18) * (0.7 + q1 * 0.4);
+        s.mesh.visible = true; s.mesh.position.set(s.x, s.y, s.z);
+        s.mesh.rotation.set(0, 0, s.rot); s.mesh.scale.set(s.wid, s.len, 1); s.mat.opacity = 0;
+      }
+    }
+  }
+  function updateShock(dt) {
+    const F = (typeof FIGHT !== 'undefined') ? FIGHT : null;
+    const atk = (F && F.atk) ? F.atk : null;
+    if (atk && atk.on && atk.def && atk.def.key === 'punch' && (typeof playing === 'undefined' || playing) && !(F.dead || F.downed)) {
+      if (atk.hitDone && !ST.shockArmed) { ST.shockArmed = true; fireShock(atk); }
+    } else ST.shockArmed = false;
+    for (let i = 0; i < FX.shockRing.length; i++) {
+      const r = FX.shockRing[i]; if (!r.on) continue;
+      r.t += dt; const k = r.t / r.dur;
+      if (k >= 1) { r.on = false; r.mesh.visible = false; r.mat.opacity = 0; continue; }
+      const e = 1 - Math.pow(1 - k, 3), s = r.s0 + (r.s1 - r.s0) * e;
+      r.mesh.position.set(r.x, r.y, r.z);
+      r.mesh.rotation.z = r.rot + r.spin * k;
+      r.mesh.scale.set(s, s, 1);
+      r.mat.opacity = r.op * Math.pow(1 - k, 1.7) * (k < 0.12 ? k / 0.12 : 1);
+    }
+    for (let i = 0; i < FX.shockCone.length; i++) {
+      const c = FX.shockCone[i]; if (!c.on) continue;
+      c.t += dt; const k = c.t / c.dur;
+      if (k >= 1) { c.on = false; c.mesh.visible = false; c.mat.opacity = 0; continue; }
+      const e = 1 - Math.pow(1 - k, 2);
+      const rr2 = c.rad * (0.72 + 0.30 * e), ll = c.len * (0.72 + 0.34 * e);
+      c.mesh.position.set(c.x, c.y, c.z - ll * 0.5 - 0.05 * e);
+      c.mesh.scale.set(rr2, rr2, ll);
+      c.mat.opacity = c.op * Math.pow(1 - k, 1.25) * (k < 0.16 ? k / 0.16 : 1);
+    }
+    for (let i = 0; i < FX.shockStreak.length; i++) {
+      const s = FX.shockStreak[i]; if (!s.on) continue;
+      s.t += dt; const k = s.t / s.dur;
+      if (k >= 1) { s.on = false; s.mesh.visible = false; s.mat.opacity = 0; continue; }
+      s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+      s.mesh.position.set(s.x, s.y, s.z);
+      s.mesh.rotation.z = s.rot;
+      s.mesh.scale.set(s.wid * (1 - k * 0.55), s.len * (0.65 + 0.55 * k), 1);
+      s.mat.opacity = s.op * Math.pow(1 - k, 1.35) * (k < 0.14 ? k / 0.14 : 1);
     }
   }
 
@@ -760,6 +949,7 @@
 
     updateChevron(alive && !roundOver);
     updateSlash();
+    updateShock(d);
   });
 
   /* ================================================================================================
@@ -837,6 +1027,12 @@
             FX.slash.scale.set(1.6, 1.0, 1); FX.slashMat.color.setHex(0xffd9a0); FX.slashMat.opacity = 0.8;
             FX.warmSlash = true;
           }
+          if (FX.shockRing.length) {
+            const r = FX.shockRing[0]; r.mesh.visible = true; r.mesh.position.set(0.16, -0.14, -0.62); r.mesh.scale.set(0.5, 0.5, 1); r.mesh.rotation.set(0, 0, 0.2); r.mat.opacity = 0.35;
+            const c = FX.shockCone[0]; c.mesh.visible = true; c.mesh.position.set(0.16, -0.14, -0.82); c.mesh.scale.set(0.22, 0.22, 0.5); c.mat.opacity = 0.08;
+            const s = FX.shockStreak[0]; s.mesh.visible = true; s.mesh.position.set(0.2, -0.12, -0.66); s.mesh.scale.set(0.014, 0.15, 1); s.mesh.rotation.set(0, 0, 0.4); s.mat.opacity = 0.2;
+            FX.warmShock = true;
+          }
         } catch (e) { }
       },
       hide: function () {
@@ -853,6 +1049,12 @@
             FX.rimHalo.mesh.visible = false; FX.rimHalo.mat.opacity = 0; FX.warmRim = false;
           }
           if (FX.warmSlash) { FX.slash.visible = false; FX.slashMat.opacity = 0; FX.warmSlash = false; }
+          if (FX.warmShock) {
+            for (let i = 0; i < FX.shockRing.length; i++) { const r = FX.shockRing[i]; r.on = false; r.mesh.visible = false; r.mat.opacity = 0; }
+            for (let i = 0; i < FX.shockCone.length; i++) { const c = FX.shockCone[i]; c.on = false; c.mesh.visible = false; c.mat.opacity = 0; }
+            for (let i = 0; i < FX.shockStreak.length; i++) { const s = FX.shockStreak[i]; s.on = false; s.mesh.visible = false; s.mat.opacity = 0; }
+            FX.warmShock = false;
+          }
         } catch (e) { }
       }
     });

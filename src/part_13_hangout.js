@@ -26,8 +26,8 @@ for (let i = 0; i < 9; i++) { hgMoodM[i] = HG_PRESET_DEFS[0].mul[i]; hgMoodTgtM[
 for (let i = 0; i < 3; i++) { hgMoodT[i] = HG_PRESET_DEFS[0].tint[i]; hgMoodTgtT[i] = hgMoodT[i]; }
 hgMoodExp = hgMoodTgtExp = HG_PRESET_DEFS[0].exp;
 
-let livingHallLight = true;     // wall switch boolean for the living-room light group
-let hgLivingK = 1;              // smoothed 0..1 multiplier applied to livingG lights
+let livingHallLight = false;    // wall switch boolean for the living-room light group (starts OFF)
+let hgLivingK = 0.06;           // smoothed 0..1 multiplier applied to livingG lights (boots at the OFF level)
 
 // TV point light (created here so the light collector can skip it)
 const hgTvLight = new THREE.PointLight(0xbfd8ff, 0, 4.6, 2);
@@ -65,7 +65,8 @@ const hgLightRecs = [];
     } else return;
     if (cat < 0) return;
     const rec = {
-      l: o, cat, baseI: o.intensity, box: null, hasGround: !!o.isHemisphereLight,
+      // lampSpot may already have been zeroed by the OFF boot state before this collector runs; recover its authored base
+      l: o, cat, baseI: (o === lampSpot) ? LAMP_SPOT_BASE : o.intensity, box: null, hasGround: !!o.isHemisphereLight,
       br: o.color.r, bg: o.color.g, bb: o.color.b,
       gr: 0, gg: 0, gb: 0
     };
@@ -73,6 +74,15 @@ const hgLightRecs = [];
     if (wrap) rec.box = wrapIntensity(o);
     hgLightRecs.push(rec);
   });
+  // apply the initial (boot) mood/off state immediately so lights are physically off before the first frame
+  for (let i = 0; i < hgLightRecs.length; i++) {
+    const rec = hgLightRecs[i];
+    let m = hgMoodM[rec.cat];
+    if (rec.cat === 7) m *= hgLivingK;
+    if (rec.cat === 5 && typeof lampOn !== 'undefined' && lampOn === false) m = 0;
+    if (rec.box) { rec.box.mul = m; continue; }
+    rec.l.intensity = rec.baseI * m;
+  }
 })();
 
 /* ---------- REAL WALL-SWITCH LIGHT CONTROLS (3D wall plates ONLY — no menu buttons, no hotkeys) ---------- */
@@ -88,8 +98,8 @@ const HG_SWITCHES = [
   { id: 'living', label: 'LIVING LIGHT', wx: 0.06 * hgK, wy: 1.20, wz: 2.04 * hgK, key: null, led: null }
 ];
 function hgSwitchState(id) {
-  if (id === 'lamp') return typeof lampOn === 'boolean' ? lampOn : true;
-  if (id === 'led') return typeof redOn === 'boolean' ? redOn : true;
+  if (id === 'lamp') return typeof lampOn === 'boolean' ? lampOn : false;
+  if (id === 'led') return typeof redOn === 'boolean' ? redOn : false;
   return livingHallLight;
 }
 function hgSwitchSet(id, on) {
@@ -123,6 +133,11 @@ function hgSwitchSync(force) {
     const m = on ? s.ledOnM : s.ledOffM;
     if (s.led && s.led.material !== m) s.led.material = m;
   }
+  // living-room wall switch plate key mirrors the hall light state too
+  try {
+    const lk = window.__livingSwitchKey;
+    if (lk) { const rx = livingHallLight ? -0.14 : 0.14; if (Math.abs(lk.rotation.x - rx) > 0.002) lk.rotation.x = rx; }
+  } catch (e) { }
   const sig = (hgSwitchState('lamp') ? 1 : 0) + '' + (hgSwitchState('led') ? 1 : 0) + '' + (hgSwitchState('living') ? 1 : 0);
   if (force || sig !== hgSwSig) { hgSwSig = sig; hgSwitchRefresh(); }
 }

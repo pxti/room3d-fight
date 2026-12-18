@@ -75,6 +75,29 @@ var FIGHT = {
   downed: false, downT: 0, killedBy: '', buffer: null, comboN: 0, comboT: 0, comboShow: 0, finisher: null, hitLog: {}, propHitT: 0,
   weapons: new Map(), round: { st: 'idle', t: 0, seq: 0, order: [], winner: null, wpnSpawned: false, room: 'bedroom' }
 };
+/* ---------- SIM mode guard (part_32): no ground weapon pickups / thrown weapon props may leak into the white SIM
+   void. While window.__sim.S.phase !== 'off' every existing pickup group is hidden, new pickup/drop/throw creation is
+   suppressed, and on exit the existing pickups are restored (or a pending setWeapons list is applied). ---------- */
+const SIM_WPN = { on: false, pending: null };
+function simWeaponsActive() {
+  try { const S = window.__sim && window.__sim.S; return !!(S && S.phase && S.phase !== 'off'); } catch (e) { return false; }
+}
+function syncSimWeapons() {
+  const active = simWeaponsActive();
+  if (active === SIM_WPN.on) {
+    if (active) FIGHT.weapons.forEach(w => { if (w.g.visible) w.g.visible = false; });
+    return;
+  }
+  SIM_WPN.on = active;
+  if (active) {
+    FIGHT.weapons.forEach(w => { w.g.visible = false; });
+    if (THROWN.length) clearThrownWeapons();
+    SIM_WPN.pending = null;
+  } else {
+    FIGHT.weapons.forEach(w => { w.g.visible = true; });
+    if (SIM_WPN.pending) { const l = SIM_WPN.pending; SIM_WPN.pending = null; setWeapons(l); }
+  }
+}
 /* ---------- thrown weapons: active flying props (world visuals; landing spawns a normal pickup) ---------- */
 const THROWN = [];
 const THROW_CFG = { speed: 13.0, lift: 1.4, grav: (typeof GRAV === 'number') ? GRAV : 14.5, life: 4.5, cooldown: 0.75 };
@@ -119,6 +142,9 @@ function enterDowned(byId) {
   FIGHT.hp = 0; FIGHT.downed = true; FIGHT.downT = totalT; FIGHT.killedBy = byId || ''; FIGHT.atk.on = false;
   if (MOVE.rollT > 0) MOVE.rollT = 0;
   if (seated) standUp();
+  if (typeof hits === 'function' && hits(player.x, player.z, player.y || 0)) {
+    if (finNearestFree(player.x, player.z, player.y || 0, player.x, player.z, FIN_FREE)) { player.x = FIN_FREE.x; player.z = FIN_FREE.z; }
+  }
   if (typeof sfx === 'function') sfx('ko', 0.85);
   if (mpNetActive()) mpSendState();
 }
@@ -332,13 +358,51 @@ function finEvalKeys(keys, t, out, def) {
   for (const k in def) { const av = a.v[k], bv = b.v[k]; out[k] = av + (bv - av) * u; }
   return out;
 }
+/* ---- finisher collision safety: keep attacker/victim roots on walkable floor, never inside walls/furniture ---- */
+const FIN_FREE = { x: 0, z: 0 }, FIN_PATH = { x: 0, z: 0 };
+function finNearestFree(x, z, y, refX, refZ, out) {
+  if (typeof hits !== 'function') { out.x = x; out.z = z; return true; }
+  const yy = y || 0;
+  if (!hits(x, z, yy)) { out.x = x; out.z = z; return true; }
+  for (let rad = 0.09; rad <= 0.72; rad += 0.09) {
+    for (let a = 0; a < 12; a++) {
+      const ang = a * Math.PI / 6, nx = x + Math.cos(ang) * rad, nz = z + Math.sin(ang) * rad;
+      if (!hits(nx, nz, yy)) { out.x = nx; out.z = nz; return true; }
+    }
+  }
+  if (!hits(refX, refZ, yy)) { out.x = refX; out.z = refZ; return true; }
+  out.x = x; out.z = z; return false;
+}
+function finPathClamp(bx, bz, tx, tz, y) {
+  if (typeof hits !== 'function') { FIN_PATH.x = tx; FIN_PATH.z = tz; return FIN_PATH; }
+  const yy = y || 0;
+  if (hits(bx, bz, yy) && finNearestFree(bx, bz, yy, bx, bz, FIN_FREE)) { bx = FIN_FREE.x; bz = FIN_FREE.z; }
+  const dx = tx - bx, dz = tz - bz, d = Math.hypot(dx, dz);
+  if (d < 1e-4) { FIN_PATH.x = bx; FIN_PATH.z = bz; return FIN_PATH; }
+  const n = Math.max(1, Math.ceil(d / 0.07));
+  if (!hits(tx, tz, yy)) {
+    let clear = true;
+    for (let i = 1; i <= n; i++) { const t = i / n; if (hits(bx + dx * t, bz + dz * t, yy)) { clear = false; break; } }
+    if (clear) { FIN_PATH.x = tx; FIN_PATH.z = tz; return FIN_PATH; }
+  }
+  let last = 0;
+  for (let i = 1; i <= n; i++) {
+    const t = i / n;
+    if (hits(bx + dx * t, bz + dz * t, yy)) break;
+    last = t;
+  }
+  FIN_PATH.x = bx + dx * last; FIN_PATH.z = bz + dz * last;
+  return FIN_PATH;
+}
 /* attacker root at cut-time t (bases stored on F at cut start: ax/az/ay/ayaw = start, atx/atz = stand-off spot) */
 function finEvalAtt(cut, F, t, out) {
   finEvalKeys(cut.ak, t, out, FIN_AK_DEF);
   const yaw = F.ayawT + out.yaw;
   const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-  out.x = F.ax + (F.atx - F.ax) * out.ap + fx * out.lunge;
-  out.z = F.az + (F.atz - F.az) * out.ap + fz * out.lunge;
+  const rx = F.ax + (F.atx - F.ax) * out.ap + fx * out.lunge;
+  const rz = F.az + (F.atz - F.az) * out.ap + fz * out.lunge;
+  const p = finPathClamp(F.ax, F.az, rx, rz, F.ay || 0);
+  out.x = p.x; out.z = p.z;
   out.yaw = yaw; out.y = F.ay + out.y; out.rx = 0; out.rz = out.roll;
   return out;
 }
@@ -346,8 +410,10 @@ function finEvalAtt(cut, F, t, out) {
 function finEvalVic(cut, F, t, out) {
   finEvalKeys(cut.vk, t, out, FIN_VK_DEF);
   const rxv = -F.dz, rzv = F.dx;
-  out.x = F.vx0 + F.dx * out.f + rxv * out.s;
-  out.z = F.vz0 + F.dz * out.f + rzv * out.s;
+  const rx = F.vx0 + F.dx * out.f + rxv * out.s;
+  const rz = F.vz0 + F.dz * out.f + rzv * out.s;
+  const p = finPathClamp(F.vx0, F.vz0, rx, rz, F.vy0 || 0);
+  out.x = p.x; out.z = p.z;
   out.y = F.vy0 + out.y; out.yaw = F.vyaw0 + out.ry;
   return out;
 }
@@ -418,6 +484,7 @@ function finCutAbort() {
   const F = FIGHT.finisher; if (!F || !F.cut) return;
   const role = finSelfRole();
   if (role) finRestoreLocal(role);
+  if (typeof tpRestoreHiddenProps === 'function') tpRestoreHiddenProps();
   F.cut = false; F.active = false; F.incoming = false;
 }
 function finInitTimeline(F, style, t0) {
@@ -438,8 +505,10 @@ function finBeginCutAtt(F, style, t0, victimId) {
   const tt = (typeof t0 === 'number' && isFinite(t0)) ? t0 : (Date.now() + FIN_LEAD * 1000);
   finInitTimeline(F, style, tt);
   F.offer = false; F.active = true; F.incoming = false; F.att = MP.myId; F.victim = victimId; F.victimName = r.name || F.victimName || 'PLAYER';
-  F.ax = player.x; F.az = player.z; F.ay = player.y; F.ayaw = player.yaw;
-  F.vx0 = r.cur.x; F.vz0 = r.cur.z; F.vy0 = r.cur.y || 0; F.vyaw0 = r.cur.yaw || 0;
+  finNearestFree(player.x, player.z, player.y || 0, player.x, player.z, FIN_FREE);
+  F.ax = FIN_FREE.x; F.az = FIN_FREE.z; F.ay = player.y; F.ayaw = player.yaw;
+  finNearestFree(r.cur.x, r.cur.z, r.cur.y || 0, F.ax, F.az, FIN_FREE);
+  F.vx0 = FIN_FREE.x; F.vz0 = FIN_FREE.z; F.vy0 = r.cur.y || 0; F.vyaw0 = r.cur.yaw || 0;
   finGeom(F);
   finCutEnter();
   return true;
@@ -452,10 +521,17 @@ function finBeginCutVic(style, attId, t0, F) {
   const tt = (typeof t0 === 'number' && isFinite(t0)) ? t0 : (Date.now() + 60);
   finInitTimeline(nf, style, tt);
   nf.offer = false; nf.active = false; nf.incoming = true; nf.victim = MP.myId; nf.att = attId || ''; nf.animT = 0;
-  nf.vx0 = player.x; nf.vz0 = player.z; nf.vy0 = player.y; nf.vyaw0 = player.yaw;
+  finNearestFree(player.x, player.z, player.y || 0, player.x, player.z, FIN_FREE);
+  nf.vx0 = FIN_FREE.x; nf.vz0 = FIN_FREE.z; nf.vy0 = player.y; nf.vyaw0 = player.yaw;
   const ar = attId ? MP.remotes.get(attId) : null;
-  if (ar && ar.cur) { nf.ax = ar.cur.x; nf.az = ar.cur.z; nf.ay = ar.cur.y || 0; nf.ayaw = ar.cur.yaw || 0; }
-  else { const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw); nf.ax = player.x + fx * 0.8; nf.az = player.z + fz * 0.8; nf.ay = player.y; nf.ayaw = player.yaw + Math.PI; }
+  if (ar && ar.cur) {
+    finNearestFree(ar.cur.x, ar.cur.z, ar.cur.y || 0, nf.vx0, nf.vz0, FIN_FREE);
+    nf.ax = FIN_FREE.x; nf.az = FIN_FREE.z; nf.ay = ar.cur.y || 0; nf.ayaw = ar.cur.yaw || 0;
+  } else {
+    const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    finNearestFree(player.x + fx * 0.8, player.z + fz * 0.8, player.y || 0, nf.vx0, nf.vz0, FIN_FREE);
+    nf.ax = FIN_FREE.x; nf.az = FIN_FREE.z; nf.ay = player.y; nf.ayaw = player.yaw + Math.PI;
+  }
   finGeom(nf);
   finCutEnter();
   return true;
@@ -495,6 +571,9 @@ function finEvent(cut, F, ev, role) {
 function finRoomBounds(x, z) {
   const m = 0.16;
   const B = FIN_B;
+  if (typeof SPARE !== 'undefined' && x > SPARE.x1 - 0.25 && x < SPARE.x2 + 0.25 && z > SPARE.z1 - 0.25 && z < SPARE.z2 + 0.25) {
+    B.x1 = SPARE.x1 + m; B.x2 = SPARE.x2 - m; B.z1 = SPARE.z1 + m; B.z2 = SPARE.z2 - m; B.y1 = 0.22; B.y2 = SPARE.h - 0.22; return B;
+  }
   if (typeof BATH !== 'undefined' && x > BATH.x1 - 0.4 && x < BATH.x2 + 0.4 && z > BATH.z1 - 0.6 && z < BATH.z2 + 0.6) {
     B.x1 = BATH.x1 + m; B.x2 = BATH.x2 - m; B.z1 = BATH.z1 + m; B.z2 = BATH.z2 - m; B.y1 = 0.22; B.y2 = BATH.h - 0.22; return B;
   }
@@ -507,11 +586,87 @@ function finRoomBounds(x, z) {
   B.x1 = -ROOM.hw + m; B.x2 = ROOM.hw - m; B.z1 = -ROOM.hd + m; B.z2 = ROOM.hd - m; B.y1 = 0.22; B.y2 = ROOM.h - 0.22;
   return B;
 }
+/* ---- finisher cinematic camera: clear sightline to the action, no wall/furniture clipping ---- */
+const FIN_CAM_T = new THREE.Vector3(), FIN_CAM_W = new THREE.Vector3();
+const FIN_CAM_SEL = { x: 0, y: 0, z: 0, score: 0, clear: false };
+const FIN_CAM_HINT = { key: '', mode: 0 };
+const FIN_CAM_ACT = { p1x: 0, p1y: 0, p1z: 0, p2x: 0, p2y: 0, p2z: 0 };
+const FIN_CAM_ORB = [0.45, -0.45, 0.85, -0.85, 1.30, -1.30, 1.90, -1.90, Math.PI];
+/* both fighters must have an unobstructed line to the chosen camera position */
+function finCamBodiesClear(cx, cy, cz) {
+  let d = Math.hypot(cx - FIN_CAM_ACT.p1x, cy - FIN_CAM_ACT.p1y, cz - FIN_CAM_ACT.p1z);
+  if (d > 0.08) {
+    FIN_CAM_T.set(FIN_CAM_ACT.p1x, FIN_CAM_ACT.p1y, FIN_CAM_ACT.p1z); FIN_CAM_W.set(cx, cy, cz);
+    if (tpObstacleDistance(FIN_CAM_T, FIN_CAM_W) < d - 0.06) return false;
+  }
+  d = Math.hypot(cx - FIN_CAM_ACT.p2x, cy - FIN_CAM_ACT.p2y, cz - FIN_CAM_ACT.p2z);
+  if (d > 0.08) {
+    FIN_CAM_T.set(FIN_CAM_ACT.p2x, FIN_CAM_ACT.p2y, FIN_CAM_ACT.p2z); FIN_CAM_W.set(cx, cy, cz);
+    if (tpObstacleDistance(FIN_CAM_T, FIN_CAM_W) < d - 0.06) return false;
+  }
+  return true;
+}
+function finCamPointBlocked(x, y, z, B) {
+  if (x < B.x1 || x > B.x2 || z < B.z1 || z > B.z2 || y < B.y1 || y > B.y2) return true;
+  return (typeof cameraBlockedAt === 'function') ? cameraBlockedAt(x, y, z) : false;
+}
+function finTopAt(x, z) {
+  let top = 0;
+  if (typeof colliders === 'undefined' || !colliders) return 0;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i]; if (!c || c.off) continue;
+    if (x > c.x1 - 0.16 && x < c.x2 + 0.16 && z > c.z1 - 0.16 && z < c.z2 + 0.16 && c.top > top) top = c.top;
+  }
+  return top;
+}
+function finCamEval(mode, ax, ay, az, bx, by, bz, baseAng, baseR, baseDist, baseSafe, B) {
+  FIN_CAM_SEL.clear = false; FIN_CAM_SEL.score = 1e9;
+  let x = bx, y = by, z = bz;
+  if (mode === 1) {
+    if (baseDist < 1e-3 || baseSafe < 0.10) return false;
+    const d = Math.min(baseDist, baseSafe * 0.94);
+    if (d < 0.08) return false;
+    x = ax + (bx - ax) / baseDist * d; y = ay + (by - ay) / baseDist * d; z = az + (bz - az) / baseDist * d;
+  } else if (mode === 2) {
+    y = Math.max(by, finTopAt(bx, bz) + 0.26);
+  } else if (mode === 3) {
+    y = Math.max(by + 0.30, finTopAt(bx, bz) + 0.58);
+  } else if (mode === 4) {
+    y = Math.max(by + 0.58, B.y2 - 0.12);
+  } else {
+    const nOrb = FIN_CAM_ORB.length, oi = mode - 5, lifted = oi >= nOrb;
+    const off = FIN_CAM_ORB[oi % nOrb];
+    const r = Math.max(0.58, baseR);
+    x = ax + Math.cos(baseAng + off) * r;
+    z = az + Math.sin(baseAng + off) * r;
+    if (!lifted) {
+      y = by;
+      const top = finTopAt(x, z);
+      if (y < top + 0.22) y = top + 0.22;
+    } else {
+      y = Math.max(by + 0.55, finTopAt(x, z) + 0.62);
+    }
+  }
+  if (x < B.x1) x = B.x1; else if (x > B.x2) x = B.x2;
+  if (z < B.z1) z = B.z1; else if (z > B.z2) z = B.z2;
+  if (y < B.y1) y = B.y1; else if (y > B.y2) y = B.y2;
+  const tdx = x - ax, tdy = y - ay, tdz = z - az;
+  const dist = Math.sqrt(tdx * tdx + tdy * tdy + tdz * tdz);
+  if (dist < 0.20) return false;
+  if (finCamPointBlocked(x, y, z, B)) return false;
+  FIN_CAM_T.set(ax, ay, az); FIN_CAM_W.set(x, y, z);
+  const safe = tpObstacleDistance(FIN_CAM_T, FIN_CAM_W);
+  if (safe < dist - 0.045) return false;
+  FIN_CAM_SEL.x = x; FIN_CAM_SEL.y = y; FIN_CAM_SEL.z = z; FIN_CAM_SEL.clear = true;
+  const dev = Math.sqrt((x - bx) * (x - bx) + (y - by) * (y - by) + (z - bz) * (z - bz));
+  FIN_CAM_SEL.score = dev + (dist < 0.55 ? (0.55 - dist) * 1.6 : 0);
+  return true;
+}
 function finCamera(F, cut, role, ct) {
   const shots = (role === 2 ? cut.camV : cut.camA);
   if (!shots || !shots.length) return;
-  let sh = shots[0];
-  for (let i = 0; i < shots.length; i++) if (ct >= shots[i].t0 && ct < shots[i].t1) { sh = shots[i]; break; }
+  let sh = shots[0], shIdx = 0;
+  for (let i = 0; i < shots.length; i++) if (ct >= shots[i].t0 && ct < shots[i].t1) { sh = shots[i]; shIdx = i; break; }
   let u = (ct - sh.t0) / Math.max(1e-3, sh.t1 - sh.t0); if (u < 0) u = 0; else if (u > 1) u = 1;
   u = (typeof POSE_EASE !== 'undefined' && POSE_EASE[sh.e]) ? POSE_EASE[sh.e](u) : u;
   const a = sh.a, b = sh.b;
@@ -527,6 +682,64 @@ function finCamera(F, cut, role, ct) {
   if (cx < B.x1) cx = B.x1; else if (cx > B.x2) cx = B.x2;
   if (cz < B.z1) cz = B.z1; else if (cz > B.z2) cz = B.z2;
   if (cy < B.y1) cy = B.y1; else if (cy > B.y2) cy = B.y2;
+  // action anchor (midpoint chest height; lifted if a low collider sits between the two bodies)
+  let ax = mx, az = mz;
+  if (typeof inWorld === 'function' && !inWorld(ax, az, 0.06)) {
+    if (inWorld(FIN_VS.x, FIN_VS.z, 0.06)) { ax = FIN_VS.x; az = FIN_VS.z; }
+    else if (inWorld(FIN_AS.x, FIN_AS.z, 0.06)) { ax = FIN_AS.x; az = FIN_AS.z; }
+  }
+  let topA = finTopAt(ax, az);
+  if (topA > 1.5) {
+    const ta = finTopAt(FIN_AS.x, FIN_AS.z), tv = finTopAt(FIN_VS.x, FIN_VS.z);
+    if (ta < topA) { ax = FIN_AS.x; az = FIN_AS.z; topA = ta; }
+    else if (tv < topA) { ax = FIN_VS.x; az = FIN_VS.z; topA = tv; }
+  }
+  let ay = clamp(F.vy0 + 0.90, B.y1 + 0.10, B.y2 - 0.10);
+  if (ay < topA + 0.16) ay = Math.min(B.y2 - 0.08, topA + 0.16);
+  FIN_CAM_ACT.p1x = FIN_AS.x; FIN_CAM_ACT.p1y = (F.ay || 0) + FIN_AS.y + 0.85; FIN_CAM_ACT.p1z = FIN_AS.z;
+  FIN_CAM_ACT.p2x = FIN_VS.x; FIN_CAM_ACT.p2y = (F.vy0 || 0) + FIN_VS.y + 0.30; FIN_CAM_ACT.p2z = FIN_VS.z;
+  const baseAng = Math.atan2(cz - az, cx - ax);
+  const baseR = Math.hypot(cx - ax, cz - az);
+  const baseDist = Math.hypot(cx - ax, cy - ay, cz - az);
+  FIN_CAM_T.set(ax, ay, az); FIN_CAM_W.set(cx, cy, cz);
+  const baseSafe = (typeof tpObstacleDistance === 'function') ? tpObstacleDistance(FIN_CAM_T, FIN_CAM_W) : baseDist;
+  let baseClear = baseDist > 0.18 && !finCamPointBlocked(cx, cy, cz, B) && baseSafe >= baseDist - 0.045 && finCamBodiesClear(cx, cy, cz);
+  let px = cx, py = cy, pz = cz;
+  const hintKey = (F.style | 0) + ':' + role + ':' + shIdx;
+  if (!baseClear && typeof tpObstacleDistance === 'function') {
+    let got = false;
+    if (FIN_CAM_HINT.key === hintKey && FIN_CAM_HINT.mode > 0) {
+      if (finCamEval(FIN_CAM_HINT.mode, ax, ay, az, cx, cy, cz, baseAng, baseR, baseDist, baseSafe, B) &&
+          finCamBodiesClear(FIN_CAM_SEL.x, FIN_CAM_SEL.y, FIN_CAM_SEL.z)) {
+        px = FIN_CAM_SEL.x; py = FIN_CAM_SEL.y; pz = FIN_CAM_SEL.z; got = true;
+      }
+    }
+    if (!got) {
+      let bestScore = 1e9, bestMode = 0;
+      const maxMode = 5 + FIN_CAM_ORB.length * 2;
+      for (let mode = 1; mode < maxMode; mode++) {
+        if (finCamEval(mode, ax, ay, az, cx, cy, cz, baseAng, baseR, baseDist, baseSafe, B) && FIN_CAM_SEL.score < bestScore) {
+          if (!finCamBodiesClear(FIN_CAM_SEL.x, FIN_CAM_SEL.y, FIN_CAM_SEL.z)) continue;
+          bestScore = FIN_CAM_SEL.score; bestMode = mode;
+          px = FIN_CAM_SEL.x; py = FIN_CAM_SEL.y; pz = FIN_CAM_SEL.z; got = true;
+        }
+      }
+      if (got) { FIN_CAM_HINT.key = hintKey; FIN_CAM_HINT.mode = bestMode; }
+    }
+    if (!got) {
+      // last-resort tight clamp: pull in along the shot ray just before the first obstacle
+      const d = Math.max(0.04, Math.min(baseDist, baseSafe * 0.94));
+      px = ax + (cx - ax) / Math.max(1e-4, baseDist) * d;
+      py = ay + (cy - ay) / Math.max(1e-4, baseDist) * d;
+      pz = az + (cz - az) / Math.max(1e-4, baseDist) * d;
+      px = clamp(px, B.x1, B.x2); py = clamp(py, B.y1, B.y2); pz = clamp(pz, B.z1, B.z2);
+    }
+  }
+  cx = px; cy = py; cz = pz;
+  // hide small props that would float right in front of the lens or between camera and the two fighters
+  if (typeof tpUpdateOccluders === 'function') {
+    tpUpdateOccluders(cx, cy, cz, FIN_AS.x, (F.ay || 0) + FIN_AS.y + 0.85, FIN_AS.z, FIN_VS.x, (F.vy0 || 0) + FIN_VS.y + 0.35, FIN_VS.z, true, true);
+  }
   // deterministic impact shake from the hit beats (same on both sides)
   let shk = 0;
   for (let i = 0; i < cut.ev.length; i++) {
@@ -553,6 +766,7 @@ function finEndCut(F, role, cut) {
     player.x = FIN_VS.x; player.z = FIN_VS.z; player.yaw = FIN_VS.yaw; player.vx = player.vz = 0;
   }
   if (role && typeof mpSendState === 'function' && typeof mpNetActive === 'function' && mpNetActive()) { try { mpSendState(); } catch (e) { } }
+  if (typeof tpRestoreHiddenProps === 'function') tpRestoreHiddenProps();
   finRestoreLocal(role);
   F.cut = false; F.active = false; F.incoming = false; F.adv = false;
   if (FIGHT.finisher === F) FIGHT.finisher = null;
@@ -677,107 +891,245 @@ const HOLY_PICK = {
   beamMat: new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.10, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false })
 };
 
-/* ---------- weapon models (handle at origin, business end along +y) ---------- */
+/* ---------- weapon models (handle at origin, business end along +y) ----------
+   Shared material/texture kit (built once, used by every weapon template): long-grain wood canvas, forged/polished
+   steels, rubber grips, brass/gold accents. Profiles that need real silhouettes (knife, katana, crowbar chisel, etc.)
+   are extruded from 2D shapes in the y-z plane (thickness along x, matching the existing blade convention). */
+const WPN_KIT = { built: false };
+function wpnKit() {
+  if (WPN_KIT.built) return WPN_KIT;
+  const grain = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#d9b98d'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 100; i++) {
+      const x = rr(0, w);
+      g.strokeStyle = 'rgba(' + Math.round(rr(70, 118)) + ',' + Math.round(rr(44, 78)) + ',' + Math.round(rr(22, 48)) + ',' + rr(0.08, 0.26).toFixed(2) + ')';
+      g.lineWidth = rr(0.8, 3.4); g.beginPath(); g.moveTo(x, 0);
+      for (let y = 0; y <= h; y += 24) g.lineTo(x + Math.sin(y * 0.03 + i * 1.7) * rr(1.5, 4.5), y);
+      g.stroke();
+    }
+    for (let i = 0; i < 6; i++) { g.fillStyle = 'rgba(84,50,26,0.30)'; g.beginPath(); g.ellipse(rr(18, w - 18), rr(18, h - 18), rr(3.5, 7), rr(7, 15), 0, 0, 6.2832); g.fill(); }
+    for (let i = 0; i < 650; i++) { g.fillStyle = 'rgba(70,40,20,' + rr(0.03, 0.10).toFixed(2) + ')'; g.fillRect(rr(0, w), rr(0, h), 1, rr(2, 7)); }
+  }, { repeat: [1, 1] });
+  grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+  const fb = (typeof fabricBump !== 'undefined' && fabricBump) ? fabricBump : null;
+  Object.assign(WPN_KIT, {
+    built: true, grain,
+    wood: mat({ map: grain, color: 0xf0d2ac, roughness: 0.48, metalness: 0 }),
+    woodBat: mat({ map: grain, color: 0xffffff, roughness: 0.43, metalness: 0 }),
+    woodDark: mat({ map: grain, color: 0xa87a50, roughness: 0.60, metalness: 0 }),
+    dark: mat({ color: 0x1b1c22, roughness: 0.55, metalness: 0.08 }),
+    dark2: mat({ color: 0x2b2e36, roughness: 0.44, metalness: 0.34 }),
+    steelW: mat({ color: 0xcfd4de, roughness: 0.20, metalness: 0.94 }),
+    steelDk: mat({ color: 0x6b717c, roughness: 0.32, metalness: 0.86 }),
+    steelDark: mat({ color: 0x3a3f47, roughness: 0.42, metalness: 0.84 }),
+    steelWorn: mat({ color: 0x9aa1ab, roughness: 0.30, metalness: 0.90 }),
+    edgeM: mat({ color: 0xf5f8ff, roughness: 0.12, metalness: 0.96 }),
+    redMetal: mat({ color: 0x7e2a22, roughness: 0.48, metalness: 0.45 }),
+    rubber: mat({ color: 0x111217, roughness: 0.88, metalness: 0 }),
+    rubberGrey: mat({ color: 0x2a2d33, roughness: 0.80, metalness: 0.02 }),
+    grip: mat({ color: 0x1f1c20, roughness: 0.90, metalness: 0, bumpMap: fb, bumpScale: 0.010 }),
+    gripTan: mat({ color: 0x8d6c49, roughness: 0.86, metalness: 0, bumpMap: fb, bumpScale: 0.010 }),
+    gripSage: mat({ color: 0x4a4f46, roughness: 0.88, metalness: 0, bumpMap: fb, bumpScale: 0.010 }),
+    brass: mat({ color: 0xc79f4a, roughness: 0.28, metalness: 0.78 }),
+    blade: mat({ color: 0xdfe8f5, roughness: 0.14, metalness: 0.97 }),
+    bladeDark: mat({ color: 0x5b626e, roughness: 0.28, metalness: 0.92 }),
+    gold: mat({ color: 0xd9a441, roughness: 0.22, metalness: 0.95 }),
+    goldDk: mat({ color: 0x8f651f, roughness: 0.30, metalness: 0.90 }),
+    ivory: mat({ color: 0xe6d9bd, roughness: 0.38, metalness: 0 }),
+    sightRed: mat({ color: 0xd23a2a, roughness: 0.42, metalness: 0.05 }),
+    panInner: mat({ color: 0x1f2228, roughness: 0.50, metalness: 0.32, side: THREE.DoubleSide }),
+    cerakote: mat({ color: 0x22252c, roughness: 0.56, metalness: 0.24 })
+  });
+  return WPN_KIT;
+}
+/* extruded profile in the y-z plane (pts = [z, y]); thickness along x, centred */
+function wpnShapeYZ(pts, thick, bevel, matX, parent, x, y, z, o) {
+  const sh = new THREE.Shape();
+  sh.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) sh.lineTo(pts[i][0], pts[i][1]);
+  sh.closePath();
+  const b = Math.max(0.0004, Math.min(bevel || 0, thick * 0.42));
+  const depth = Math.max(0.001, thick - b * 2);
+  const geo = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 2, curveSegments: 5, steps: 1 });
+  geo.translate(0, 0, -depth / 2);
+  geo.rotateY(-Math.PI / 2);            // shape x -> +z, extrusion depth -> x thickness
+  geo.computeVertexNormals();
+  return mesh(geo, matX, x || 0, y || 0, z || 0, Object.assign({ parent: parent }, o || {}));
+}
 function buildWeaponModel(key) {
   const g = new THREE.Group();
-  const wood = mat({ map: woodTex, color: 0xd2a377, roughness: 0.56 });
-  const woodL = mat({ map: woodTex, color: 0xb88a5b, roughness: 0.5 });
-  const woodDk = mat({ map: woodTex, color: 0x8a5f37, roughness: 0.66 });
-  const dark = mat({ color: 0x1b1c22, roughness: 0.52 });
-  const dark2 = mat({ color: 0x2b2e36, roughness: 0.42, metalness: 0.3 });
-  const steelW = mat({ color: 0xcfd4de, roughness: 0.2, metalness: 0.94 });
-  const steelDk = mat({ color: 0x737985, roughness: 0.28, metalness: 0.86 });
-  const edgeM = mat({ color: 0xf5f8ff, roughness: 0.12, metalness: 0.96 });
-  const redMetal = mat({ color: 0x9a3024, roughness: 0.38, metalness: 0.55 });
-  const rubber = mat({ color: 0x111217, roughness: 0.88 });
-  const grip = mat({ color: 0x262024, roughness: 0.92, bumpMap: fabricBump, bumpScale: 0.01 });
-  const brass = mat({ color: 0xc79f4a, roughness: 0.3, metalness: 0.72 });
-  const blade = mat({ color: 0xdfe8f5, roughness: 0.13, metalness: 0.97 });
-  const gold = mat({ color: 0xd9a441, roughness: 0.22, metalness: 0.95 });
-  const goldDk = mat({ color: 0x8f651f, roughness: 0.3, metalness: 0.9 });
-  const ivory = mat({ color: 0xe6d9bd, roughness: 0.38 });
+  const K = wpnKit();
+  const wood = K.wood, woodL = K.woodBat, woodDk = K.woodDark;
+  const dark = K.dark, dark2 = K.dark2, steelW = K.steelW, steelDk = K.steelDk;
+  const edgeM = K.edgeM, redMetal = K.redMetal, rubber = K.rubber, grip = K.grip;
+  const brass = K.brass, blade = K.blade, gold = K.gold, goldDk = K.goldDk, ivory = K.ivory;
   if (key === 'bat') {
+    // lathe-turned maple bat: flared knob, thin taped handle, long taper into a full barrel with a capped crown
     const batPts = [
-      [0.001, -0.10], [0.031, -0.095], [0.032, -0.075], [0.018, -0.06],
-      [0.019, 0.10], [0.025, 0.22], [0.034, 0.42], [0.035, 0.56], [0.020, 0.59], [0.001, 0.595]
+      [0.001, -0.112], [0.026, -0.112], [0.036, -0.106], [0.036, -0.096], [0.028, -0.086],
+      [0.0212, -0.074], [0.0196, -0.020], [0.0198, 0.050], [0.0212, 0.110], [0.0245, 0.180],
+      [0.0292, 0.270], [0.0326, 0.360], [0.0342, 0.450], [0.0345, 0.535], [0.0328, 0.565],
+      [0.0260, 0.583], [0.0140, 0.591], [0.001, 0.593]
     ].map(([r, y]) => new THREE.Vector2(r, y));
-    mesh(new THREE.LatheGeometry(batPts, 20), woodL, 0, 0, 0, { parent: g });
-    cyl(0.0215, 0.020, 0.19, grip, 0, 0.025, 0, { parent: g, seg: 16 });
-    for (let i = 0; i < 6; i++) mesh(new THREE.TorusGeometry(0.0212, 0.0036, 5, 16), rubber, 0, -0.055 + i * 0.032, 0, { parent: g, rx: Math.PI / 2, cast: false });
-    cyl(0.0348, 0.0345, 0.014, brass, 0, 0.48, 0, { parent: g, seg: 20, open: true });
+    mesh(new THREE.LatheGeometry(batPts, 24), K.woodBat, 0, 0, 0, { parent: g });
+    cyl(0.0245, 0.0245, 0.008, K.woodDark, 0, 0.587, 0, { parent: g, seg: 20, cast: false });        // end grain cap
+    cyl(0.0206, 0.0202, 0.185, K.grip, 0, 0.015, 0, { parent: g, seg: 18, cast: false });              // taped handle
+    for (let i = 0; i < 7; i++) mesh(new THREE.TorusGeometry(0.0204, 0.0022, 5, 18), K.rubber, 0, -0.068 + i * 0.027, 0, { parent: g, rx: Math.PI / 2, cast: false });
+    mesh(new THREE.TorusGeometry(0.0345, 0.0032, 6, 20), K.rubber, 0, -0.099, 0, { parent: g, rx: Math.PI / 2, cast: false });
+    mesh(new THREE.TorusGeometry(0.0252, 0.0026, 6, 20), K.woodDark, 0, 0.198, 0, { parent: g, rx: Math.PI / 2, cast: false });
   } else if (key === 'crowbar') {
-    cyl(0.0145, 0.0145, 0.62, redMetal, 0, 0.25, 0, { parent: g, seg: 12 });
-    mesh(new THREE.TorusGeometry(0.055, 0.0145, 8, 16, 2.35), redMetal, 0.052, 0.565, 0, { parent: g, rz: -0.5 });
-    rbox(0.075, 0.018, 0.032, 0.004, steelDk, 0.112, 0.602, 0, { parent: g, rz: 0.2 });
-    cyl(0.0145, 0.01, 0.085, redMetal, 0, -0.08, 0, { parent: g, seg: 10 });
-    cyl(0.016, 0.012, 0.025, dark, 0, -0.125, 0, { parent: g, seg: 10 });
-    for (let i = 0; i < 2; i++) box(0.016, 0.09, 0.006, dark2, 0.013 * (i ? 1 : -1), 0.22 + i * 0.12, 0.013, { parent: g, cast: false });
+    // realistic forged crowbar: dark octagonal steel shaft, black rubber grip, curved hook + flattened chisel end
+    const shaft = cyl(0.0155, 0.0165, 0.60, K.steelDark, 0, 0.285, 0, { parent: g, seg: 8 });
+    shaft.rotation.y = Math.PI / 8;
+    for (const sx of [-1, 1]) box(0.0032, 0.50, 0.0026, K.steelWorn, sx * 0.0124, 0.31, 0.0084, { parent: g, cast: false });
+    cyl(0.0208, 0.0216, 0.20, K.grip, 0, -0.015, 0, { parent: g, seg: 18 });
+    for (let i = 0; i < 6; i++) mesh(new THREE.TorusGeometry(0.0214, 0.0026, 5, 18), K.rubber, 0, -0.095 + i * 0.030, 0, { parent: g, rx: Math.PI / 2, cast: false });
+    cyl(0.0226, 0.0226, 0.016, K.steelWorn, 0, 0.088, 0, { parent: g, seg: 14 });
+    cyl(0.0234, 0.0234, 0.018, K.steelDk, 0, -0.122, 0, { parent: g, seg: 14 });
+    cyl(0.0168, 0.0168, 0.028, K.redMetal, 0, 0.120, 0, { parent: g, seg: 10, cast: false });            // worn red paint band
+    // curved gooseneck hook at the business end (curls toward +x)
+    const hookCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.560, 0), new THREE.Vector3(0.004, 0.596, 0), new THREE.Vector3(0.022, 0.632, 0),
+      new THREE.Vector3(0.054, 0.654, 0), new THREE.Vector3(0.086, 0.652, 0), new THREE.Vector3(0.108, 0.622, 0),
+      new THREE.Vector3(0.108, 0.588, 0), new THREE.Vector3(0.094, 0.562, 0)
+    ]);
+    mesh(new THREE.TubeGeometry(hookCurve, 28, 0.0135, 8, false), K.steelDark, 0, 0, 0, { parent: g });
+    rbox(0.050, 0.018, 0.022, 0.005, K.steelDark, 0.103, 0.548, 0, { parent: g, rz: -0.68 });            // flattened claw tip
+    rbox(0.018, 0.010, 0.018, 0.002, K.steelWorn, 0.128, 0.532, 0, { parent: g, rz: -0.68, cast: false });
+    // flattened chisel / scraper end at -y (slightly bent sideways)
+    wpnShapeYZ([[-0.011, -0.140], [0.011, -0.140], [0.018, -0.196], [0.024, -0.218], [-0.024, -0.218], [-0.018, -0.196]], 0.011, 0.0025, K.steelDark, g, 0.005, 0, 0, {});
+    wpnShapeYZ([[-0.012, -0.206], [0.012, -0.206], [0.020, -0.220], [-0.020, -0.220]], 0.0125, 0.0018, K.steelWorn, g, 0.007, 0, 0, { cast: false });
+    box(0.0045, 0.028, 0.003, K.steelWorn, -0.0135, 0.20, 0.008, { parent: g, cast: false });
+    box(0.0045, 0.018, 0.003, K.steelWorn, 0.0135, 0.44, -0.008, { parent: g, cast: false });
   } else if (key === 'dumbbell') {
-    cyl(0.0155, 0.0155, 0.35, steelW, 0, 0.06, 0, { parent: g, seg: 16 });
-    for (const yy of [-0.13, -0.075, 0.195, 0.25]) {
-      cyl(0.076, 0.076, 0.044, dark, 0, yy, 0, { parent: g, seg: 8 });
-      mesh(new THREE.TorusGeometry(0.074, 0.007, 6, 8), rubber, 0, yy + 0.022, 0, { parent: g, rx: Math.PI / 2, cast: false });
+    // cast-iron dumbbell: chrome bar with knurled grip, rubber-coated plates, collars and hex lock ends
+    cyl(0.0145, 0.0145, 0.46, K.steelW, 0, 0.060, 0, { parent: g, seg: 16 });
+    cyl(0.0185, 0.0185, 0.150, K.steelDk, 0, 0.060, 0, { parent: g, seg: 16 });
+    for (let i = 0; i < 9; i++) mesh(new THREE.TorusGeometry(0.0188, 0.0021, 5, 16), K.steelW, 0, -0.004 + i * 0.016, 0, { parent: g, rx: Math.PI / 2, cast: false });
+    for (const [yy, rr2] of [[-0.105, 0.080], [-0.145, 0.076], [0.225, 0.080], [0.265, 0.076]]) {
+      cyl(rr2, rr2, 0.038, K.rubber, 0, yy, 0, { parent: g, seg: 24 });
+      mesh(new THREE.TorusGeometry(rr2 - 0.006, 0.0055, 6, 24), K.rubber, 0, yy + (yy < 0.06 ? -0.019 : 0.019), 0, { parent: g, rx: Math.PI / 2, cast: false });
+      cyl(rr2 * 0.46, rr2 * 0.46, 0.041, K.steelDk, 0, yy, 0, { parent: g, seg: 18, cast: false });
     }
-    cyl(0.031, 0.031, 0.025, steelW, 0, -0.05, 0, { parent: g });
-    cyl(0.031, 0.031, 0.025, steelW, 0, 0.17, 0, { parent: g });
-    cyl(0.022, 0.022, 0.12, grip, 0, 0.06, 0, { parent: g, seg: 14 });
+    for (const yy of [-0.045, 0.165]) {
+      cyl(0.033, 0.033, 0.020, K.steelW, 0, yy, 0, { parent: g, seg: 16 });
+      mesh(new THREE.TorusGeometry(0.033, 0.003, 5, 18), K.steelDk, 0, yy, 0, { parent: g, rx: Math.PI / 2, cast: false });
+    }
+    for (const yy of [-0.170, 0.290]) cyl(0.023, 0.025, 0.014, K.steelW, 0, yy, 0, { parent: g, seg: 14 });
   } else if (key === 'knife') {
-    rbox(0.03, 0.125, 0.038, 0.012, grip, 0, -0.005, 0, { parent: g });
-    for (let i = 0; i < 3; i++) box(0.032, 0.012, 0.04, dark, 0, -0.045 + i * 0.035, 0, { parent: g, cast: false });
-    cyl(0.025, 0.025, 0.016, brass, 0, 0.064, 0, { parent: g, seg: 16 });
-    rbox(0.013, 0.27, 0.05, 0.004, blade, 0, 0.21, 0, { parent: g });
-    rbox(0.006, 0.25, 0.012, 0.002, edgeM, 0, 0.21, 0.027, { parent: g, cast: false });
-    mesh(new THREE.ConeGeometry(0.027, 0.075, 4), blade, 0, 0.375, 0, { parent: g, ry: Math.PI / 4, sc: [0.42, 1, 1] });
-  } else if (key === 'pan') {
-    cyl(0.015, 0.018, 0.26, dark, 0, 0.07, 0, { parent: g, seg: 14 });
-    cyl(0.024, 0.024, 0.022, steelDk, 0, 0.21, 0, { parent: g, seg: 16 });
-    const panPts = [[0.001, 0.28], [0.115, 0.282], [0.132, 0.30], [0.134, 0.332], [0.124, 0.332], [0.122, 0.302], [0.108, 0.290], [0.001, 0.290]].map(([r, y]) => new THREE.Vector2(r, y));
-    mesh(new THREE.LatheGeometry(panPts, 28), dark2, 0, 0, 0, { parent: g });
-    mesh(new THREE.TorusGeometry(0.129, 0.007, 6, 28), steelW, 0, 0.332, 0, { parent: g, rx: Math.PI / 2, cast: false });
-    for (let i = 0; i < 3; i++) { sph(0.006, steelW, 0.06 + i * 0.035, 0.33, -0.13 + i * 0.005, { parent: g, ws: 8, hs: 6, cast: false }); }
-    for (let i = 0; i < 4; i++) mesh(new THREE.TorusGeometry(0.018, 0.0038, 5, 12), rubber, 0, -0.025 + i * 0.04, 0, { parent: g, rx: Math.PI / 2, cast: false });
-  } else if (key === 'katana') {
-    cyl(0.021, 0.019, 0.21, grip, 0, 0.015, 0, { parent: g, seg: 16 });
-    for (let i = 0; i < 6; i++) {
-      const wrap = box(0.043, 0.018, 0.026, i % 2 ? brass : dark2, 0, -0.06 + i * 0.032, 0, { parent: g, cast: false });
-      wrap.rotation.y = i % 2 ? 0.75 : -0.75;
-    }
-    cyl(0.024, 0.026, 0.018, brass, 0, -0.10, 0, { parent: g, seg: 16 });
-    cyl(0.058, 0.058, 0.012, brass, 0, 0.135, 0, { parent: g, seg: 32 });
-    cyl(0.032, 0.032, 0.012, dark2, 0, 0.143, 0, { parent: g, seg: 16 });
-    // curved katana blade segments (sori curvature)
-    for (let i = 0; i < 6; i++) {
-      const yy = 0.20 + i * 0.125, zOff = -0.004 * i * i * 0.35, tilt = i * 0.012;
-      rbox(0.014, 0.132, 0.040, 0.004, blade, 0, yy, zOff, { parent: g, rx: tilt });
-      rbox(0.005, 0.130, 0.011, 0.002, edgeM, 0, yy, zOff + 0.022, { parent: g, rx: tilt, cast: false });
-    }
-    mesh(new THREE.ConeGeometry(0.022, 0.085, 4), blade, 0, 0.935, -0.042, { parent: g, ry: Math.PI / 4, rx: 0.08, sc: [0.38, 1, 1] });
-  } else if (key === 'sledge') {
-    cyl(0.022, 0.019, 0.95, woodDk, 0, 0.30, 0, { parent: g, seg: 14 });
-    cyl(0.026, 0.022, 0.26, grip, 0, -0.02, 0, { parent: g, seg: 14 });
-    for (let i = 0; i < 5; i++) mesh(new THREE.TorusGeometry(0.0262, 0.004, 5, 14), rubber, 0, -0.12 + i * 0.048, 0, { parent: g, rx: Math.PI / 2, cast: false });
-    rbox(0.26, 0.115, 0.12, 0.022, dark2, 0, 0.80, 0, { parent: g });
+    // full-tang clip-point knife: contoured rubber/cerakote handle with pins, steel guard, satin blade + honed edge
+    rbox(0.026, 0.135, 0.034, 0.011, K.grip, 0, -0.018, 0, { parent: g });
+    sph(0.019, K.grip, 0, -0.018, 0, { parent: g, sc: [0.68, 1.70, 0.95], cast: false });
+    for (let i = 0; i < 3; i++) mesh(new THREE.TorusGeometry(0.0174, 0.0030, 5, 14), K.rubber, 0, -0.068 + i * 0.038, 0, { parent: g, rx: Math.PI / 2, cast: false });
     for (const sx of [-1, 1]) {
-      cyl(0.062, 0.062, 0.035, steelDk, sx * 0.145, 0.80, 0, { parent: g, rz: Math.PI / 2, seg: 20 });
-      cyl(0.05, 0.05, 0.012, steelW, sx * 0.165, 0.80, 0, { parent: g, rz: Math.PI / 2, seg: 20 });
+      box(0.004, 0.095, 0.025, K.cerakote, sx * 0.0128, -0.018, 0, { parent: g, cast: false });
+      for (let i = 0; i < 3; i++) cyl(0.0038, 0.0038, 0.004, K.steelW, sx * 0.0148, -0.050 + i * 0.032, 0, { parent: g, rz: Math.PI / 2, seg: 10, cast: false });
     }
-    box(0.035, 0.09, 0.035, steelW, 0, 0.80, 0.062, { parent: g, cast: false });
-    box(0.045, 0.09, 0.045, woodDk, 0, 0.69, 0, { parent: g, cast: false });
+    rbox(0.030, 0.018, 0.038, 0.007, K.steelDk, 0, -0.094, 0, { parent: g });
+    rbox(0.030, 0.014, 0.078, 0.006, K.steelDk, 0, 0.057, 0, { parent: g });                          // cross guard
+    wpnShapeYZ([[-0.024, 0.064], [-0.026, 0.260], [-0.018, 0.330], [0.006, 0.398], [0.026, 0.350], [0.023, 0.270], [0.020, 0.160], [0.018, 0.064]], 0.0095, 0.0032, K.blade, g, 0, 0, 0, {});
+    wpnShapeYZ([[0.019, 0.080], [0.021, 0.160], [0.023, 0.270], [0.025, 0.350], [0.007, 0.399], [0.003, 0.376], [0.012, 0.350], [0.010, 0.270], [0.008, 0.160], [0.008, 0.080]], 0.0106, 0.0012, K.edgeM, g, 0, 0, 0, { cast: false });
+    rbox(0.0108, 0.200, 0.007, 0.002, K.bladeDark, 0, 0.170, -0.020, { parent: g, cast: false });      // spine fuller
+    rbox(0.007, 0.045, 0.026, 0.006, K.steelDk, 0, 0.074, 0, { parent: g });                           // ricasso
+  } else if (key === 'pan') {
+    // forged frying pan: open bowl facing the camera (+z), steel rim, riveted tang, silicone handle
+    const bowlPts = [[0.001, 0.000], [0.045, 0.001], [0.090, 0.004], [0.112, 0.012], [0.126, 0.026], [0.133, 0.044], [0.135, 0.058], [0.129, 0.058], [0.127, 0.046], [0.120, 0.030], [0.105, 0.019], [0.085, 0.012], [0.045, 0.008], [0.001, 0.007]].map(([r, y]) => new THREE.Vector2(r, y));
+    mesh(new THREE.LatheGeometry(bowlPts, 30), K.panInner, 0, 0.315, -0.024, { parent: g, rx: Math.PI / 2 });
+    mesh(new THREE.TorusGeometry(0.132, 0.0065, 6, 32), K.steelW, 0, 0.315, 0.034, { parent: g, cast: false });
+    rbox(0.030, 0.085, 0.010, 0.004, K.steelDk, 0, 0.188, -0.006, { parent: g });
+    rbox(0.022, 0.080, 0.006, 0.003, K.steelW, 0, 0.178, 0.003, { parent: g, cast: false });
+    for (const sx of [-1, 1]) sph(0.006, K.steelDk, sx * 0.011, 0.198, 0.014, { parent: g, ws: 8, hs: 6, cast: false });
+    cyl(0.017, 0.019, 0.050, K.steelDk, 0, 0.135, 0, { parent: g, seg: 14 });
+    cyl(0.021, 0.024, 0.225, K.rubber, 0, 0.010, 0, { parent: g, seg: 16 });
+    rbox(0.034, 0.170, 0.026, 0.011, K.rubber, 0, 0.010, 0, { parent: g });
+    for (let i = 0; i < 4; i++) mesh(new THREE.TorusGeometry(0.0235, 0.0028, 5, 16), K.rubberGrey, 0, -0.060 + i * 0.040, 0, { parent: g, rx: Math.PI / 2, cast: false });
+    mesh(new THREE.TorusGeometry(0.012, 0.0045, 6, 16), K.steelDk, 0, -0.112, 0, { parent: g, ry: Math.PI / 2 });
+    for (const rring of [0.045, 0.085]) mesh(new THREE.TorusGeometry(rring, 0.0012, 4, 28), K.steelDark, 0, 0.315, -0.014, { parent: g, cast: false });
+  } else if (key === 'katana') {
+    // tsuka with diamond ito wrap + menuki, fuchi/kashira, tsuba guard, habaki, continuous curved sori blade
+    cyl(0.020, 0.018, 0.220, K.gripSage, 0, 0.010, 0, { parent: g, seg: 16 });
+    for (let i = 0; i < 8; i++) {
+      const yy = -0.086 + i * 0.0262;
+      const a = box(0.048, 0.014, 0.013, i % 2 ? K.grip : K.gripTan, 0, yy, 0, { parent: g, cast: false });
+      a.rotation.y = (i % 2 ? 1 : -1) * 0.78;
+      const b = box(0.013, 0.014, 0.046, i % 2 ? K.grip : K.gripTan, 0, yy, 0, { parent: g, cast: false });
+      b.rotation.y = (i % 2 ? 1 : -1) * 0.78;
+    }
+    sph(0.007, K.gold, 0.0205, 0.024, 0.006, { parent: g, sc: [0.62, 1.8, 0.90], cast: false });
+    sph(0.007, K.gold, -0.0205, -0.030, 0.006, { parent: g, sc: [0.62, 1.8, 0.90], cast: false });
+    cyl(0.024, 0.024, 0.018, K.goldDk, 0, 0.121, 0, { parent: g, seg: 18 });                            // fuchi
+    cyl(0.023, 0.021, 0.020, K.goldDk, 0, -0.110, 0, { parent: g, seg: 18 });                           // kashira
+    cyl(0.058, 0.058, 0.010, K.goldDk, 0, 0.142, 0, { parent: g, seg: 30 });                            // tsuba
+    mesh(new THREE.TorusGeometry(0.056, 0.0045, 6, 30), K.brass, 0, 0.142, 0, { parent: g, rx: Math.PI / 2, cast: false });
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2 + Math.PI / 4;
+      box(0.014, 0.012, 0.014, K.dark, Math.cos(a) * 0.034, 0.142, Math.sin(a) * 0.034, { parent: g, cast: false, ry: -a });
+    }
+    cyl(0.026, 0.026, 0.007, K.brass, 0, 0.151, 0, { parent: g, seg: 16 });                            // seppa / habaki base
+    const N = 14, spine = [], edge = [], eo = [], ei = [];
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, yy = 0.165 + t * 0.815;
+      const sori = -0.060 * Math.pow(t, 1.75);
+      const w = (t < 0.055) ? 0.020 : (t < 0.90 ? 0.039 - 0.010 * t : 0.028 * (1 - (t - 0.90) / 0.10));
+      spine.push([sori - w * 0.52, yy]); edge.push([sori + w * 0.48, yy]);
+      const ew = w < 0.004 ? 0.004 : w;
+      eo.push([sori + ew * 0.50, yy]); ei.push([sori + ew * 0.30, yy]);
+    }
+    wpnShapeYZ(spine.concat(edge.slice(0, -1).reverse()), 0.010, 0.0030, K.blade, g, 0, 0, 0, {});
+    wpnShapeYZ(eo.concat(ei.slice(0, -1).reverse()), 0.0112, 0.0012, K.edgeM, g, 0, 0, 0, { cast: false });
+    rbox(0.020, 0.055, 0.052, 0.006, K.brass, 0, 0.190, -0.002, { parent: g });
+  } else if (key === 'sledge') {
+    // hickory handle with wrapped grip, forged steel head with chamfered cheeks + bright striking faces
+    cyl(0.0225, 0.0185, 0.96, K.woodDark, 0, 0.315, 0, { parent: g, seg: 16 });
+    cyl(0.0265, 0.0255, 0.25, K.grip, 0, -0.020, 0, { parent: g, seg: 16 });
+    for (let i = 0; i < 6; i++) mesh(new THREE.TorusGeometry(0.0265, 0.0036, 5, 16), K.rubber, 0, -0.125 + i * 0.044, 0, { parent: g, rx: Math.PI / 2, cast: false });
+    mesh(new THREE.TorusGeometry(0.013, 0.004, 5, 14), K.steelDk, 0, -0.165, 0, { parent: g, ry: Math.PI / 2 });
+    rbox(0.245, 0.108, 0.112, 0.016, K.steelDark, 0, 0.795, 0, { parent: g });
+    for (const sx of [-1, 1]) {
+      cyl(0.060, 0.060, 0.040, K.steelDk, sx * 0.132, 0.795, 0, { parent: g, rz: Math.PI / 2, seg: 22 });
+      cyl(0.052, 0.052, 0.012, K.steelW, sx * 0.158, 0.795, 0, { parent: g, rz: Math.PI / 2, seg: 22 });
+      mesh(new THREE.TorusGeometry(0.058, 0.0045, 5, 22), K.steelDark, sx * 0.150, 0.795, 0, { parent: g, ry: Math.PI / 2, cast: false });
+    }
+    rbox(0.052, 0.070, 0.052, 0.008, K.steelDark, 0, 0.735, 0, { parent: g });
+    box(0.014, 0.012, 0.105, K.steelW, 0, 0.850, 0, { parent: g, cast: false });
+    for (const sz of [-1, 1]) box(0.060, 0.012, 0.006, K.steelWorn, 0, 0.795, sz * 0.056, { parent: g, cast: false });
   } else if (key === 'wrench') {
-    rbox(0.028, 0.66, 0.05, 0.012, steelDk, 0, 0.26, 0, { parent: g });
-    cyl(0.023, 0.021, 0.24, grip, 0, 0.015, 0, { parent: g, seg: 14 });
-    for (let i = 0; i < 4; i++) mesh(new THREE.TorusGeometry(0.0232, 0.004, 5, 14), rubber, 0, -0.075 + i * 0.055, 0, { parent: g, rx: Math.PI / 2, cast: false });
-    rbox(0.085, 0.085, 0.06, 0.012, steelDk, 0, 0.635, 0, { parent: g });
-    for (const sx of [-1, 1]) rbox(0.03, 0.12, 0.065, 0.009, steelW, sx * 0.042, 0.72, 0, { parent: g, rz: sx * 0.10 });
-    rbox(0.022, 0.075, 0.055, 0.008, brass, 0, 0.58, 0, { parent: g, cast: false });
+    // forged pipe wrench: steel handle with grip sleeve, adjustable hook jaw, serrated teeth + knurled nut
+    rbox(0.026, 0.735, 0.044, 0.009, K.steelDark, 0, 0.208, 0, { parent: g });
+    box(0.004, 0.460, 0.020, K.dark2, 0.0135, 0.320, 0, { parent: g, cast: false });
+    box(0.004, 0.460, 0.020, K.dark2, -0.0135, 0.320, 0, { parent: g, cast: false });
+    cyl(0.0215, 0.0215, 0.235, K.grip, 0, -0.010, 0, { parent: g, seg: 16 });
+    for (let i = 0; i < 5; i++) mesh(new THREE.TorusGeometry(0.022, 0.0035, 5, 16), K.rubber, 0, -0.105 + i * 0.048, 0, { parent: g, rx: Math.PI / 2, cast: false });
+    cyl(0.0235, 0.0235, 0.014, K.steelDk, 0, 0.105, 0, { parent: g, seg: 16 });
+    mesh(new THREE.TorusGeometry(0.014, 0.0045, 5, 14), K.steelDk, 0, -0.168, 0, { parent: g, ry: Math.PI / 2 });
+    rbox(0.044, 0.155, 0.078, 0.012, K.steelDark, 0, 0.625, 0.010, { parent: g });
+    rbox(0.036, 0.050, 0.120, 0.010, K.steelDark, 0, 0.690, 0.070, { parent: g });
+    rbox(0.034, 0.075, 0.032, 0.008, K.steelDark, 0, 0.655, 0.128, { parent: g });
+    rbox(0.038, 0.060, 0.105, 0.010, K.steelDk, 0.002, 0.565, 0.064, { parent: g });
+    rbox(0.036, 0.045, 0.028, 0.007, K.steelDk, 0.002, 0.592, 0.120, { parent: g });
+    for (let i = 0; i < 5; i++) {
+      box(0.034, 0.012, 0.010, K.steelWorn, 0, 0.652, 0.036 + i * 0.018, { parent: g, cast: false });
+      box(0.034, 0.012, 0.010, K.steelWorn, 0.002, 0.600, 0.032 + i * 0.018, { parent: g, cast: false });
+    }
+    cyl(0.032, 0.032, 0.054, K.steelDk, 0, 0.615, -0.032, { parent: g, rz: Math.PI / 2, seg: 18 });
+    for (let i = 0; i < 10; i++) {
+      const a = i / 10 * Math.PI * 2;
+      box(0.056, 0.006, 0.006, K.steelWorn, 0, 0.615 + Math.sin(a) * 0.031, -0.032 + Math.cos(a) * 0.031, { parent: g, cast: false, rx: a });
+    }
   } else if (key === 'golf') {
-    cyl(0.008, 0.009, 0.86, steelW, 0, 0.42, 0, { parent: g, seg: 10 });
-    cyl(0.022, 0.020, 0.27, grip, 0, 0.015, 0, { parent: g, seg: 14 });
-    cyl(0.028, 0.028, 0.025, dark, 0, -0.125, 0, { parent: g, seg: 14 });
-    for (let i = 0; i < 4; i++) mesh(new THREE.TorusGeometry(0.0222, 0.0035, 5, 14), rubber, 0, -0.08 + i * 0.06, 0, { parent: g, rx: Math.PI / 2, cast: false });
-    rbox(0.14, 0.06, 0.085, 0.02, steelDk, 0.052, 0.88, 0.01, { parent: g, rz: 0.24 });
-    rbox(0.07, 0.055, 0.09, 0.016, steelW, 0.10, 0.865, 0.01, { parent: g, rz: 0.24 });
-    box(0.02, 0.02, 0.02, brass, 0.012, 0.92, 0, { parent: g, cast: false });
+    // driver: tapered steel shaft, ribbed rubber grip, forged crown, steel face with grooves, brass sole weight
+    cyl(0.0068, 0.0086, 0.640, K.steelW, 0, 0.490, 0, { parent: g, seg: 12 });
+    cyl(0.0225, 0.0205, 0.280, K.grip, 0, 0.012, 0, { parent: g, seg: 18 });
+    for (let i = 0; i < 6; i++) mesh(new THREE.TorusGeometry(0.0222, 0.0028, 5, 16), K.rubber, 0, -0.100 + i * 0.043, 0, { parent: g, rx: Math.PI / 2, cast: false });
+    cyl(0.0255, 0.0255, 0.022, K.rubber, 0, -0.132, 0, { parent: g, seg: 18 });
+    cyl(0.012, 0.010, 0.030, K.brass, 0, 0.160, 0, { parent: g, seg: 14 });
+    cyl(0.013, 0.0115, 0.060, K.steelDk, 0.018, 0.790, 0, { parent: g, seg: 14, rz: -0.55 });
+    sph(0.055, K.cerakote, 0.055, 0.860, 0, { parent: g, sc: [1.08, 0.68, 0.90] });
+    sph(0.036, K.steelDark, 0.052, 0.878, 0, { parent: g, sc: [1.10, 0.48, 0.86], cast: false });
+    rbox(0.018, 0.062, 0.082, 0.006, K.steelW, 0.104, 0.855, 0, { parent: g, rz: 0.22 });
+    for (let i = 0; i < 4; i++) box(0.003, 0.005, 0.068, K.steelDk, 0.1136, 0.829 + i * 0.014, 0, { parent: g, cast: false, rz: 0.22 });
+    rbox(0.066, 0.014, 0.072, 0.005, K.brass, 0.050, 0.822, 0, { parent: g, rz: 0.12, cast: false });
+    for (const sz of [-1, 1]) sph(0.005, K.steelW, 0.076, 0.840, sz * 0.036, { parent: g, ws: 8, hs: 6, cast: false });
   } else if (key === 'gun') {
     // gold-framed revolver; barrel along +y, grip down along -z (so the aiming pose points it forward)
     rbox(0.052, 0.092, 0.17, 0.02, ivory, 0, -0.015, -0.082, { parent: g, rx: -0.18 });
@@ -805,9 +1157,12 @@ function buildWeaponModel(key) {
     box(0.038, 0.018, 0.018, goldDk, 0, 0.14, 0.067, { parent: g, cast: false });
     cyl(0.022, 0.022, 0.03, goldDk, 0, 0.475, 0.034, { parent: g, seg: 16 });
     mesh(new THREE.TorusGeometry(0.021, 0.004, 6, 16), gold, 0, 0.49, 0.034, { parent: g, rx: Math.PI / 2, cast: false });
+    cyl(0.0115, 0.0115, 0.006, K.dark, 0, 0.491, 0.034, { parent: g, seg: 14, cast: false });   // dark bore
+    box(0.010, 0.014, 0.008, K.sightRed, 0, 0.462, 0.069, { parent: g, cast: false });           // front sight insert
     for (const sx of [-1, 1]) {
       rbox(0.007, 0.095, 0.13, 0.01, ivory, sx * 0.027, -0.015, -0.082, { parent: g, rx: -0.18, cast: false });
       box(0.008, 0.075, 0.008, gold, sx * 0.031, 0.112, 0.03, { parent: g, cast: false });
+      for (let i = 0; i < 3; i++) mesh(new THREE.TorusGeometry(0.007, 0.002, 4, 10), goldDk, sx * 0.0295, -0.062 + i * 0.022, -0.040 - i * 0.004, { parent: g, rx: 1.39, cast: false });
     }
     rbox(0.028, 0.05, 0.011, 0.005, gold, 0, -0.09, -0.15, { parent: g, cast: false });
   } else if (key === 'holy') {
@@ -871,9 +1226,10 @@ function makeWeapon(key) {
 
 /* ---------- first-person view model: fist + weapon hand + kick boot ---------- */
 const viewG = new THREE.Group(); camera.add(viewG);
+const VIEW_DEF_SKIN = (typeof DEFAULT_SKIN !== 'undefined') ? DEFAULT_SKIN : 0xc48a61;
 const viewSleeveM = mat({ color: 0x30456b, roughness: 0.9, bumpMap: fabricBump, bumpScale: 0.01 });
-const viewSkinM = mat({ color: new THREE.Color(0x7a4a2d).convertSRGBToLinear(), roughness: 0.68 });
-const viewSkinDk = mat({ color: 0xb88362, roughness: 0.72 });
+const viewSkinM = mat({ color: new THREE.Color(VIEW_DEF_SKIN).convertSRGBToLinear(), roughness: 0.66 });
+const viewSkinDk = mat({ color: new THREE.Color(VIEW_DEF_SKIN).convertSRGBToLinear().multiplyScalar(0.80), roughness: 0.70 });
 const viewCuffM = mat({ color: 0x243753, roughness: 0.94, bumpMap: fabricBump, bumpScale: 0.006 });
 const kickPantsM = mat({ color: 0x1d1f27, roughness: 0.92, bumpMap: fabricBump, bumpScale: 0.012 });
 const kickShoeM = mat({ color: 0x111216, roughness: 0.48 });
@@ -882,11 +1238,11 @@ const kickBandM = mat({ color: 0x303b55, roughness: 0.95 });
 const kickLaceM = mat({ color: 0xc9cbd0, roughness: 0.9 });
 function applyPlayerLookToView() {
   const L = (typeof PLAYER_LOOK !== 'undefined') ? PLAYER_LOOK : null; if (!L) return;
-  const skin = L.skin ?? 0x7a4a2d, shirt = L.shirt ?? 0x3b6ea8, pants = L.pants ?? 0x23252e, shoes = L.shoes ?? 0x14151a;
+  const skin = L.skin ?? VIEW_DEF_SKIN, shirt = L.shirt ?? 0x3b6ea8, pants = L.pants ?? 0x23252e, shoes = L.shoes ?? 0x14151a;
   viewSleeveM.color.setHex(shirt);
   viewCuffM.color.setHex(new THREE.Color(shirt).multiplyScalar(0.76).getHex());
   viewSkinM.color.set(skin).convertSRGBToLinear();
-  viewSkinDk.color.copy(viewSkinM.color).multiplyScalar(0.82);
+  viewSkinDk.color.copy(viewSkinM.color).multiplyScalar(0.80);   // linear-space shade so the fallback hand reads naturally
   kickPantsM.color.setHex(pants);
   kickShoeM.color.setHex(shoes);
   kickBandM.color.setHex(new THREE.Color(pants).multiplyScalar(0.72).getHex());
@@ -936,7 +1292,7 @@ const wpnArmG = new THREE.Group(); wpnHand.add(wpnArmG);
   rbox(0.028, 0.050, 0.036, 0.011, viewSkinM, 0.046, -0.002, -0.104, { parent: wpnHand, rz: 0.28, cast: false });
   rbox(0.024, 0.026, 0.036, 0.010, viewSkinDk, 0.036, 0.016, -0.132, { parent: wpnHand, rz: 0.40, rx: 0.20, cast: false });
 }
-const VIEW_SCALE = { bat: 0.9, crowbar: 0.9, dumbbell: 0.66, knife: 1.0, pan: 0.7, katana: 0.82, sledge: 0.66, wrench: 0.84, golf: 0.8, holy: 0.95, gun: 0.68 };
+const VIEW_SCALE = { bat: 0.9, crowbar: 0.9, dumbbell: 0.66, knife: 1.0, pan: 0.7, katana: 0.82, sledge: 0.66, wrench: 0.84, golf: 0.8, holy: 0.95, gun: 0.70 };
 const kickLeg = new THREE.Group(); camera.add(kickLeg); kickLeg.visible = false;
 {
   rbox(0.125, 0.50, 0.15, 0.045, kickPantsM, 0, -0.25, 0, { parent: kickLeg });
@@ -952,225 +1308,132 @@ viewG.traverse(o => { if (o.isMesh) o.castShadow = false; });
 kickLeg.traverse(o => { if (o.isMesh) o.castShadow = false; });
 
 /* ======================================================================================
-   CC0 HERO FIRST-PERSON ARMS
-   Replaces the old blocky procedural view-model hand/forearm with the CC0 hero's own arms.
-   How it works:
-   - The hero GLB (part_05 HERO.proto) stores one skinned mesh per outfit top; every triangle
-     is dominated by exactly one bone (glTF JOINTS_0/WEIGHTS_0). fpCropArmGeometry() keeps
-     only the triangles dominated by {armR, forearmR, handR} (or the L set), so the cropped
-     geometry is just that arm: skin hand/forearm from the 'skin' primitive + sleeves from
-     'outfit_primary' / 'outfit_secondary' (top style decides sleeve length/trim).
-   - Each FP arm is a mini skinned rig: a chain of cloned hero bones
-     pelvis -> torso -> armX -> forearmX -> handX (rest local transforms copied from the proto),
-     the original proto boneInverses bind the SkinnedMeshes, and the whole wrap group sits under
-     the EXISTING view-model pivot groups (fistL / fistR / wpnHand), so the 30-channel
-     view-model clips, weapon mount, visibility and grip contract stay untouched.
-   - The wrap group maps the hanging A-pose arm into the old view-model hand frame
-     (arm along +Z back toward the camera, fingers -Z forward, palm toward the screen centre).
-   - Materials come from part_05's chHeroMatKit(skin, shirt, ...) cache, so the FP sleeves /
-     hands always match the customizer look (applyPlayerLookToView -> fpHeroArmApplyLook).
-   - Procedural meshes stay as the fallback when the hero GLB failed / is not ready; they are
-     hidden only once the CC0 arms are actually built.
+   CC0 PSX FIRST-PERSON ARMS
+   Replaces the old procedural / hero-cover FP hands (which produced lumpy pad "tumours")
+   with a real low-poly rigged free asset: PSX First Person Arms by Drillimpact (CC0).
+   `vendor/fp_hands_psx.glb` (embedded as window.__FP_HANDS_GLB_B64 by build.py) contains
+   three baked poses taken from the asset's own rig animations:
+     - FistR / FistL : closed-fist jab poses
+     - GripR         : knife-idle wrap-around grip pose (weapon hand)
+   plus matching sleeve tubes. Each mesh is only ~500 tris (total ~1.6k tris for the arms)
+   so it sits naturally beside the game's low-poly characters/weapons.
+   Meshes are attached under the existing view-model pivots (fistR / fistL / wpnHand) so
+   all 30 view-model animation channels and weapon mount transforms keep working.
    ====================================================================================== */
 const FP_OLD_VIEW_MESHES = [];
 for (const g of [fistL, fistR, wpnHand, wpnArmG]) g.traverse(o => { if (o.isMesh) FP_OLD_VIEW_MESHES.push(o); });
-const FP_HERO = { built: false, top: '', bare: true, list: [], meshes: [], coverMeshes: [] };
-/* tune table: target = hand-centre position in the parent pivot's local space (same spot the old
-   fist/palm occupied), rot = extra euler applied in parent space (rotates about the hand centre),
-   scale = uniform scale of the arm rig. */
+const FP_HERO = { built: false, top: '', bare: true, list: [], meshes: [], coverMeshes: [], gltf: null, loading: null, skinMat: null, sleeveMat: null };
+/* tune table: target = wrapper position in the parent pivot's local space, rot = extra euler (rad), scale = uniform arm scale */
 const FP_ARM_TUNE = {
-  fistR: { target: [0.03, -0.02, -0.12], scale: 0.92, rot: [0.46, 0.26, -0.08] },
-  fistL: { target: [-0.03, -0.02, -0.12], scale: 0.92, rot: [0.46, -0.26, 0.08] },
-  // weapon hand: the hand anchor sits ON the weapon grip (wpnHand origin) so the fist wraps the handle
-  wpn: { target: [0.012, -0.03, 0.015], scale: 0.82, rot: [0.52, 0.32, -0.04] }
+  fistR: { target: [0.0, -0.004, -0.128], rot: [0, 0, 0], scale: 1.45 },
+  fistL: { target: [0.0, -0.004, -0.128], rot: [0, 0, 0], scale: 1.45 },
+  wpn:   { target: [0.029, 0.0, 0.0261], rot: [0, 0, -Math.PI / 2], scale: 1.45 }
 };
-/* A-pose model space -> FP hand frame: (x, y, z) -> (-x, z, y); i.e. arm (-Y) -> +Z (toward camera),
-   character back (+Z) -> +Y (up), palm side (+X for the right hand) -> -X (toward screen centre). */
-const FP_ARM_Q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI)
-  .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
-/* only the forearm + hand are cropped for the FP arms: the upper arm / shoulder would sit right in
-   front of the camera and fill the screen */
-const FP_ARM_SIDE = {
-  R: { set: { forearmR: 1, handR: 1 }, arm: 'armR', forearm: 'forearmR', hand: 'handR' },
-  L: { set: { forearmL: 1, handL: 1 }, arm: 'armL', forearm: 'forearmL', hand: 'handL' }
-};
-/* keep only the triangles whose three vertices are all dominated by one of the arm bones; also reports
-   the hand bbox centre (bind-pose model space) used as the hand pivot anchor. */
-function fpHeroCropArmGeometry(geo, jointNames, boneSet, handName, anchorOut) {
-  const idx = geo.index, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, pos = geo.attributes.position;
-  if (!idx || !si || !sw || !pos) return null;
-  const n = si.count, dom = new Uint8Array(n);
-  let hx0 = 1e9, hy0 = 1e9, hz0 = 1e9, hx1 = -1e9, hy1 = -1e9, hz1 = -1e9, hc = 0;
-  for (let v = 0; v < n; v++) {
-    const w0 = sw.getX(v), w1 = sw.getY(v), w2 = sw.getZ(v), w3 = sw.getW(v);
-    let bi = 0, bm = w0;
-    if (w1 > bm) { bm = w1; bi = 1; } if (w2 > bm) { bm = w2; bi = 2; } if (w3 > bm) { bm = w3; bi = 3; }
-    const jn = jointNames[bi === 0 ? si.getX(v) : bi === 1 ? si.getY(v) : bi === 2 ? si.getZ(v) : si.getW(v)];
-    if (boneSet[jn]) dom[v] = 1;
-    if (jn === handName) {
-      const x = pos.getX(v), y = pos.getY(v), z = pos.getZ(v);
-      if (x < hx0) hx0 = x; if (x > hx1) hx1 = x; if (y < hy0) hy0 = y; if (y > hy1) hy1 = y; if (z < hz0) hz0 = z; if (z > hz1) hz1 = z;
-      hc++;
-    }
-  }
-  const out = [];
-  for (let t = 0; t < idx.count; t += 3) {
-    const a = idx.getX(t), b = idx.getX(t + 1), c = idx.getX(t + 2);
-    if (dom[a] && dom[b] && dom[c]) out.push(a, b, c);
-  }
-  if (out.length < 3) return null;
-  const g = new THREE.BufferGeometry();
-  for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
-  g.setIndex(out);
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 100);   // frustumCulled is off; skip compute (attributes hold the full body)
-  if (anchorOut && hc && !anchorOut.set) { anchorOut.set = true; anchorOut.x = (hx0 + hx1) / 2; anchorOut.y = (hy0 + hy1) / 2; anchorOut.z = (hz0 + hz1) / 2; }
-  return g;
+function fpHandsB64ToBuffer(b64) {
+  const bin = atob(b64), n = bin.length, buf = new Uint8Array(n);
+  for (let i = 0; i < n; i++) buf[i] = bin.charCodeAt(i);
+  return buf.buffer;
 }
-/* cropped arm geometries + hand anchors from the hero prototype for one outfit top (cached per call) */
-function fpHeroBuildTemplates(topName) {
-  const proto = (typeof HERO !== 'undefined' && HERO.ready) ? HERO.proto : null; if (!proto) return null;
-  proto.updateMatrixWorld(true);
-  const bones = {}, boneList = []; let topNode = null;
-  proto.traverse(o => {
-    if (o.isBone) { if (!bones[o.name]) bones[o.name] = o; boneList.push({ name: o.name, src: o, parent: (o.parent && o.parent.isBone) ? o.parent.name : '' }); }
-    if (o.name === topName) topNode = o;
+function fpHandsLoad() {
+  if (FP_HERO.gltf) return Promise.resolve(FP_HERO.gltf);
+  if (FP_HERO.loading) return FP_HERO.loading;
+  FP_HERO.loading = new Promise((resolve, reject) => {
+    try {
+      const b64 = (typeof window !== 'undefined' && window.__FP_HANDS_GLB_B64) || '';
+      if (!b64 || !b64.length) { reject(new Error('fp hands GLB missing')); return; }
+      const loader = new THREE.GLTFLoader();
+      loader.parse(fpHandsB64ToBuffer(b64), '', (gltf) => { FP_HERO.gltf = gltf; resolve(gltf); }, (err) => reject(err || new Error('fp hands GLB parse failed')));
+    } catch (e) { reject(e); }
   });
-  if (!topNode || !bones.handR || !bones.handL) return null;
-  const src = []; topNode.traverse(o => { if (o.isSkinnedMesh) src.push(o); });
-  const tpl = { R: [], L: [], top: topName, bones: {}, handLocal: {}, boneList };
-  for (const side of ['R', 'L']) {
-    const cfg = FP_ARM_SIDE[side], anchor = { set: false };
-    for (const sm of src) {
-      const geo = sm.geometry, sk = sm.skeleton; if (!geo || !sk) continue;
-      const slot = (sm.material && sm.material.name) || '';
-      if (slot !== 'skin' && slot !== 'outfit_primary' && slot !== 'outfit_secondary') continue;
-      const jointNames = sk.bones.map(b => b.name);
-      /* hand anchor only from the skin mesh: the sleeve cuff also has a few hand-weighted triangles */
-      const cg = fpHeroCropArmGeometry(geo, jointNames, cfg.set, cfg.hand, slot === 'skin' ? anchor : null);
-      if (!cg) continue;
-      tpl[side].push({ geo: cg, slot, jointNames, inverses: sk.boneInverses, bindMatrix: sm.bindMatrix.clone() });
-    }
-    if (!anchor.set || !tpl[side].length) return null;
-    const hb = bones[cfg.hand];
-    const a = new THREE.Vector3(anchor.x, anchor.y, anchor.z);
-    tpl.handLocal[side] = hb.worldToLocal(a.clone());          // anchor in hand-bone local space
-    tpl.bones[side] = {};
-    for (const nm of ['pelvis', 'torso', cfg.arm, cfg.forearm, cfg.hand]) tpl.bones[side][nm] = bones[nm];
-  }
-  return tpl;
+  return FP_HERO.loading;
 }
 function fpHeroApplyInstancePose(inst) {
-  const t = inst.tune, s = (t.scale == null ? 1 : t.scale);
-  const qe = new THREE.Quaternion().setFromEuler(new THREE.Euler(t.rot[0], t.rot[1], t.rot[2]));
-  const q = qe.multiply(FP_ARM_Q);
-  inst.wrap.quaternion.copy(q);
-  inst.wrap.scale.setScalar(s);
-  const off = inst.pivot.clone().applyQuaternion(q).multiplyScalar(s);
-  inst.wrap.position.set(t.target[0] - off.x, t.target[1] - off.y, t.target[2] - off.z);
-}
-function fpHeroMakeArmInstance(side, key, tpl) {
-  const cfg = FP_ARM_SIDE[side], pb = tpl.bones[side], tl = tpl[side];
-  if (!pb || !tl || !tl.length) return null;
-  const wrap = new THREE.Group(); wrap.name = key === 'wpn' ? 'fpHeroArmWpn' : 'fpHeroArm' + side;
-  /* clone the whole 17-bone hero rest tree (identity rotations, copied translations): arm vertices can carry
-     secondary weights on torso/neck, so every joint they reference must sit at its rest pose. */
-  const map = {};
-  for (let i = 0; i < tpl.boneList.length; i++) {
-    const pb = tpl.boneList[i], src = pb.src;
-    const b = new THREE.Bone(); b.name = pb.name;
-    b.position.copy(src.position); b.quaternion.copy(src.quaternion); b.scale.copy(src.scale);
-    ((pb.parent && map[pb.parent]) ? map[pb.parent] : wrap).add(b);
-    map[pb.name] = b;
-  }
-  const chain = {};
-  for (const nm of ['pelvis', 'torso', cfg.arm, cfg.forearm, cfg.hand]) { if (!map[nm]) return null; chain[nm] = map[nm]; }
-  // neutralise the baked 12 deg A-pose out-swing so the FP arm reads as a straight forward arm
-  chain[cfg.arm].rotation.z += side === 'R' ? 0.21 : -0.21;
-  // collapse the flat open hand onto its wrist; the old cropped CC0 forearm sleeve skinned meshes are NOT built
-  // any more — the first person arm is now a dedicated clean forearm/sleeve + sculpted fist (context-aware by top).
-  const fistScale = (typeof HERO_FIST !== 'undefined') ? HERO_FIST.scale : 1;
-  chain[cfg.hand].scale.setScalar(fistScale);
-  wrap.updateMatrixWorld(true);
-  const pivot = tpl.handLocal[side].clone().applyMatrix4(chain[cfg.hand].matrixWorld);
-  const L = (typeof PLAYER_LOOK !== 'undefined') ? PLAYER_LOOK : {};
-  const bare = !(L && (L.top === 'hoodie' || L.top === 'jacket'));
-  const inst = { key, side, wrap, meshes: [], chain, pivot, tune: FP_ARM_TUNE[key], cover: null, coverMeshes: [], bare: bare };
-  if (typeof chHeroFistBuild === 'function') {
-    const kit = chHeroMatKit(L.skin ?? 0x7a4a2d, L.shirt ?? 0x3b6ea8, L.pants ?? 0x23252e, L.shoes ?? 0x14151a, L.hair ?? 0x2a1c14, L.eye ?? 0x4a3221);
-    const cov = chHeroFistBuild(side, kit, { cast: false, bare: bare });
-    cov.scale.setScalar(1 / fistScale);
-    cov.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; o.userData.fpSlot = o.userData.fistSlot || 'skin'; } });
-    chain[cfg.hand].add(cov);
-    inst.cover = cov;
-    cov.traverse(o => { if (o.isMesh) inst.coverMeshes.push(o); });
-    if (typeof chHeroForearmBuild === 'function') {
-      const arm = chHeroForearmBuild(side, kit, { bare: bare });
-      arm.scale.setScalar(1 / fistScale);
-      arm.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; o.userData.fpSlot = o.userData.fistSlot || (bare ? 'skin' : 'outfit_primary'); } });
-      chain[cfg.hand].add(arm);
-      inst.forearm = arm; inst.forearmMeshes = [];
-      arm.traverse(o => { if (o.isMesh) { inst.coverMeshes.push(o); inst.forearmMeshes.push(o); } });
-    }
-  }
-  fpHeroApplyInstancePose(inst);
-  return inst;
+  const t = inst.tune; if (!t) return;
+  inst.wrap.position.set(t.target[0], t.target[1], t.target[2]);
+  inst.wrap.rotation.set(t.rot[0], t.rot[1], t.rot[2]);
+  inst.wrap.scale.setScalar(t.scale == null ? 1 : t.scale);
 }
 function fpHeroArmApplyLook() {
-  if (!FP_HERO.built && !FP_HERO.coverMeshes.length) return;
-  const L = (typeof PLAYER_LOOK !== 'undefined') ? PLAYER_LOOK : {};
-  // outfit top change (tee / hoodie / jacket) swaps sleeve style: tee = bare forearm, hoodie/jacket = fitted sleeve
+  if (!FP_HERO.built) return;
+  const L = (typeof PLAYER_LOOK !== 'undefined' && PLAYER_LOOK) ? PLAYER_LOOK : {};
+  const skinHex = (L.skin != null) ? L.skin : VIEW_DEF_SKIN;
+  if (FP_HERO.skinMat) FP_HERO.skinMat.color.copy(new THREE.Color(skinHex).convertSRGBToLinear()).multiplyScalar(1.38);
+  if (FP_HERO.sleeveMat) FP_HERO.sleeveMat.color.setHex((L.shirt != null) ? L.shirt : 0x3b6ea8);
   const topName = (typeof HERO_TOP_NODE !== 'undefined' && HERO_TOP_NODE[L.top]) || 'top_tshirt';
   const bare = !(L && (L.top === 'hoodie' || L.top === 'jacket'));
-  if (topName !== FP_HERO.top || bare !== FP_HERO.bare) { fpHeroBuildArms(true); return; }
-  const kit = chHeroMatKit(L.skin ?? 0x7a4a2d, L.shirt ?? 0x3b6ea8, L.pants ?? 0x23252e, L.shoes ?? 0x14151a, L.hair ?? 0x2a1c14, L.eye ?? 0x4a3221);
-  for (let i = 0; i < FP_HERO.coverMeshes.length; i++) {
-    const m = FP_HERO.coverMeshes[i], mat = kit[m.userData.fpSlot];
-    if (mat && m.material !== mat) m.material = mat;
+  FP_HERO.top = topName; FP_HERO.bare = bare;
+  for (let i = 0; i < FP_HERO.list.length; i++) {
+    const sl = FP_HERO.list[i].sleeves;
+    for (let j = 0; j < sl.length; j++) sl[j].visible = !bare;
   }
 }
-function fpHeroBuildArms(force) {
-  if (typeof HERO === 'undefined' || !HERO.ready || !HERO.proto) return false;
-  const L = (typeof PLAYER_LOOK !== 'undefined') ? PLAYER_LOOK : {};
-  const topName = (typeof HERO_TOP_NODE !== 'undefined' && HERO_TOP_NODE[L.top]) || 'top_tshirt';
-  const bare = !(L && (L.top === 'hoodie' || L.top === 'jacket'));
-  if (FP_HERO.built && !force && FP_HERO.top === topName && FP_HERO.bare === bare) { fpHeroArmApplyLook(); return true; }
-  for (const inst of FP_HERO.list) if (inst.wrap.parent) inst.wrap.parent.remove(inst.wrap);
-  FP_HERO.list.length = 0; FP_HERO.meshes.length = 0; FP_HERO.coverMeshes.length = 0; FP_HERO.built = false;
-  const tpl = fpHeroBuildTemplates(topName);
-  if (!tpl) return false;
-  FP_HERO.top = topName; FP_HERO.bare = bare;
-  const slots = [['fistR', fistR, 'R'], ['fistL', fistL, 'L'], ['wpn', wpnHand, 'R']];
-  for (const [key, parent, side] of slots) {
-    const inst = fpHeroMakeArmInstance(side, key, tpl);
-    if (!inst) continue;
-    parent.add(inst.wrap);
-    FP_HERO.list.push(inst);
-    for (const m of inst.meshes) FP_HERO.meshes.push(m);
-    for (const m of inst.coverMeshes) FP_HERO.coverMeshes.push(m);
-  }
-  FP_HERO.built = FP_HERO.coverMeshes.length > 0;
+function fpHandsBuildNow() {
+  const gltf = FP_HERO.gltf; if (!gltf || !gltf.scene) return false;
+  if (FP_HERO.built) { fpHeroArmApplyLook(); return true; }
+  const probe = gltf.scene.getObjectByName('FistR');
+  const map = (probe && probe.material && probe.material.map) ? probe.material.map : null;
+  if (map) { try { map.encoding = THREE.sRGBEncoding; map.needsUpdate = true; } catch (e) { } }
+  FP_HERO.skinMat = new THREE.MeshStandardMaterial({
+    map: map, color: new THREE.Color(VIEW_DEF_SKIN).convertSRGBToLinear().multiplyScalar(1.38),
+    roughness: 0.62, metalness: 0, envMapIntensity: 0.32
+  });
+  const fb = (typeof fabricBump !== 'undefined') ? fabricBump : null;
+  FP_HERO.sleeveMat = new THREE.MeshStandardMaterial(Object.assign({ color: 0x3b6ea8, roughness: 0.86, metalness: 0 }, fb ? { bumpMap: fb, bumpScale: 0.0021 } : {}));
+  const makeArm = (parent, key, side, skinNames, sleeveNames) => {
+    const wrap = new THREE.Group(); wrap.name = 'fpPsxArm_' + key;
+    const inst = { key, side, wrap, meshes: [], coverMeshes: [], sleeves: [], tune: FP_ARM_TUNE[key], pivot: new THREE.Vector3(), chain: {} };
+    const addSrc = (name, mat, isSleeve) => {
+      const src = gltf.scene.getObjectByName(name); if (!src || !src.geometry) return;
+      const m = new THREE.Mesh(src.geometry, mat);
+      m.name = name; m.castShadow = false; m.receiveShadow = false; m.frustumCulled = false;
+      m.userData.fpSlot = isSleeve ? 'outfit_primary' : 'skin';
+      wrap.add(m); inst.meshes.push(m); inst.coverMeshes.push(m); if (isSleeve) inst.sleeves.push(m);
+    };
+    for (const n of skinNames) addSrc(n, FP_HERO.skinMat, false);
+    for (const n of sleeveNames) addSrc(n, FP_HERO.sleeveMat, true);
+    if (!inst.meshes.length) return null;
+    fpHeroApplyInstancePose(inst); parent.add(wrap); FP_HERO.list.push(inst);
+    for (const m of inst.meshes) { FP_HERO.meshes.push(m); FP_HERO.coverMeshes.push(m); }
+    return inst;
+  };
+  makeArm(fistR, 'fistR', 'R', ['FistR'], ['SleeveFistR']);
+  makeArm(fistL, 'fistL', 'L', ['FistL'], ['SleeveFistL']);
+  makeArm(wpnHand, 'wpn', 'R', ['GripR'], ['SleeveGripR']);
+  FP_HERO.built = FP_HERO.list.length > 0;
   if (FP_HERO.built) {
-    for (const o of FP_OLD_VIEW_MESHES) o.visible = false;   // old procedural hand/forearm meshes off (fallback stays when hero fails)
+    for (const o of FP_OLD_VIEW_MESHES) o.visible = false;   // old procedural hand/forearm meshes off (fallback stays if asset missing)
     fpHeroArmApplyLook();
   }
   return FP_HERO.built;
 }
+function fpHeroBuildArms(force) {
+  if (FP_HERO.built) {
+    if (force) for (const inst of FP_HERO.list) fpHeroApplyInstancePose(inst);
+    fpHeroArmApplyLook();
+    return true;
+  }
+  if (!FP_HERO.gltf) {
+    fpHandsLoad().then(() => { try { fpHandsBuildNow(); } catch (e) { console.warn('[fp hands] build', e); } }).catch((e) => { console.warn('[fp hands] load', e); });
+    return false;
+  }
+  return fpHandsBuildNow();
+}
 window.__fpv = {
   state: () => ({ built: FP_HERO.built, top: FP_HERO.top, bare: FP_HERO.bare, meshes: FP_HERO.meshes.length, coverMeshes: FP_HERO.coverMeshes.length, tris: FP_HERO.meshes.reduce((n, m) => n + (m.geometry.index ? m.geometry.index.count / 3 : 0), 0), tune: FP_ARM_TUNE, list: FP_HERO.list.map(i => ({ key: i.key, side: i.side, bare: i.bare, pos: i.wrap.position.toArray().map(v => +v.toFixed(3)), pivot: i.pivot.toArray().map(v => +v.toFixed(3)) })) }),
   tune(key, patch) { if (!FP_ARM_TUNE[key]) return null; Object.assign(FP_ARM_TUNE[key], patch); for (const inst of FP_HERO.list) if (inst.key === key) fpHeroApplyInstancePose(inst); return FP_ARM_TUNE[key]; },
-  bone: (key, name, euler) => { for (const inst of FP_HERO.list) if (inst.key === key && inst.chain[name]) inst.chain[name].rotation.set(euler[0], euler[1], euler[2]); return true; },
-  bbox: () => FP_HERO.list.map(i => { const b = new THREE.Box3(); let n = 0; for (const m of i.meshes) { const pos = m.geometry.attributes.position, idx = m.geometry.index; for (let t = 0; t < idx.count; t++) { const v = idx.getX(t); b.expandByPoint(new THREE.Vector3(pos.getX(v), pos.getY(v), pos.getZ(v)).applyMatrix4(m.matrixWorld)); n++; } } const s = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()); return { key: i.key, verts: n, size: s.toArray().map(v => +v.toFixed(3)), center: c.toArray().map(v => +v.toFixed(3)) }; }),
+  bone: () => false,
+  bbox: () => FP_HERO.list.map(i => { const b = new THREE.Box3(); let n = 0; for (const m of i.meshes) { const pos = m.geometry.attributes.position, idx = m.geometry.index; if (!idx) continue; for (let t = 0; t < idx.count; t++) { const v = idx.getX(t); b.expandByPoint(new THREE.Vector3(pos.getX(v), pos.getY(v), pos.getZ(v)).applyMatrix4(m.matrixWorld)); n++; } } const s = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()); return { key: i.key, verts: n, size: s.toArray().map(v => +v.toFixed(3)), center: c.toArray().map(v => +v.toFixed(3)) }; }),
   rebuild: (f) => fpHeroBuildArms(f !== false),
-  bones: () => FP_HERO.list.map(i => ({ key: i.key, side: i.side, b: Object.keys(i.chain).reduce((o, k) => { o[k] = i.chain[k].rotation.toArray().slice(0, 3).map(v => +v.toFixed(3)); return o; }, {}) }))
+  bones: () => FP_HERO.list.map(i => ({ key: i.key, side: i.side, b: {} }))
 };
-/* prewarm: build the FP arms right after the hero GLB parse (part_05 prewarm task) and stage them in the
-   warm-up viewmodel render so the skinned materials compile during the loader instead of the first frame. */
+/* prewarm: parse the FP hands GLB and build the view-model arms during the loader so their materials compile
+   before the first gameplay frame (and before the warm-up viewmodel render). */
 (function registerFpHeroArmPrewarm() {
   if (typeof window === 'undefined') return;
   (window.__prewarm = window.__prewarm || []).push({
     run: async function () {
-      try { await chHeroLoad(); } catch (e) { }
-      try { if (HERO.ready) fpHeroBuildArms(true); } catch (e) { console.warn('[hero] fp arms', e); }
+      try { await fpHandsLoad(); } catch (e) { console.warn('[fp hands] load', e); return; }
+      try { fpHandsBuildNow(); } catch (e) { console.warn('[fp hands] build', e); }
     },
     show: function () {
       if (!FP_HERO.built) return;
@@ -1239,7 +1502,13 @@ const VM_REST = {
   wP: wpnHand.position.clone(), wR: wpnHand.rotation.clone(),
   kP: kickLeg.position.clone(), kR: kickLeg.rotation.clone()
 };
-const VM_GUN_AIM = { p: new THREE.Vector3(0.255, -0.155, -0.50), r: new THREE.Euler(-1.50, 0.12, -0.10) };
+/* revolver hold: the parent wpnHand stays in a natural forward-arm pose (rx -0.45) so the sculpted hand's grip
+   tunnel stays vertical and the forearm runs back/down-right out of view; the gun's own VIEW_GRIP rotation
+   (-1.097, 0.039, -0.033) is composed with it so the model's +Y barrel points straight forward (-Z) and its +Z
+   top/grip axis points up (+Y) aligned with the hand tunnel. Grip centre is at the model origin (part_22 pivots
+   the GLB on its ebony grip), so the barrel points forward with cylinder/trigger readable and never rolls
+   upside-down. */
+const VM_GUN_AIM = { p: new THREE.Vector3(0.200, -0.150, -0.46), r: new THREE.Euler(-0.45, 0.08, -0.04) };
 
 function vmScalePose(p, m) { const o = {}; for (const k in p) o[k] = p[k] * m; return o; }
 function vmCompile(def) {
@@ -1345,12 +1614,20 @@ const VM_CLIPS = {};
     { at: 0.45, e: 'out', v: { vx: 0.005, vy: -0.006, vz: 0.013, vrx: -0.024, vrz: 0.022, wx: -0.008, wy: 0.014, wz: -0.012, wrx: -0.08, wry: 0.048, wrz: 0.04, lx: 0.008, rx: -0.008, ly: 0.012, ry: 0.012, lrx: 0.04, rrx: 0.04 } },
     { at: 1, e: 'inOut', v: {} }
   ] });
-  /* --- dodge roll tuck (evaluated over the roll window 0..1) --- */
+  /* --- dodge roll: tight combat tuck (fast in, held through the roll, clean snap back to rest) --- */
+  const VM_ROLL_TUCK = {
+    vy: -0.34, vz: 0.055, vrx: -0.40, vry: 0.0, vrz: 0.24,
+    lx: -0.06, ly: -0.20, lz: 0.02, lrx: 0.34, lry: 0.12, lrz: 0.22,
+    rx: 0.06, ry: -0.18, rz: 0.02, rrx: 0.34, rry: -0.12, rrz: -0.22,
+    wx: 0.02, wy: -0.25, wz: 0.015, wrx: 0.46, wry: 0.06, wrz: -0.24,
+    kx: 0.01, ky: 0.09, kz: 0.10, krx: -0.44
+  };
   VM_CLIPS.roll = vmCompile({ name: 'roll', keys: [
     { at: 0, e: 'lin', v: {} },
-    { at: 0.22, e: 'out', v: { vy: -0.075, vz: 0.04, vrx: -0.14, vrz: 0.05, ly: -0.05, lz: 0.10, lrx: -0.22, ry: -0.05, rz: 0.10, rrx: -0.22, wy: -0.08, wz: 0.12, wrx: 0.32, wrz: -0.10, kx: 0.02, ky: 0.06, kz: 0.06, krx: -0.20 } },
-    { at: 0.5, e: 'inOut', v: { vy: -0.12, vz: 0.075, vrx: -0.30, vrz: 0.12, ly: -0.08, lz: 0.15, lrx: -0.38, ry: -0.08, rz: 0.15, rrx: -0.38, wy: -0.13, wz: 0.17, wrx: 0.48, wrz: -0.18, kx: 0.03, ky: 0.09, kz: 0.09, krx: -0.32 } },
-    { at: 0.78, e: 'out', v: { vy: -0.07, vz: 0.04, vrx: -0.14, vrz: 0.05, ly: -0.04, lz: 0.08, lrx: -0.20, ry: -0.04, rz: 0.08, rrx: -0.20, wy: -0.07, wz: 0.10, wrx: 0.28, wrz: -0.08 } },
+    { at: 0.13, e: 'out', v: { vy: -0.12, vz: 0.018, vrx: -0.15, vrz: 0.09, lx: -0.02, ly: -0.07, lz: 0.008, lrx: 0.12, lry: 0.04, lrz: 0.08, rx: 0.02, ry: -0.06, rz: 0.008, rrx: 0.12, rry: -0.04, rrz: -0.08, wx: 0.01, wy: -0.09, wz: 0.006, wrx: 0.16, wry: 0.02, wrz: -0.08, kx: 0.01, ky: 0.03, kz: 0.04, krx: -0.16 } },
+    { at: 0.42, e: 'inOut', v: VM_ROLL_TUCK },
+    { at: 0.72, e: 'out', v: { vy: -0.14, vz: 0.022, vrx: -0.16, vrz: 0.10, lx: -0.025, ly: -0.085, lz: 0.01, lrx: 0.14, lry: 0.05, lrz: 0.09, rx: 0.025, ry: -0.075, rz: 0.01, rrx: 0.14, rry: -0.05, rrz: -0.09, wx: 0.01, wy: -0.10, wz: 0.008, wrx: 0.19, wry: 0.025, wrz: -0.10, kx: 0.01, ky: 0.04, kz: 0.04, krx: -0.18 } },
+    { at: 0.88, e: 'out', v: { vy: -0.03, vz: 0.005, vrx: -0.035, vrz: 0.02, ly: -0.015, lrx: 0.03, lrz: 0.02, ry: -0.012, rrx: 0.03, rrz: -0.02, wy: -0.02, wz: 0.002, wrx: 0.035, wrz: -0.02, ky: 0.008, krx: -0.035 } },
     { at: 1, e: 'inOut', v: {} }
   ] });
   /* --- death / knockdown drop (evaluated over the down ramp 0..1) --- */
@@ -1449,12 +1726,12 @@ function vmTick(dt, atk) {
   else VM.leftShow = Math.max(0, VM.leftShow - dt * 14);
   const d4Cut = !!(typeof window !== 'undefined' && ((window.__d4Stage && typeof window.__d4Stage.cutActive === 'function' && window.__d4Stage.cutActive()) || (window.__jazzyBoss && typeof window.__jazzyBoss.cutActive === 'function' && window.__jazzyBoss.cutActive())));
   const showVM = playing && !d4Cut && sitBlend < 0.55 && !thirdPerson && VM.downK < 0.5 && !finSelfRole();
-  // revolver reload dip: the gun dips and rolls while the cylinder swaps (reloadT counts down from GUN_RELOAD)
+  // revolver reload dip: the gun tips up/inward so the cylinder/trigger stay readable while the cylinder swaps
   if (FIGHT.reloadT > 0 && holdingGun) {
     const rp = 1 - Math.max(0, Math.min(1, FIGHT.reloadT / GUN_RELOAD));
     const ramt = Math.sin(Math.min(1, rp * 1.04) * Math.PI);
-    o[19] -= 0.17 * ramt; o[20] += 0.03 * ramt;
-    o[21] += 0.62 * ramt; o[22] -= 0.18 * ramt; o[23] += 0.55 * ramt;
+    o[19] -= 0.10 * ramt; o[20] += 0.015 * ramt;
+    o[21] += 0.34 * ramt; o[22] -= 0.24 * ramt; o[23] += 0.20 * ramt;
   }
   /* weapon walking gait: additive stride bob / lateral sway / roll + step dip layered on the weapon hand for every
      held weapon (revolver emphasized) so the gun never sits frozen while moving. Fades in/out with bobAmp, works on
@@ -1494,7 +1771,6 @@ function vmTick(dt, atk) {
   if (o[17] < -0.25) o[17] = -0.25;
   if (o[3] > 0.025) o[3] = 0.025; else if (o[3] < -0.025) o[3] = -0.025;
   if (o[5] > 0.045) o[5] = 0.045; else if (o[5] < -0.045) o[5] = -0.045;
-  const bx = MOVE.rollT > 0 ? Math.sin((1 - MOVE.rollT / VM_ROLL_T) * Math.PI) * 0.25 : 0;
   const swayX = Math.cos(player.bob * 0.9) * 0.007 * bobAmp * (1 - crouchAmt * 0.5);
   const swayY = Math.sin(player.bob * 1.8) * 0.008 * bobAmp - landSquash * 0.03 + (crouchAmt * 0.02);
   const R = VM_REST;
@@ -1513,9 +1789,9 @@ function vmTick(dt, atk) {
   viewG.position.set(swayX + o[0] - lagY * 0.55 + Math.sin(totalT * 0.81 + 0.7) * 0.0016 * br, swayY + o[1] + lagP * 0.50 + Math.sin(totalT * 1.45) * 0.0032 * br + Math.sin(totalT * 0.62) * 0.0012 * br, o[2]);
   viewG.rotation.set(o[3] + lagP * 0.85, o[4] + lagY * 1.15, o[5] + Math.sin(totalT * 1.45) * 0.0025 * br);
   // while leftShow fades the hand also drops below the view edge, so it never sits at rest and then pops off
-  fistL.position.set(R.lP.x + o[6] + bx, R.lP.y + o[7] - (1 - VM.leftShow) * 0.24, R.lP.z + o[8]);
+  fistL.position.set(R.lP.x + o[6], R.lP.y + o[7] - (1 - VM.leftShow) * 0.24, R.lP.z + o[8]);
   fistL.rotation.set(R.lR.x + o[9], R.lR.y + o[10], R.lR.z + o[11]);
-  fistR.position.set(R.rP.x + o[12] + bx, R.rP.y + o[13], R.rP.z + o[14]);
+  fistR.position.set(R.rP.x + o[12], R.rP.y + o[13], R.rP.z + o[14]);
   fistR.rotation.set(R.rR.x + o[15], R.rR.y + o[16], R.rR.z + o[17]);
   const wpx = R.wP.x + (VM_GUN_AIM.p.x - R.wP.x) * ab;
   const wpy = R.wP.y + (VM_GUN_AIM.p.y - R.wP.y) * ab;
@@ -1523,7 +1799,7 @@ function vmTick(dt, atk) {
   const wrx = R.wR.x + (VM_GUN_AIM.r.x - R.wR.x) * ab;
   const wry = R.wR.y + (VM_GUN_AIM.r.y - R.wR.y) * ab;
   const wrz = R.wR.z + (VM_GUN_AIM.r.z - R.wR.z) * ab;
-  wpnHand.position.set(wpx + o[18] + bx * 0.6, wpy + o[19], wpz + o[20]);
+  wpnHand.position.set(wpx + o[18], wpy + o[19], wpz + o[20]);
   wpnHand.rotation.set(wrx + o[21], wry + o[22], wrz + o[23]);
   kickLeg.position.set(R.kP.x + o[24], R.kP.y + o[25], R.kP.z + o[26]);
   kickLeg.rotation.set(R.kR.x + o[27], R.kR.y + o[28], R.kR.z + o[29]);
@@ -1533,7 +1809,7 @@ let viewWeaponKey = '', viewWeaponMesh = null, bodyWeaponMesh = null;
    by default); heavier heads sit a bit more upright, blades a touch flatter so every model reads naturally. */
 const VIEW_GRIP = {
   def: [0, 0, 0], bat: [0.06, 0.05, 0], crowbar: [0.04, 0, 0], dumbbell: [0.16, 0, 0], knife: [-0.14, 0.06, 0],
-  pan: [0.12, 0, 0], katana: [-0.06, 0, 0.08], sledge: [0.14, 0, 0], wrench: [0.05, 0, 0], golf: [0.08, 0, 0], holy: [-0.05, 0.02, 0.07], gun: [0.04, -0.42, 0.02]
+  pan: [0.12, 0, 0], katana: [-0.06, 0, 0.08], sledge: [0.14, 0, 0], wrench: [0.05, 0, 0], golf: [0.08, 0, 0], holy: [-0.05, 0.02, 0.07], gun: [-1.097, 0.039, -0.033]
 };
 function refreshViewWeapon() {
   if (FIGHT.wpn === viewWeaponKey) return;
@@ -1544,8 +1820,8 @@ function refreshViewWeapon() {
   if (viewWeaponKey && WEAPONS[viewWeaponKey]) {
     viewWeaponMesh = makeWeapon(viewWeaponKey); viewWeaponMesh.scale.setScalar(VIEW_SCALE[viewWeaponKey] || 0.9);
     const vr = VIEW_GRIP[viewWeaponKey] || VIEW_GRIP.def; viewWeaponMesh.rotation.set(vr[0], vr[1], vr[2]);
-    // revolver: sit the gun a little further out of the fist so the grip, trigger guard and cylinder read clearly
-    if (viewWeaponKey === 'gun') viewWeaponMesh.position.set(0.0, 0.06, 0.02);
+    // revolver: GLB grip is centred on the model origin (part_22), so it sits directly in the palm at (0,0,0)
+    if (viewWeaponKey === 'gun') viewWeaponMesh.position.set(0.0, 0.0, 0.0);
     wpnHand.add(viewWeaponMesh);
     viewWeaponMesh.traverse(o => { if (o.isMesh) o.castShadow = false; });
     // own third-person body: same grip table as the remote avatars (part_05 WPN_GRIP)
@@ -1591,6 +1867,7 @@ function pickupParts(k) {
   return c;
 }
 function addWeaponModel(k, x, z, ammo, pickDelay) {
+  if (simWeaponsActive()) return;
   const def = WEAPONS[k]; if (!def) return;
   const hasAmmo = !!def.ammo;
   const aVal = hasAmmo ? (typeof ammo === 'number' && isFinite(ammo) ? Math.max(0, Math.min(def.ammo, ammo | 0)) : def.ammo) : 0;
@@ -1624,11 +1901,15 @@ function removeWeaponModel(k) {
   scene.remove(w.g); FIGHT.weapons.delete(k);
 }
 function clearWeapons() { [...FIGHT.weapons.keys()].forEach(removeWeaponModel); FIGHT.wpnSpawned = false; }
-function setWeapons(list) { clearWeapons(); (list || []).forEach(w => addWeaponModel(w.k, w.x, w.z, w.a, w.dl)); FIGHT.wpnSpawned = true; }
+function setWeapons(list) {
+  if (simWeaponsActive()) { SIM_WPN.pending = Array.isArray(list) ? list.slice() : []; return; }
+  clearWeapons(); (list || []).forEach(w => addWeaponModel(w.k, w.x, w.z, w.a, w.dl)); FIGHT.wpnSpawned = true;
+}
 
 /* ---------- free roam: 5 spread-out weapons across all rooms, auto respawn on death ---------- */
 const FREE = { spawnT: 0, snapT: 0, MAX: 5 };
 function addFreeWeapon() {
+  if (simWeaponsActive()) return false;
   if (FIGHT.weapons.size >= FREE.MAX) return false;
   const usedKeys = new Set([...FIGHT.weapons.keys()]);
   const avoid = [player.x, player.z];
@@ -1651,11 +1932,13 @@ function addFreeWeapon() {
 }
 function hostFreeInitial() {
   clearWeapons();
+  if (simWeaponsActive()) { FIGHT.round.wpnSpawned = true; return; }
   let guard = 0;
   while (FIGHT.weapons.size < FREE.MAX && guard++ < 10) { if (!addFreeWeapon()) break; }
   FIGHT.round.wpnSpawned = true;
 }
 function hostFreeTick(dt) {
+  if (simWeaponsActive()) return;
   FREE.snapT -= dt;
   if (FREE.snapT <= 0) {
     FREE.snapT = 1.6;
@@ -1751,6 +2034,7 @@ function pickDropKey(noGun, exclude) {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 function hostSpawnWeapons() {
+  if (simWeaponsActive()) return;
   const k1 = pickDropKey(false), k2 = pickDropKey(k1 === 'gun', k1);
   // prefer spots that are NOT right on top of a player (players sit on the spawn points at the 8 s mark)
   const players = [{ x: player.x, z: player.z }];
@@ -1778,9 +2062,9 @@ function sendFight(msg) {
 }
 function onFightMsg(d) {
   if (d.t === 'hit') { if (d.to === MP.myId) applyHit(d); else if (typeof botRecvFight === 'function') botRecvFight(d); }
-  else if (d.t === 'wpn') { if (!MP.isHost) setWeapons(d.list); }
-  else if (d.t === 'wpnAdd') { if (!MP.isHost && !FIGHT.weapons.has(d.k)) addWeaponModel(d.k, d.x, d.z, d.a, d.dl); }
-  else if (d.t === 'wpnDrop') { if (FIGHT.weapons.has(d.k)) removeWeaponModel(d.k); addWeaponModel(d.k, d.x, d.z, d.a, d.dl); }
+  else if (d.t === 'wpn') { if (!MP.isHost && !simWeaponsActive()) setWeapons(d.list); }
+  else if (d.t === 'wpnAdd') { if (!MP.isHost && !simWeaponsActive() && !FIGHT.weapons.has(d.k)) addWeaponModel(d.k, d.x, d.z, d.a, d.dl); }
+  else if (d.t === 'wpnDrop') { if (!simWeaponsActive()) { if (FIGHT.weapons.has(d.k)) removeWeaponModel(d.k); addWeaponModel(d.k, d.x, d.z, d.a, d.dl); } }
   else if (d.t === 'take') { removeWeaponModel(d.k); }
   else if (d.t === 'round') { if (!MP.isHost) applyRound(d); }
   else if (d.t === 'toast') { showToast(d.text || '', !!d.rare); }
@@ -1834,6 +2118,7 @@ function combatSceneLocked() {
   return false;
 }
 function weaponActionReady() {
+  if (simWeaponsActive()) return false;
   if (typeof playing !== 'undefined' && !playing) return false;
   if (typeof FIGHT === 'undefined' || !FIGHT || FIGHT.dead || FIGHT.downed) return false;
   if (!roundAllowsFight()) return false;
@@ -1857,6 +2142,7 @@ function safePickupSpot(x, z, fbx, fbz) {
   WPN_SPOT.x = x; WPN_SPOT.z = z; return WPN_SPOT;
 }
 function spawnWeaponPickup(k, x, z, ammo, pickDelay, broadcast) {
+  if (simWeaponsActive()) return false;
   if (!WEAPONS[k]) return false;
   if (FIGHT.weapons.has(k)) removeWeaponModel(k);      // map is keyed by weapon key: never leak an overwritten model
   addWeaponModel(k, x, z, ammo, pickDelay);
@@ -2005,6 +2291,7 @@ function throwWeapon() {
   return true;
 }
 function updateThrownWeapons(dt) {
+  if (simWeaponsActive()) { if (THROWN.length) clearThrownWeapons(); return; }
   if (!THROWN.length) return;
   updateThrowBossCache();
   const C = THROW_BOSS;
@@ -2087,6 +2374,8 @@ function startRoll() {
   const L = Math.hypot(dx, dz) || 1;
   MOVE.rollDirX = dx / L; MOVE.rollDirZ = dz / L;
   MOVE.rollT = 0.42; MOVE.rollCd = 0.86 * (typeof rollCdMul === 'function' ? rollCdMul() : 1); MOVE.invuln = 0.30 + (typeof rollInvulnBonus === 'function' ? rollInvulnBonus() : 0); MOVE.blocking = false;
+  // strong initial burst along the locked roll direction (physics substeps clamp it against walls)
+  { const rs0 = (typeof rollSpeedAt === 'function') ? rollSpeedAt(0) : 10.2; player.vx = MOVE.rollDirX * rs0; player.vz = MOVE.rollDirZ * rs0; }
   if (typeof sfx === 'function') sfx('dodge');
   FIGHT.en = Math.max(0, FIGHT.en - ENERGY.costs.roll * (typeof enCostMul === 'function' ? enCostMul() : 1));
   if (FIGHT.atk.on) FIGHT.atk.on = false;
@@ -2565,6 +2854,8 @@ function updateFinisher(dt) {
 /* ---------- per-frame combat tick ---------- */
 frameHooks.push((dt) => {
   const R = FIGHT.round, net = mpNetActive();
+  syncSimWeapons();
+  const simOn = SIM_WPN.on;
   // combo decay + buffered follow-up attacks
   if (FIGHT.comboT > 0) { FIGHT.comboT = Math.max(0, FIGHT.comboT - dt); if (FIGHT.comboT <= 0) FIGHT.comboN = 0; }
   if (FIGHT.comboShow > 0) FIGHT.comboShow = Math.max(0, FIGHT.comboShow - dt);
@@ -2606,8 +2897,8 @@ frameHooks.push((dt) => {
     startGunReload();
   }
   { const _cls = (FIGHT.wpn === 'gun' ? 1 : 0) | (MOVE.blocking ? 2 : 0) | (MOVE.rollT > 0 ? 4 : 0); if (window.__bodyClsSig !== _cls) { window.__bodyClsSig = _cls; document.body.classList.toggle('gun', !!(FIGHT.wpn === 'gun')); document.body.classList.toggle('blocking', !!MOVE.blocking); document.body.classList.toggle('rolling', MOVE.rollT > 0); } }
-  // weapon pickup (walk over it)
-  if (!FIGHT.dead && !FIGHT.wpn && player.y < 0.4 && FIGHT.weapons.size && !(FIGHT.finisher && FIGHT.finisher.cut)) {
+  // weapon pickup (walk over it) — never while SIM mode is active
+  if (!simOn && !FIGHT.dead && !FIGHT.wpn && player.y < 0.4 && FIGHT.weapons.size && !(FIGHT.finisher && FIGHT.finisher.cut)) {
     FIGHT.weapons.forEach((w, k) => {
       if (FIGHT.wpn) return;
       if (w.pickT > 0) return;
@@ -2619,8 +2910,9 @@ frameHooks.push((dt) => {
       }
     });
   }
-  // world pickup animation
-  FIGHT.weapons.forEach(w => {
+  // world pickup animation (skipped while hidden in SIM mode)
+  if (!simOn) FIGHT.weapons.forEach(w => {
+    if (w.g.visible === false) w.g.visible = true;
     if (w.pickT > 0) w.pickT = Math.max(0, w.pickT - dt);
     w.ph += dt; w.tag.position.y = (w.tagY || 0.66) + Math.sin(w.ph * 2.2) * 0.035;
     w.holder.rotation.y += dt * 1.1;

@@ -394,17 +394,9 @@ function framedPoster(texKey, z, y, w, h, matW, matH) {
 }
 framedPoster('morelife', 0.50, 1.74, 0.58, 0.80, 0.64, 0.88);
 framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
-// Wu-Tang plaque + vinyl ornament between the posters
+// vinyl ornament between the posters (no text plaque)
 (() => {
-  const wt = canvasTex(512, 160, (g, w, h) => {
-    g.clearRect(0, 0, w, h);
-    g.font = '900 118px Impact, Arial Black, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.lineJoin = 'round'; g.lineWidth = 14; g.strokeStyle = '#2a2414'; g.strokeText('WU-TANG', w / 2, h / 2 + 4);
-    const gr = g.createLinearGradient(0, 10, 0, h - 10); gr.addColorStop(0, '#f0dc9a'); gr.addColorStop(0.5, '#c9a959'); gr.addColorStop(1, '#8d7434');
-    g.fillStyle = gr; g.fillText('WU-TANG', w / 2, h / 2 + 4);
-  });
-  plane(0.3, 0.094, new THREE.MeshStandardMaterial({ map: wt, transparent: true, alphaTest: 0.25, roughness: 0.34, metalness: 0.55, bumpMap: P2.brush, bumpScale: 0.001, emissive: 0xffffff, emissiveMap: wt, emissiveIntensity: 0.26 }), 1.76, 2.01, 0.925, { ry: -Math.PI / 2, cast: false });
-  P2.wallShadow(0.40, 0.30, 1.7985, 1.86, 0.925, { ry: -Math.PI / 2 });
+  P2.wallShadow(0.28, 0.28, 1.7985, 1.77, 0.925, { ry: -Math.PI / 2 });
   cyl(0.115, 0.115, 0.012, P2.M('vinyl', { color: 0x0c0c0e, roughness: 0.3, metalness: 0.25, bumpMap: P2.brush, bumpScale: 0.0008 }), 1.772, 1.77, 0.925, { rz: Math.PI / 2 });
   cyl(0.038, 0.038, 0.016, P2.plastic('vincylabel', 0xd8401c, { roughness: 0.5 }), 1.764, 1.77, 0.925, { rz: Math.PI / 2 });
   cyl(0.012, 0.012, 0.018, P2.plastic('vincypin', 0xf0eee8, { roughness: 0.4 }), 1.762, 1.77, 0.925, { rz: Math.PI / 2 });

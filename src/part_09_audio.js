@@ -101,9 +101,20 @@ function burst(dest, t, dur, peak, ftype, f0, f1, q) {
   src.connect(f); f.connect(g); g.connect(dest);
   src.start(t, Math.random() * 0.8); src.stop(t + dur + rel + 0.05);
 }
+/* footstep variation: round-robin variant index per surface + per-variant pitch offsets so repeated steps never
+   read as one machine-gun sample; all lookup tables are preallocated module constants (no per-step allocations). */
+const STEP_RR = { step: 0, step_wood: 0, step_carpet: 0, step_tile: 0, step_out: 0, step_creak: 0 };
+const STEP_PITCH = {
+  step: [1.000, 0.950, 1.050, 0.975],
+  step_wood: [1.000, 0.940, 1.065, 0.975],
+  step_carpet: [1.000, 0.950, 1.050, 0.980],
+  step_tile: [1.000, 0.960, 1.040, 0.985],
+  step_out: [1.000, 0.940, 1.060, 0.970],
+  step_creak: [1.000, 0.960, 1.040, 0.980]
+};
 /* one-shot game sound by name.
    Optional: pitch multiplies all frequencies (surface steps, crouch/sprint), far 0..1 routes the call through the
-   low-passed distance bus for remote / far events (volume drops as far -> 1). No per-call nodes are allocated. */
+   low-passed distance bus for remote / far events (volume drops as far -> 1). */
 function sfx(name, vol = 1, pitch = 1, far = 0) {
   const c = audioCtx(); if (!c || !AUDIO.ready) return;
   const t = c.currentTime + 0.006;
@@ -114,40 +125,65 @@ function sfx(name, vol = 1, pitch = 1, far = 0) {
   const vr = 0.92 + Math.random() * 0.16;    // ±8% volume jitter (combat / impact families)
   const dr = 0.94 + Math.random() * 0.12;    // ±6% pitch jitter
   switch (name) {
-    case 'step':
-      burst(d, t, 0.08, 0.11 * v * vr, 'lowpass', (420 + Math.random() * 80) * pm * dr, 160 * pm, 0.8);
-      blip(d, t, 'sine', 100 * pm * dr, 55 * pm, 0.07, 0.10 * v * vr);
+    case 'step': {
+      // global alias kept for older callers: neutral, balanced shoe thud (4-variant round robin)
+      const vi = STEP_RR.step = (STEP_RR.step + 1) & 3;
+      const sp = pm * dr * STEP_PITCH.step[vi], vv = v * vr;
+      burst(d, t, 0.070, 0.085 * vv, 'lowpass', 520 * sp, 185 * sp, 0.85);
+      blip(d, t, 'sine', 112 * sp, 56 * sp, 0.068, 0.082 * vv, 0.003);
+      burst(d, t, 0.032, 0.042 * vv, 'bandpass', 980 * sp, 620 * sp, 1.6);
       break;
-    /* ---- surface-aware footsteps (part_20 stepSfx picks the surface from world XZ) ---- */
+    }
+    /* ---- surface-aware footsteps (part_20 stepSfx picks the surface from world XZ): each surface has 4 round-robin
+       variants (pitch/level/layer changes) + subtle random jitter, so runs never repeat like a machine gun ---- */
     case 'step_wood': {
-      // crisp short wooden plank tap: tight resonant mid knock + small low body
-      const sp = pm * dr;
-      burst(d, t, 0.045, 0.13 * v * vr, 'bandpass', 1250 * sp, 760 * sp, 4.2);
-      blip(d, t, 'triangle', 235 * sp, 150 * sp, 0.04, 0.075 * v * vr, 0.002);
-      burst(d, t, 0.016, 0.05 * v * vr, 'highpass', 2900 * sp, 0, 0.8);
+      // wooden floorboard: hollow low board body + tight mid sole knock + tiny leather tick, occasional quiet creak
+      const vi = STEP_RR.step_wood = (STEP_RR.step_wood + 1) & 3;
+      const sp = pm * dr * STEP_PITCH.step_wood[vi], vv = v * vr;
+      blip(d, t, 'sine', 104 * sp, 64 * sp, 0.070, 0.090 * vv, 0.003);
+      burst(d, t, 0.052, 0.105 * vv, 'bandpass', (1020 + vi * 85) * sp, 560 * sp, 2.4);
+      blip(d, t, 'triangle', (190 - vi * 12) * sp, (126 - vi * 6) * sp, 0.046, 0.060 * vv, 0.002);
+      burst(d, t, 0.015, 0.032 * vv, 'highpass', 2700 * sp, 0, 0.8);
+      if (vi === 3) {
+        blip(d, t + 0.008, 'sawtooth', 232 * sp, 176 * sp, 0.075, 0.013 * vv, 0.012, 760);
+        burst(d, t + 0.010, 0.060, 0.018 * vv, 'bandpass', 880 * sp, 620 * sp, 3.2);
+      }
       break;
     }
     case 'step_carpet': {
-      // soft muffled thud: low-passed wool thump, no highs
-      const sp = pm * dr;
-      burst(d, t, 0.08, 0.10 * v * vr, 'lowpass', 340 * sp, 130 * sp, 0.9);
-      blip(d, t, 'sine', 96 * sp, 50 * sp, 0.08, 0.10 * v * vr, 0.004);
+      // carpet: soft wool-muffled low thud + quiet fibre brush, no bright highs
+      const vi = STEP_RR.step_carpet = (STEP_RR.step_carpet + 1) & 3;
+      const sp = pm * dr * STEP_PITCH.step_carpet[vi], vv = v * vr;
+      burst(d, t, 0.095, 0.080 * vv, 'lowpass', (340 - vi * 12) * sp, 118 * sp, 0.85);
+      blip(d, t, 'sine', 92 * sp, 48 * sp, 0.090, 0.082 * vv, 0.004);
+      burst(d, t + 0.006, 0.070, 0.026 * vv, 'bandpass', 780 * sp, 460 * sp, 0.9);
       break;
     }
     case 'step_tile': {
-      // sharper clicky hard tap: bright click + glassy short ring + hard mid tick
-      const sp = pm * dr;
-      burst(d, t, 0.03, 0.13 * v * vr, 'bandpass', 2700 * sp, 1700 * sp, 2.4);
-      blip(d, t, 'triangle', 620 * sp, 330 * sp, 0.022, 0.055 * v * vr, 0.001);
-      blip(d, t, 'sine', 185 * sp, 120 * sp, 0.035, 0.06 * v * vr, 0.002);
-      burst(d, t + 0.006, 0.05, 0.04 * v * vr, 'bandpass', 1750 * sp, 1500 * sp, 6);
+      // tile: crisp hard click + short glassy tile ring + mid sole tick + low heel knock
+      const vi = STEP_RR.step_tile = (STEP_RR.step_tile + 1) & 3;
+      const sp = pm * dr * STEP_PITCH.step_tile[vi], vv = v * vr;
+      burst(d, t, 0.021, 0.095 * vv, 'bandpass', 2850 * sp, 1850 * sp, 2.5);
+      blip(d, t, 'triangle', (1650 + vi * 55) * sp, 1180 * sp, 0.030, 0.022 * vv, 0.001);
+      blip(d, t, 'sine', (188 - vi * 7) * sp, 118 * sp, 0.042, 0.052 * vv, 0.002);
+      burst(d, t + 0.005, 0.040, 0.036 * vv, 'bandpass', 1500 * sp, 1320 * sp, 5.0);
       break;
     }
     case 'step_out': {
-      // fallback: dull neutral outdoor / unknown surface
-      const sp = pm * dr;
-      burst(d, t, 0.07, 0.09 * v * vr, 'bandpass', 620 * sp, 300 * sp, 1.1);
-      blip(d, t, 'sine', 110 * sp, 62 * sp, 0.07, 0.065 * v * vr, 0.003);
+      // fallback: dull outdoor / unknown surface thud + muted earth/gravel scuff
+      const vi = STEP_RR.step_out = (STEP_RR.step_out + 1) & 3;
+      const sp = pm * dr * STEP_PITCH.step_out[vi], vv = v * vr;
+      burst(d, t, 0.082, 0.072 * vv, 'lowpass', 620 * sp, 235 * sp, 0.9);
+      blip(d, t, 'sine', (108 - vi * 5) * sp, 58 * sp, 0.074, 0.064 * vv, 0.003);
+      burst(d, t + 0.004, 0.050, 0.026 * vv, 'bandpass', 820 * sp, 420 * sp, 1.2);
+      break;
+    }
+    case 'step_creak': {
+      // old plank creak layer / direct caller: low filtered squeak + rubbed wood noise
+      const vi = STEP_RR.step_creak = (STEP_RR.step_creak + 1) & 3;
+      const sp = pm * dr * STEP_PITCH.step_creak[vi], vv = v * vr;
+      blip(d, t, 'sawtooth', 236 * sp, 168 * sp, 0.115, 0.045 * vv, 0.018, 820);
+      burst(d, t + 0.010, 0.100, 0.035 * vv, 'bandpass', 760 * sp, 520 * sp, 3.4);
       break;
     }
     /* ---- prop clatter by material (±10% vol, ±6% pitch randomised per event) ---- */

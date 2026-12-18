@@ -5,12 +5,13 @@
   const $d = (s) => document.querySelector(s);
   const CS = (W.__casino && W.__casino.CS) || null;
   const M = (W.__casino && W.__casino.M) || null;
-  const TROPHY_IDS = ['d4', 'prophet', 'sim', 'jazzy'];
+  const TROPHY_IDS = ['d4', 'prophet', 'sim', 'jazzy', 'red'];
   const TROPHY_DEFS = {
     d4: { color: 0x2f7fff, emissive: 0x0a2a6a, name: 'D4N1GX-48' },
     prophet: { color: 0xff8a2a, emissive: 0x5a2400, name: 'THE PROPHET' },
     sim: { color: 0xf2f5fa, emissive: 0x343a45, name: 'SIMULATION' },
-    jazzy: { color: 0x35d66b, emissive: 0x0b4020, name: 'JAZZY' }
+    jazzy: { color: 0x35d66b, emissive: 0x0b4020, name: 'JAZZY' },
+    red: { color: 0xe2242e, emissive: 0x6a080c, name: 'GLADIATOR' }
   };
 
   function normMeta(o) {
@@ -18,7 +19,7 @@
     const t = (o.trophies && typeof o.trophies === 'object') ? o.trophies : {};
     return {
       simDone: !!o.simDone, classicUI: !!o.classicUI,
-      trophies: { prophet: !!t.prophet, d4: !!t.d4, sim: !!t.sim, jazzy: !!t.jazzy }
+      trophies: { prophet: !!t.prophet, d4: !!t.d4, sim: !!t.sim, jazzy: !!t.jazzy, red: !!t.red }
     };
   }
   function getMeta() {
@@ -45,7 +46,7 @@
     try { if (typeof showToast === 'function') showToast(txt, !!rare, !!rare); } catch (e) { }
   }
   function isReTheme(meta) { return !!(meta.simDone && !meta.classicUI); }
-  function allTrophies(meta) { return !!(meta.trophies.d4 && meta.trophies.prophet && meta.trophies.sim && meta.trophies.jazzy); }
+  function allTrophies(meta) { return !!(meta.trophies.d4 && meta.trophies.prophet && meta.trophies.sim && meta.trophies.jazzy && meta.trophies.red); }
 
   /* ---------------- ROOM desk trophies (account-tied) ---------------- */
   const TROPHY_GROUPS = {};
@@ -59,16 +60,17 @@
     try { parent = (typeof livingG !== 'undefined' && livingG) ? livingG : null; } catch (e) { parent = null; }
     if (!parent) { try { parent = worldRoot; } catch (e) { parent = scene; } }
     if (!parent) return;
-    const TX = [-0.39, -0.32, -0.25, -0.18];
+    // five trophies laid out in one neat row along the desk's front-left edge (d4, prophet, sim, jazzy, red)
+    const TX = [-0.388, -0.306, -0.224, -0.142, -0.060];
     const TZ = 1.215, TY = 0.7685;
     const baseM = new THREE.MeshStandardMaterial({ color: 0x1a1c22, roughness: 0.34, metalness: 0.72 });
     for (let i = 0; i < TROPHY_IDS.length; i++) {
       const id = TROPHY_IDS[i], def = TROPHY_DEFS[id];
       const g = new THREE.Group(); g.name = 'deskTrophy_' + id;
-      g.position.set(TX[i], TY, TZ); g.rotation.y = 0.38 + i * 0.035; g.visible = false;
+      g.position.set(TX[i], TY, TZ); g.rotation.y = 0.38 + (i - 2) * 0.034; g.visible = false;
       const mat = new THREE.MeshStandardMaterial({
         color: def.color, roughness: id === 'sim' ? 0.28 : 0.22, metalness: id === 'sim' ? 0.5 : 0.85,
-        emissive: def.emissive, emissiveIntensity: id === 'sim' ? 0.50 : 0.30, envMapIntensity: 1.15
+        emissive: def.emissive, emissiveIntensity: id === 'sim' ? 0.50 : (id === 'red' ? 0.42 : 0.30), envMapIntensity: 1.15
       });
       // stepped plinth
       addPart(g, new THREE.BoxGeometry(0.054, 0.010, 0.054), baseM, 0, 0.005, 0);
@@ -84,6 +86,14 @@
       // tiny emblem + top stud
       addPart(g, new THREE.SphereGeometry(0.006, 10, 8), mat, 0, 0.086, 0);
       addPart(g, new THREE.SphereGeometry(0.007, 10, 8), mat, 0, 0.030, 0.018);
+      if (id === 'red') {
+        // gladiator crest: two tiny crossed blades on the cup front + a gold-ish rim band
+        const goldM = new THREE.MeshStandardMaterial({ color: 0xffcf5a, roughness: 0.26, metalness: 0.9, emissive: 0x4a2a00, emissiveIntensity: 0.35, envMapIntensity: 1.15 });
+        addPart(g, new THREE.BoxGeometry(0.030, 0.0045, 0.004), goldM, 0, 0.070, 0.0265, { rz: 0.62 });
+        addPart(g, new THREE.BoxGeometry(0.030, 0.0045, 0.004), goldM, 0, 0.070, 0.0275, { rz: -0.62 });
+        addPart(g, new THREE.BoxGeometry(0.008, 0.0055, 0.005), goldM, 0, 0.058, 0.0275);
+        addPart(g, new THREE.TorusGeometry(0.0295, 0.0026, 6, 18), goldM, 0, 0.080, 0, { rx: Math.PI / 2 });
+      }
       parent.add(g);
       TROPHY_GROUPS[id] = g;
     }
@@ -172,22 +182,110 @@
   /* injected "boring clean" REALITY.ENGINE theme (fully flat, monochrome, square, sparse) */
   try {
     const st = document.createElement('style'); st.id = 're-theme-style';
-    st.textContent =
-      'body.re-theme *:not(canvas){text-shadow:none!important;box-shadow:none!important;border-radius:0!important;background-image:none!important;backdrop-filter:none!important}' +
-      'body.re-theme #overlay{background:#000!important}' +
-      'body.re-theme .ui-menu,body.re-theme #mp,body.re-theme [id$="-modal"],body.re-theme .modal,body.re-theme .modal-card,body.re-theme .cas-modal,body.re-theme .cas-card,body.re-theme .cas-box{background:#000!important;color:#fff!important;border:1px solid #fff!important}' +
-      'body.re-theme .um-title{background:none!important;color:#fff!important;-webkit-text-fill-color:#fff!important;font-family:Consolas,"Courier New",monospace!important;font-weight:700!important;letter-spacing:.16em!important;font-size:clamp(26px,6.5vw,64px)!important;line-height:1.08!important}' +
-      'body.re-theme .um-kicker,body.re-theme .um-sub,body.re-theme .um-foot,body.re-theme .um-gh,body.re-theme .um-k,body.re-theme .mp-foot{font-family:Consolas,"Courier New",monospace!important;letter-spacing:.14em!important;color:#bdbdbd!important;text-transform:uppercase}' +
-      'body.re-theme .um-kicker span{display:none!important}' +
-      'body.re-theme .um-btn i{display:none!important}' +
-      'body.re-theme button,body.re-theme input,body.re-theme select,body.re-theme textarea,body.re-theme .um-btn,body.re-theme .cta{background:#000!important;color:#fff!important;border:1px solid #fff!important;font-family:Consolas,"Courier New",monospace!important;font-weight:700!important;letter-spacing:.07em!important}' +
-      'body.re-theme button:hover,body.re-theme .um-btn:hover,body.re-theme .cta:hover,body.re-theme button:focus-visible{background:#fff!important;color:#000!important;outline:none!important}' +
-      'body.re-theme .mp-sec,body.re-theme #mp-social,body.re-theme #cas-wallet,body.re-theme #selfcard,body.re-theme #drug-stash .ds-slot,body.re-theme #radial-menu .rp-card{background:#000!important;border-color:#fff!important;color:#fff!important}' +
-      'body.re-theme .cw-money{background:#000!important;color:#fff!important;border:1px solid #fff!important;font-family:Consolas,"Courier New",monospace!important}' +
-      'body.re-theme #hud .bar i,body.re-theme .bar i,body.re-theme .sc-bar i{background:#fff!important}' +
-      'body.re-theme #crosshair{opacity:.65!important}' +
-      'body.re-theme .cas-title::before{content:"REALITY.ENGINE // ";font-weight:700;opacity:.8}' +
-      'body.re-theme ::selection{background:#fff;color:#000}';
+    st.textContent = `
+body.re-theme *:not(canvas){text-shadow:none!important;box-shadow:none!important;border-radius:0!important;background-image:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;filter:none!important}
+body.re-theme{background:#000!important;color:#fff!important}
+body.re-theme #ui{color:#fff!important}
+body.re-theme #ui::after{background:none!important}
+body.re-theme #landing,body.re-theme #loader-screen{background:#000!important;color:#fff!important}
+body.re-theme #ld-play{background:rgba(255,255,255,.04)!important;color:#fff!important;border:1px solid rgba(255,255,255,.85)!important;animation:none!important}
+body.re-theme #ld-play:hover{background:rgba(255,255,255,.08)!important}
+body.re-theme #loader-screen .ls-bar{background:rgba(255,255,255,.08)!important;border:1px solid rgba(255,255,255,.18)!important}
+body.re-theme #loader-screen .ls-bar i{background:#fff!important}
+body.re-theme #loader-screen .ls-bar i::after{background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.75) 50%,transparent 80%)!important}
+body.re-theme #loader-screen .ls-pct{color:rgba(255,255,255,.68)!important}
+body.re-theme #loader-screen .ls-err{color:rgba(255,255,255,.8)!important}
+body.re-theme #overlay{background:rgba(0,0,0,.80)!important}
+body.re-theme .ui-menu{background:transparent!important;color:#fff!important;border:none!important}
+body.re-theme .um-title{background:none!important;color:#fff!important;-webkit-text-fill-color:#fff!important;font-family:Consolas,"Courier New",monospace!important;font-weight:700!important;letter-spacing:.16em!important;font-size:clamp(26px,6.5vw,64px)!important;line-height:1.08!important}
+body.re-theme .um-kicker,body.re-theme .um-sub,body.re-theme .um-foot,body.re-theme .um-gh,body.re-theme .um-k,body.re-theme .mp-foot,body.re-theme .um-mobile-note{font-family:Consolas,"Courier New",monospace!important;letter-spacing:.14em!important;color:#bdbdbd!important;text-transform:uppercase}
+body.re-theme .um-kicker span{display:none!important}
+body.re-theme .um-btn i{display:none!important}
+body.re-theme .um-grp,body.re-theme .um-mobile-note{background:rgba(0,0,0,.85)!important;border:1px solid #fff!important;color:#fff!important}
+body.re-theme button,body.re-theme input,body.re-theme select,body.re-theme textarea,body.re-theme .um-btn,body.re-theme .cta,body.re-theme .ds-slot{background:#000!important;color:#fff!important;border:1px solid #fff!important;font-family:Consolas,"Courier New",monospace!important;font-weight:700!important;letter-spacing:.07em!important}
+body.re-theme button:hover,body.re-theme .um-btn:hover,body.re-theme .cta:hover,body.re-theme button:focus-visible,body.re-theme .ds-slot:hover{background:#fff!important;color:#000!important;outline:none!important;border-color:#fff!important}
+body.re-theme #mp,body.re-theme .modal-card,body.re-theme .modal,body.re-theme .cas-modal,body.re-theme .cas-card,body.re-theme .cas-box,body.re-theme [id$="-modal"],body.re-theme #pc-panel,body.re-theme #dbgpanel,body.re-theme #admin-menu,body.re-theme #radial-menu .rp-card,body.re-theme #drug-stash .ds-slot{background:#000!important;color:#fff!important;border:1px solid #fff!important}
+body.re-theme .modal-root{background:rgba(0,0,0,.82)!important}
+body.re-theme .mp-sec,body.re-theme #mp-social,body.re-theme #cas-wallet,body.re-theme #selfcard,body.re-theme #hint,body.re-theme #minimap,body.re-theme #banner-sub,body.re-theme #toast,body.re-theme #prompt,body.re-theme #prog,body.re-theme .buff,body.re-theme #finishbar,body.re-theme #sbx-menu,body.re-theme #dbg-ghost,body.re-theme #settings-modal .set-row,body.re-theme #pc-panel .pcp-status,body.re-theme #drug-hud .dh-pill,body.re-theme #hpbars .hpc,body.re-theme #subtitle-panel{background:#000!important;border:1px solid #fff!important;color:#fff!important;background-image:none!important}
+body.re-theme .cw-money{background:#000!important;color:#fff!important;border:1px solid #fff!important;font-family:Consolas,"Courier New",monospace!important}
+body.re-theme #hud .bar i,body.re-theme .bar i,body.re-theme .sc-bar i,body.re-theme .hpbar i,body.re-theme .enbar i,body.re-theme #selfbar,body.re-theme #selfen,body.re-theme #prog .pg-bar i,body.re-theme .cm-prog i,body.re-theme [id$="-fill"],body.re-theme .dh-bar i,body.re-theme .jh-bar i,body.re-theme .bh-bar i,body.re-theme .dh-prt-b i{background:#fff!important;box-shadow:none!important}
+body.re-theme .hpbar,body.re-theme .enbar,body.re-theme #prog .pg-bar,body.re-theme .cm-prog{background:rgba(255,255,255,.14)!important;border:1px solid #555!important}
+body.re-theme .hpc{border-left:3px solid #fff!important}
+body.re-theme .hpc.me{border-color:#fff!important;border-left-color:#fff!important}
+body.re-theme #toast.crit{background:#fff!important;color:#000!important;border:2px solid #fff!important}
+body.re-theme #cas-wallet .cw-user,body.re-theme .cw-user{color:#bdbdbd!important}
+body.re-theme .cas-title::before{content:"REALITY.ENGINE // ";font-weight:700;opacity:.8}
+body.re-theme .cas-title,body.re-theme .cas-bal b,body.re-theme #cas-modal b,body.re-theme #dealer-modal .dealer-price,body.re-theme #pc-panel .pcp-kicker,body.re-theme #pc-panel .pcp-status,body.re-theme #pc-panel .pcp-note,body.re-theme #dbgpanel .dbg-title,body.re-theme #dbgpanel #dbg-info,body.re-theme #dbgpanel .dbg-sec,body.re-theme #dbg-ghost,body.re-theme #admin-menu,body.re-theme #admin-menu div,body.re-theme .set-row,body.re-theme .set-row b,body.re-theme .set-note,body.re-theme .modal-kicker,body.re-theme .modal-title,body.re-theme .boom-label,body.re-theme .boom-hint,body.re-theme .boom-status,body.re-theme .rp-kicker,body.re-theme .rp-name,body.re-theme .rp-foot,body.re-theme .ds-slot .ds-count,body.re-theme #jz-hud .jh-name,body.re-theme #jz-hud .jh-num,body.re-theme #jz-scared{color:#fff!important;background:transparent!important;text-shadow:none!important}
+body.re-theme #admin-menu,body.re-theme #pc-panel,body.re-theme #dbgpanel,body.re-theme #radial-menu .rp-card,body.re-theme .modal-card,body.re-theme .cas-card,body.re-theme #mp{background:#000!important}
+body.re-theme #peta-banner>div:first-child{background:transparent!important;border:none!important;color:#fff!important;text-shadow:none!important}
+body.re-theme #peta-banner>div:last-child{background:#000!important;border:1px solid #fff!important;color:#fff!important;text-shadow:none!important}
+body.re-theme #drug-hud .dh-pill,body.re-theme #drug-hud .dh-high,body.re-theme #drug-hud .dh-crash{background:#000!important;color:#fff!important;border:1px solid #fff!important}
+body.re-theme #dealer-modal .cas-item.dealer{border-color:#fff!important}
+body.re-theme .ds-slot:hover .ds-count{color:#000!important}
+body.re-theme .custom-select,body.re-theme #lock-btn,body.re-theme #m-lobby-btn,body.re-theme #m-stick,body.re-theme #m-actions button,body.re-theme #m-extra button,body.re-theme #emote-btn,body.re-theme #ew-cancel,body.re-theme #sbx-menu,body.re-theme #admin-toggle,body.re-theme #interact-btn,body.re-theme #dbgpanel .dbg-x,body.re-theme #dbgpanel .dbg-btn{background:#000!important;color:#fff!important;border:1px solid #fff!important}
+body.re-theme #emote-btn:hover,body.re-theme #interact-btn:hover,body.re-theme #dbgpanel .dbg-x:hover,body.re-theme #dbgpanel .dbg-btn:hover{background:#fff!important;color:#000!important;border-color:#fff!important}
+body.re-theme #m-knob{background:#fff!important;border:1px solid #000!important}
+body.re-theme #m-stick,body.re-theme #m-actions button,body.re-theme #m-extra button{background:#000!important;border:1px solid #fff!important;color:#fff!important}
+body.re-theme #lock-btn.on,body.re-theme #m-actions button.active,body.re-theme #m-extra button[data-act="use"].ready,body.re-theme.mobile.lobby #m-lobby-btn,body.re-theme.sbx-menu-open:not(.mobile) #sbx-menu,body.re-theme .cas-tabs .cas-btn.on,body.re-theme .rp-btn.primary,body.re-theme .cm-btn{background:#fff!important;color:#000!important;border-color:#fff!important;box-shadow:none!important;outline:none!important;transform:none!important}
+body.re-theme #sbx-menu::after{background:rgba(255,255,255,.08)!important;border:1px solid rgba(255,255,255,.35)!important;color:#e0e0e0!important}
+body.re-theme .ew-wedge{--c:#fff!important}
+body.re-theme .ew-wedge .ew-edge{background:#fff!important}
+body.re-theme .ew-wedge .ew-fill,body.re-theme .ew-wedge:nth-child(even) .ew-fill{background:rgba(14,14,14,.86)!important}
+body.re-theme .ew-wedge.hot .ew-fill{background:rgba(255,255,255,.24)!important}
+body.re-theme #ew-disc{background:radial-gradient(circle at 50% 50%,rgba(0,0,0,.55) 0 34%,rgba(0,0,0,.8) 62%,rgba(0,0,0,.4) 100%)!important}
+body.re-theme #crosshair{opacity:.65!important}
+body.re-theme .ew-lbl,body.re-theme .ew-cx,body.re-theme .ew-cl{color:#fff!important}
+body.re-theme input[type=range]{accent-color:#fff!important}
+body.re-theme .modal-root,body.re-theme #settings-modal .set-row{color:#fff!important}
+body.re-theme .cust-saved,body.re-theme .cust-saved{color:#9a9a9a!important}
+body.re-theme .boom-icon{background:#000!important;border:1px solid #fff!important;color:#fff!important}
+body.re-theme .dh-pill,body.re-theme #jz-hud .jh-phase,body.re-theme #boss-hud .bh-phase{background:#000!important;border:1px solid #fff!important;color:#fff!important}
+body.re-theme #jz-hud .jh-bar,body.re-theme #boss-hud .bh-bar{background:#000!important;border:1px solid #fff!important}
+body.re-theme #jz-hud .jh-bar i,body.re-theme #boss-hud .bh-bar i{background:#fff!important}
+body.re-theme #jz-hud .jh-foot,body.re-theme #boss-hud .bh-foot,body.re-theme #boss-hud .bh-egg,body.re-theme #boss-hud .bh-num,body.re-theme #jz-hud .jh-num,body.re-theme #jz-cap{color:#bdbdbd!important;text-shadow:none!important}
+body.re-theme #jz-hud .jh-name,body.re-theme #boss-hud .bh-name{color:#fff!important}
+body.re-theme #boss-hud.phase2 .bh-phase{background:#fff!important;border-color:#fff!important;color:#000!important;box-shadow:none!important;animation:none!important}
+body.re-theme #boss-hud .bh-mid,body.re-theme #jz-hud .jh-foot,body.re-theme #jz-scared{color:#bdbdbd!important}
+body.re-theme #jz-scared{background:#000!important;border:1px solid #fff!important}
+body.re-theme #d4-hud .dh-name{color:#fff!important;text-shadow:none!important}
+body.re-theme #d4-hud .dh-phase{background:#000!important;border:1px solid #fff!important;color:#fff!important}
+body.re-theme #d4-hud.phase2 .dh-phase{background:#fff!important;border-color:#fff!important;color:#000!important;box-shadow:none!important;animation:none!important}
+body.re-theme #d4-hud.phase3 .dh-phase{background:#fff!important;border-color:#fff!important;color:#000!important;box-shadow:none!important;animation:d4pulse .45s ease-in-out infinite alternate!important}
+body.re-theme #d4-hud .dh-bar{background:#000!important;border:1px solid #fff!important}
+body.re-theme #d4-hud .dh-bar i{background:#fff!important}
+body.re-theme #d4-hud.phase2 .dh-bar i,body.re-theme #d4-hud.phase3 .dh-bar i{background:#fff!important}
+body.re-theme #d4-hud .dh-mid{background:rgba(255,255,255,.45)!important}
+body.re-theme #d4-hud .dh-low{background:rgba(255,255,255,.7)!important}
+body.re-theme #d4-hud .dh-info,body.re-theme #d4-hud.phase2 .dh-info,body.re-theme #d4-hud.phase3 .dh-info{color:#bdbdbd!important}
+body.re-theme #d4-hud .dh-num{color:#fff!important}
+body.re-theme #d4-hud .dh-prt-l{color:#fff!important;text-shadow:none!important}
+body.re-theme #d4-hud .dh-prt-b{background:#000!important;border:1px solid #fff!important}
+body.re-theme #d4-hud .dh-prt-b i{background:#fff!important}
+body.re-theme #d4-cap{color:#fff!important;text-shadow:none!important}
+body.re-theme #d4-flash{background:radial-gradient(ellipse at 50% 50%,#fff 0%,#f2f2f2 42%,#bfbfbf 100%)!important}
+body.re-theme #d4-grade{background:radial-gradient(ellipse at 50% 50%,rgba(0,0,0,0) 40%,rgba(0,0,0,.62) 100%),repeating-linear-gradient(0deg,rgba(0,0,0,.20) 0px,rgba(0,0,0,.20) 1px,rgba(0,0,0,0) 1px,rgba(0,0,0,0) 3px),linear-gradient(180deg,rgba(255,255,255,.05),rgba(0,0,0,.05))!important}
+body.re-theme #sim-flash{background:radial-gradient(ellipse at 50% 50%,#fff 0%,#fff 50%,#ececec 100%)!important}
+body.re-theme .csh{background:#000!important;border:1px solid #fff!important;color:#fff!important}
+body.re-theme .csh-name,body.re-theme .csh-bal,body.re-theme .csh-res,body.re-theme .csh-hint{color:#fff!important}
+body.re-theme .csh-res.lose{color:#bdbdbd!important}
+body.re-theme .csh-betv{background:#000!important;border:1px solid #fff!important;color:#fff!important}
+body.re-theme .csh-x,body.re-theme .csh-btn{background:#000!important;color:#fff!important;border:1px solid #fff!important}
+body.re-theme .csh-x:hover,body.re-theme .csh-btn:hover{background:#fff!important;color:#000!important;border-color:#fff!important}
+body.re-theme .csh-btn.primary{background:#fff!important;color:#000!important;border-color:#fff!important}
+body.re-theme .csh-btn.on{outline:2px solid #fff!important;outline-offset:1px!important}
+body.re-theme #sim-mg{background:rgba(0,0,0,.84)!important}
+body.re-theme #sim-mg .sim-mg-panel{background:#000!important;border:1px solid #fff!important}
+body.re-theme #sim-mg .sim-mg-cell{background:#000!important;border:1px solid #4a4a4a!important}
+body.re-theme #sim-mg .sim-mg-cell.on,body.re-theme #sim-mg .sim-mg-cell.hit,body.re-theme #sim-mg .sim-mg-cell.wrong{background:#fff!important;border-color:#fff!important;box-shadow:none!important}
+body.re-theme #sim-mg .sim-mg-cell.wrong::after{color:#000!important}
+body.re-theme #sim-mg .sim-mg-phase,body.re-theme #sim-mg .sim-mg-foot{color:#bdbdbd!important}
+/* generic fallback so any later HUD (e.g. part_38) obeys the monochrome REALITY.ENGINE look */
+body.re-theme [id$="-hud"]{color:#fff!important}
+body.re-theme [id$="-hud"] [class*="bar"],body.re-theme [id*="-hud"] [class*="bar"]{background:#000!important;border:1px solid #fff!important;background-image:none!important}
+body.re-theme [id$="-hud"] [class*="bar"] i,body.re-theme [id*="-hud"] [class*="bar"] i{background:#fff!important}
+body.re-theme [id$="-hud"] [class*="name"],body.re-theme [id*="-hud"] [class*="name"]{color:#fff!important}
+body.re-theme [id$="-hud"] [class*="phase"],body.re-theme [id*="-hud"] [class*="phase"]{background:#000!important;border:1px solid #fff!important;color:#fff!important;box-shadow:none!important;text-shadow:none!important}
+body.re-theme ::selection{background:#fff;color:#000}`;
     document.head.appendChild(st);
   } catch (e) { }
 
@@ -230,7 +328,7 @@
       mainToggle.title = re ? 'Return to the classic room menu / UI' : 'Switch to the REALITY.ENGINE monochrome UI';
     }
     if (mpToggle) {
-      mpToggle.style.display = meta.simDone ? '' : 'none';
+      mpToggle.style.display = meta.simDone ? 'block' : 'none';
       mpToggle.textContent = re ? 'UI STYLE: REALITY.ENGINE → NORMAL' : 'UI STYLE: NORMAL → REALITY.ENGINE';
     }
   }
@@ -296,6 +394,10 @@
   // SIM encounter (part_32 calls this when the reboot/exit finishes)
   W.__onSimEncounterDone = function () { return unlockTrophy('sim'); };
   try { W.addEventListener('sim-encounter-done', () => unlockTrophy('sim')); } catch (e) { }
+
+  // RED gladiator trophy: the colosseum gauntlet (part_39) dispatches this on champion victory; it also calls
+  // window.__meta.unlock('red') directly, this listener is the safety net for older callers.
+  try { W.addEventListener('gladiator-won', () => { try { unlockTrophy('red'); } catch (e) { } }); } catch (e) { }
 
   // Prophet boss: wrap the public stop() and award the orange trophy only on victory
   try {

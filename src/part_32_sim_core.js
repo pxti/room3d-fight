@@ -14,8 +14,13 @@
     // cutscene + cable state
     cutActive: false, cutDone: false, cutT: 0, lidLift: 0, cutShrug: 0, cutSpace: false,
     cableUnlocked: false, plugK: 0, spaceOn: false,
-    camFromX: 0, camFromY: 1.62, camFromZ: 11.2, cutCamK: 0
+    camFromX: 0, camFromY: 1.62, camFromZ: 11.2, cutCamK: 0,
+    // cable memory minigame state
+    mgActive: false, mgRound: 0, mgPhase: 'idle', mgPattern: [], mgInput: [], mgTimer: 0, mgWrong: -1,
+    mgCursorHeld: false, mgSbxPrev: false, mgModalPrev: false
   };
+  // fixed cinematic view for the alien cutscene + prewarm (two colossal greys framed in the open starfield)
+  const CUT_CAM = { x: 0, y: 2.05, z: 19.6, tx: 0, ty: 90, tz: -4 };
   W.__sim = { S };
   const R = (W.__sim.R = {
     simG: null, spaceG: null, stars: null, starPts: null, lid: null, lidG: null, aliens: [], alienBase: [],
@@ -181,28 +186,80 @@
     /* upright alien (body +Y up, face +Z toward the box); the caller places + yaws it outside the box walls */
     const arms = A.userData.arms;
     for (const a of arms) {
-      a.sh.rotation.x = 0.06; a.sh.rotation.z = -a.side * 0.08;
-      a.el.rotation.x = -0.22; a.hand.rotation.z = a.side * 0.12;
+      a.sh.rotation.x = 0.04; a.sh.rotation.z = a.side * 0.08;
+      a.el.rotation.x = -0.14; a.hand.rotation.z = a.side * 0.12;
     }
     A.scale.setScalar(scale);
     A.userData.base = { px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
-    A.userData.headPitch = 0.50;
-    A.userData.headBase = { rx: 0.50, ry: 0.0, rz: 0.0 };
+    A.userData.headPitch = 0.84;
+    A.userData.headBase = { rx: 0.84, ry: 0.0, rz: 0.0 };
     A.frustumCulled = false; core.traverse(o => { o.frustumCulled = false; });
     return A;
   }
-  /* place an upright colossal alien outside the box wall with its head centre at headPos; it yaws to face the
-     box / camera and pitches its head down to peer inside. Parts below the wall top stay outside the room footprint. */
-  function placeUprightAlien(A, headPos, yaw, headPitch) {
+  /* place an upright colossal alien with its head centre at headPos; it yaws to face the camera/room and pitches
+     its head down to peer inside. All aliens sit deep outside the room footprint (z < -30) and are kept clear of
+     the walls during every hover/observe/shrug pose. */
+  function placeUprightAlien(A, headPos, yaw, headPitch, scale) {
+    const s = scale || 20;
     A.rotation.set(0, yaw, 0);
-    A.scale.setScalar(20);
-    const off = new THREE.Vector3(0, 3.48, 0.06).applyEuler(A.rotation).multiplyScalar(20);
+    A.scale.setScalar(s);
+    const off = new THREE.Vector3(0, 3.48, 0.06).applyEuler(new THREE.Euler(0, yaw, 0)).multiplyScalar(s);
     A.position.set(headPos[0] - off.x, headPos[1] - off.y, headPos[2] - off.z);
     A.userData.headPitch = headPitch;
     if (A.userData.head) A.userData.head.rotation.set(headPitch, 0, 0);
     A.userData.base = { px: A.position.x, py: A.position.y, pz: A.position.z, qx: A.quaternion.x, qy: A.quaternion.y, qz: A.quaternion.z, qw: A.quaternion.w };
     A.updateMatrixWorld(true);
     return A;
+  }
+
+  /* Place EXACTLY TWO colossal greys, camera-aligned in the open starfield. The cutscene camera now looks
+     steeply up (space fills the whole frame), so these giants hang close overhead as huge busts: their whole
+     heads, necks, shoulders, chests and upper arms are inside the frame, facing the camera, with nothing
+     (lid, hand, ceiling, walls) in front of them once the lid lifts away. */
+  function layoutAliens() {
+    const camPos = new THREE.Vector3(CUT_CAM.x, CUT_CAM.y, CUT_CAM.z);
+    const dyT = CUT_CAM.ty - CUT_CAM.y, dzT = CUT_CAM.z - CUT_CAM.tz;
+    const lenT = Math.hypot(dyT, dzT) || 1;
+    const sinP = dyT / lenT, cosP = dzT / lenT;
+    const f = new THREE.Vector3(0, sinP, -cosP);        // camera forward
+    const u = new THREE.Vector3(0, cosP, sinP);         // camera up
+    const right = new THREE.Vector3(1, 0, 0);
+    const fovDeg = (typeof camera !== 'undefined' && camera.fov) ? camera.fov : 72;
+    const tanV = Math.tan(THREE.MathUtils.degToRad(Math.max(30, Math.min(100, fovDeg)) * 0.5));
+    const aspect = Math.max(0.45, (typeof camera !== 'undefined' && camera.aspect) ? camera.aspect : 1.777);
+    const D = 120;                                      // distance along camera forward (parallel to screen plane)
+    const headCenterY = 3.505;                          // model-space head centre (~24% of the body height from top)
+    // 0.62 NDC-y per model unit => head height ~0.87 NDC (44% of screen height) ? colossal close-up busts.
+    let unitY = 0.62;
+    // On narrow screens shrink slightly so both giant heads still fit fully inside the frame.
+    unitY = Math.min(unitY, (0.49 * aspect) / 0.47);
+    const s = unitY * D * tanV;
+    const headNdcY = 0.38;                              // heads sit upper-centre, tops ~0.81 NDC (safe top margin)
+    const ndcX = 0.44;
+    const U = headNdcY * D * tanV;
+    const Sx = ndcX * D * tanV * aspect;
+    // local X -> screen right, local Y (body axis) -> screen up, local Z (face) -> straight toward the camera
+    const q0 = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, u, f.clone().multiplyScalar(-1)));
+    const qTurn = new THREE.Quaternion();
+    for (let i = 0; i < R.aliens.length; i++) {
+      const a = R.aliens[i], ud = a.userData;
+      const side = i === 0 ? -1 : 1;
+      const q = q0.clone().multiply(qTurn.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -side * 0.15));
+      const headWorld = camPos.clone().addScaledVector(f, D).addScaledVector(u, U).addScaledVector(right, side * Sx);
+      const headLocal = new THREE.Vector3(0, headCenterY * s, 0).applyQuaternion(q);
+      a.position.copy(headWorld).sub(headLocal);
+      a.quaternion.copy(q);
+      a.scale.setScalar(s);
+      a.userData.headPitch = 0.18;
+      if (ud.head) ud.head.rotation.set(0.18, 0, 0);
+      if (ud.mouth) ud.mouth.scale.set(1.0, 0.16, 0.35);
+      if (ud.arms) for (const arm of ud.arms) { arm.sh.rotation.set(0.04, 0, arm.side * 0.08); arm.el.rotation.set(-0.14, 0, 0); arm.hand.rotation.set(0, 0, arm.side * 0.12); }
+      if (ud.core) ud.core.rotation.set(0, 0, 0);
+      ud.base = { px: a.position.x, py: a.position.y, pz: a.position.z, qx: a.quaternion.x, qy: a.quaternion.y, qz: a.quaternion.z, qw: a.quaternion.w };
+      R.alienBase[i] = ud.base;
+      a.updateMatrixWorld(true);
+    }
+    S.alienAspect = aspect;
   }
 
   /* ---------------- giant articulated alien hand that grips & lifts the lid ---------------- */
@@ -253,28 +310,29 @@
     const fl = sMesh(new THREE.PlaneGeometry(Wd + 120, Dp + 120), whiteM, cx, 0, cz); fl.rotation.x = -Math.PI / 2; fl.frustumCulled = false; fl.renderOrder = -2;
     const wN = sMesh(new THREE.PlaneGeometry(Wd + 120, V.bh + 8), whiteS, cx, V.bh / 2, V.bz1); wN.frustumCulled = false;
     const wS = sMesh(new THREE.PlaneGeometry(Wd + 120, V.bh + 8), whiteS, cx, V.bh / 2, V.bz2); wS.frustumCulled = false;
-    const wW = sMesh(new THREE.PlaneGeometry(Dp + 120, V.bh + 8), whiteS, V.bx1, V.bh / 2, cz); wW.frustumCulled = false;
-    const wE = sMesh(new THREE.PlaneGeometry(Dp + 120, V.bh + 8), whiteS, V.bx2, V.bh / 2, cz); wE.frustumCulled = false;
+    const wW = sMesh(new THREE.PlaneGeometry(Dp + 120, V.bh + 8), whiteS, V.bx1, V.bh / 2, cz); wW.rotation.y = Math.PI / 2; wW.frustumCulled = false;
+    const wE = sMesh(new THREE.PlaneGeometry(Dp + 120, V.bh + 8), whiteS, V.bx2, V.bh / 2, cz); wE.rotation.y = -Math.PI / 2; wE.frustumCulled = false;
 
     /* ---- black starfield space + colossal greys outside above the lid ---- */
     buildSpace(g);
     const lin = (h) => new THREE.Color(h).convertSRGBToLinear();
     const mats = {
-      skin: new THREE.MeshStandardMaterial({ color: lin(0x565b62), roughness: 0.56, metalness: 0.04, emissive: lin(0x07090c), emissiveIntensity: 0.5, envMapIntensity: 0.35 }),
-      shade: new THREE.MeshStandardMaterial({ color: lin(0x3a3f46), roughness: 0.66, metalness: 0.02, envMapIntensity: 0.3 }),
-      eye: new THREE.MeshPhysicalMaterial({ color: 0x020307, roughness: 0.04, metalness: 0.12, clearcoat: 1.0, clearcoatRoughness: 0.03, envMapIntensity: 1.6 }),
-      glint: new THREE.MeshBasicMaterial({ color: 0xe4eeff, toneMapped: false, transparent: true, opacity: 0.9 }),
-      mouth: new THREE.MeshBasicMaterial({ color: 0x1b1d20, toneMapped: false })
+      skin: new THREE.MeshStandardMaterial({ color: lin(0x9aa3b2), roughness: 0.48, metalness: 0.06, emissive: lin(0x2a303c), emissiveIntensity: 0.85, envMapIntensity: 0.5 }),
+      shade: new THREE.MeshStandardMaterial({ color: lin(0x666f7f), roughness: 0.6, metalness: 0.04, emissive: lin(0x161b24), emissiveIntensity: 0.7, envMapIntensity: 0.4 }),
+      eye: new THREE.MeshPhysicalMaterial({ color: 0x010206, roughness: 0.03, metalness: 0.1, clearcoat: 1.0, clearcoatRoughness: 0.025, envMapIntensity: 2.2 }),
+      glint: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true, opacity: 0.96 }),
+      mouth: new THREE.MeshBasicMaterial({ color: 0x14171d, toneMapped: false })
     };
     R.greySkin = mats.skin; R.mouthMat = mats.mouth;
-    // two colossal UPRIGHT greys standing outside the box walls (x ~ -51 / +51) with their heads towering above
-    // the wall top in space, turned toward the box and looking down inside
-    const a1 = buildGreyModel(mats, null, 1, 0.18, 20, null);
-    placeUprightAlien(a1, [-50.3, 50.2, 5.0], 1.25, 0.52);
-    const a2 = buildGreyModel(mats, null, -1, -0.14, 20, null);
-    placeUprightAlien(a2, [50.3, 52.0, 3.0], -1.22, 0.50);
-    R.spaceG.add(a1); R.spaceG.add(a2);
-    R.aliens = [a1, a2]; R.alienBase = [a1.userData.base, a2.userData.base];
+    // EXACTLY TWO colossal upright greys ? the camera-aligned layout puts each whole body in the open starfield,
+    // side by side, facing the cutscene camera, well above every wall/ceiling/lid surface.
+    R.aliens = []; R.alienBase = [];
+    for (let ai = 0; ai < 2; ai++) {
+      const a = buildGreyModel(mats, null, 0, 0, 16, null);
+      R.spaceG.add(a);
+      R.aliens.push(a); R.alienBase.push(a.userData.base);
+    }
+    layoutAliens();
     // the hand is parented to the lid so it travels with it
     /* ---- the giant white lid (closed = seamless ceiling; lifted by the giant hand to reveal starfield space) ---- */
     const lidG = new THREE.Group(); lidG.position.set(cx, V.bh, cz); g.add(lidG); R.lidG = lidG; R.lid = lidG;
@@ -359,7 +417,10 @@
     R.simAmb = new THREE.AmbientLight(0xffffff, 0); scene.add(R.simAmb);
     R.simSun = new THREE.DirectionalLight(0xffffff, 0); R.simSun.position.set(-8, 30, 18); scene.add(R.simSun);
     R.simFill = new THREE.PointLight(0xffffff, 0, 48, 1); R.simFill.position.set(0, 3.2, 9.5); scene.add(R.simFill);
-    R.lights = [R.simAmb, R.simSun, R.simFill];
+    // dedicated cool key light aimed from the camera side so the two colossal greys read clearly against black space
+    R.simAlienKey = new THREE.DirectionalLight(0xe8f0ff, 0); R.simAlienKey.position.set(0, 30, 90);
+    R.simAlienKey.target.position.set(0, 105, -45); scene.add(R.simAlienKey); scene.add(R.simAlienKey.target);
+    R.lights = [R.simAmb, R.simSun, R.simFill, R.simAlienKey];
   }
 
   /* ---------------- audio nodes (prebuilt, quiet & ear-safe: low sines/triangles only) ---------------- */
@@ -506,6 +567,11 @@
   FLASH.id = 'sim-flash';
   FLASH.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:64;opacity:0;background:radial-gradient(ellipse at 50% 50%,#ffffff 0%,#f2fbff 50%,#d9f2ff 100%);will-change:opacity';
   try { document.body.appendChild(FLASH); } catch (e) { }
+  try {
+    const stCS = document.createElement('style'); stCS.id = 'sim-cutscene-style';
+    stCS.textContent = 'body.sim-cutscene #ui,body.sim-cutscene #emote-btn,body.sim-cutscene #cas-wallet,body.sim-cutscene #cas-fx,body.sim-cutscene #sbx-menu,body.sim-cutscene #interact-btn,body.sim-cutscene #prompt{opacity:0!important;pointer-events:none!important}';
+    (document.head || document.body).appendChild(stCS);
+  } catch (e) { }
   function simUiFlash(v) { S.flash = v; if (FLASH) FLASH.style.opacity = String(v); }
   function simPromptEl() { return document.getElementById('prompt'); }
   let simPromptShown = '';
@@ -519,6 +585,214 @@
     if (simPromptShown === '' && promptText === '') return;
     simPromptShown = ''; promptText = '';
     const el = simPromptEl(); if (el && el.classList.contains('show')) el.classList.remove('show');
+  }
+
+  /* ================================================================================================
+     REALITY.CABLE MINIGAME — Human-Benchmark style visual memory test
+     5x5 grid, 3 consecutive rounds (4 -> 5 -> 6 tiles). A pattern is flashed, hidden, then recalled by
+     clicking/tapping the exact set of cells (order-insensitive). Any wrong cell restarts all 3 rounds
+     from round 1. Clearing round 3 runs the existing plug-in / reboot / exit cutscene.
+     ================================================================================================ */
+  const SIM_MG_COUNTS = [4, 5, 6];
+  const SIM_MG_SHOW_BASE = 1150, SIM_MG_SHOW_PER_TILE = 140;
+  const SIM_MG_CLEAR_MS = 480, SIM_MG_FAIL_MS = 1300, SIM_MG_WIN_MS = 950;
+  let mgEl = null, mgGrid = null, mgRoundEl = null, mgPhaseEl = null, mgMsgEl = null;
+  const mgCells = [];
+
+  function simMgEnsureDom() {
+    if (mgEl) return;
+    try {
+      if (!document.getElementById('sim-mg-style')) {
+        const st = document.createElement('style'); st.id = 'sim-mg-style';
+        st.textContent =
+          '#sim-mg{position:fixed;inset:0;z-index:90;display:none;align-items:center;justify-content:center;padding:10px;box-sizing:border-box;background:rgba(0,0,0,.84);font-family:Consolas,"Courier New",monospace;color:#fff;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}' +
+          '#sim-mg.open{display:flex}' +
+          '#sim-mg .sim-mg-panel{width:min(92vw,68vh,520px);max-height:96vh;box-sizing:border-box;background:#000;border:1px solid #fff;padding:clamp(9px,2.1vh,18px) clamp(10px,2.2vw,22px);display:flex;flex-direction:column;align-items:stretch;gap:clamp(5px,1.3vh,11px)}' +
+          '#sim-mg .sim-mg-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:clamp(10px,1.7vh,13px);letter-spacing:.16em;font-weight:700;line-height:1.2}' +
+          '#sim-mg .sim-mg-phase{color:#bdbdbd}' +
+          '#sim-mg .sim-mg-grid{display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(5,1fr);gap:clamp(4px,1vh,8px);width:100%;aspect-ratio:1/1;align-self:center;touch-action:none}' +
+          '#sim-mg .sim-mg-cell{position:relative;box-sizing:border-box;border:1px solid #4a4a4a;background:#000;cursor:pointer;transition:background .07s linear,border-color .07s linear}' +
+          '#sim-mg .sim-mg-cell.on{background:#fff;border-color:#fff}' +
+          '#sim-mg .sim-mg-cell.hit{background:#fff;border-color:#fff}' +
+          '#sim-mg .sim-mg-cell.hit::after{content:"";position:absolute;inset:32%;border:2px solid #000;box-sizing:border-box}' +
+          '#sim-mg .sim-mg-cell.wrong{background:#5a5a5a;border-color:#fff}' +
+          '#sim-mg .sim-mg-cell.wrong::after{content:"X";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font:700 clamp(12px,2.6vh,22px)/1 Consolas,"Courier New",monospace}' +
+          '#sim-mg .sim-mg-cell.miss{border-color:#fff;outline:2px dashed #fff;outline-offset:-4px}' +
+          '#sim-mg .sim-mg-grid[data-phase="show"] .sim-mg-cell,#sim-mg .sim-mg-grid[data-phase="clear"] .sim-mg-cell,#sim-mg .sim-mg-grid[data-phase="fail"] .sim-mg-cell,#sim-mg .sim-mg-grid[data-phase="win"] .sim-mg-cell{cursor:default;pointer-events:none}' +
+          '#sim-mg .sim-mg-msg{min-height:2.7em;display:flex;align-items:center;justify-content:center;text-align:center;font-size:clamp(11px,1.9vh,14px);letter-spacing:.1em;font-weight:700;line-height:1.3}' +
+          '#sim-mg .sim-mg-msg.fail{text-decoration:underline;text-underline-offset:4px}' +
+          '#sim-mg .sim-mg-foot{text-align:center;font-size:clamp(8px,1.3vh,10px);letter-spacing:.13em;color:#8f8f8f;line-height:1.4}' +
+          'body.sim-mg-open #sbx-menu{display:none!important}' +
+          '@media (max-height:520px){#sim-mg .sim-mg-foot{display:none}#sim-mg .sim-mg-msg{min-height:1.6em}}';
+        (document.head || document.body).appendChild(st);
+      }
+      mgEl = document.createElement('div'); mgEl.id = 'sim-mg'; mgEl.setAttribute('aria-hidden', 'true');
+      mgEl.innerHTML =
+        '<div class="sim-mg-panel" role="dialog" aria-modal="true" aria-label="REALITY.CABLE memory test">' +
+        '<div class="sim-mg-top"><span class="sim-mg-round" id="sim-mg-round">ROUND 1 / 3</span><span class="sim-mg-phase" id="sim-mg-phase">MEMORISE</span></div>' +
+        '<div class="sim-mg-grid" id="sim-mg-grid" data-phase="idle"></div>' +
+        '<div class="sim-mg-msg" id="sim-mg-msg"></div>' +
+        '<div class="sim-mg-foot">RECALL THE PATTERN · A MISTAKE RESTARTS ALL 3 ROUNDS</div>' +
+        '</div>';
+      document.body.appendChild(mgEl);
+      mgGrid = mgEl.querySelector('#sim-mg-grid');
+      mgRoundEl = mgEl.querySelector('#sim-mg-round');
+      mgPhaseEl = mgEl.querySelector('#sim-mg-phase');
+      mgMsgEl = mgEl.querySelector('#sim-mg-msg');
+      for (let i = 0; i < 25; i++) {
+        const c = document.createElement('div');
+        c.className = 'sim-mg-cell'; c.dataset.i = String(i);
+        c.setAttribute('role', 'button'); c.setAttribute('aria-label', 'Tile ' + (i + 1)); c.tabIndex = -1;
+        mgGrid.appendChild(c); mgCells.push(c);
+      }
+      const stop = (e) => { try { e.stopPropagation(); } catch (er) { } };
+      mgEl.addEventListener('mousedown', stop);
+      mgEl.addEventListener('touchstart', stop, { passive: true });
+      mgEl.addEventListener('pointerdown', function (e) {
+        try { e.preventDefault(); e.stopPropagation(); } catch (er) { }
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (!S.mgActive || S.mgPhase !== 'input') return;
+        const t = e.target && e.target.closest ? e.target.closest('.sim-mg-cell') : null;
+        if (!t) return;
+        const idx = parseInt(t.dataset.i, 10);
+        if (!isNaN(idx)) simMgClickCell(idx);
+      });
+      mgEl.addEventListener('contextmenu', function (e) { try { e.preventDefault(); } catch (er) { } });
+    } catch (e) { mgEl = mgEl || null; }
+  }
+  function simMgPaint() {
+    if (!mgGrid) return;
+    mgGrid.setAttribute('data-phase', S.mgPhase || 'idle');
+    if (mgRoundEl) mgRoundEl.textContent = 'ROUND ' + Math.max(1, Math.min(3, S.mgRound + 1)) + ' / 3';
+    if (mgPhaseEl) mgPhaseEl.textContent = S.mgPhase === 'show' ? 'MEMORISE' : S.mgPhase === 'input' ? 'RECALL' : S.mgPhase === 'fail' ? 'RETRY ALL' : S.mgPhase === 'win' ? 'COMPLETE' : S.mgPhase === 'clear' ? 'NEXT' : 'STANDBY';
+    for (let i = 0; i < mgCells.length; i++) {
+      const cell = mgCells[i]; cell.className = 'sim-mg-cell';
+      if (S.mgPhase === 'show') { if (S.mgPattern.indexOf(i) >= 0) cell.classList.add('on'); }
+      else if (S.mgPhase === 'input') { if (S.mgInput.indexOf(i) >= 0) cell.classList.add('hit'); }
+      else if (S.mgPhase === 'fail') {
+        if (S.mgInput.indexOf(i) >= 0) cell.classList.add('hit');
+        else if (i === S.mgWrong) cell.classList.add('wrong');
+        else if (S.mgPattern.indexOf(i) >= 0) cell.classList.add('miss');
+      } else if (S.mgPhase === 'win' || S.mgPhase === 'clear') {
+        if (S.mgPattern.indexOf(i) >= 0) cell.classList.add('hit');
+      }
+    }
+  }
+  function simMgSetMsg(txt, cls) {
+    if (!mgMsgEl) return;
+    mgMsgEl.textContent = txt || '';
+    mgMsgEl.className = 'sim-mg-msg' + (cls ? ' ' + cls : '');
+  }
+  function simMgPickPattern(count) {
+    const pool = [];
+    for (let i = 0; i < 25; i++) pool.push(i);
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = (Math.random() * (i + 1)) | 0;
+      const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+    }
+    return pool.slice(0, count).sort(function (a, b) { return a - b; });
+  }
+  function simMgBeginRound() {
+    const count = SIM_MG_COUNTS[Math.max(0, Math.min(SIM_MG_COUNTS.length - 1, S.mgRound))];
+    S.mgPattern = simMgPickPattern(count);
+    S.mgInput = []; S.mgWrong = -1; S.mgPhase = 'show'; S.mgTimer = 0;
+    simMgPaint();
+    simMgSetMsg('MEMORISE THE PATTERN', 'show');
+  }
+  function simMgClickCell(i) {
+    if (!S.mgActive || S.mgPhase !== 'input') return false;
+    i = i | 0; if (i < 0 || i > 24) return false;
+    if (S.mgInput.indexOf(i) >= 0) return false;
+    if (S.mgPattern.indexOf(i) >= 0) {
+      S.mgInput.push(i);
+      if (S.mgInput.length >= S.mgPattern.length) {
+        if (S.mgRound >= SIM_MG_COUNTS.length - 1) {
+          S.mgPhase = 'win'; S.mgTimer = 0;
+          simMgPaint();
+          simMgSetMsg('ALL 3 ROUNDS CLEARED — CABLE SIGNAL LOCKED', 'ok');
+          try { simReadyChime(); } catch (e) { }
+          try { if (typeof haptic === 'function') haptic('medium'); } catch (e) { }
+        } else {
+          S.mgPhase = 'clear'; S.mgTimer = 0;
+          simMgPaint();
+          simMgSetMsg('ROUND ' + (S.mgRound + 1) + ' CLEAR', 'show');
+          try { simReadyChime(); } catch (e) { }
+        }
+      } else {
+        simMgPaint();
+        simMgSetMsg('RECALL THE PATTERN · ' + S.mgInput.length + '/' + S.mgPattern.length, 'input');
+      }
+      return true;
+    }
+    /* wrong tile: restart the whole 3-round sequence from round 1 */
+    S.mgWrong = i; S.mgPhase = 'fail'; S.mgTimer = 0;
+    simMgPaint();
+    simMgSetMsg('WRONG — RESTARTING FROM ROUND 1', 'fail');
+    try { if (typeof haptic === 'function') haptic('light'); } catch (e) { }
+    return true;
+  }
+  function simMgTick(dt) {
+    S.mgTimer += dt * 1000;
+    if (S.mgPhase === 'show') {
+      const dur = SIM_MG_SHOW_BASE + S.mgPattern.length * SIM_MG_SHOW_PER_TILE;
+      if (S.mgTimer >= dur) {
+        S.mgPhase = 'input'; S.mgTimer = 0;
+        simMgPaint();
+        simMgSetMsg('RECALL THE PATTERN · 0/' + S.mgPattern.length, 'input');
+      }
+    } else if (S.mgPhase === 'clear') {
+      if (S.mgTimer >= SIM_MG_CLEAR_MS) { S.mgRound++; simMgBeginRound(); }
+    } else if (S.mgPhase === 'fail') {
+      if (S.mgTimer >= SIM_MG_FAIL_MS) { S.mgRound = 0; simMgBeginRound(); }
+    } else if (S.mgPhase === 'win') {
+      if (S.mgTimer >= SIM_MG_WIN_MS) {
+        simMgCancel();
+        simStartExit(true);
+      }
+    }
+  }
+  function simMgReleaseCursor() {
+    if (S.mgCursorHeld) return;
+    S.mgCursorHeld = true;
+    try { S.mgSbxPrev = !!W.__sbxCursor; } catch (e) { S.mgSbxPrev = false; }
+    try { S.mgModalPrev = document.body.classList.contains('modal-open'); } catch (e) { S.mgModalPrev = false; }
+    try { W.__sbxCursor = true; } catch (e) { }
+    try { document.body.classList.add('sim-mg-open'); } catch (e) { }
+    try { if (!S.mgModalPrev) document.body.classList.add('modal-open'); } catch (e) { }
+    try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) { }
+    try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) { }
+  }
+  function simMgRestoreCursor() {
+    if (!S.mgCursorHeld) return;
+    S.mgCursorHeld = false;
+    try { document.body.classList.remove('sim-mg-open'); } catch (e) { }
+    if (!S.mgModalPrev) { try { document.body.classList.remove('modal-open'); } catch (e) { } }
+    try { W.__sbxCursor = !!S.mgSbxPrev; } catch (e) { }
+  }
+  function simMgHideUI() {
+    if (mgEl) { mgEl.classList.remove('open'); mgEl.setAttribute('aria-hidden', 'true'); }
+    if (mgGrid) mgGrid.setAttribute('data-phase', 'idle');
+    for (let i = 0; i < mgCells.length; i++) mgCells[i].className = 'sim-mg-cell';
+  }
+  function simMgCancel() {
+    if (S.mgActive || S.mgPhase !== 'idle') { S.mgActive = false; S.mgPhase = 'idle'; S.mgTimer = 0; }
+    simMgHideUI();
+  }
+  function simStartMinigame() {
+    if (S.phase !== 'idle' || S.cutActive || S.mgActive) return false;
+    if (!S.cableUnlocked) {
+      try { if (typeof showToast === 'function') showToast('THE CABLE IS LOCKED — LOOK UP', false); } catch (e) { }
+      return false;
+    }
+    simMgEnsureDom();
+    S.mgActive = true; S.mgRound = 0; S.mgPhase = 'show'; S.mgPattern = []; S.mgInput = []; S.mgTimer = 0; S.mgWrong = -1;
+    S.locked = true;
+    simClearPrompt();
+    simMgReleaseCursor();
+    if (mgEl) { mgEl.classList.add('open'); mgEl.setAttribute('aria-hidden', 'false'); }
+    simMgBeginRound();
+    try { if (typeof haptic === 'function') haptic('light'); } catch (e) { }
+    return true;
   }
 
   function buildDoorCracks() {
@@ -625,7 +899,7 @@
       try { if (typeof showToast === 'function') showToast('THE GLASS SHATTERS — REALITY CRACKS OPEN', true, true); } catch (e) { }
       simEnter(1);
     } else {
-      try { if (typeof showToast === 'function') showToast('THE BALCONY GLASS CRACKS · ' + S.hits + '/5', S.hits >= 3); } catch (e) { }
+      try { if (typeof showToast === 'function') showToast('THE GLASS IS CRACKING..? · ' + S.hits + '/5', S.hits >= 3); } catch (e) { }
     }
     return true;
   }
@@ -698,11 +972,11 @@
       if (!base || !ud) continue;
       a.position.set(base.px, base.py, base.pz);
       a.quaternion.set(base.qx, base.qy, base.qz, base.qw);
-      if (ud.head) ud.head.rotation.set(ud.headPitch != null ? ud.headPitch : 0.48, 0, 0);
+      if (ud.head) ud.head.rotation.set(ud.headPitch != null ? ud.headPitch : 0.84, 0, 0);
       if (ud.mouth) ud.mouth.scale.set(1.0, 0.16, 0.35);
       if (ud.arms) for (const arm of ud.arms) {
-        arm.sh.rotation.set(0.06, 0, -arm.side * 0.08);
-        arm.el.rotation.set(-0.22, 0, 0);
+        arm.sh.rotation.set(0.04, 0, arm.side * 0.08);
+        arm.el.rotation.set(-0.14, 0, 0);
         arm.hand.rotation.set(0, 0, arm.side * 0.12);
       }
       if (ud.core) ud.core.rotation.set(0, 0, 0);
@@ -710,8 +984,9 @@
   }
   const simClamp01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x);
   function simStartCutscene() {
-    if (S.cutActive || S.cutDone) return false;
+    if (S.cutActive || S.cutDone || S.mgActive) return false;
     S.cutActive = true; S.cutT = 0; S.lidLift = 0; S.cutShrug = 0; S.cutSpace = false;
+    try { document.body.classList.add('sim-cutscene'); } catch (e) { }
     S.cableUnlocked = false; S.cutCamK = 0;
     S.locked = true;
     S.camFromX = camera.position.x; S.camFromY = camera.position.y; S.camFromZ = camera.position.z;
@@ -727,11 +1002,13 @@
     applyLidPose(0);
     if (R.hand) R.hand.visible = false;
     if (R.spaceG) R.spaceG.visible = true;
+    layoutAliens();
     simResetAliens();
     return true;
   }
   function simEndCutscene() {
     S.cutActive = false; S.cutDone = true; S.cableUnlocked = true; S.lidLift = 0; S.cutShrug = 0;
+    try { document.body.classList.remove('sim-cutscene'); } catch (e) { }
     applyLidPose(0);
     if (R.hand) R.hand.visible = false;
     if (R.spaceG) R.spaceG.visible = false;
@@ -749,17 +1026,17 @@
   }
   function simCutTick(dt) {
     const t = (S.cutT += dt);
-    /* cinematic upward camera (eases from the player's last eye position to a fixed spot in the void) */
+    /* cinematic upward camera (eases from the player's last eye position to the fixed council framing) */
     S.cutCamK = Math.min(1, S.cutCamK + dt / 0.8);
     const ck = SMOOTH(S.cutCamK);
-    const cX = S.camFromX + (0 - S.camFromX) * ck;
-    const cY = S.camFromY + (2.2 - S.camFromY) * ck;
-    const cZ = S.camFromZ + (18.5 - S.camFromZ) * ck;
+    const cX = S.camFromX + (CUT_CAM.x - S.camFromX) * ck;
+    const cY = S.camFromY + (CUT_CAM.y - S.camFromY) * ck;
+    const cZ = S.camFromZ + (CUT_CAM.z - S.camFromZ) * ck;
     camera.position.set(cX, cY, cZ);
     const lk = SMOOTH(simClamp01((t - 0.10) / 2.3));
-    const tx = Math.sin(t * 0.5) * 1.6 * SMOOTH(simClamp01((t - 2.3) / 1.8));
-    const ty = 35.0 + (47.0 - 35.0) * lk + Math.sin(t * 0.8) * 0.25;
-    const tz = 4.0 + (0.5 - 4.0) * lk;
+    const tx = CUT_CAM.tx + Math.sin(t * 0.5) * 1.2 * SMOOTH(simClamp01((t - 2.3) / 1.8));
+    const ty = 40.0 + (CUT_CAM.ty - 40.0) * lk + Math.sin(t * 0.8) * 0.2;
+    const tz = 2.0 + (CUT_CAM.tz - 2.0) * lk;
     camera.lookAt(tx, ty, tz);
     camera.updateMatrixWorld(true);
 
@@ -774,6 +1051,7 @@
     if (R.hand) R.hand.visible = k > 0.004;
     const spaceOn = k > 0.002 || t < 8.6;
     if (R.spaceG && R.spaceG.visible !== spaceOn) R.spaceG.visible = spaceOn;
+    if (typeof camera !== 'undefined' && camera.aspect && Math.abs((S.alienAspect || 0) - camera.aspect) > 0.01) layoutAliens();
 
     /* animation envelopes */
     const observe = SMOOTH(simClamp01((t - 2.2) / 0.9)) * (1 - SMOOTH(simClamp01((t - 6.3) / 0.9)));
@@ -783,21 +1061,21 @@
       const a = R.aliens[i], ud = a.userData, base = R.alienBase[i];
       if (!base || !ud) continue;
       const ph = t * 0.8 + i * 1.85;
-      /* hover in space, lean closer while observing, small bob */
+      /* gentle hover, lean closer while observing (kept small so no part ever reaches the wall plane at z = -30) */
       a.position.set(
-        base.px + Math.sin(ph * 0.55) * 0.8,
-        base.py + Math.sin(ph) * 0.45 - observe * 1.2 + shrug * 0.35,
-        base.pz + Math.cos(ph * 0.48) * 0.5 + observe * 0.9
+        base.px + Math.sin(ph * 0.55) * 1.1,
+        base.py + Math.sin(ph) * 0.9 - observe * 2.2 + shrug * 1.0,
+        base.pz + Math.cos(ph * 0.48) * 0.7 + observe * 1.4
       );
-      const roll = Math.sin(t * 0.6 + i * 1.5) * 0.05 * observe + (i ? 1 : -1) * 0.04 * shrug + Math.sin(t * 0.9 + i) * 0.012;
+      const roll = Math.sin(t * 0.6 + i * 1.5) * 0.04 * observe + (i % 2 ? 1 : -1) * 0.03 * shrug + Math.sin(t * 0.9 + i) * 0.01;
       a.quaternion.set(base.qx, base.qy, base.qz, base.qw);
       const qoff = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), roll);
       a.quaternion.multiply(qoff);
-      const hd = ud.head, hBase = (ud.headPitch != null) ? ud.headPitch : 0.48;
+      const hd = ud.head, hBase = (ud.headPitch != null) ? ud.headPitch : 0.84;
       if (hd) {
-        hd.rotation.x = hBase + observe * Math.sin(t * 0.72 + i * 2.15) * 0.10 + (i ? 0.05 : -0.05) * shrug + talk * Math.sin(t * 8.0 + i * 2.2) * 0.035;
-        hd.rotation.y = talk * Math.sin(t * 5.4 + i * 1.7) * 0.12 + observe * 0.05 * Math.sin(t * 0.9 + i);
-        hd.rotation.z = observe * Math.sin(t * 0.82 + i * 1.65) * 0.20 + (i ? 1 : -1) * shrug * 0.10 + talk * Math.sin(t * 6.4 + i * 2.0) * 0.05;
+        hd.rotation.x = hBase + observe * Math.sin(t * 0.72 + i * 2.15) * 0.08 + (i % 2 ? 0.04 : -0.04) * shrug + talk * Math.sin(t * 8.0 + i * 2.2) * 0.03;
+        hd.rotation.y = talk * Math.sin(t * 5.4 + i * 1.7) * 0.10 + observe * 0.04 * Math.sin(t * 0.9 + i);
+        hd.rotation.z = observe * Math.sin(t * 0.82 + i * 1.65) * 0.16 + (i % 2 ? 1 : -1) * shrug * 0.08 + talk * Math.sin(t * 6.4 + i * 2.0) * 0.04;
       }
       if (ud.mouth) {
         const open = talk * (0.55 + 0.45 * Math.abs(Math.sin(t * 8.6 + i * 2.7)));
@@ -805,15 +1083,16 @@
       }
       if (ud.arms) for (const arm of ud.arms) {
         const sd = arm.side;
-        arm.sh.rotation.x = 0.06 + observe * Math.sin(t * 1.1 + i + sd) * 0.07 - shrug * 0.72;
+        /* compact shrug: arms lift slightly out, elbows bend, palms turn out — stays behind the wall plane */
+        arm.sh.rotation.x = 0.04 + observe * Math.sin(t * 1.05 + i + sd) * 0.05 - shrug * 0.20;
         arm.sh.rotation.y = 0;
-        arm.sh.rotation.z = -sd * (0.08 + shrug * 0.04);
-        arm.el.rotation.x = -0.22 - shrug * 0.42;
+        arm.sh.rotation.z = sd * (0.08 + shrug * 0.02);
+        arm.el.rotation.x = -0.14 - shrug * 0.18 + talk * Math.sin(t * 3.8 + i * 1.3 + sd) * 0.06;
         arm.el.rotation.z = 0;
-        arm.hand.rotation.z = sd * (0.12 + shrug * 0.32);
-        arm.hand.rotation.x = talk * Math.sin(t * 4.2 + i * 1.3 + sd) * 0.18;
+        arm.hand.rotation.z = sd * (0.12 + shrug * 0.26);
+        arm.hand.rotation.x = talk * Math.sin(t * 4.2 + i * 1.3 + sd) * 0.12 - shrug * 0.25;
       }
-      if (ud.core) ud.core.rotation.set(observe * Math.sin(t * 0.5 + i * 1.1) * 0.03, 0, 0);
+      if (ud.core) ud.core.rotation.set(-shrug * 0.02, 0, observe * Math.sin(t * 0.5 + i * 1.1) * 0.025 + (i % 2 ? 1 : -1) * shrug * 0.025);
     }
     /* audio: quiet lid rumble while moving, gentle alien drone while open */
     try {
@@ -832,11 +1111,13 @@
   function simEnter(role) {
     if (S.phase !== 'off') return false;
     buildSim(); buildLights(); buildDoorCracks(); simUpgradeDog();
+    simMgCancel(); simMgRestoreCursor();
     S.phase = 'enter'; S.t = 0; S.phaseT = 0; S.locked = true; S.role = role || 1; S.switched = false;
     S.saved = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch };
     S.cutActive = false; S.cutDone = false; S.cutT = 0; S.lidLift = 0; S.cutShrug = 0; S.cableUnlocked = false; S.plugK = 0;
+    try { document.body.classList.remove('sim-cutscene'); } catch (e) { }
     S.hits = 5; drawDoorCracks(); if (R.crackMat) R.crackMat.opacity = 1;
-    if (R.simAmb) R.simAmb.intensity = 0; if (R.simSun) R.simSun.intensity = 0; if (R.simFill) R.simFill.intensity = 0;
+    if (R.simAmb) R.simAmb.intensity = 0; if (R.simSun) R.simSun.intensity = 0; if (R.simFill) R.simFill.intensity = 0; if (R.simAlienKey) R.simAlienKey.intensity = 0;
     applyLidPose(0);
     if (R.hand) R.hand.visible = false;
     if (R.spaceG) R.spaceG.visible = false;
@@ -892,6 +1173,7 @@
     if (R.simAmb) R.simAmb.intensity = 0.62 * rk;
     if (R.simSun) R.simSun.intensity = 0.9 * rk;
     if (R.simFill) R.simFill.intensity = 0.28 * rk;
+    if (R.simAlienKey) R.simAlienKey.intensity = 1.15 * rk;
     const camK = SMOOTH(Math.min(1, lt / 1.45));
     const px = 0.9 + (S.spawnX - 0.9) * camK, py = 1.95 + (1.62 - 1.95) * camK, pz = 12.7 + (S.spawnZ - 12.7) * camK;
     camera.position.set(px, py, pz + Math.sin(t * 42) * 0.004 * (1 - camK));
@@ -912,6 +1194,7 @@
       R.simDogG.rotation.set(0, R.simDogYaw || 0, 0);
     }
     if (R.audio) { simSet('humG', 0.045, 0.3); simSet('droneG', 0.03, 0.45); simSet('lidG', 0, 0.25); }
+    if (S.mgActive) { simMgTick(dt); simClearPrompt(); return; }
     if (!S.cutDone && !S.locked && playing) {
       if (player.pitch > 0.38) { simStartCutscene(); return; }
     }
@@ -930,6 +1213,7 @@
       try { if (typeof showToast === 'function') showToast('THE CABLE IS LOCKED — LOOK UP', false); } catch (e) { }
       return false;
     }
+    if (S.mgActive || S.mgPhase !== 'idle') simMgCancel();
     S.phase = 'exit'; S.t = 0; S.phaseT = 0; S.locked = true; S.role = local ? 1 : 2; S.switched2 = false; S.plugK = 0;
     simClearPrompt();
     try { if (typeof viewG !== 'undefined' && viewG) viewG.visible = false; } catch (e) { }
@@ -971,7 +1255,7 @@
       if (S.colSaved) { for (const e of S.colSaved) e.c.off = e.off; }
       S.simCols = null; S.colSaved = null;
       simRestoreHouse();
-      if (R.simAmb) R.simAmb.intensity = 0; if (R.simSun) R.simSun.intensity = 0; if (R.simFill) R.simFill.intensity = 0;
+      if (R.simAmb) R.simAmb.intensity = 0; if (R.simSun) R.simSun.intensity = 0; if (R.simFill) R.simFill.intensity = 0; if (R.simAlienKey) R.simAlienKey.intensity = 0;
       // after the simulation encounter ends, spawn back in the main room (bedroom start), not at the glass door
       {
         const hs = (typeof START !== 'undefined' && START) ? START : { x: -0.58 * (typeof WORLD_SCALE !== 'undefined' ? WORLD_SCALE : 1.25), z: 0.46 * (typeof WORLD_SCALE !== 'undefined' ? WORLD_SCALE : 1.25), yaw: -0.24, pitch: -0.04 };
@@ -987,6 +1271,7 @@
       try { const PR = W.__props; if (PR && PR.FAN && PR.FAN.g && S.fanVis !== undefined) PR.FAN.g.visible = S.fanVis; } catch (e) { }
       try { if (typeof chSetDogHidden === 'function') chSetDogHidden(false); } catch (e) { }
       S.locked = false;
+      simMgRestoreCursor();
       try { if (typeof viewG !== 'undefined' && viewG) viewG.visible = true; } catch (e) { }
       try { if (typeof showToast === 'function') showToast('REALITY RESTORED', true); } catch (e) { }
       S.hits = 0; drawDoorCracks(); if (R.crackMat) R.crackMat.opacity = 0; S.crackCd = 2.5;
@@ -999,6 +1284,7 @@
       if (t >= 1.7) {
         const wasPhase = S.phase;
         S.phase = 'off'; S.t = 0; simUiFlash(0); S.saved = null;
+        simMgCancel(); simMgRestoreCursor();
         try { simStopLoops(0.08); } catch (e) { }
         if (wasPhase !== 'off') {
           try { if (typeof window.__onSimEncounterDone === 'function') window.__onSimEncounterDone(); } catch (e) { }
@@ -1045,6 +1331,7 @@
     const simOrigAttack = (typeof triggerAttack === 'function') ? triggerAttack : null;
     if (simOrigAttack) {
       triggerAttack = function (action) {
+        if (S.mgActive) return;
         const wasOn = (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.atk) ? FIGHT.atk.on : false;
         const r = simOrigAttack.apply(this, arguments);
         try { if (S.phase === 'off' && !wasOn && FIGHT && FIGHT.atk && FIGHT.atk.on) simDoorHit(action || 'light'); } catch (e) { }
@@ -1058,11 +1345,12 @@
     const simOrigUse = doUse;
     doUse = function () {
       if (S.phase === 'enter' || (S.phase === 'exit' && S.locked)) return true;
+      if (S.mgActive) return true;
       if (S.phase === 'idle') {
         if (S.cutActive) return true;
         const nearPed = Math.hypot(player.x - S.pedX, player.z - S.pedZ) < 2.15 && player.y < 1.4 && (!(typeof lookingAt === 'function') || lookingAt(S.pedX, 1.15, S.pedZ, 0.35));
         if (nearPed) {
-          if (S.cableUnlocked) simStartExit(true);
+          if (S.cableUnlocked) simStartMinigame();
           else {
             try { if (typeof showToast === 'function') showToast('THE CABLE IS LOCKED — LOOK UP', false); } catch (e) { }
           }
@@ -1089,21 +1377,68 @@
 
   /* ---------------- boot build ---------------- */
   buildSim(); buildLights(); buildDoorCracks();
+  try { simMgEnsureDom(); } catch (e) { }
   try { simAudio(); } catch (e) { S.audioOk = false; }
 
   Object.assign(R, {
     simAudio, simSet, simImpulse: function () { }, simThud: function () { }, simSurge: function () { }, simEchoStep: function () { },
-    simEnter, simStartExit, simDoorHit, simNearDoor, buildDoorCracks, simUpgradeDog, simStartCutscene,
+    simEnter, simStartExit, simStartMinigame, simDoorHit, simNearDoor, buildDoorCracks, simUpgradeDog, simStartCutscene,
     simSpaceActive, simRestoreHouse
   });
   W.__sim.R = R;
   W.__sim.enter = simEnter; W.__sim.exit = () => simStartExit(true); W.__sim.hit = () => simDoorHit('light'); W.__sim.door = simNearDoor;
   W.__sim.cutscene = simStartCutscene;
+  W.__sim.cable = simStartMinigame;
+  W.__sim.layoutAliens = layoutAliens;
+  W.__sim.minigame = {
+    start: simStartMinigame,
+    state: () => ({
+      active: S.mgActive, round: S.mgRound + 1, rounds: SIM_MG_COUNTS.length, counts: SIM_MG_COUNTS.slice(),
+      phase: S.mgPhase, pattern: S.mgPattern.slice(), input: S.mgInput.slice(), timer: S.mgTimer, wrong: S.mgWrong
+    }),
+    pattern: () => S.mgPattern.slice(),
+    click: (i) => simMgClickCell(i),
+    fail: () => {
+      if (!S.mgActive || S.mgPhase !== 'input') return false;
+      for (let i = 0; i < 25; i++) if (S.mgPattern.indexOf(i) < 0 && S.mgInput.indexOf(i) < 0) return simMgClickCell(i);
+      return false;
+    },
+    skipShow: () => {
+      if (!S.mgActive || S.mgPhase !== 'show') return false;
+      S.mgPhase = 'input'; S.mgTimer = 0; simMgPaint();
+      simMgSetMsg('RECALL THE PATTERN · 0/' + S.mgPattern.length, 'input');
+      return true;
+    },
+    solveRound: () => {
+      if (!S.mgActive || S.mgPhase !== 'input') return false;
+      const pat = S.mgPattern.slice();
+      for (let i = 0; i < pat.length && S.mgPhase === 'input'; i++) simMgClickCell(pat[i]);
+      return true;
+    },
+    finish: () => {
+      if (!S.mgActive) return false;
+      let guard = 0;
+      while (S.mgActive && S.mgPhase !== 'win' && guard++ < 30) {
+        if (S.mgPhase === 'show') { S.mgPhase = 'input'; S.mgTimer = 0; simMgPaint(); simMgSetMsg('RECALL THE PATTERN · 0/' + S.mgPattern.length, 'input'); }
+        else if (S.mgPhase === 'input') { const pat = S.mgPattern.slice(); for (let i = 0; i < pat.length && S.mgPhase === 'input'; i++) simMgClickCell(pat[i]); }
+        else if (S.mgPhase === 'clear') { S.mgRound++; simMgBeginRound(); }
+        else if (S.mgPhase === 'fail') { S.mgRound = 0; simMgBeginRound(); }
+      }
+      return S.mgPhase === 'win';
+    },
+    tick: (sec) => { if (!S.mgActive) return false; simMgTick(Math.max(0, +sec || 0)); return true; },
+    close: () => {
+      if (!S.mgActive && S.mgPhase === 'idle') return false;
+      simMgCancel(); simMgRestoreCursor(); if (S.phase === 'idle') S.locked = false;
+      return true;
+    }
+  };
   W.__sim.state = () => ({
     phase: S.phase, locked: S.locked, cutActive: S.cutActive, cutDone: S.cutDone, cableUnlocked: S.cableUnlocked,
     lidLift: S.lidLift, hits: S.hits, spaceOn: !!(R.spaceG && R.spaceG.visible), alienCount: R.aliens.length,
     alienScale: R.aliens.length ? R.aliens[0].scale.x : 0, dogFloatingY: R.simDogG ? R.simDogG.position.y : 0,
     dogNPC: !!R.simDogNPC, camFar: camera.far, shadows: !!(renderer && renderer.shadowMap && renderer.shadowMap.enabled),
+    mgActive: S.mgActive, mgRound: S.mgRound + 1, mgPhase: S.mgPhase, mgTimer: Math.round(S.mgTimer),
     player: { x: +player.x.toFixed(2), y: +player.y.toFixed(2), z: +player.z.toFixed(2), pitch: +player.pitch.toFixed(2) },
     room: { w: S.bx2 - S.bx1, d: S.bz2 - S.bz1, h: S.bh }, plugs: S.plugK
   });
@@ -1131,9 +1466,10 @@
           scene.environment = null; scene.background = new THREE.Color(0xffffff); scene.fog = null;
           camera.far = 700; camera.updateProjectionMatrix();
           worldRoot.visible = false; R.simG.visible = true; if (R.spaceG) R.spaceG.visible = true;
-          if (R.simAmb) R.simAmb.intensity = 0.62; if (R.simSun) R.simSun.intensity = 0.9; if (R.simFill) R.simFill.intensity = 0.28;
+          if (R.simAmb) R.simAmb.intensity = 0.62; if (R.simSun) R.simSun.intensity = 0.9; if (R.simFill) R.simFill.intensity = 0.28; if (R.simAlienKey) R.simAlienKey.intensity = 1.15;
           applyLidPose(1); if (R.hand) R.hand.visible = true;
-          camera.position.set(0, 1.85, 13.6); camera.lookAt(0, 46.2, 5.6); camera.updateMatrixWorld(true);
+          camera.position.set(CUT_CAM.x, CUT_CAM.y, CUT_CAM.z); camera.lookAt(CUT_CAM.tx, CUT_CAM.ty, CUT_CAM.tz); camera.updateMatrixWorld(true);
+          layoutAliens(); simResetAliens();
         },
         hide: () => {
           if (!PW32.snapped) return;
@@ -1145,7 +1481,7 @@
           try { scene.environment = PW32.env; } catch (e) { }
           try { if (renderer && renderer.shadowMap) renderer.shadowMap.enabled = PW32.shadow; } catch (e) { }
           for (const e of PW32.lights) { try { e.l.intensity = e.i; } catch (er) { } }
-          if (R.simAmb) R.simAmb.intensity = 0; if (R.simSun) R.simSun.intensity = 0; if (R.simFill) R.simFill.intensity = 0;
+          if (R.simAmb) R.simAmb.intensity = 0; if (R.simSun) R.simSun.intensity = 0; if (R.simFill) R.simFill.intensity = 0; if (R.simAlienKey) R.simAlienKey.intensity = 0;
           camera.position.copy(PW32.pos); camera.quaternion.copy(PW32.quat); camera.fov = PW32.fov;
           camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
         }

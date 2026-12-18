@@ -133,7 +133,10 @@ function doorTick(dt) {
   box(1.935, 2.6, 0.1, wallM, -2.1325, 1.3, 1.95, { parent: livingG });     // west of door
   box(3.415, 2.6, 0.1, wallM, 1.3925, 1.3, 1.95, { parent: livingG });      // east of door
   box(0.85, 0.56, 0.1, wallM, -0.74, 2.32, 1.95, { parent: livingG });      // above door
-  box(0.1, 2.6, 5.5, wallM, -3.05, 1.3, 4.6, { parent: livingG });          // west
+  // west wall split around the real walk-through pantry doorway (z 4.515..5.415, h 2.04)
+  box(0.1, 2.6, 2.665, wallM, -3.05, 1.3, 3.1825, { parent: livingG });        // west, north of pantry door
+  box(0.1, 2.6, 1.935, wallM, -3.05, 1.3, 6.3825, { parent: livingG });        // west, south of pantry door
+  box(0.1, 0.56, 0.9, wallM, -3.05, 2.32, 4.965, { parent: livingG });         // west, header above pantry door
   // east wall: hallway opening (z 2.5..3.7, h 2.3) + glazed window (z 5.6..7.0, y 0.2..2.25)
   box(0.1, 2.6, 0.65, wallM, 3.05, 1.3, 2.175, { parent: livingG });              // north of hallway opening
   box(0.1, 0.3, 1.2, wallM, 3.05, 2.45, 3.1, { parent: livingG, cast: false });  // header over hallway opening
@@ -148,7 +151,8 @@ function doorTick(dt) {
   rbox(5.9, 0.09, 0.02, 0.004, skirtM, 0, 0.045, 7.19, { parent: livingG, cast: false });
   rbox(0.02, 0.09, 0.5, 0.004, skirtM, 2.99, 0.045, 2.25, { parent: livingG, cast: false });   // east, north of hallway
   rbox(0.02, 0.09, 3.5, 0.004, skirtM, 2.99, 0.045, 5.45, { parent: livingG, cast: false });   // east, south of hallway
-  rbox(0.02, 0.09, 5.2, 0.004, skirtM, -2.99, 0.045, 4.6, { parent: livingG, cast: false });
+  rbox(0.02, 0.09, 2.6, 0.004, skirtM, -2.99, 0.045, 3.17, { parent: livingG, cast: false });     // west, north of pantry door
+  rbox(0.02, 0.09, 1.88, 0.004, skirtM, -2.99, 0.045, 6.41, { parent: livingG, cast: false });    // west, south of pantry door
   // white trim around the hallway opening (both faces) + wooden threshold strip
   const trimM = P2.paint('livtrim', 0xe4dfd4, { roughness: 0.55 });
   for (const tx of [3.0, 3.1]) {
@@ -764,15 +768,44 @@ function updateLivingDust(t) {
   box(0.34, 0.12, 0.26, P2.paint('livwardrobebox', 0xd9c9a8, { roughness: 0.7 }), 0.24, 2.29, 0.04, { parent: wg, cast: false });
   addColS(-3.0, 3.22, -2.42, 4.42, 2.2);
 
-  // closed decorative doors on the west wall (x = -3.0 face, opening toward +x): helper builds casing + slab + panels + handle
+  // doors on the west wall (x = -3.0 face, opening toward +x): casing + slab + panels + handle.
+  // The cream pantry door is a real hinged door (hinge=true) that swings open to a walk-through passage.
   const gapDark = P2.rubber('westdoorgap', 0x0e0d0d, { roughness: 0.9 });
-  const westDoor = (zc, trimM, slabM, panelM, levM, hs) => {
+  const westDoor = (zc, trimM, slabM, panelM, levM, hs, hinge) => {
     // hs = +1 handle on the +z (kitchen) side, -1 handle on the -z (entry) side
     const X = -3.0;
     // casing jambs + head (proud of the wall by 5 cm, 7 cm wide)
     rbox(0.05, 2.06, 0.07, 0.008, trimM, X + 0.025, 1.03, zc - 0.47, { parent: livingG, cast: false });
     rbox(0.05, 2.06, 0.07, 0.008, trimM, X + 0.025, 1.03, zc + 0.47, { parent: livingG, cast: false });
     rbox(0.05, 0.07, 0.95, 0.008, trimM, X + 0.025, 2.06, zc, { parent: livingG, cast: false });
+    if (hinge) {
+      // hinged slab group: pivot on the far jamb, panels + lever ride with it
+      const hz = zc - hs * 0.42;
+      const lx = -hs * 0.42; // local z of the slab centre relative to the hinge edge
+      const pivot = new THREE.Group(); pivot.position.set(X + 0.028, 0, hz); livingG.add(pivot);
+      rbox(0.04, 1.99, 0.84, 0.006, slabM, 0, 1.0, lx, { parent: pivot, cast: false });
+      rbox(0.012, 0.74, 0.62, 0.006, panelM, 0.027, 1.48, lx, { parent: pivot, cast: false });
+      rbox(0.012, 0.74, 0.62, 0.006, panelM, 0.027, 0.54, lx, { parent: pivot, cast: false });
+      box(0.008, 0.012, 0.56, trimM, 0.035, 1.86, lx, { parent: pivot, cast: false });
+      box(0.008, 0.012, 0.56, trimM, 0.035, 0.86, lx, { parent: pivot, cast: false });
+      box(0.008, 0.012, 0.78, gapDark, 0.023, 0.012, lx, { parent: pivot, cast: false });
+      rbox(0.012, 0.16, 0.06, 0.006, levM, 0.025, 1.0, hs * 0.75, { parent: pivot, cast: false });
+      cyl(0.022, 0.022, 0.022, levM, 0.034, 1.0, hs * 0.75, { rz: Math.PI / 2, parent: pivot, cast: false, seg: 12 });
+      rbox(0.016, 0.016, 0.11, 0.004, levM, 0.052, 1.0, hs * 0.70, { parent: pivot, cast: false });
+      for (const hy of [0.35, 1.65]) cyl(0.01, 0.01, 0.09, levM, 0.01, hy, 0, { parent: pivot, cast: false, seg: 8 });
+      P2.soft(0.26, 0.98, -2.90, zc, 0.5, 0.0042, livingG);
+      // short dark passage behind the opening (the Lucky Room takes over as you cross the threshold)
+      const voidM = P2.rubber('casinopassagevoid', 0x08060d, { roughness: 0.96 });
+      const passFloorM = P2.wood('casinopassagefloor', 0x3a2a20, { bumpScale: 0.003 });
+      plane(0.9, 2.04, new THREE.MeshBasicMaterial({ color: 0x09060e, fog: false, toneMapped: false }), -3.58, 1.02, zc, { ry: Math.PI / 2, parent: livingG, cast: false, recv: false });
+      box(0.5, 2.04, 0.04, voidM, -3.35, 1.02, zc - 0.43, { parent: livingG, cast: false });
+      box(0.5, 2.04, 0.04, voidM, -3.35, 1.02, zc + 0.43, { parent: livingG, cast: false });
+      box(0.5, 0.04, 0.9, voidM, -3.35, 2.02, zc, { parent: livingG, cast: false });
+      box(0.5, 0.03, 0.9, passFloorM, -3.35, 0.012, zc, { parent: livingG, cast: false });
+      plane(0.78, 1.9, new THREE.MeshBasicMaterial({ color: 0xffcf7a, transparent: true, opacity: 0.085, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }), -3.565, 1.02, zc, { ry: Math.PI / 2, parent: livingG, cast: false, recv: false });
+      rbox(0.13, 0.016, 0.88, 0.004, passFloorM, -3.03, 0.008, zc, { parent: livingG, cast: false });
+      return { open: false, k: 0, vel: 0, pivot, zc: zc, openAngle: -1.32 };
+    }
     // door slab (recessed 2 mm behind the casing face)
     rbox(0.04, 1.99, 0.84, 0.006, slabM, X + 0.028, 1.0, zc, { parent: livingG, cast: false });
     // two raised panels + bevel lines + bottom gap shadow
@@ -789,12 +822,12 @@ function updateLivingDust(t) {
     // soft floor contact shadow in front of the threshold
     P2.soft(0.26, 0.98, -2.90, zc, 0.5, 0.0042, livingG);
   };
-  // white / cream pantry door on the bare wall patch between the kitchen run and the closet
+  // white / cream pantry door on the bare wall patch between the kitchen run and the closet ? normal hinged walk-through door
   const pantryTrim = P2.paint('pantrytrim', 0xf2f0ea, { roughness: 0.52 });
   const pantrySlab = P2.paint('pantrydoor', 0xeceae4, { roughness: 0.55 });
   const pantryPanel = P2.paint('pantrypanel', 0xe2e0da, { roughness: 0.56 });
   const brassH = P2.metal('westbrass', 0xb9a57a, { metalness: 0.82 });
-  westDoor(4.965, pantryTrim, pantrySlab, pantryPanel, brassH, -1);
+  window.__livingPantryDoor = westDoor(4.965, pantryTrim, pantrySlab, pantryPanel, brassH, -1, true);
   // dark-brown wooden door where the closet used to stand (near the entry corner)
   const brownTrim = P2.wood('browntrim', 0x3e2517, { bumpScale: 0.003, aoMapIntensity: 0.4 });
   const brownSlab = P2.wood('browndoor', 0x5a3520, { bumpScale: 0.004, aoMapIntensity: 0.45 });
@@ -878,7 +911,7 @@ function updateLivingDust(t) {
   // light switch on the living side of the shared wall, beside the door
   const swM = P2.plastic('livswitch', 0xf0eee8, { roughness: 0.42 });
   rbox(0.088, 0.088, 0.014, 0.004, swM, 0.06, 1.26, 2.012, { parent: livingG, cast: false });
-  rbox(0.026, 0.042, 0.012, 0.004, P2.plastic('livswitchkey', 0xf6f4ee, { roughness: 0.46 }), 0.06, 1.26, 2.002, { parent: livingG, cast: false });
+  window.__livingSwitchKey = rbox(0.026, 0.042, 0.012, 0.004, P2.plastic('livswitchkey', 0xf6f4ee, { roughness: 0.46 }), 0.06, 1.26, 2.002, { parent: livingG, cast: false });
   // pair of shoes kicked off by the wardrobe (matte leather + rubber soles + contact shadow)
   const shoeM = P2.leather('livshoes', 0x2a2c33, { roughness: 0.62 });
   const soleM = P2.rubber('shoesole', 0x15161a);

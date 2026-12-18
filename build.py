@@ -75,6 +75,16 @@ else:
     print("hero: vendor/hero_cc0.glb missing -> procedural characters stay")
 glbjs += '\nwindow.__HERO_GLB_B64="' + _hero_b64 + '";'
 
+# CC0 PSX first-person arms (vendor/fp_hands_psx.glb) -> base64 slot read by part_06's FP viewmodel hand builder.
+# Poses were baked from the asset's own rig animations (closed-fist jabs + knife grip) and decimated low-poly.
+_fp_hands_p = os.path.join(ROOT, "vendor", "fp_hands_psx.glb")
+_fp_hands_b64 = ""
+if os.path.exists(_fp_hands_p):
+    _fp_hands_b64 = base64.b64encode(open(_fp_hands_p, "rb").read()).decode("ascii")
+else:
+    print("fp hands: vendor/fp_hands_psx.glb missing -> procedural fallback stays")
+glbjs += '\nwindow.__FP_HANDS_GLB_B64="' + _fp_hands_b64 + '";'
+
 # D4N1GX fight music (cust_audio/d4_audio/PHASE{1,2,3}_MUSIC.mp3) -> base64 data URLs so the single-file build plays
 # them offline and on Pages without a sibling folder. Missing file => key omitted => part_23 keeps its synth fallback.
 _D4_AUDIO = [("d4_p1", "cust_audio/d4_audio/PHASE1_MUSIC.mp3"), ("d4_p2", "cust_audio/d4_audio/PHASE2_MUSIC.mp3"),
@@ -99,6 +109,16 @@ for _ak, _ap in _OSTR_AUDIO:
     else:
         print("prophet audio: %s missing -> key '%s' skipped (synth fallback stays)" % (_ap, _ak))
 glbjs += '\nwindow.__OSTR_AUDIO_B64={' + ",".join(_ostr_items) + '};'
+
+# main-room song loop (cust_audio/ost_main_1.mp3) -> single base64 data URL slot read by part_38_main_song.js.
+# Missing file => empty string => part_38 stays silent (no errors).
+_main_song_p = os.path.join(ROOT, "cust_audio", "ost_main_1.mp3")
+_main_song_url = ""
+if os.path.exists(_main_song_p):
+    _main_song_url = "data:audio/mpeg;base64," + base64.b64encode(open(_main_song_p, "rb").read()).decode("ascii")
+else:
+    print("main song: cust_audio/ost_main_1.mp3 missing -> key '__MAIN_SONG_B64' left empty (silent)")
+glbjs += '\nwindow.__MAIN_SONG_B64=' + json.dumps(_main_song_url) + ';'
 
 # Accounts/casino/levels backend URL (Cloudflare Worker + D1 in server/).
 # Priority: ROOM_API_BASE env var -> server/api_base.txt -> api_base.txt (first non-comment line)
@@ -161,6 +181,8 @@ STAGES = {
     "part_35_admin.js": ("ADMIN MODE · HAKI", 1),
     "part_36_colosseum.js": ("COLOSSEUM · ARENA", 1),
     "part_37_meta.js": ("REALITY.ENGINE · TROPHIES", 1),
+    "part_38_main_song.js": ("MAIN ROOM SONG · AMBIENCE", 1),
+    "part_39_gladiator_story.js": ("GLADIATOR STORY · COLOSSEUM", 2),
 }
 def step_js(label, pct):
     return ";try { if (window.__boot) await window.__boot.step('%s', %d); } catch (e) { }" % (label.replace("'", ""), pct)
@@ -198,9 +220,15 @@ PREWARM = "".join([
     step_js("WARMING UP RENDER PIPELINE", 97),
     """;try {
       if (typeof adoptViewmodel === 'function') adoptViewmodel();
-      if (window.__warmCompile) window.__warmCompile();
-      if (window.__warmOverridePass) window.__warmOverridePass();
-      if (typeof renderFn === 'function' && renderFn) renderFn(); else if (typeof renderer !== 'undefined') renderer.render(scene, camera);
+      var __fwBase = (typeof window.__warmForceAll === 'function') ? window.__warmForceAll() : null;
+      try {
+        if (window.__warmCompile) window.__warmCompile();
+        if (window.__warmOverridePass) window.__warmOverridePass();
+        if (typeof window.__warmFull === 'function') window.__warmFull();
+        else if (typeof renderFn === 'function' && renderFn) renderFn(); else if (typeof renderer !== 'undefined') renderer.render(scene, camera);
+      } finally {
+        if (typeof window.__warmRestoreAll === 'function') window.__warmRestoreAll(__fwBase);
+      }
     } catch (e) { console.warn('[boot] warm render', e); }
     try { if (window.__boot && window.__boot.warm) { await window.__boot.warm(1, (window.__prewarm || []).length + 1); } } catch (e) { }""",
     """;try {

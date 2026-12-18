@@ -16,6 +16,274 @@
 
   function isBroke() { return M.money <= 0; }
 
+  /* ================================================================================================
+     GLADIATOR STORY — LOAN SHARK EXIT LOCK + FORCED CONFESSION + 20 s AMBUSH TIMER
+     - While M.debt > 0 and the player has neither paid nor told the Shark off, the casino exit is sealed:
+       exported exit functions are wrapped, E/USE near the exit door is swallowed, and a physical gate
+       clamps the player short of the doorway every frame (catches the closure-local door path in part_29).
+     - Refusing ("I'M NOT PAYING YOU BACK") plays the Shark's reply "yeah okay buddy we'll see", unlocks the
+       exit and arms the story flag. Once the player is back in the normal house, a 20 s timer ticks down
+       (paused in every encounter / casino / menu); when it fires it hands over to window.__gladiatorStory
+       (first-person knockout + colosseum gauntlet).
+     - Story progress is persisted per account in localStorage (the casino state sync only carries the loan
+       fields). Paying the debt, or winning the gauntlet, clears the flags.
+     ================================================================================================ */
+  const LS_STORY = 'room3d_loanStory_v1';
+  const AMBUSH_DELAY_MS = 20000;
+  let STORY_ALL = {};
+  try { STORY_ALL = JSON.parse(localStorage.getItem(LS_STORY) || '{}') || {}; } catch (e) { STORY_ALL = {}; }
+  let STORY_ACCT = null;
+  let STORY = { refused: false, completed: false, ambushAt: 0 };
+  let ambushRemainMs = -1;          // -1 = no ambush ticking; >= 0 = ms left while in the normal world
+  let ambushBusyRetry = 0;          // retry delay when beginAmbush() is temporarily unavailable
+  let ambushPersistT = 0, ambushPausedPrev = null, ambushFired = false;
+  let prevInCasino = false, gateToastAt = -99, gateZoneWas = false;
+
+  function storyAcctKey() { try { return (CS && CS.user) ? ('u:' + CS.user) : 'guest'; } catch (e) { return 'guest'; } }
+  function loadStory() {
+    STORY_ACCT = storyAcctKey();
+    const s = (STORY_ALL && STORY_ALL[STORY_ACCT]) || {};
+    STORY = { refused: !!s.refused, completed: !!s.completed, ambushAt: Math.max(0, Math.round(+s.ambushAt || 0)) };
+    ambushRemainMs = -1; ambushPausedPrev = null; ambushBusyRetry = 0; ambushFired = false;
+    if (STORY.refused && !STORY.completed && M && M.debt > 0 && STORY.ambushAt > 0) {
+      // page was reloaded while the ambush was ticking: resume whatever was left (fires soon if it already elapsed)
+      ambushRemainMs = Math.max(0, STORY.ambushAt - Date.now());
+    }
+  }
+  function saveStory() {
+    try {
+      const k = STORY_ACCT || storyAcctKey();
+      STORY_ALL[k] = { refused: !!STORY.refused, completed: !!STORY.completed, ambushAt: Math.max(0, Math.round(+STORY.ambushAt || 0)) };
+      localStorage.setItem(LS_STORY, JSON.stringify(STORY_ALL));
+    } catch (e) { }
+  }
+  function persistAmbushClock() { if (ambushRemainMs >= 0) STORY.ambushAt = Date.now() + Math.max(0, Math.round(ambushRemainMs)); else STORY.ambushAt = 0; saveStory(); }
+
+  /* ---------------- exit gate ---------------- */
+  function exitGateLocked() { return !!(CS && CS.inCasino && !CS.inMine && M && M.debt > 0 && !STORY.refused); }
+  function exitDoorPoint() {
+    try {
+      const d = CS.exitDoor || (W.__casino && typeof W.__casino.exitDoor === 'function' ? W.__casino.exitDoor() : null);
+      if (!d) return null;
+      const x = (typeof d.cx === 'number') ? d.cx : ((typeof d.x === 'number') ? d.x : ((typeof d.px === 'number') ? d.px : NaN));
+      const z = (typeof d.cz === 'number') ? d.cz : ((typeof d.z === 'number') ? d.z : ((typeof d.pz === 'number') ? d.pz : NaN));
+      if (isFinite(x) && isFinite(z)) return { x: x, z: z, d: d };
+      // fall back to the live door group position when a rewrite only keeps the mesh/group
+      const g = d.pL || d.pivot || d.g;
+      if (g && typeof g.getWorldPosition === 'function') {
+        const v = g.getWorldPosition(new THREE.Vector3());
+        if (isFinite(v.x) && isFinite(v.z)) return { x: v.x, z: v.z + 0.55, d: d };
+      }
+    } catch (e) { }
+    return null;
+  }
+  function denyExit(msg) {
+    const now = (typeof totalT === 'number') ? totalT : (Date.now() / 1000);
+    try { CS.casSfx('err'); } catch (e) { }
+    try { if (typeof CS.casShake === 'function') CS.casShake(false); } catch (e) { }
+    if (now - gateToastAt > 1.2) {
+      gateToastAt = now;
+      try { if (typeof showToast === 'function') showToast(msg || 'THE LOAN SHARK BLOCKS THE EXIT — PAY YOUR DEBT OR TELL HIM OFF', true); } catch (e) { }
+    }
+  }
+  function gatePromptText() {
+    const pre = (typeof IS_MOBILE !== 'undefined' && IS_MOBILE) ? 'TAP USE — ' : 'E — ';
+    return pre + 'EXIT SEALED · PAY THE LOAN SHARK OR TELL HIM OFF';
+  }
+  function gateSetPrompt(t) {
+    try {
+      if (typeof promptText !== 'undefined') promptText = t;
+      const el = document.getElementById('prompt'); if (!el) return;
+      if (el.textContent !== t) el.textContent = t;
+      el.classList.toggle('show', !!t);
+    } catch (e) { }
+  }
+  // wrapper registry: re-run every tick so a rewritten casino part that reassigns these gets wrapped too
+  function wrapExitFn(host, key) {
+    try {
+      const f = host && host[key];
+      if (typeof f !== 'function' || f.__loanGate) return;
+      const wrapped = function () {
+        if (exitGateLocked()) { denyExit(); return false; }
+        return f.apply(this, arguments);
+      };
+      wrapped.__loanGate = true;
+      wrapped.__orig = f;
+      host[key] = wrapped;
+    } catch (e) { }
+  }
+  function ensureExitWrappers() {
+    const c = W.__casino;
+    if (c) { wrapExitFn(c, 'exit'); wrapExitFn(c, 'exitCasino'); wrapExitFn(c, 'leave'); }
+    if (typeof W.exitCasino === 'function') wrapExitFn(W, 'exitCasino');
+    if (typeof W.casExitCasino === 'function') wrapExitFn(W, 'casExitCasino');
+  }
+  // E / USE near the exit door is swallowed while the gate is locked (so the door never swings open)
+  try {
+    const origDoUseLoan = (typeof doUse === 'function') ? doUse : null;
+    if (origDoUseLoan) {
+      doUse = function () {
+        try {
+          if (exitGateLocked() && CS && CS.inCasino && !CS.inMine && !CS.stationMode) {
+            const p = exitDoorPoint();
+            if (p && Math.abs(player.x - p.x) < 1.5 && player.z > p.z - 2.0) { denyExit(); return true; }
+          }
+        } catch (e) { }
+        return origDoUseLoan.apply(this, arguments);
+      };
+      try { if (W.__room) W.__room.use = doUse; } catch (e) { }
+    }
+  } catch (e) { }
+
+  /* ---------------- story flag helpers ---------------- */
+  function clearDebtAndStory() {
+    M.debt = 0; M.defaulted = false; M.penalty = ''; M.loanDue = 0;
+    STORY.refused = false; STORY.ambushAt = 0; ambushRemainMs = -1; ambushBusyRetry = 0;
+    saveStory();
+    try { W.__loanClearPenalty(); } catch (e) { }
+    try { if (CS && typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { }
+    try { if (CS && CS.api && CS.api.syncState) CS.api.syncState(); } catch (e) { }
+  }
+  function finishStory() {
+    // called by the gladiator story on victory: the Shark got his money, the debt + refusal flags are cleared
+    STORY.completed = true; STORY.refused = false; STORY.ambushAt = 0; ambushRemainMs = -1; ambushBusyRetry = 0; ambushFired = false;
+    saveStory();
+    try { if (M) { M.debt = 0; M.defaulted = false; M.penalty = ''; M.loanDue = 0; } } catch (e) { }
+    try { W.__loanClearPenalty(); } catch (e) { }
+    try { if (CS && typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { }
+    try { if (CS && CS.api && CS.api.syncState) CS.api.syncState(); } catch (e) { }
+    try { if (CS && typeof CS.casHud === 'function') CS.casHud(); } catch (e) { }
+    return true;
+  }
+  function ambushWorldOk() {
+    try {
+      if (typeof playing === 'undefined' || !playing) return false;
+      if (typeof document !== 'undefined' && document.hidden) return false;
+      if (!CS || CS.inCasino || CS.inMine) return false;
+      const gs = W.__gladiatorStory;
+      if (gs && typeof gs.isBusy === 'function' && gs.isBusy()) return false;
+      if (W.__bossStage && W.__bossStage.active) return false;
+      const d4 = W.__d4Stage; if (d4 && (d4.active || (typeof d4.cutActive === 'function' && d4.cutActive()))) return false;
+      const jb = W.__jazzyBoss;
+      if (jb) {
+        if (typeof jb.cutActive === 'function' && jb.cutActive()) return false;
+        const js = (typeof jb.state === 'function') ? jb.state() : null; if (js && js.active) return false;
+      }
+      const pt = W.__peta; if (pt && typeof pt.state === 'function') { const ps = pt.state(); if (ps && ps.active) return false; }
+      const sm = W.__sim; if (sm && sm.S && sm.S.phase && sm.S.phase !== 'off') return false;
+      if (W.__cutscene && W.__cutscene.active) return false;
+      const cs = W.__colosseum; if (cs && typeof cs.active === 'function' && cs.active()) return false;
+      if (W.__screen && typeof W.__screen.state === 'function') { const ss = W.__screen.state(); if (ss && ss.focus) return false; }
+      return true;
+    } catch (e) { return false; }
+  }
+  function storyTick(dt) {
+    // account switch: reload this account's story record
+    const acct = storyAcctKey();
+    if (acct !== STORY_ACCT) { loadStory(); }
+    if (!(dt > 0)) return;
+    // debt cleared elsewhere (skimmed off winnings / paid in the modal): drop refusal + pending ambush
+    if (M.debt <= 0 && (STORY.refused || ambushRemainMs >= 0 || STORY.ambushAt > 0)) {
+      STORY.refused = false; ambushRemainMs = -1; ambushBusyRetry = 0; STORY.ambushAt = 0; ambushFired = false; saveStory();
+    }
+    const inCas = !!(CS && CS.inCasino && !CS.inMine);
+    // leaving the casino while refused: arm the ambush if it is not already ticking
+    if (STORY.refused && !STORY.completed && M.debt > 0 && !inCas && ambushRemainMs < 0 && !ambushFired) {
+      const gs = W.__gladiatorStory;
+      if (!(gs && typeof gs.isBusy === 'function' && gs.isBusy())) armAmbush(AMBUSH_DELAY_MS, true);
+    }
+    if (ambushBusyRetry > 0) {
+      ambushBusyRetry -= dt;
+      if (ambushBusyRetry <= 0) { if (STORY.refused && !STORY.completed && M.debt > 0 && ambushRemainMs < 0) armAmbush(AMBUSH_DELAY_MS, true); }
+    }
+    if (ambushRemainMs >= 0) {
+      const ok = ambushWorldOk();
+      const paused = inCas || !ok;
+      if (paused) {
+        if (ambushPausedPrev !== true) { ambushPausedPrev = true; persistAmbushClock(); }
+      } else {
+        ambushPausedPrev = false;
+        ambushPersistT += dt;
+        if (ambushPersistT > 2) { ambushPersistT = 0; persistAmbushClock(); }
+        ambushRemainMs -= dt * 1000;
+        if (ambushRemainMs <= 0) {
+          const gs = W.__gladiatorStory;
+          if (gs && typeof gs.beginAmbush === 'function') {
+            let started = false;
+            try { started = !!gs.beginAmbush('loan'); } catch (e) { started = false; }
+            if (started) {
+              ambushRemainMs = -1; STORY.ambushAt = 0; ambushFired = true; saveStory();
+            } else {
+              ambushRemainMs = 0; ambushBusyRetry = 2.5; // try again shortly
+            }
+          } else {
+            ambushRemainMs = 0; ambushBusyRetry = 2.5;
+          }
+        }
+      }
+    }
+    prevInCasino = inCas;
+  }
+  function armAmbush(ms, fromRefusal) {
+    if (STORY.completed) return false;
+    if (fromRefusal && !(STORY.refused && M.debt > 0)) return false;
+    ambushRemainMs = Math.max(0, (ms == null ? AMBUSH_DELAY_MS : +ms) || 0);
+    ambushFired = false; ambushBusyRetry = 0; ambushPausedPrev = null; ambushPersistT = 0;
+    STORY.ambushAt = Date.now() + Math.round(ambushRemainMs);
+    saveStory();
+    return true;
+  }
+
+  /* ---------------- loan modal ---------------- */
+  let lsStyleDone = false;
+  function lsInjectStyle() {
+    if (lsStyleDone) return; lsStyleDone = true;
+    try {
+      const st = document.createElement('style'); st.id = 'ls-style';
+      st.textContent =
+        '.ls-say{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:26px 12px 22px;min-height:190px;cursor:pointer;user-select:none;animation:lsSayIn .35s cubic-bezier(.2,1.2,.3,1) both}' +
+        '@keyframes lsSayIn{0%{opacity:.15;transform:scale(.96) translateY(8px)}100%{opacity:1;transform:none}}' +
+        '.ls-say-k{font:800 10.5px/1 "Segoe UI",Arial,sans-serif;letter-spacing:.32em;color:rgba(255,255,255,.6);margin-bottom:14px}' +
+        '.ls-quote{font:italic 700 clamp(22px,4.2vw,34px)/1.2 Georgia,"Times New Roman",serif;letter-spacing:.02em;color:#fff;animation:lsQuotePop .5s .08s cubic-bezier(.2,1.3,.3,1) both}' +
+        '@keyframes lsQuotePop{0%{opacity:0;transform:translateY(8px)}100%{opacity:1;transform:none}}' +
+        '.ls-say-sub{margin-top:16px;font:600 10.5px/1.5 "Segoe UI",Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.55)}' +
+        '.ls-say::after{content:"";display:block;margin-top:14px;width:44px;height:1px;background:rgba(255,255,255,.5)}' +
+        '.ls-blurb{font:600 13px/1.55 "Segoe UI",Arial,sans-serif;color:rgba(255,255,255,.86);text-align:center;padding:4px 6px 8px;letter-spacing:.02em}' +
+        '.ls-blurb b{color:#fff}' +
+        '.ls-refuse{display:block;width:100%;margin-top:10px;font-weight:900;letter-spacing:.06em}' +
+        '.ls-warn{margin-top:9px;text-align:center;font:600 9.5px/1.5 "Segoe UI",Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.52)}' +
+        '.cas-btn[disabled]{opacity:.42;cursor:not-allowed;filter:grayscale(.55);pointer-events:none}' +
+        'body.re-theme .ls-quote{color:#fff!important;text-shadow:none!important;font-family:Consolas,"Courier New",monospace!important;font-weight:700!important;letter-spacing:.06em}' +
+        'body.re-theme .ls-say-k,body.re-theme .ls-say-sub,body.re-theme .ls-blurb,body.re-theme .ls-warn{color:#bdbdbd!important;text-shadow:none!important}' +
+        'body.re-theme .ls-say::after{background:#fff!important}';
+      (document.head || document.documentElement).appendChild(st);
+    } catch (e) { }
+  }
+  function sharkVoice(kind, vol) {
+    try {
+      const ctx = (typeof audioCtx === 'function') ? audioCtx() : null; if (!ctx) return;
+      if (typeof audioWake === 'function') audioWake();
+      const out = (typeof AUDIO !== 'undefined' && AUDIO.sfxBus) ? AUDIO.sfxBus : (typeof AUDIO !== 'undefined' && AUDIO.master) ? AUDIO.master : ctx.destination;
+      const t0 = ctx.currentTime + 0.03, v = vol == null ? 1 : vol;
+      // pitched sawtooth "mumbles" through moving band-pass formants: reads as a gravelly voice under the caption line
+      const seq = kind === 'refuse'
+        ? [[0.00, 0.15, 112, 86, 560], [0.19, 0.11, 102, 94, 470], [0.33, 0.16, 124, 92, 610], [0.53, 0.11, 104, 96, 520], [0.67, 0.11, 108, 94, 500], [0.84, 0.12, 98, 112, 540], [0.99, 0.30, 116, 72, 430]]
+        : (kind === 'done'
+          ? [[0.00, 0.11, 120, 104, 560], [0.13, 0.10, 112, 110, 500], [0.26, 0.12, 122, 100, 580], [0.41, 0.10, 104, 102, 520], [0.54, 0.10, 108, 98, 480], [0.67, 0.13, 122, 102, 600], [0.83, 0.11, 104, 100, 520], [0.96, 0.13, 110, 96, 500], [1.11, 0.12, 108, 104, 540], [1.25, 0.22, 118, 84, 520]]
+          : [[0.00, 0.14, 108, 90, 540], [0.18, 0.20, 100, 112, 490], [0.42, 0.16, 112, 92, 560]]);
+      for (let i = 0; i < seq.length; i++) {
+        const s = seq[i], st = s[0], d = s[1], f0 = s[2], f1 = s[3], fm = s[4];
+        const o = ctx.createOscillator(), g = ctx.createGain(), bp = ctx.createBiquadFilter();
+        o.type = 'sawtooth'; o.frequency.setValueAtTime(f0, t0 + st); o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t0 + st + d * 0.9);
+        const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 26 + (i % 3) * 5; lg.gain.value = 3.2; lfo.connect(lg); lg.connect(o.frequency);
+        bp.type = 'bandpass'; bp.frequency.setValueAtTime(fm, t0 + st); bp.frequency.linearRampToValueAtTime(fm * 0.82, t0 + st + d); bp.Q.value = 1.7;
+        g.gain.setValueAtTime(0.0001, t0 + st); g.gain.exponentialRampToValueAtTime(0.17 * v, t0 + st + 0.025); g.gain.exponentialRampToValueAtTime(0.0001, t0 + st + d);
+        o.connect(bp); bp.connect(g); g.connect(out);
+        o.start(t0 + st); o.stop(t0 + st + d + 0.06); lfo.start(t0 + st); lfo.stop(t0 + st + d + 0.06);
+      }
+    } catch (e) { }
+  }
+
   /* ---------------- Loan Shark NPC station ---------------- */
   try {
     if (CS && Array.isArray(CS.stations) && !CS.stations.some(s => s.id === 'loan')) {
@@ -54,47 +322,89 @@
   }
 
   /* ---------------- loan modal ---------------- */
+  function refuseBeatDone() {
+    if (refuseBeatTimer) { clearTimeout(refuseBeatTimer); refuseBeatTimer = 0; }
+    try { if (CS.modal) CS.casCloseModal(); } catch (e) { }
+  }
+  let refuseBeatTimer = 0;
+  function refuseLoanShark() {
+    if (!(M.debt > 0)) { try { CS.casCloseModal(); } catch (e) { } return false; }
+    STORY.refused = true; STORY.ambushAt = 0; ambushRemainMs = -1; ambushFired = false;
+    saveStory();
+    try { CS.casSfx('lose', 0.55); } catch (e) { }
+    sharkVoice('refuse', 1);
+    const card = $c('cas-card');
+    if (!card) { try { CS.casCloseModal(); } catch (e) { } return true; }
+    card.classList.add('ls-card-cine');
+    card.innerHTML = '<div class="ls-say" title="click to continue">' +
+      '<div class="ls-say-k">LOAN SHARK</div>' +
+      '<div class="ls-quote">“yeah okay buddy<br>we\'ll see”</div>' +
+      '<div class="ls-say-sub">He leans back, smiling. The exit door clicks unlocked.</div></div>';
+    let closed = false;
+    const done = () => { if (closed) return; closed = true; refuseBeatDone(); };
+    // bind on the freshly-created .ls-say node (not on #cas-card, which is still in the bubbling path of THIS click)
+    const say = card.querySelector('.ls-say'); if (say) say.onclick = (e) => { try { e.stopPropagation(); } catch (er) { } done(); };
+    setTimeout(() => { try { if (card && card.isConnected) card.onclick = done; } catch (e) { } }, 120);
+    if (refuseBeatTimer) clearTimeout(refuseBeatTimer);
+    refuseBeatTimer = setTimeout(done, 2300);
+    return true;
+  }
   function openLoanModal() {
     if (CS.modal) CS.casCloseModal();
+    lsInjectStyle();
     if (M.debt > 0) {
-      const card = CS.casOpenModal(
+      const canPay = M.money >= M.debt;
+      const short = Math.max(0, M.debt - Math.round(M.money || 0));
+      const shaken = STORY.refused ? 'YOU TOLD HIM OFF — HE\'S WAITING FOR YOU OUTSIDE' : (M.defaulted ? 'DEFAULTED — PENALTY ACTIVE' : 'ACTIVE · 30% SKIMMED FROM WINNINGS');
+      CS.casOpenModal(
         '<div class="cas-head"><h3 class="cas-title" style="color:#fff">LOAN SHARK · DEBT</h3><button class="cas-x" id="cas-x">✕</button></div>' +
+        '<div class="ls-blurb">"You owe me <b>$' + M.debt.toLocaleString() + '</b>, buddy. The door stays shut till we settle this."</div>' +
         '<div class="cas-bal"><span>YOU OWE</span><b style="color:#fff">$' + M.debt.toLocaleString() + '</b></div>' +
-        '<div class="cas-bal"><span>STATUS</span><b>' + (M.defaulted ? 'DEFAULTED — PENALTY ACTIVE' : 'ACTIVE · 30% SKIMMED FROM WINNINGS') + '</b></div>' +
+        '<div class="cas-bal"><span>YOUR WALLET</span><b>$' + Math.round(M.money || 0).toLocaleString() + '</b></div>' +
+        '<div class="cas-bal"><span>STATUS</span><b>' + shaken + '</b></div>' +
         '<div class="cas-row center" style="margin-top:12px">' +
-        '<button class="cas-btn green" id="cas-loan-pay">PAY BACK $' + M.debt.toLocaleString() + '</button>' +
+        '<button class="cas-btn green" id="cas-loan-pay"' + (canPay ? '' : ' disabled') + '>' + (canPay ? 'PAY BACK $' + M.debt.toLocaleString() : 'PAY BACK $' + M.debt.toLocaleString() + ' · NEED $' + short.toLocaleString() + ' MORE') + '</button>' +
         '<button class="cas-btn ghost" id="cas-loan-close">CLOSE</button></div>' +
-        '<div class="cas-note">Pay it back clean, or keep gambling and let the Shark skim 30% of every win.</div>');
-      $c('cas-loan-pay').onclick = async () => {
+        '<button class="cas-btn red ls-refuse" id="cas-loan-refuse">I\'M NOT PAYING YOU BACK</button>' +
+        '<div class="ls-warn">' + (STORY.completed ? 'He already made his money off you once. Refusing him now is just rude.' : 'Refuse to his face to unseal the exit — he will remember it.') + '</div>' +
+        '<div class="cas-note">Pay in full to walk out clean, or keep gambling and let the Shark skim 30% of every win.</div>');
+      const payBtn = $c('cas-loan-pay');
+      if (payBtn) payBtn.onclick = async () => {
         const owed = M.debt;
+        if (M.money < owed) { CS.casSfx('err'); return; }
         if (CS.api && CS.api.enabled && CS.api.enabled()) {
           const rr = await CS.api.req('POST', '/wallet/debit', { amount: owed, reason: 'loan_repay' });
           if (!rr.ok) { CS.casSfx('err'); return; }
           CS.api.applyWallet(rr.data.wallet);
-          M.debt = 0; M.defaulted = false; M.penalty = '';
-          try { if (typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { }
-          W.__loanClearPenalty(); CS.casSfx('win'); CS.casCoinBurst(12, false); loanUpdate(); CS.casCloseModal();
+          clearDebtAndStory(); CS.casSfx('win'); CS.casCoinBurst(12, false); loanUpdate(); CS.casCloseModal();
+          try { if (typeof showToast === 'function') showToast('DEBT PAID — THE SHARK TIPS HIS HAT', true); } catch (e) { }
           return;
         }
-        if (CS.casSpend(owed)) { M.debt = 0; M.defaulted = false; M.penalty = ''; W.__loanClearPenalty(); CS.casSfx('win'); CS.casCoinBurst(12,false); loanUpdate(); CS.casCloseModal(); }
-        else { CS.casSfx('err'); }
+        if (CS.casSpend(owed)) {
+          M.debt = 0; M.defaulted = false; M.penalty = ''; M.loanDue = 0;
+          clearDebtAndStory(); CS.casSfx('win'); CS.casCoinBurst(12, false); loanUpdate(); CS.casCloseModal();
+          try { if (typeof showToast === 'function') showToast('DEBT PAID — THE SHARK TIPS HIS HAT', true); } catch (e) { }
+        } else { CS.casSfx('err'); }
       };
-      $c('cas-loan-close').onclick = () => CS.casCloseModal();
+      const closeBtn = $c('cas-loan-close'); if (closeBtn) closeBtn.onclick = () => CS.casCloseModal();
+      const refBtn = $c('cas-loan-refuse'); if (refBtn) refBtn.onclick = () => refuseLoanShark();
     } else {
       const amt = 500;
       const card = CS.casOpenModal(
         '<div class="cas-head"><h3 class="cas-title" style="color:#fff">LOAN SHARK · SKETCHY CASH</h3><button class="cas-x" id="cas-x">✕</button></div>' +
         '<div style="text-align:center;font-size:14px;line-height:1.5;padding:6px 4px">"Heh. I can spot you <b style="color:#fff">$' + amt + '</b>. No paperwork. No questions. Just... interest."</div>' +
-        '<div class="cas-bal"><span>LOAN AMOUNT</span><b>$' + amt + '</b></div>' +
-        '<div class="cas-bal"><span>REPAYMENT</span><b>30% SKIMMED FROM WINNINGS</b></div>' +
+        '<div class="cas-bal"><span>LOAN AMOUNT</span><b style="color:#fff">$' + amt + '</b></div>' +
+        '<div class="cas-bal"><span>REPAYMENT</span><b style="color:#fff">30% SKIMMED FROM WINNINGS</b></div>' +
         '<div class="cas-bal"><span>DEFAULT PENALTY</span><b style="color:#fff">DUNCE CAP + COAL MINES</b></div>' +
         '<div class="cas-row center" style="margin-top:12px">' +
         '<button class="cas-btn red" id="cas-loan-take">TAKE THE MONEY</button>' +
         '<button class="cas-btn ghost" id="cas-loan-no">NO THANKS</button></div>' +
-        '<div class="cas-note">Default and the Shark sends you to the coal mines to work it off.</div>');
+        '<div class="cas-note">Default and the Shark sends you to the coal mines to work it off. And the exit stays sealed while you owe him — pay up or tell him off to his face.</div>');
       $c('cas-loan-take').onclick = () => {
         CS.casAddMoney(amt, { silent: true, loan: true });
         M.debt = amt; M.loanDue = Date.now() + 300000;
+        // taking a fresh loan resets any previous refusal / pending ambush
+        STORY.refused = false; STORY.ambushAt = 0; ambushRemainMs = -1; ambushFired = false; saveStory();
         CS.casSfx('coin'); CS.casCoinBurst(18, false);
         loanUpdate(); CS.casCloseModal();
       };
@@ -327,6 +637,25 @@
   /* ---------------- frame hook ---------------- */
   let jpT = 0;
   frameHooks.push(function (dt) {
+    // loan story: exit gate, refusal timer, ambush hand-off (runs before the prompt overrides below)
+    try { ensureExitWrappers(); storyTick(dt); } catch (e) { }
+    // physical exit gate: shut the door and hold the player short of the doorway while the debt is unpaid
+    try {
+      if (exitGateLocked()) {
+        const p = exitDoorPoint();
+        if (p) {
+          const d = p.d;
+          if (d && d.open) d.open = false;
+          const near = Math.abs(player.x - p.x) < 1.42 && player.z > p.z - 1.85;
+          if (Math.abs(player.x - p.x) < 1.42 && player.z > p.z - 0.72) { player.z = p.z - 0.86; if (player.vz > 0) player.vz = 0; }
+          if (near) {
+            if (!gateZoneWas) denyExit();
+            gateZoneWas = true;
+            gateSetPrompt(gatePromptText());
+          } else gateZoneWas = false;
+        }
+      } else gateZoneWas = false;
+    } catch (e) { }
     // ensure npc
     try { ensureLoanNpc(); if (CS.inCasino && CS.loanNpcNpc) { try { if (typeof chJazzyNpcTick === 'function') chJazzyNpcTick(CS.loanNpcNpc, jpT); } catch (e) { } } } catch (e) { }
     // broke prompt
@@ -369,6 +698,38 @@
     W.__prewarm.push({ run: async () => { try { if (typeof chWaitForDog === 'function') await chWaitForDog(3500); } catch (e) { } try { buildJpPool(); if (CS.stage) ensureLoanNpc(); } catch (e) { } }, show: () => { }, hide: () => { } });
   } catch (e) { }
 
+  /* ---------------- story debug / persistence hooks ---------------- */
+  function storyState() {
+    return {
+      refused: !!STORY.refused, completed: !!STORY.completed, armed: ambushRemainMs >= 0, remainMs: Math.max(0, Math.round(ambushRemainMs)),
+      debt: M.debt, gateLocked: exitGateLocked(), inCasino: !!CS.inCasino, inMine: !!CS.inMine, normalWorld: ambushWorldOk(), acct: STORY_ACCT,
+      busyRetry: +Math.max(0, ambushBusyRetry).toFixed(2)
+    };
+  }
+  function debugSetDebt(n) {
+    const v = Math.max(0, Math.round(+n || 0));
+    M.debt = v;
+    if (v > 0) {
+      M.loanDue = Date.now() + 300000; M.defaulted = false; M.penalty = '';
+      STORY.refused = false; STORY.completed = false; STORY.ambushAt = 0; ambushRemainMs = -1; ambushFired = false; ambushBusyRetry = 0;
+      saveStory();
+    } else clearDebtAndStory();
+    try { loanUpdate(); } catch (e) { }
+    return M.debt;
+  }
+  try {
+    W.addEventListener('beforeunload', () => { try { if (ambushRemainMs >= 0) persistAmbushClock(); } catch (e) { } });
+    document.addEventListener('visibilitychange', () => { try { if (ambushRemainMs >= 0) persistAmbushClock(); } catch (e) { } });
+  } catch (e) { }
+
   /* ---------------- exports ---------------- */
-  W.__jackpotLoan = { openLoanModal, jackpotFX, applyPenaltyVisual, loanUpdate, isBroke };
+  W.__jackpotLoan = {
+    openLoanModal, jackpotFX, applyPenaltyVisual, loanUpdate, isBroke, refuseLoanShark,
+    story: storyState, exitGateLocked, exitDoorPoint, finishStory, setDebt: debugSetDebt,
+    armAmbush: (ms) => armAmbush(ms == null ? AMBUSH_DELAY_MS : ms, false),
+    cancelAmbush: () => { ambushRemainMs = -1; ambushBusyRetry = 0; STORY.ambushAt = 0; saveStory(); return true; },
+    beginAmbushNow: () => { try { const gs = W.__gladiatorStory; return !!(gs && gs.beginAmbush && gs.beginAmbush('loan')); } catch (e) { return false; } },
+    clearStory: () => { STORY.refused = false; STORY.completed = false; STORY.ambushAt = 0; ambushRemainMs = -1; ambushFired = false; saveStory(); return true },
+    sharkVoice
+  };
 })();

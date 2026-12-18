@@ -69,7 +69,7 @@
   const BOSS_HP_MAX = 6150, HP_P2 = 5000, HP_P3 = 1230, HP_FLOOR = 615;
   const KITE_TIME = 28;                        // seconds to drain the last phase HP down to the sword floor while kiting
   const DMG = { laser: 90, swatter: 240, ctrl: 84, guest: 6, soldier: 7, slam: 75, track: 30, arm: 10 };
-  const GUEST_N = 12, GUEST_HP = 60, GUEST_SPD = 0.8;
+  const GUEST_N = 12, GUEST_HP = 60, GUEST_SPD = 0.96;   // phase-1 summons (Guests + Tung Tung Tung Sahur) chase ~20% faster than 0.8
   const SOLDIER_N = 12, SOLDIER_HP = 40, SOLDIER_SPD = 3.15, SOLDIER_CAP = 12, PRINT_EVERY = 0.9, P2_TIME = 30;
   const TRACK_DUR = 8, TRACK_SPD = 1.35, TRACK_R = 1.25;  // phase-1 tracking laser: 8 s, faster than sprint with lead → real threat
   const LASER_WSCHED = [{ tele: 0.65, fire: 0.5, move: 0.3 }, { tele: 0.28, fire: 0.45, move: 0.28 }, { tele: 0.24, fire: 0.48, move: 0 }];
@@ -1446,31 +1446,72 @@
     const pantsCols = [0x262b36, 0x1e2a44, 0x30343c, 0x2a2f3a, 0x3a2f44, 0x22262e];
     const guestTag = tagMat('Guest', '#ffffff', 54);
     const sahurTag = tagMat('Tung Tung Tung Sahur', '#ffe2b0', 40);
-    // wood-grain + carved-face textures for Tung Tung Tung Sahur (3 of the 6 summons)
-    const woodTex = canvasTex(256, 256, (g, w, h) => {
-      g.fillStyle = '#8a5a32'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 46; i++) {
-        const x = Math.random() * w, ww = 2 + Math.random() * 7;
-        g.fillStyle = 'rgba(' + (60 + Math.random() * 30 | 0) + ',' + (36 + Math.random() * 20 | 0) + ',16,' + (0.12 + Math.random() * 0.3).toFixed(2) + ')';
-        g.beginPath(); g.moveTo(x, 0); for (let y = 0; y <= h; y += 24) g.lineTo(x + Math.sin(y * 0.045 + i) * 7 + (Math.random() - 0.5) * 4, y); g.lineTo(x + ww, h);
-        for (let y = h; y >= 0; y -= 24) g.lineTo(x + ww + Math.sin(y * 0.045 + i) * 7, y); g.closePath(); g.fill();
+    // wood-grain + carved-face textures for Tung Tung Tung Sahur (3 of the 6 summons): tall kentongan/drum log,
+    // warm natural brown wood with strong vertical grain, big uncanny eyes, carved brows/nose and a wide toothy grin
+    const woodTex = canvasTex(512, 512, (g, w, h) => {
+      const bg = g.createLinearGradient(0, 0, w, 0);
+      bg.addColorStop(0, '#8f5d33'); bg.addColorStop(0.45, '#aa7443'); bg.addColorStop(0.72, '#966336'); bg.addColorStop(1, '#7d4e29');
+      g.fillStyle = bg; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 110; i++) {
+        const x = Math.random() * w, ww = 2 + Math.random() * 8;
+        const dark = Math.random() < 0.72;
+        g.fillStyle = dark ? 'rgba(' + (54 + Math.random() * 34 | 0) + ',' + (31 + Math.random() * 22 | 0) + ',13,' + (0.10 + Math.random() * 0.28).toFixed(2) + ')'
+          : 'rgba(225,175,115,' + (0.05 + Math.random() * 0.12).toFixed(2) + ')';
+        const ph = Math.random() * 6.3, amp = 3 + Math.random() * 9;
+        g.beginPath(); g.moveTo(x, 0); for (let y = 0; y <= h; y += 20) g.lineTo(x + Math.sin(y * 0.035 + ph) * amp + (Math.random() - 0.5) * 3, y); g.lineTo(x + ww, h);
+        for (let y = h; y >= 0; y -= 20) g.lineTo(x + ww + Math.sin(y * 0.035 + ph) * amp, y); g.closePath(); g.fill();
       }
-      for (let i = 0; i < 5; i++) { g.strokeStyle = 'rgba(52,30,12,0.5)'; g.lineWidth = 2; g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, 14 + Math.random() * 10, 26 + Math.random() * 16, 0.2, 0, 6.3); g.stroke(); }
+      for (let i = 0; i < 7; i++) {
+        const kx = Math.random() * w, ky = Math.random() * h, rx = 12 + Math.random() * 12, ry = 20 + Math.random() * 24;
+        g.strokeStyle = 'rgba(48,27,11,0.62)'; g.lineWidth = 2.4; g.beginPath(); g.ellipse(kx, ky, rx, ry, 0.15, 0, 6.3); g.stroke();
+        g.strokeStyle = 'rgba(48,27,11,0.35)'; g.lineWidth = 1.5; g.beginPath(); g.ellipse(kx, ky, rx * 0.48, ry * 0.48, 0.15, 0, 6.3); g.stroke();
+      }
+      for (let i = 0; i < 9; i++) { g.strokeStyle = 'rgba(60,34,15,0.20)'; g.lineWidth = 1.5; const yy = Math.random() * h; g.beginPath(); g.moveTo(0, yy); g.lineTo(w, yy + (Math.random() - 0.5) * 10); g.stroke(); }
     });
-    woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping; woodTex.repeat.set(1.4, 1.4);
+    woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping; woodTex.repeat.set(1.25, 1.55);
     const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xffffff, roughness: 0.82, metalness: 0.02 });
-    const woodDarkM = new THREE.MeshStandardMaterial({ map: woodTex, color: 0x8a6a4a, roughness: 0.85, metalness: 0.02 });
+    const woodDarkM = new THREE.MeshStandardMaterial({ map: woodTex, color: 0x8f6a45, roughness: 0.86, metalness: 0.02 });
     const leafM = md4(0x4f8f3a, { roughness: 0.7, metalness: 0.05 });
     const carveM = md4(0x1a1008, { roughness: 0.9, metalness: 0.0 });
+    const sahurEyeM = new THREE.MeshStandardMaterial({ color: 0xf3e8cc, roughness: 0.48, metalness: 0.0, emissive: 0x2b2114, emissiveIntensity: 0.42 });
+    const sahurTapeM = md4(0x26180d, { roughness: 0.88, metalness: 0.02 });
     const sahurFaceTex = canvasTex(256, 168, (g, w, h) => {
-      g.fillStyle = '#7a4d2a'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 14; i++) { g.fillStyle = 'rgba(50,28,12,0.3)'; g.fillRect(Math.random() * w, 0, 3 + Math.random() * 6, h); }
-      g.fillStyle = '#120c06';
-      g.beginPath(); g.ellipse(72, 66, 24, 30, 0, 0, Math.PI * 2); g.fill();
-      g.beginPath(); g.ellipse(184, 66, 24, 30, 0, 0, Math.PI * 2); g.fill();
-      g.fillRect(30, 110, 196, 16);                                 // flat mouth
-      g.fillRect(40, 30, 86, 9); g.fillRect(130, 30, 86, 9);        // carved brows
-      g.fillStyle = 'rgba(255,235,190,0.25)'; g.beginPath(); g.arc(66, 58, 6, 0, 6.3); g.fill(); g.beginPath(); g.arc(178, 58, 6, 0, 6.3); g.fill();
+      g.fillStyle = '#8a5a31'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 26; i++) { g.fillStyle = i % 3 ? 'rgba(52,29,12,0.24)' : 'rgba(220,172,112,0.11)'; g.fillRect(Math.random() * w, 0, 2 + Math.random() * 6, h); }
+      // sanded lighter face patch
+      const fg = g.createRadialGradient(128, 80, 10, 128, 84, 108);
+      fg.addColorStop(0, 'rgba(210,154,94,0.34)'); fg.addColorStop(0.62, 'rgba(190,132,76,0.16)'); fg.addColorStop(1, 'rgba(120,74,38,0)');
+      g.fillStyle = fg; g.beginPath(); g.ellipse(128, 84, 116, 76, 0, 0, 6.3); g.fill();
+      // deep carved eye sockets behind the 3D eyeballs
+      const eyeAt = (ex) => {
+        g.fillStyle = 'rgba(16,8,3,0.92)'; g.beginPath(); g.arc(ex, 57, 31, 0, 6.3); g.fill();
+        g.strokeStyle = 'rgba(46,24,10,0.95)'; g.lineWidth = 6; g.beginPath(); g.arc(ex, 57, 33, 0, 6.3); g.stroke();
+        g.strokeStyle = 'rgba(235,190,128,0.25)'; g.lineWidth = 2; g.beginPath(); g.arc(ex, 57, 35, 3.4, 5.5); g.stroke();
+      };
+      eyeAt(66); eyeAt(190);
+      // heavy carved angry brows (inner ends lower)
+      g.strokeStyle = '#1a0d06'; g.lineWidth = 12; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(27, 18); g.lineTo(96, 40); g.stroke();
+      g.beginPath(); g.moveTo(229, 18); g.lineTo(160, 40); g.stroke();
+      g.strokeStyle = 'rgba(232,186,126,0.22)'; g.lineWidth = 2.5;
+      g.beginPath(); g.moveTo(29, 12); g.lineTo(94, 34); g.stroke();
+      g.beginPath(); g.moveTo(227, 12); g.lineTo(162, 34); g.stroke();
+      // carved nose root / shadow (3D wooden wedge sits in front)
+      g.fillStyle = 'rgba(30,15,6,0.72)'; g.beginPath(); g.moveTo(113, 62); g.lineTo(143, 62); g.lineTo(137, 110); g.lineTo(128, 118); g.lineTo(119, 110); g.closePath(); g.fill();
+      // wide uncanny toothy grin
+      g.fillStyle = '#170b05'; g.beginPath(); g.ellipse(128, 139, 69, 23, 0, 0, 6.3); g.fill();
+      g.strokeStyle = '#241208'; g.lineWidth = 5; g.beginPath(); g.ellipse(128, 139, 71, 25, 0, 0, 6.3); g.stroke();
+      g.fillStyle = '#ead7ae';
+      for (let i = 0; i < 6; i++) {
+        const tx = 78 + i * 15, th = 10 + ((i * 5) % 4);
+        g.fillRect(tx, 122, 11, th); g.fillRect(tx, 156 - th + 2, 11, th - 2);
+      }
+      g.fillStyle = 'rgba(40,20,8,0.55)';
+      for (let i = 0; i < 6; i++) g.fillRect(88 + i * 15, 122, 3, 34);
+      // cheek creases + chin grain
+      g.strokeStyle = 'rgba(38,20,8,0.6)'; g.lineWidth = 4; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(52, 124); g.lineTo(38, 138); g.stroke();
+      g.beginPath(); g.moveTo(204, 124); g.lineTo(218, 138); g.stroke();
     });
     const sahurFaceM = new THREE.MeshStandardMaterial({ map: sahurFaceTex, roughness: 0.85, metalness: 0.02 });
     for (let i = 0; i < GUEST_N; i++) {
@@ -1488,7 +1529,7 @@
         D.minions.push({ on: false, idx: i, kind: 'guest', hp: GUEST_HP, x: 0, z: Z, tx: 0, tz: Z, yaw: 0, g: rig.g, rig: rig, atkT: 0, cd: rnd(0.3, 1.0), mv: 0, ph: i * 1.7, spawnT: 0, hitT: 0, dead: false });
       } else {
         // --- Tung Tung Tung Sahur (tall wooden-log creature with a baseball bat) ---
-        const rig = makeSahurRig(woodMat, woodDarkM, sahurFaceM, leafM, carveM);
+        const rig = makeSahurRig(woodMat, woodDarkM, sahurFaceM, leafM, carveM, sahurEyeM, sahurTapeM);
         rig.g.visible = false; stageG.add(rig.g);
         const tag = new THREE.Sprite(sahurTag); tag.position.set(0, 3.2, 0); tag.scale.set(1.9, 0.27, 1); rig.g.add(tag);
         rig.tag = tag;
@@ -1519,42 +1560,70 @@
       ctrlMarkPool.push(mk);
     }
   }
-  /* Tung Tung Tung Sahur: tall wooden-log creature (wood-grain cylinder body + head, carved face, leaf tuft, long
-     stick arms, wooden baseball bat in the right hand). Rig parts match the guest interface (legL/legR/armL/armR). */
-  function makeSahurRig(woodMat, woodDark, faceMat, leafM, carveM) {
+  /* Tung Tung Tung Sahur (Indonesian brainrot wooden-log/drum guardian):
+     tall kentongan wooden column body with strong vertical wood grain and binding bands, carved drum head with big
+     bulging uncanny eyes, heavy angry carved brows, protruding carved nose wedge and a wide toothy carved grin,
+     gnarled twig + leaf crown, branch arms with elbows, sturdy legs/feet, and a clearly tapered wooden baseball bat
+     (knob, taped handle, flared barrel, rounded fat cap) gripped in the right hand. Rig additions: body (lean/twist
+     pivot), head, foreL/foreR (elbow pivots), bat. legL/legR/armL/armR keep the original guest interface. */
+  function makeSahurRig(woodMat, woodDark, faceMat, leafM, carveM, eyeM, tapeM) {
     const g = new THREE.Group(); const parts = { g: g };
-    const mkLeg = (sx) => { const p = new THREE.Group(); p.position.set(sx * 0.2, 0.66, 0); g.add(p); cyl(0.2, 0.25, 0.66, woodDark, 0, -0.33, 0, { parent: p, cast: false, seg: 10 }); return p; };
-    parts.legL = mkLeg(-1); parts.legR = mkLeg(1);
-    // trunk (vertical log, slightly wider at the base) + bark rings
-    cyl(0.5, 0.6, 1.55, woodMat, 0, 1.42, 0, { parent: g, cast: false, seg: 14 });
-    for (const yy of [0.78, 1.42, 2.05]) cyl(0.585, 0.585, 0.09, woodDark, 0, yy, 0, { parent: g, cast: false, seg: 14 });
-    // branch stubs
-    cyl(0.09, 0.12, 0.4, woodDark, 0.48, 1.1, -0.1, { rz: -1.1, parent: g, cast: false, seg: 8 });
-    cyl(0.09, 0.12, 0.36, woodDark, -0.46, 1.7, -0.12, { rz: 1.15, parent: g, cast: false, seg: 8 });
-    // head log + carved face plane + eyes / flat mouth
-    cyl(0.44, 0.5, 0.66, woodMat, 0, 2.4, 0, { parent: g, cast: false, seg: 14 });
-    plane(0.72, 0.47, faceMat, 0, 2.42, 0.47, { parent: g, cast: false, recv: false });
-    sph(0.055, carveM, -0.155, 2.51, 0.46, { parent: g, cast: false, ws: 8, hs: 6 });
-    sph(0.055, carveM, 0.155, 2.51, 0.46, { parent: g, cast: false, ws: 8, hs: 6 });
-    box(0.28, 0.05, 0.06, carveM, 0, 2.24, 0.455, { parent: g, cast: false });
-    // leaf tuft / hat
-    for (let i = 0; i < 3; i++) {
-      const a = i * 2.09;
-      mesh(new THREE.ConeGeometry(0.15, 0.8, 6), leafM, Math.cos(a) * 0.16, 2.98, Math.sin(a) * 0.16, { parent: g, rx: -Math.sin(a) * 0.55, rz: Math.cos(a) * 0.55, cast: false, recv: false });
-    }
-    // long wooden arms with branch hands; the right hand holds a baseball bat
-    const mkArm = (sx) => {
-      const p = new THREE.Group(); p.position.set(sx * 0.62, 1.95, 0); g.add(p);
-      cyl(0.1, 0.14, 1.2, woodMat, 0, -0.58, 0, { parent: p, cast: false, seg: 8 });
-      sph(0.16, woodMat, 0, -1.2, 0, { parent: p, cast: false, ws: 8, hs: 6 });
+    const mkLeg = (sx) => {
+      const p = new THREE.Group(); p.position.set(sx * 0.19, 0.76, 0); g.add(p);
+      cyl(0.155, 0.195, 0.72, woodDark, 0, -0.37, 0, { parent: p, cast: false, seg: 8 });
+      box(0.27, 0.12, 0.38, woodDark, 0, -0.70, 0.07, { parent: p, cast: false });
       return p;
     };
-    parts.armL = mkArm(-1); parts.armR = mkArm(1);
-    const bat = new THREE.Group(); bat.position.set(0, -1.2, 0.04); bat.rotation.x = -0.3; parts.armR.add(bat);
-    cyl(0.05, 0.075, 0.32, woodDark, 0, -0.2, 0, { parent: bat, cast: false, seg: 8 });      // handle
-    cyl(0.075, 0.16, 0.9, woodMat, 0, -0.81, 0, { parent: bat, cast: false, seg: 10 });     // barrel
-    sph(0.16, woodDark, 0, -1.27, 0, { parent: bat, cast: false, ws: 10, hs: 8 });         // cap
-    parts.bat = bat;
+    parts.legL = mkLeg(-1); parts.legR = mkLeg(1);
+    // upper-body pivot at hip height: leaning/twisting/torso lunge without moving the root hitbox
+    const body = new THREE.Group(); body.position.set(0, 0.75, 0); g.add(body); parts.body = body;
+    // trunk: tall vertical log, slightly narrower at the top, with two dark binding/rope bands + knots
+    cyl(0.44, 0.53, 1.55, woodMat, 0, 0.67, 0, { parent: body, cast: false, seg: 12 });
+    cyl(0.520, 0.522, 0.075, woodDark, 0, 0.30, 0, { parent: body, cast: false, seg: 12 });
+    cyl(0.474, 0.478, 0.07, woodDark, 0, 1.08, 0, { parent: body, cast: false, seg: 12 });
+    sph(0.075, woodDark, 0.24, 0.78, 0.44, { parent: body, cast: false, ws: 8, hs: 6, sc: [1.0, 1.35, 0.35] });
+    sph(0.055, woodDark, -0.29, 0.27, 0.39, { parent: body, cast: false, ws: 8, hs: 6, sc: [1.0, 1.2, 0.35] });
+    // broken branch stub on the trunk
+    cyl(0.075, 0.11, 0.32, woodDark, -0.50, 0.55, -0.08, { parent: body, rz: 1.15, rx: 0.25, cast: false, seg: 6 });
+    // head log/drum with carved face plane + 3D eyes/nose/mouth + twig leaf crown
+    const head = new THREE.Group(); head.position.set(0, 1.67, 0); body.add(head); parts.head = head;
+    cyl(0.43, 0.47, 0.68, woodMat, 0, 0, 0, { parent: head, cast: false, seg: 12 });
+    cyl(0.445, 0.445, 0.045, woodDark, 0, 0.345, 0, { parent: head, cast: false, seg: 12 });
+    cyl(0.475, 0.475, 0.05, woodDark, 0, -0.34, 0, { parent: head, cast: false, seg: 12 });
+    plane(0.68, 0.50, faceMat, 0, 0.02, 0.468, { parent: head, cast: false, recv: false });
+    for (let e = -1; e <= 1; e += 2) {
+      sph(0.088, eyeM, e * 0.165, 0.10, 0.452, { parent: head, cast: false, ws: 12, hs: 8, sc: [1.0, 1.05, 0.62] });
+      sph(0.040, carveM, e * 0.165, 0.092, 0.515, { parent: head, cast: false, ws: 8, hs: 6 });
+    }
+    mesh(new THREE.ConeGeometry(0.10, 0.26, 4), woodDark, 0, -0.01, 0.54, { parent: head, rx: Math.PI / 2, ry: Math.PI / 4, cast: false, recv: false });
+    box(0.35, 0.032, 0.055, woodDark, 0, -0.228, 0.472, { parent: head, cast: false });   // carved lower-lip / chin ledge under the painted grin
+    cyl(0.022, 0.035, 0.22, woodDark, 0.02, 0.44, 0, { parent: head, rz: 0.18, cast: false, seg: 6 });
+    for (let i = 0; i < 4; i++) {
+      const a = i * 1.57 + 0.35;
+      mesh(new THREE.ConeGeometry(0.085, 0.36, 5), leafM, Math.cos(a) * 0.12, 0.54 + (i % 2) * 0.03, Math.sin(a) * 0.12, { parent: head, rx: Math.sin(a) * 0.95, rz: -Math.cos(a) * 0.95, cast: false, recv: false, sc: [1, 1, 0.55] });
+    }
+    // branch arms with elbow pivots + knotted wooden hands
+    const mkArm = (sx) => {
+      const sh = new THREE.Group(); sh.position.set(sx * 0.54, 1.20, 0); body.add(sh);
+      cyl(0.09, 0.125, 0.62, woodMat, 0, -0.31, 0, { parent: sh, cast: false, seg: 8 });
+      const fore = new THREE.Group(); fore.position.set(0, -0.62, 0); sh.add(fore);
+      cyl(0.075, 0.10, 0.58, woodMat, 0, -0.29, 0, { parent: fore, cast: false, seg: 8 });
+      sph(0.13, woodDark, 0, -0.60, 0, { parent: fore, cast: false, ws: 8, hs: 6 });
+      return { sh: sh, fore: fore };
+    };
+    const armL = mkArm(-1), armR = mkArm(1);
+    parts.armL = armL.sh; parts.foreL = armL.fore; parts.armR = armR.sh; parts.foreR = armR.fore;
+    // wooden baseball bat: knob at the hand, dark taped grip, flared barrel, fat rounded barrel cap
+    const bat = new THREE.Group(); bat.position.set(0, -0.61, 0.03); armR.fore.add(bat); parts.bat = bat;
+    cyl(0.082, 0.070, 0.055, woodDark, 0, 0.025, 0, { parent: bat, cast: false, seg: 10 });
+    cyl(0.050, 0.062, 0.34, tapeM, 0, -0.165, 0, { parent: bat, cast: false, seg: 10 });
+    cyl(0.064, 0.064, 0.028, carveM, 0, -0.11, 0, { parent: bat, cast: false, seg: 10 });
+    cyl(0.064, 0.064, 0.028, carveM, 0, -0.23, 0, { parent: bat, cast: false, seg: 10 });
+    cyl(0.068, 0.150, 0.80, woodMat, 0, -0.73, 0, { parent: bat, cast: false, seg: 12 });
+    sph(0.150, woodMat, 0, -1.13, 0, { parent: bat, cast: false, ws: 12, hs: 8, sc: [1, 0.55, 1] });
+    // initial over-the-shoulder carry pose so prewarm/idle frames already show the bat raised, not dangling
+    parts.armR.rotation.x = 0.45; parts.foreR.rotation.x = -2.15; parts.bat.rotation.x = 2.52 - (0.45 - 2.15);
+    parts.armL.rotation.x = -0.22; parts.foreL.rotation.x = -0.28;
     return parts;
   }
   const CTRL_COLS = [null];
@@ -1762,6 +1831,94 @@
     glow(m.x, 1.35, m.z, 0xffe27a, 0.3, 1.1, 0.22, 0.95, 0, 1.2, 0, 3);
     if (m.hp <= 0) killGuest(i, true);
   }
+  /* Tung Tung Tung Sahur bat-swing animation (allocation-free, updates existing rig pivots only):
+     · carry: bat rests up/back over the right shoulder (shoulder + bent elbow + bat total angle composed)
+     · chasing: stride-synced shoulder/bat sway, left arm counter-swing, forward lean
+     · idle: breathing sway + slow shoulder/bat bob + an impatient practice chop every ~2.7 s
+     · attack: driven by the existing 0.42 s m.atkT timer — windup 0..38%, overhead chop 38..72%,
+       follow-through/recover 72..100% (damage lands at atkT <= 0 as before); peers get a deterministic
+       visual swing while stationary near the player since the compact 'mns' packet has no attack flag */
+  function sahurPose(m, r, auth, d) {
+    const idx = m.idx, t = D.t;
+    let shR = 0.45, elR = -2.15, batT = 2.52;       // right shoulder, right elbow, bat world-angle (all around X)
+    let shL = -0.22, elL = -0.28;                  // left arm counter-balance
+    let leanX = -0.03, twistY = 0, leanZ = 0, lungeZ = 0, bodyY = 0;
+    if (m.mv > 0.5) {
+      const mp = m.ph * 0.9 + idx * 0.7;
+      const s1 = Math.sin(mp), s2 = Math.sin(mp * 0.5 + 0.4);
+      shR = 0.45 + s1 * 0.22;
+      elR = -2.15 + s2 * 0.16;
+      batT = 2.52 + s1 * 0.26;
+      shL = -0.22 - s1 * 0.48;
+      elL = -0.28 - Math.max(0, -s1) * 0.35;
+      leanX = 0.06 + Math.abs(s1) * 0.03;
+      twistY = s1 * 0.10;
+      bodyY = Math.abs(s1) * 0.02;
+    } else {
+      const b1 = Math.sin(t * 1.55 + idx * 1.7), b2 = Math.sin(t * 1.55 + idx * 1.7 + 0.9);
+      shR = 0.45 + b1 * 0.10; elR = -2.15 + b2 * 0.09; batT = 2.52 + b2 * 0.16;
+      shL = -0.22 + b1 * 0.10; elL = -0.28 + b2 * 0.05;
+      leanX = -0.03 + b1 * 0.025; twistY = b1 * 0.05; leanZ = b1 * 0.015; bodyY = b2 * 0.012;
+      const cyc = (t * 0.37 + idx * 0.31) % 1;
+      if (cyc > 0.80) {                            // impatient idle practice swing
+        const p = (cyc - 0.80) / 0.20, sw = Math.sin(p * Math.PI);
+        shR -= sw * 0.55; elR += sw * 0.65; batT += sw * 1.65;
+        shL += sw * 0.35; twistY += sw * 0.16; leanX += sw * 0.08;
+      }
+    }
+    if (m.spawnT < 1) {                            // arriving from summon gate: bat raised high then settling
+      const sp = 1 - smooth(m.spawnT);
+      shR += sp * 0.40; elR -= sp * 0.25; batT += sp * 0.55; leanX -= sp * 0.06;
+    }
+    let atkU = -1;
+    if (m.atkT > 0) atkU = 1 - Math.max(0, Math.min(1, m.atkT / 0.42));
+    else if (!auth && m.spawnT >= 1 && m.mv < 0.5 && d < 2.8) {
+      const cp = (t * 0.75 + idx * 0.41) % 1;
+      if (cp < 0.42) atkU = cp / 0.42;
+    }
+    if (atkU >= 0) {
+      if (atkU < 0.38) {                           // windup: coil back, bat straight up/back, lean away
+        const w = smooth(atkU / 0.38);
+        shR = 0.45 + w * 0.55; elR = -2.15 - w * 0.38; batT = 2.52 + w * 0.55;
+        shL = -0.22 - w * 0.55; elL = -0.28 - w * 0.25;
+        leanX = -0.03 - w * 0.13; twistY = -w * 0.30; leanZ = w * 0.03;
+      } else if (atkU < 0.72) {                    // strike: fast overhead chop down in front, body lunges/twists
+        const s = smooth((atkU - 0.38) / 0.34);
+        shR = 1.00 + (-0.85 - 1.00) * s;
+        elR = -2.53 + (-0.28 + 2.53) * s;
+        batT = 3.07 + (5.28 - 3.07) * s;
+        shL = -0.77 + 1.12 * s;
+        elL = -0.53 + 0.43 * s;
+        leanX = -0.16 + 0.40 * s;
+        twistY = -0.30 + 0.52 * s;
+        leanZ = 0.03 - 0.07 * s;
+        lungeZ = s * 0.12; bodyY = -s * 0.035;
+      } else {                                     // follow-through / recover back to carry
+        const q = smooth((atkU - 0.72) / 0.28);
+        shR = -0.85 + 1.30 * q;
+        elR = -0.28 - 1.87 * q;
+        batT = 5.28 - 2.76 * q;
+        shL = 0.35 - 0.57 * q;
+        elL = -0.10 - 0.18 * q;
+        leanX = 0.24 - 0.27 * q;
+        twistY = 0.22 - 0.22 * q;
+        leanZ = -0.04 * (1 - q);
+        lungeZ = 0.12 * (1 - q); bodyY = -0.035 * (1 - q);
+      }
+    }
+    r.armR.rotation.x = shR; r.foreR.rotation.x = elR;
+    r.bat.rotation.x = batT - (shR + elR);          // local wrist rotation so the bat hits the exact target arc
+    r.armL.rotation.x = shL; r.foreL.rotation.x = elL;
+    if (r.body) {
+      r.body.rotation.x = leanX; r.body.rotation.y = twistY; r.body.rotation.z = leanZ;
+      r.body.position.y = 0.75 + bodyY; r.body.position.z = lungeZ;
+    }
+    if (r.head) {
+      r.head.rotation.x = -leanX * 0.55 + Math.sin(t * 2.0 + idx * 0.8) * 0.04;
+      r.head.rotation.y = -twistY * 0.45;
+      r.head.rotation.z = -leanZ * 0.5;
+    }
+  }
   function guestsTick(dt, auth) {
     const alive = [];
     for (let i = 0; i < D.minions.length; i++) {
@@ -1800,16 +1957,17 @@
       m.g.rotation.y = m.yaw;
       // walk + attack animation (rig pivots)
       const r = m.rig, sah = m.kind === 'sahur', sw = Math.sin(m.ph) * (sah ? 0.4 : 0.6) * m.mv;
-      let aL = sw, aR = -sw;
-      if (m.atkT > 0) {
-        const k = 1 - m.atkT / 0.42, lift = k < 0.55 ? k / 0.55 : 1 - (k - 0.55) / 0.45;
-        if (sah) { aR = -0.45 - lift * 2.45; aL = -0.25 - lift * 1.35; }       // overhead bat swing
-        else { aL = aR = -0.3 - lift * 2.1; }
-      } else if (sah) {
-        aL = -0.18 + Math.sin(m.ph * 0.8) * 0.16; aR = -0.36 + Math.sin(m.ph * 0.8 + 0.7) * 0.16;   // resting bat carry
-      }
       r.legL.rotation.x = sw * 0.9; r.legR.rotation.x = -sw * 0.9;
-      r.armL.rotation.x = aL; r.armR.rotation.x = aR;
+      if (sah) {
+        sahurPose(m, r, auth, d);
+      } else {
+        let aL = sw, aR = -sw;
+        if (m.atkT > 0) {
+          const k = 1 - m.atkT / 0.42, lift = k < 0.55 ? k / 0.55 : 1 - (k - 0.55) / 0.45;
+          aL = aR = -0.3 - lift * 2.1;
+        }
+        r.armL.rotation.x = aL; r.armR.rotation.x = aR;
+      }
       m.g.position.y = (sah ? Math.abs(Math.sin(m.ph * 0.9)) * 0.09 : Math.abs(Math.sin(m.ph)) * 0.05) * (m.mv || 0.3);
       m.g.rotation.z = m.hitT > 0 ? Math.sin(m.hitT * 90) * 0.12 : (sah ? Math.sin(D.t * 2.7 + m.idx * 1.3) * 0.05 : 0);
     }

@@ -576,10 +576,27 @@ const beamTex = canvasTex(64, 128, (g, w, h) => {
 });
 const winBeam = mesh(new THREE.PlaneGeometry(wW * 0.92, 2.0), new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), wcx, 0.95, -R.hd + 0.72, { parent: winG, rx: -0.92, cast: false, recv: false });
 
-// outside view: bright hazy daytime courtyard — long low garage block with roller shutters, dry-grass yard (image backdrop, fills the window)
+// outside view: bright hazy daytime courtyard ? long low garage block with roller shutters, dry-grass yard (image backdrop, fills the window)
 const outsideTex = imgTex('fl_city_evening');
 const backdrop = mesh(new THREE.PlaneGeometry(4.6, 2.9), new THREE.MeshBasicMaterial({ map: outsideTex, fog: false, toneMapped: false }), -0.45, 1.62, -4.2, { cast: false, recv: false });
 backdrop.material.color.setScalar(0.82);
+// hidden easter egg: pitch-black binary simulation void tucked BEHIND the normal backdrop ? only visible from an extreme side angle past its edge
+const binaryVoidTex = canvasTex(512, 512, (g, w, h) => {
+  g.fillStyle = '#000000'; g.fillRect(0, 0, w, h);
+  const cols = 16, rows = 20, cw = w / cols, ch = h / rows;
+  g.font = '700 21px Consolas, "Courier New", monospace';
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffffff';
+  let seed = 0x5eed1234;
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) g.fillText(rnd() < 0.5 ? '1' : '0', (c + 0.5) * cw, (r + 0.5) * ch + 1);
+});
+binaryVoidTex.wrapS = binaryVoidTex.wrapT = THREE.RepeatWrapping;
+function binaryVoidMaterial(rx, ry) {
+  const t = binaryVoidTex.clone();
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx || 10, ry || 6); t.needsUpdate = true;
+  return new THREE.MeshBasicMaterial({ map: t, color: 0xffffff, side: THREE.DoubleSide, fog: false, toneMapped: false });
+}
+const binaryVoidBackdrop = mesh(new THREE.PlaneGeometry(36, 22), binaryVoidMaterial(9, 5), -0.45, 1.62, -4.62, { cast: false, recv: false });
 
 /* ---------- curtain (dark olive-charcoal drape on full rod above window) ---------- */
 const curtainMat = mat({ color: 0x2c302c, roughness: 0.94, bumpMap: fabricBump, bumpScale: 0.015, side: THREE.DoubleSide });
@@ -651,6 +668,7 @@ const redLights = [];
 });
 const lampLight = new THREE.PointLight(0xffe6d8, 0.08, 4.2, 2); lampLight.position.set(0, 2.2, 0.1); scene.add(lampLight);
 // ceiling lamp as the warm shadow-casting accent (casts furniture + character shadows on the floor)
-const lampSpot = new THREE.SpotLight(0xffe2cc, 0.78, 7.5, 1.0, 0.85, 1.6);
+const LAMP_SPOT_BASE = 0.78;
+const lampSpot = new THREE.SpotLight(0xffe2cc, LAMP_SPOT_BASE, 7.5, 1.0, 0.85, 1.6);
 lampSpot.position.set(0, 2.52, 0.1); lampSpot.target.position.set(0, 0, 0.1); scene.add(lampSpot); scene.add(lampSpot.target);
 lampSpot.castShadow = !IS_MOBILE; lampSpot.shadow.mapSize.set(1024, 1024); lampSpot.shadow.camera.near = 0.25; lampSpot.shadow.camera.far = 7.5; lampSpot.shadow.bias = -0.0004; lampSpot.shadow.normalBias = 0.03; lampSpot.shadow.radius = 3.0;

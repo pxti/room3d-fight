@@ -1,6 +1,6 @@
 /* ================= POST-PROCESSING (HDR SSAO + viewmodel pass + selective bloom + light rays + FXAA + grade) + IBL ================= */
 let composer = null, bloomPass = null, finalPass = null, ssaoPass = null, beautyPass = null, godPass = null, fxaaPass = null, vmPass = null, ultraPass = null;
-let ssaoBeautyRT = null, ssaoBlurMat = null;
+let ssaoBeautyRT = null, ssaoBlurMat = null, retroPass = null, retroRT = null;
 const postSizeV = new THREE.Vector2();
 const POST = { available: QS.get('nopost') !== '1' && typeof THREE.EffectComposer === 'function', on: false };
 const QUALITY = { high: true };
@@ -14,31 +14,293 @@ const QUALITY = { high: true };
   POST.on = POST.available && QUALITY.high;
 })();
 
-/* --- screen-space light rays (god rays): radial blur of the bright areas toward a light source on screen --- */
+/* ================= RETRO STACK CONFIG =================
+   Default preset "dither+retro": ordered-dither + posterization + low-res pixelation + subtle lens/CA/wobble/rotation.
+   retro is the master 0..1 amount (default 0.3). All values are tunable live through window.__retro.set({...}).
+   Pixelation is a real low-res internal render target (sized from the drawing buffer, nearest-upsampled in the final pass).
+   lens/wobble/rotate/bloom/volumetric/fovKick are multipliers around the tuned defaults. */
+const RETRO_PRESETS = {
+  'dither+retro': { retro: 0.30, dither: true, posterize: true, levels: 0, pixelScale: 0, lens: 0.35, wobble: 0.35, rotate: 0.30, bloom: 1.0, volumetric: 1.0, fovKick: 1.0 },
+  'dither': { retro: 0.15, dither: true, posterize: true, levels: 0, pixelScale: 0, lens: 0.25, wobble: 0.20, rotate: 0.20, bloom: 1.0, volumetric: 1.0, fovKick: 1.0 },
+  'retro': { retro: 0.65, dither: true, posterize: true, levels: 0, pixelScale: 0, lens: 0.50, wobble: 0.50, rotate: 0.50, bloom: 1.0, volumetric: 1.0, fovKick: 1.0 },
+  'clean': { retro: 0.0, dither: false, posterize: false, levels: 0, pixelScale: 0, lens: 0.20, wobble: 0.0, rotate: 0.0, bloom: 1.0, volumetric: 1.0, fovKick: 1.0 },
+  'off': { retro: 0.0, dither: false, posterize: false, levels: 0, pixelScale: 0, lens: 0.0, wobble: 0.0, rotate: 0.0, bloom: 0.0, volumetric: 0.0, fovKick: 0.0 }
+};
+/* color-grade presets (display-space, applied by the final pass on top of the base filmic grade).
+   temp: warm(+)/cool(-) | tint: green(+)/magenta(-) | lift/gamma/gain: per-channel RGB | con/sat/vib multipliers |
+   fade: lifted faded print | bleach: bleach bypass | shadow/high: RGB tint deltas | hue: radians around grey axis */
+const GRADE_PRESETS = {
+  'natural': { label: 'NATURAL', temp: 0, tint: 0, lift: [0, 0, 0], gamma: [1, 1, 1], gain: [1, 1, 1], con: 1, sat: 1, vib: 0, fade: 0, fadeTint: [1, 0.95, 0.88], bleach: 0, shadow: [0, 0, 0], high: [0, 0, 0], hue: 0, grain: 1 },
+  'teal-orange': { label: 'TEAL / ORANGE', temp: 0.20, tint: 0, lift: [0, 0.006, 0.012], gamma: [1, 1, 1], gain: [1.05, 1.0, 0.97], con: 1.07, sat: 1.10, vib: 0.08, fade: 0.02, fadeTint: [1, 0.95, 0.88], bleach: 0, shadow: [-0.10, 0.04, 0.18], high: [0.16, 0.05, -0.10], hue: 0, grain: 1 },
+  'warm-golden': { label: 'WARM GOLDEN', temp: 0.46, tint: 0.04, lift: [0.014, 0.008, 0.0], gamma: [1.02, 1.0, 0.95], gain: [1.07, 1.02, 0.91], con: 1.02, sat: 1.06, vib: 0.10, fade: 0.0, fadeTint: [1, 0.95, 0.88], bleach: 0, shadow: [-0.02, 0.02, 0.08], high: [0.16, 0.10, -0.06], hue: 0, grain: 1.05 },
+  'cold-noir': { label: 'COLD NOIR', temp: -0.48, tint: -0.03, lift: [0.0, 0.004, 0.012], gamma: [1.0, 1.01, 1.03], gain: [0.95, 0.99, 1.06], con: 1.16, sat: 0.70, vib: 0.04, fade: 0.06, fadeTint: [0.88, 0.95, 1.0], bleach: 0.12, shadow: [-0.10, 0.0, 0.14], high: [-0.03, 0.02, 0.06], hue: 0, grain: 1.15 },
+  'neon-cyber': { label: 'NEON CYBER', temp: -0.12, tint: -0.18, lift: [0.01, 0.0, 0.02], gamma: [1.0, 0.99, 1.02], gain: [1.02, 0.98, 1.09], con: 1.14, sat: 1.36, vib: 0.18, fade: 0.0, fadeTint: [1, 0.95, 0.88], bleach: 0, shadow: [-0.12, -0.02, 0.20], high: [0.18, -0.02, 0.18], hue: 0.03, grain: 1.0 },
+  'gritty-bleach': { label: 'GRITTY BLEACH', temp: 0.06, tint: 0.0, lift: [0.008, 0.008, 0.006], gamma: [1.02, 1.0, 0.97], gain: [1.05, 1.03, 0.97], con: 1.26, sat: 0.60, vib: 0.02, fade: 0.04, fadeTint: [1, 0.97, 0.92], bleach: 0.88, shadow: [-0.03, 0.0, 0.04], high: [0.05, 0.03, 0.0], hue: 0, grain: 1.35 },
+  'retro-vhs': { label: 'RETRO VHS', temp: 0.24, tint: -0.04, lift: [0.028, 0.012, 0.0], gamma: [1.03, 1.0, 0.94], gain: [1.03, 1.0, 0.96], con: 0.97, sat: 0.94, vib: 0.06, fade: 0.36, fadeTint: [1, 0.90, 0.78], bleach: 0, shadow: [0.03, 0.0, 0.08], high: [0.10, 0.04, -0.04], hue: 0, grain: 1.7 },
+  'vivid-arcade': { label: 'VIVID ARCADE', temp: 0.04, tint: 0.0, lift: [0, 0, 0], gamma: [1.02, 1.01, 1.0], gain: [1.05, 1.02, 1.04], con: 1.18, sat: 1.42, vib: 0.20, fade: 0.0, fadeTint: [1, 0.95, 0.88], bleach: 0, shadow: [-0.04, 0.0, 0.08], high: [0.08, 0.03, 0.0], hue: 0, grain: 0.9 },
+  'horror-green': { label: 'HORROR GREEN', temp: -0.22, tint: 0.36, lift: [0.0, 0.014, 0.0], gamma: [0.97, 1.03, 0.96], gain: [0.95, 1.06, 0.94], con: 1.22, sat: 0.86, vib: 0.04, fade: 0.05, fadeTint: [0.86, 1.0, 0.88], bleach: 0.08, shadow: [-0.06, 0.10, -0.02], high: [-0.04, 0.08, -0.02], hue: -0.03, grain: 1.25 },
+  'pastel-dream': { label: 'PASTEL DREAM', temp: 0.10, tint: -0.05, lift: [0.055, 0.045, 0.062], gamma: [1.06, 1.05, 1.07], gain: [1.02, 1.0, 1.03], con: 0.88, sat: 0.86, vib: 0.10, fade: 0.28, fadeTint: [1.0, 0.93, 0.98], bleach: 0, shadow: [-0.03, 0.0, 0.07], high: [0.07, 0.035, 0.06], hue: 0, grain: 0.9 }
+};
+const GRADE_NAMES = ['natural', 'teal-orange', 'warm-golden', 'cold-noir', 'neon-cyber', 'gritty-bleach', 'retro-vhs', 'vivid-arcade', 'horror-green', 'pastel-dream'];
+function cloneGrade(src) {
+  return {
+    temp: +src.temp || 0, tint: +src.tint || 0,
+    lift: src.lift.slice(0, 3), gamma: src.gamma.slice(0, 3), gain: src.gain.slice(0, 3),
+    con: src.con === undefined ? 1 : +src.con, sat: src.sat === undefined ? 1 : +src.sat, vib: src.vib === undefined ? 0 : +src.vib,
+    fade: +src.fade || 0, fadeTint: (src.fadeTint || [1, 0.95, 0.88]).slice(0, 3), bleach: +src.bleach || 0,
+    shadow: (src.shadow || [0, 0, 0]).slice(0, 3), high: (src.high || [0, 0, 0]).slice(0, 3),
+    hue: +src.hue || 0, grain: src.grain === undefined ? 1 : +src.grain
+  };
+}
+const RETRO = {
+  preset: 'dither+retro', retro: 0.30, dither: true, posterize: true, levels: 0, pixelScale: 0,
+  lens: 0.35, wobble: 0.35, rotate: 0.30, bloom: 1.0, volumetric: 1.0, fovKick: 1.0,
+  grade: 'natural', gradeParams: cloneGrade(GRADE_PRESETS['natural']),
+  // derived / runtime (underscore-prefixed)
+  _fw: 1, _fh: 1, _lw: 1, _lh: 1, _pixelOn: false, _block: 1, _lowResScale: 1, _levels: 19,
+  _ready: false, _pixelAvail: true, _bloomStyle: 'base'
+};
+/* apply persisted retro/dither/grade before the first frame (part_17 loads later and re-syncs from the same SET store) */
+(function retroBootSettings() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('room3d-settings') || 'null');
+    if (raw && typeof raw === 'object') {
+      if (typeof raw.retro === 'number' && isFinite(raw.retro)) RETRO.retro = Math.max(0, Math.min(1, raw.retro));
+      if (typeof raw.dither === 'boolean') RETRO.dither = raw.dither;
+      if (typeof raw.grade === 'string' && GRADE_PRESETS[raw.grade]) { RETRO.grade = raw.grade; RETRO.gradeParams = cloneGrade(GRADE_PRESETS[raw.grade]); }
+    }
+  } catch (e) { }
+})();
+function retroBloomMul() { return Math.max(0, +RETRO.bloom || 0); }
+function retroVolMul() { return Math.max(0, +RETRO.volumetric || 0); }
+function retroSyncSet() {
+  try {
+    const st = window.__settings;
+    if (st && st.SET && st.SET.v) { st.SET.v.retro = RETRO.retro; st.SET.v.dither = !!RETRO.dither; st.SET.v.grade = RETRO.grade; }
+  } catch (e) { }
+}
+function gradeApplyVec(p, o, key, aliases, lo, hi) {
+  let v = o[key];
+  for (let i = 0; i < aliases.length; i++) if (v === undefined && o[aliases[i]] !== undefined) v = o[aliases[i]];
+  if (v === undefined) return;
+  if (!v || v.length < 3) return;
+  p[key] = [Math.max(lo, Math.min(hi, +v[0] || 0)), Math.max(lo, Math.min(hi, +v[1] || 0)), Math.max(lo, Math.min(hi, +v[2] || 0))];
+}
+function gradeApplyNum(p, o, key, aliases, lo, hi) {
+  let v = o[key];
+  for (let i = 0; i < aliases.length; i++) if (v === undefined && o[aliases[i]] !== undefined) v = o[aliases[i]];
+  if (v === undefined) return;
+  v = +v; if (!isFinite(v)) return;
+  p[key] = Math.max(lo, Math.min(hi, v));
+}
+function gradeApplyObj(p, o) {
+  gradeApplyNum(p, o, 'temp', ['temperature'], -1, 1);
+  gradeApplyNum(p, o, 'tint', ['tintAmt'], -1, 1);
+  gradeApplyVec(p, o, 'lift', ['liftRGB'], -0.5, 0.5);
+  gradeApplyVec(p, o, 'gamma', ['gammaRGB'], 0.2, 3);
+  gradeApplyVec(p, o, 'gain', ['gainRGB'], 0.2, 3);
+  gradeApplyNum(p, o, 'con', ['contrast'], 0.2, 3);
+  gradeApplyNum(p, o, 'sat', ['saturation'], 0, 3);
+  gradeApplyNum(p, o, 'vib', ['vibrance'], -1, 1);
+  gradeApplyNum(p, o, 'fade', ['fadeAmt'], 0, 1);
+  gradeApplyVec(p, o, 'fadeTint', ['fadeRGB'], 0, 2);
+  gradeApplyNum(p, o, 'bleach', ['bleachBypass'], 0, 1);
+  gradeApplyVec(p, o, 'shadow', ['shadowTint'], -0.8, 0.8);
+  gradeApplyVec(p, o, 'high', ['highlightTint', 'highTint'], -0.8, 0.8);
+  gradeApplyNum(p, o, 'hue', ['hueRotate'], -3.1416, 3.1416);
+  gradeApplyNum(p, o, 'grain', ['grainMul'], 0, 3);
+  return p;
+}
+function retroGradeKeys(o) {
+  const keys = ['temp', 'temperature', 'tint', 'tintAmt', 'lift', 'liftRGB', 'gamma', 'gammaRGB', 'gain', 'gainRGB', 'con', 'contrast', 'sat', 'saturation', 'vib', 'vibrance', 'fade', 'fadeAmt', 'fadeTint', 'fadeRGB', 'bleach', 'bleachBypass', 'shadow', 'shadowTint', 'high', 'highlightTint', 'highTint', 'hue', 'hueRotate', 'grain', 'grainMul'];
+  for (let i = 0; i < keys.length; i++) if (o[keys[i]] !== undefined) return true;
+  return false;
+}
+/* setGrade(name | {name?, temp, tint, lift, gamma, gain, contrast, saturation, vibrance, fade, fadeTint, bleach, shadow, high, hue, grain}) */
+function retroSetGrade(arg) {
+  if (typeof arg === 'string') {
+    const key = arg.toLowerCase();
+    if (!GRADE_PRESETS[key]) return null;
+    RETRO.grade = key;
+    RETRO.gradeParams = cloneGrade(GRADE_PRESETS[key]);
+  } else if (arg && typeof arg === 'object') {
+    const nm = (typeof arg.name === 'string' ? arg.name : (typeof arg.preset === 'string' ? arg.preset : '')).toLowerCase();
+    const hasKeys = retroGradeKeys(arg);
+    if (nm) {
+      if (GRADE_PRESETS[nm]) {
+        RETRO.grade = nm;
+        RETRO.gradeParams = cloneGrade(GRADE_PRESETS[nm]);
+        if (hasKeys) { gradeApplyObj(RETRO.gradeParams, arg); RETRO.grade = 'custom'; }
+      } else {
+        if (hasKeys) { gradeApplyObj(RETRO.gradeParams, arg); RETRO.grade = nm; }
+        else { RETRO.grade = nm; }
+      }
+    } else if (hasKeys) {
+      gradeApplyObj(RETRO.gradeParams, arg);
+      RETRO.grade = 'custom';
+    }
+  } else return null;
+  applyRetroState();
+  retroSyncSet();
+  return RETRO.grade;
+}
+function retroApplyPreset(name) {
+  const key = String(name || '').toLowerCase();
+  const p = RETRO_PRESETS[key] || RETRO_PRESETS['dither+retro'];
+  RETRO.retro = p.retro; RETRO.dither = p.dither; RETRO.posterize = p.posterize; RETRO.levels = p.levels; RETRO.pixelScale = p.pixelScale;
+  RETRO.lens = p.lens; RETRO.wobble = p.wobble; RETRO.rotate = p.rotate; RETRO.bloom = p.bloom; RETRO.volumetric = p.volumetric; RETRO.fovKick = p.fovKick;
+  RETRO.preset = RETRO_PRESETS[key] ? key : 'dither+retro';
+  return !!RETRO_PRESETS[key];
+}
+if (typeof window !== 'undefined') {
+  window.__retro = {
+    presets: RETRO_PRESETS,
+    grades: GRADE_PRESETS,
+    gradeNames: () => GRADE_NAMES.slice(),
+    get retro() { return RETRO.retro; }, get dither() { return RETRO.dither; }, get posterize() { return RETRO.posterize; },
+    get lens() { return RETRO.lens; }, get wobble() { return RETRO.wobble; }, get rotate() { return RETRO.rotate; },
+    get bloom() { return RETRO.bloom; }, get volumetric() { return RETRO.volumetric; }, get fovKick() { return RETRO.fovKick; },
+    get grade() { return RETRO.grade; },
+    state() {
+      return {
+        preset: RETRO.preset, retro: +RETRO.retro.toFixed(3), dither: !!RETRO.dither, posterize: !!RETRO.posterize,
+        levels: RETRO._levels, levelsOverride: RETRO.levels, pixelScale: RETRO.pixelScale,
+        pixelBlock: +RETRO._block.toFixed(3), lowResScale: +RETRO._lowResScale.toFixed(4),
+        lowRes: [RETRO._lw, RETRO._lh], res: [RETRO._fw, RETRO._fh], pixelOn: !!RETRO._pixelOn,
+        lens: RETRO.lens, wobble: RETRO.wobble, rotate: RETRO.rotate, bloom: RETRO.bloom, volumetric: RETRO.volumetric, fovKick: RETRO.fovKick,
+        grade: RETRO.grade, gradeLabel: GRADE_PRESETS[RETRO.grade] ? GRADE_PRESETS[RETRO.grade].label : String(RETRO.grade).toUpperCase(),
+        gradeParams: cloneGrade(RETRO.gradeParams), gradeNames: GRADE_NAMES.slice(),
+        postOn: !!(POST.on && composer), postAvailable: !!POST.available,
+        ultra: !!(window.__ultra && window.__ultra.on)
+      };
+    },
+    set(o) {
+      if (!o || typeof o !== 'object') return this.state();
+      if (typeof o.preset === 'string') retroApplyPreset(o.preset);
+      if (o.retro !== undefined) { const v = +o.retro; if (isFinite(v)) RETRO.retro = Math.max(0, Math.min(1, v)); }
+      if (o.dither !== undefined) RETRO.dither = !!o.dither;
+      if (o.posterize !== undefined) RETRO.posterize = !!o.posterize;
+      if (o.levels !== undefined) { const v = Math.round(+o.levels || 0); RETRO.levels = Math.max(0, Math.min(64, v)); }
+      if (o.pixelScale !== undefined) { const v = +o.pixelScale || 0; RETRO.pixelScale = Math.max(0, Math.min(1, v)); }
+      if (o.lens !== undefined) RETRO.lens = Math.max(0, Math.min(2, +o.lens || 0));
+      if (o.wobble !== undefined) RETRO.wobble = Math.max(0, Math.min(3, +o.wobble || 0));
+      if (o.rotate !== undefined) RETRO.rotate = Math.max(0, Math.min(3, +o.rotate || 0));
+      if (o.bloom !== undefined) RETRO.bloom = Math.max(0, Math.min(2.5, +o.bloom || 0));
+      if (o.volumetric !== undefined) RETRO.volumetric = Math.max(0, Math.min(2.5, +o.volumetric || 0));
+      if (o.fovKick !== undefined) RETRO.fovKick = Math.max(0, Math.min(2.5, +o.fovKick || 0));
+      if (o.grade !== undefined) retroSetGrade(o.grade);
+      applyRetroState();
+      retroSyncSet();
+      return this.state();
+    },
+    preset(name) {
+      retroApplyPreset(name);
+      applyRetroState(); retroSyncSet();
+      return this.state();
+    },
+    setGrade(arg) { return retroSetGrade(arg); },
+    gradePreset(name) { return retroSetGrade(name); },
+    gradeParams() { return cloneGrade(RETRO.gradeParams); },
+    profile() {
+      const fu = finalPass && finalPass.uniforms;
+      const gu = godPass && godPass.uniforms;
+      const rc = (typeof window !== 'undefined' && window.__retroCam) ? window.__retroCam : null;
+      return {
+        retro: +RETRO.retro.toFixed(3), dither: !!RETRO.dither, posterize: !!RETRO.posterize,
+        pixelOn: !!RETRO._pixelOn, pixelBlock: +RETRO._block.toFixed(3), lowRes: [RETRO._lw, RETRO._lh], res: [RETRO._fw, RETRO._fh],
+        levels: RETRO._levels, retroPassEnabled: !!(retroPass && retroPass.enabled), fxaaEnabled: !!(fxaaPass && fxaaPass.enabled),
+        target: retroRT ? [retroRT.width, retroRT.height] : null,
+        uniforms: fu ? {
+          uDither: fu.uDither.value, uPoster: fu.uPoster.value, uLevels: fu.uLevels.value, uLens: fu.uLens.value, uRetroCA: fu.uRetroCA.value,
+          uWobble: fu.uWobble.value, uRotate: fu.uRotate.value, uShift: [fu.uShift.value.x, fu.uShift.value.y], uRetroVig: fu.uRetroVig.value,
+          uPixelOn: fu.uPixelOn.value, uLowRes: [fu.uLowRes.value.x, fu.uLowRes.value.y], uDitherRes: [fu.uDitherRes.value.x, fu.uDitherRes.value.y]
+        } : null,
+        bloom: bloomPass ? { enabled: !!bloomPass.enabled, strength: +bloomPass.strength.toFixed(3), radius: +bloomPass.radius.toFixed(3), threshold: +bloomPass.threshold.toFixed(3) } : null,
+        god: gu ? { enabled: !!(godPass && godPass.enabled), intensity: +gu.uIntensity.value.toFixed(3), intensity2: +gu.uIntensity2.value.toFixed(3), vol: gu.uVol.value, light: [+gu.uLight.value.x.toFixed(3), +gu.uLight.value.y.toFixed(3)] } : null,
+        grade: RETRO.grade, gradeParams: cloneGrade(RETRO.gradeParams),
+        fov: rc ? { kick: +(rc.kick || 0).toFixed(2), move: +(rc.move || 0).toFixed(2), sprint: +(rc.sprint || 0).toFixed(2), turn: +(rc.turn || 0).toFixed(2), fov: +(rc.fov || 0).toFixed(2) } : null,
+        postOn: !!(POST.on && composer)
+      };
+    }
+  };
+}
+
+/* --- screen-space light rays (god rays): multi-light soft occlusion-aware radial scattering of HDR/bright sources --- */
 const GodRaysShader = {
   uniforms: {
-    tDiffuse: { value: null }, uLight: { value: new THREE.Vector2(0.5, 0.5) }, uIntensity: { value: 0 },
-    uDecay: { value: 0.94 }, uDensity: { value: 0.88 }, uThreshold: { value: 0.90 }, uTint: { value: new THREE.Color(1.0, 0.95, 0.86) }
+    tDiffuse: { value: null },
+    uLight: { value: new THREE.Vector2(0.5, 0.5) }, uLight2: { value: new THREE.Vector2(0.5, 0.5) },
+    uIntensity: { value: 0 }, uIntensity2: { value: 0 },
+    uDecay: { value: 0.965 }, uDensity: { value: 0.90 }, uThreshold: { value: 0.26 },
+    uTint: { value: new THREE.Color(1.0, 0.94, 0.84) }, uTint2: { value: new THREE.Color(1.0, 0.92, 0.80) },
+    uVol: { value: 1 }, uHaze: { value: 0.55 }
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform vec2 uLight; uniform float uIntensity, uDecay, uDensity, uThreshold; uniform vec3 uTint;
+    uniform sampler2D tDiffuse;
+    uniform vec2 uLight, uLight2;
+    uniform float uIntensity, uIntensity2, uDecay, uDensity, uThreshold, uVol, uHaze;
+    uniform vec3 uTint, uTint2;
     varying vec2 vUv;
-    void main(){
-      vec4 base = texture2D(tDiffuse, vUv);
-      if (uIntensity <= 0.001) { gl_FragColor = vec4(base.rgb, 1.0); return; }
-      vec2 delta = (vUv - uLight) * uDensity / 44.0;
-      vec2 uv = vUv; float illum = 1.0; vec3 acc = vec3(0.0);
-      for (int i = 0; i < 44; i++) {
-        uv -= delta;
-        vec3 s = texture2D(tDiffuse, clamp(uv, 0.0, 1.0)).rgb;
-        float l = dot(s, vec3(0.2126, 0.7152, 0.0722));
+    const vec3 RAY_LUMA = vec3(0.2126, 0.7152, 0.0722);
+    // occlusion probe: sample a tiny 5-tap ring around the projected source; if a wall blocks the window (dark) the rays fade
+    float sourceVis(vec2 p, float occl) {
+      if (occl <= 0.5) return 1.0;
+      vec2 q = clamp(p, 0.0, 1.0);
+      float sum = dot(max(texture2D(tDiffuse, q).rgb, 0.0), RAY_LUMA);
+      sum += dot(max(texture2D(tDiffuse, clamp(q + vec2(0.016, 0.0), 0.0, 1.0)).rgb, 0.0), RAY_LUMA);
+      sum += dot(max(texture2D(tDiffuse, clamp(q - vec2(0.016, 0.0), 0.0, 1.0)).rgb, 0.0), RAY_LUMA);
+      sum += dot(max(texture2D(tDiffuse, clamp(q + vec2(0.0, 0.016), 0.0, 1.0)).rgb, 0.0), RAY_LUMA);
+      sum += dot(max(texture2D(tDiffuse, clamp(q - vec2(0.0, 0.016), 0.0, 1.0)).rgb, 0.0), RAY_LUMA);
+      return smoothstep(0.08, 0.30, sum / 5.0);
+    }
+    vec3 castRays(vec2 lightPos, float intensity, vec3 tint, vec2 uv, float occl) {
+      if (intensity <= 0.002) return vec3(0.0);
+      float vis = sourceVis(lightPos, occl);
+      if (vis <= 0.001) return vec3(0.0);
+      vec2 delta = (uv - lightPos) * uDensity / 32.0;
+      vec2 suv = uv; float illum = 1.0; vec3 acc = vec3(0.0);
+      for (int i = 0; i < 32; i++) {
+        suv -= delta;
+        vec3 s = max(texture2D(tDiffuse, clamp(suv, 0.0, 1.0)).rgb, 0.0);
+        float l = dot(s, RAY_LUMA);
         float m = smoothstep(uThreshold, uThreshold + 0.42, l);
         acc += s * m * illum;
         illum *= uDecay;
       }
-      acc /= 44.0;
-      gl_FragColor = vec4(base.rgb + acc * uTint * uIntensity, 1.0);
+      acc /= 32.0;
+      // soft volumetric halo around the source (depth-less haze scattering)
+      vec2 hd = (uv - lightPos) * vec2(1.55, 1.0);
+      float halo = exp(-dot(hd, hd) * 11.0) * uHaze;
+      return (acc + tint * halo * 0.13) * tint * intensity * vis;
+    }
+    void main(){
+      vec4 base = texture2D(tDiffuse, vUv);
+      vec3 col = max(base.rgb, 0.0);
+      if (uVol > 0.001) {
+        vec3 add = castRays(uLight, uIntensity, uTint, vUv, 1.0) + castRays(uLight2, uIntensity2, uTint2, vUv, 1.0);
+        if (uIntensity <= 0.002 && uIntensity2 <= 0.002) {
+          // no window source on screen (SIM / boss / colosseum / other rooms): find the brightest HDR/neon cell and scatter from it
+          vec2 bestP = vec2(0.5, 0.6); float bestL = 0.0, bestKey = 0.0; vec3 bestC = vec3(1.0);
+          for (int gy = 0; gy < 5; gy++) {
+            for (int gx = 0; gx < 8; gx++) {
+              vec2 p = (vec2(float(gx), float(gy)) + 0.5) / vec2(8.0, 5.0);
+              vec3 c = max(texture2D(tDiffuse, p).rgb, 0.0);
+              float l = dot(c, RAY_LUMA);
+              float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+              float k = max(l, max((mx - mn) * 0.95, mx * 0.70));
+              if (k > bestKey) { bestKey = k; bestL = l; bestP = p; bestC = c; }
+            }
+          }
+          if (bestKey > 0.80) {
+            float autoI = clamp((bestKey - 0.80) * 0.65, 0.0, 1.0);
+            vec3 tintA = mix(vec3(1.0, 0.95, 0.88), bestC / max(max(bestC.r, max(bestC.g, bestC.b)), 0.001), 0.55);
+            add += castRays(bestP, autoI, tintA, vUv, 0.0);
+          }
+        }
+        col += add * uVol;
+      }
+      gl_FragColor = vec4(col, 1.0);
     }`
 };
 
@@ -209,22 +471,47 @@ function screenFxTick() {
   }
 }
 
-/* --- custom final pass: radial chromatic aberration, ACES Filmic tone mapping (single pass), grade, vignette, fine grain --- */
+/* --- custom final pass: low-res nearest upsample, lens/CA/wobble/rotation, ACES tone map (single pass), grade,
+   ordered dither + posterization, vignette, grain and the gameplay FX pulses --- */
 const FinalGradeShader = {
   uniforms: {
     tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) },
     uGrain: { value: 0.0026 }, uVig: { value: 0.24 }, uCA: { value: 0.00045 }, uSat: { value: 1.08 }, uVib: { value: 0.12 }, uCon: { value: 1.10 }, uExp: { value: 1.0 }, uSharp: { value: 0.22 },
-    uFxCA: { value: 0 }, uFxZoom: { value: 0 }, uFxVig: { value: 0 }, uFxHurt: { value: 0 }, uFxFlash: { value: 0 }, uFxGlitch: { value: 0 }, uFxPulse: { value: 0 }
+    uFxCA: { value: 0 }, uFxZoom: { value: 0 }, uFxVig: { value: 0 }, uFxHurt: { value: 0 }, uFxFlash: { value: 0 }, uFxGlitch: { value: 0 }, uFxPulse: { value: 0 },
+    // retro stack (all zero/off defaults keep the clean grade if the retro pass is disabled)
+    uPixelOn: { value: 0 }, uLowRes: { value: new THREE.Vector2(1, 1) }, uDitherRes: { value: new THREE.Vector2(1, 1) },
+    uDither: { value: 0 }, uPoster: { value: 0 }, uLevels: { value: 19 }, uRetro: { value: 0 },
+    uLens: { value: 0 }, uRetroCA: { value: 0 }, uWobble: { value: 0 }, uRotate: { value: 0 }, uShift: { value: new THREE.Vector2(0, 0) }, uRetroVig: { value: 0 },
+    // color-grade parameter set (identity defaults = 'natural' preset; layered on top of uSat/uCon/uExp so stage/settings tweaks keep working)
+    uGTemp: { value: 0 }, uGTintAmt: { value: 0 }, uGGain: { value: new THREE.Vector3(1, 1, 1) }, uGLift: { value: new THREE.Vector3(0, 0, 0) }, uGGamma: { value: new THREE.Vector3(1, 1, 1) },
+    uGCon: { value: 1 }, uGSat: { value: 1 }, uGVib: { value: 0 }, uGFade: { value: 0 }, uGFadeTint: { value: new THREE.Vector3(1, 0.95, 0.88) },
+    uGBleach: { value: 0 }, uGShadow: { value: new THREE.Vector3(0, 0, 0) }, uGHigh: { value: new THREE.Vector3(0, 0, 0) }, uGHue: { value: 0 }, uGGrain: { value: 1 }
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime, uGrain, uVig, uCA, uSat, uVib, uCon, uExp, uSharp;
+    uniform sampler2D tDiffuse;
+    uniform float uTime, uGrain, uVig, uCA, uSat, uVib, uCon, uExp, uSharp;
     uniform float uFxCA, uFxZoom, uFxVig, uFxHurt, uFxFlash, uFxGlitch, uFxPulse;
-    uniform vec2 uRes;
+    uniform float uPixelOn, uDither, uPoster, uLevels, uRetro, uLens, uRetroCA, uWobble, uRotate, uRetroVig;
+    uniform vec2 uRes, uLowRes, uDitherRes, uShift;
+    uniform float uGTemp, uGTintAmt, uGCon, uGSat, uGVib, uGFade, uGBleach, uGHue, uGGrain;
+    uniform vec3 uGGain, uGLift, uGGamma, uGFadeTint, uGShadow, uGHigh;
     varying vec2 vUv;
     vec3 acesFilmic(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
     vec3 lin2srgb(vec3 c){ return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    // 4x4 ordered Bayer threshold (0..15/16), symmetric mid-point remap to [-0.46875, 0.46875]
+    float bayer2(vec2 a){ a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
+    float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }
+    float bayerM(vec2 p){ return (bayer4(p) * 16.0 + 0.5) / 16.0 - 0.5; }
+    vec3 samplePost(vec2 uv){
+      vec2 p = clamp(uv, 0.0, 1.0);
+      if (uPixelOn > 0.5) {
+        vec2 cell = min(floor(p * uLowRes), uLowRes - 1.0);
+        p = (cell + 0.5) / uLowRes;
+      }
+      return texture2D(tDiffuse, p).rgb;
+    }
     void main(){
       vec2 uv = vUv;
       if (uFxZoom != 0.0) uv = (uv - 0.5) / (1.0 + uFxZoom) + 0.5;
@@ -235,16 +522,39 @@ const FinalGradeShader = {
         float tear = step(0.90, gr) * (gr - 0.90) * 10.0;
         uv.x += (tear * 0.032 + (hash(vec2(band + 7.0, gseed + 3.0)) - 0.5) * 0.010) * uFxGlitch;
       }
-      vec2 d = uv - 0.5; float r2 = dot(d, d);
-      float ca = (uCA + uFxCA) * (0.35 + r2 * 2.5);
-      vec2 px = 1.0 / uRes;
+      vec2 sd = uv - 0.5;
+      // --- retro lens: subtle barrel distortion + aspect-correct rotational shift + handheld shift (2.5% overscan hides edges) ---
+      float aspect = uRes.x / max(1.0, uRes.y);
+      float r2n = dot(sd, sd) * 2.0;
+      float lensK = uLens * 0.22;
+      vec2 dl = sd * ((1.0 + lensK * r2n) / (1.0 + lensK * 1.30));
+      dl.x *= aspect;
+      float cr = cos(uRotate), srr = sin(uRotate);
+      dl = vec2(dl.x * cr - dl.y * srr, dl.x * srr + dl.y * cr);
+      dl.x /= aspect;
+      uv = 0.5 + dl * 0.972 + uShift;
+      // --- screen wobble: low-amplitude time UV wave + scanline jitter (retro amount, movement, hit & glitch driven) ---
+      float wob = uWobble;
+      if (wob > 0.0005) {
+        vec2 wuv = clamp(uv, 0.0, 1.0);
+        uv.x += (sin(wuv.y * 19.0 + uTime * 2.6) * 0.0032 + sin(wuv.y * 47.0 - uTime * 6.3) * 0.0013) * wob;
+        uv.y += (sin(wuv.x * 15.0 + uTime * 2.1) * 0.0026 + sin(wuv.x * 37.0 + uTime * 4.7) * 0.0009) * wob;
+        float slj = hash(vec2(floor(wuv.y * 220.0), floor(uTime * 20.0))) - 0.5;
+        uv.x += slj * 0.0028 * wob;
+      }
+      uv = clamp(uv, 0.0, 1.0);
+      float r2 = dot(sd, sd);
+      float ca = (uCA + uFxCA + uRetroCA) * (0.35 + r2 * 2.5);
       vec3 col;
-      col.r = texture2D(tDiffuse, uv + d * ca).r;
-      col.g = texture2D(tDiffuse, uv).g;
-      col.b = texture2D(tDiffuse, uv - d * ca).b;
-      // subtle unsharp mask before tone mapping (low strength so bright edges never halo/glow)
-      vec3 nb = (texture2D(tDiffuse, uv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, uv - vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, uv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, uv - vec2(0.0, px.y)).rgb) * 0.25;
-      col = max(col, 0.0); col += (col - nb) * uSharp;
+      col.r = samplePost(uv + sd * ca).r;
+      col.g = samplePost(uv).g;
+      col.b = samplePost(uv - sd * ca).b;
+      // subtle unsharp mask before tone mapping on the clean (non-pixelated) path
+      if (uPixelOn < 0.5) {
+        vec2 px = 1.0 / uRes;
+        vec3 nb = (samplePost(uv + vec2(px.x, 0.0)) + samplePost(uv - vec2(px.x, 0.0)) + samplePost(uv + vec2(0.0, px.y)) + samplePost(uv - vec2(0.0, px.y))) * 0.25;
+        col = max(col, 0.0); col += (col - nb) * uSharp;
+      }
       col = acesFilmic(max(col, 0.0) * uExp);
       col = lin2srgb(col);
       col = clamp(col, 0.0, 1.0);
@@ -256,19 +566,44 @@ const FinalGradeShader = {
       col += vec3(0.004, 0.007, 0.014) * sh;
       col = mix(col, col * vec3(1.09, 1.02, 0.89), hi * 0.16);
       col = clamp(col, 0.0, 1.0);
+      // --- color-grade parameter set (identity = natural): temp/tint, shadow/highlight tints, hue, lift/gamma/gain ---
+      col.r *= 1.0 + uGTemp * 0.14 - uGTintAmt * 0.05;
+      col.b *= 1.0 - uGTemp * 0.14 - uGTintAmt * 0.05;
+      col.g *= 1.0 + uGTintAmt * 0.10;
+      float gl = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
+      float gsh = 1.0 - smoothstep(0.0, 0.45, gl);
+      float ghi = smoothstep(0.50, 1.0, gl);
+      col *= mix(vec3(1.0), 1.0 + uGShadow, gsh);
+      col *= mix(vec3(1.0), 1.0 + uGHigh, ghi);
+      if (abs(uGHue) > 0.0005) {
+        const vec3 hk = vec3(0.57735027);
+        float hc = cos(uGHue), hs = sin(uGHue);
+        col = col * hc + cross(hk, col) * hs + hk * dot(hk, col) * (1.0 - hc);
+      }
+      col = clamp(col * (uGGain - uGLift) + uGLift, 0.0, 1.0);
+      col = pow(max(col, vec3(0.00001)), vec3(1.0) / max(uGGamma, vec3(0.05)));
       // vibrance: lifts muted colours more than already-saturated ones (keeps skin/wood rich, walls neutral)
       float mx = max(col.r, max(col.g, col.b));
       float mn = min(col.r, min(col.g, col.b));
-      float sat = uSat + uVib * (1.0 - smoothstep(0.0, 0.55, mx - mn));
+      float sat = max(0.0, uSat * uGSat + (uVib + uGVib) * (1.0 - smoothstep(0.0, 0.55, mx - mn)));
       float l2 = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(l2), col, sat);
       // filmic S-curve contrast around mid-grey
-      col = clamp((col - 0.5) * uCon + 0.5, 0.0, 1.0);
+      col = clamp((col - 0.5) * (uCon * uGCon) + 0.5, 0.0, 1.0);
       col = mix(col, col * col * (3.0 - 2.0 * col), 0.20);
+      // faded print / lifted blacks tint + bleach bypass (luma mix with extra contrast)
+      if (uGFade > 0.0005) col = mix(col, col * 0.80 + uGFadeTint * 0.14, clamp(uGFade, 0.0, 1.0));
+      if (uGBleach > 0.0005) {
+        float bl = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        vec3 bc = mix(col, vec3(bl), 0.62);
+        bc = clamp((bc - 0.5) * 1.42 + 0.5, 0.0, 1.0);
+        col = mix(col, bc, clamp(uGBleach, 0.0, 1.0));
+      }
+      col = clamp(col, 0.0, 1.0);
       // gentle cool black lift so deeper contrast keeps shadow detail
       col = col * 0.985 + vec3(0.005, 0.007, 0.012);
       float v = smoothstep(0.96, 0.24, sqrt(r2) * 1.28);
-      col *= mix(1.0 - uVig, 1.0, v);
+      col *= mix(1.0 - min(0.95, uVig + uRetroVig), 1.0, v);
       // --- gameplay FX pulses (zero by default, transient only) ---
       if (uFxVig > 0.0001) col *= mix(clamp(1.0 - uFxVig, 0.0, 1.0), 1.0, v);
       if (uFxHurt > 0.0001) {
@@ -288,12 +623,52 @@ const FinalGradeShader = {
         float pe = smoothstep(0.34, 0.78, sqrt(r2) * 1.35);
         col += vec3(0.55, 0.50, 0.42) * uFxPulse * pe * 0.20;
       }
-      float g = hash(uv * uRes + fract(uTime * 7.3) * 91.7) - 0.5;
-      col += g * uGrain * (0.4 + 0.6 * (1.0 - l));
-      col += (hash(uv * uRes + 17.3) - 0.5) / 255.0;
+      // --- retro dither + posterization (display space, quantized on the low-res pixel grid) ---
+      if (uDither > 0.5 || uPoster > 0.5) {
+        vec2 dcell = floor(vUv * uDitherRes);
+        float bth = bayerM(dcell);
+        vec3 q = clamp(col, 0.0, 1.0);
+        if (uPoster > 0.5) {
+          float lv = max(2.0, uLevels);
+          float dth = (uDither > 0.5) ? bth * 0.82 : 0.0;
+          q = clamp(floor(q * (lv - 1.0) + 0.5 + dth), 0.0, lv - 1.0) / (lv - 1.0);
+        } else if (uDither > 0.5) {
+          q = clamp(q + bth / 180.0, 0.0, 1.0);
+        }
+        col = q;
+      }
+      float g = hash(floor(vUv * uDitherRes) + fract(uTime * 7.3) * 91.7) - 0.5;
+      col += g * uGrain * uGGrain * (0.4 + 0.6 * (1.0 - l));
+      col += (hash(floor(vUv * uRes) + 17.3) - 0.5) / 255.0;
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }`
 };
+
+/* --- low-res pixelation pass: downsample the composed HDR image into a small target, nearest-upsampled by the final pass --- */
+const RetroDownShader = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(tDiffuse, vUv).rgb, 1.0); }`
+};
+class RetroDownPass extends THREE.Pass {
+  constructor() {
+    super();
+    this.needsSwap = false;
+    this.material = new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null } },
+      vertexShader: RetroDownShader.vertexShader, fragmentShader: RetroDownShader.fragmentShader,
+      depthTest: false, depthWrite: false
+    });
+    this.fsQuad = new THREE.FullScreenQuad(this.material);
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    if (!retroRT || !this.enabled) return;
+    this.material.uniforms.tDiffuse.value = readBuffer.texture;
+    renderer.setRenderTarget(retroRT);
+    this.fsQuad.render(renderer);
+  }
+  dispose() { try { this.material.dispose(); this.fsQuad.dispose(); } catch (e) { } }
+}
 if (typeof window !== 'undefined') {
   window.__screenFx = { pulse: screenFxPulse, state: screenFxState, reset: screenFxReset, S: SCREENFX };
 }
@@ -339,12 +714,13 @@ function qlevelSamples(level) {
   if (!on) return 0;
   return Math.min(IS_MOBILE ? 2 : (level >= 7 ? 4 : 2), MSAA.max);
 }
-/* bloom tiers: subtle default for every post-on quality level (5..9); ULTRA+ showcase pushes it a bit harder.
-   Tone-down pass 2: strength/radius reduced further and threshold raised well above 1.0 so only true HDR emissives
-   (LED strip, lamp bulb, PC ring fans, muzzle flash, tracers) bloom — lit walls, skin and white/basic surfaces stay clean. */
+/* selective bloom tiers: the bright-pass is upgraded (installSelectiveBloom) to extract HDR highlights (luma > threshold),
+   saturated neon colors (chroma / max-channel key) with a soft knee, so LED strip, lamps, casino neon signs, energy/muzzle FX
+   and weapon glow bloom richly while lit walls/skin (low luma + chroma below the knee) stay clean. Strength/radius tuned for the
+   HDR linear buffer; __retro.set({bloom}) multiplies strength on top of these. */
 const BLOOM_PLAN = {
-  base: { strength: 0.14, radius: 0.42, threshold: 1.35 },
-  ultra: { strength: 0.34, radius: 0.58, threshold: 1.15 }
+  base: { strength: 0.44, radius: 0.60, threshold: 1.00 },
+  ultra: { strength: 0.58, radius: 0.70, threshold: 0.95 }
 };
 /* SSAO tiers: cheap half-res AO at desktop 6-7 (default auto), full-res stronger AO at 8+, ULTRA tier at 10 */
 /* SSAO_PLAN units: radius / minD (bias) / maxD (range cutoff) are in METRES (view space), strength is linear occlusion gain */
@@ -391,6 +767,7 @@ function applyMSAA(level, on, ssaoOn) {
     if (ssaoBeautyRT.samples !== bs) { ssaoBeautyRT.samples = bs; ssaoBeautyRT.dispose(); }
   }
 }
+let fxaaBase = false;
 function applyPostPlan(level, on, forceNoSSAO) {
   const ao = (on && !forceNoSSAO && ssaoPass) ? ssaoPlan(level) : null;
   const ssaoOn = !!ao;
@@ -398,9 +775,11 @@ function applyPostPlan(level, on, forceNoSSAO) {
   if (beautyPass) beautyPass.enabled = on && !ssaoOn;
   if (bloomPass) bloomPass.enabled = on;
   if (godPass) godPass.enabled = on && level >= 7 && !IS_MOBILE;
-  // FXAA only when the scene target has NO MSAA samples (FXAA on top of 4x MSAA just blurs the image)
+  // FXAA only when the scene target has NO MSAA samples AND the image is not being downsampled to the retro pixel grid
   const msaaWant = on ? qlevelSamples(level) : 0;
-  if (fxaaPass) fxaaPass.enabled = on && msaaWant === 0;
+  fxaaBase = on && msaaWant === 0;
+  if (fxaaPass) fxaaPass.enabled = fxaaBase && !RETRO._pixelOn;
+  if (retroPass) retroPass.enabled = !!(on && retroRT && RETRO._pixelOn);
   if (vmPass) vmPass.enabled = on;
   if (ssaoOn) applySSAOPlan(ao);
   applyMSAA(level, on, ssaoOn);
@@ -780,8 +1159,9 @@ if (POST.available) {
   if (!ssaoPass) composer.addPass(beautyPass);
   vmPass = new ViewmodelPass();
   composer.addPass(vmPass);
-  // selective bloom: threshold just above 1.0 so only real HDR highlights (LED strip, lamp, muzzle flash, specular glints) glow
+  // selective bloom: custom bright-pass (HDR luma + saturated neon chroma key) extracts emissives/neon without washing out walls
   bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(dw, dh), BLOOM_PLAN.base.strength, BLOOM_PLAN.base.radius, BLOOM_PLAN.base.threshold);
+  installSelectiveBloom(bloomPass);
   composer.addPass(bloomPass);
   godPass = new THREE.ShaderPass(GodRaysShader);
   godPass.uniforms.uIntensity.value = 0;
@@ -793,33 +1173,223 @@ if (POST.available) {
   finalPass.uniforms.uRes.value.set(dw, dh);
   finalPass.uniforms.uExp.value = TONE_EXPOSURE;   // same exposure as the renderer's ACES path (single tone map)
   finalPass.renderToScreen = true;
+  // low-res pixelation pass: downsample the composed HDR chain into retroRT (nearest-upsampled by the final pass)
+  try {
+    retroRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, stencilBuffer: false });
+    retroRT.texture.generateMipmaps = false;
+    retroPass = new RetroDownPass();
+    composer.addPass(retroPass);
+    RETRO._pixelAvail = true;
+  } catch (e) { retroRT = null; retroPass = null; RETRO._pixelAvail = false; }
+  // final pass reads retroRT when pixelation is enabled, otherwise the FXAA/composer readBuffer directly
+  finalPass.render = function (renderer, writeBuffer, readBuffer, deltaTime, maskActive) {
+    this.uniforms.tDiffuse.value = (retroPass && retroPass.enabled && retroRT) ? retroRT.texture : readBuffer.texture;
+    this.fsQuad.material = this.material;
+    if (this.renderToScreen) {
+      renderer.setRenderTarget(null);
+      this.fsQuad.render(renderer);
+    } else {
+      renderer.setRenderTarget(writeBuffer);
+      if (this.clear) renderer.clear(renderer.autoClearColor, renderer.autoClearDepth, renderer.autoClearStencil);
+      this.fsQuad.render(renderer);
+    }
+  };
   composer.addPass(finalPass);
   // passes now exist: re-apply the initial quality level so pass enables (SSAO/bloom/god/fxaa) match the level chosen before the IBL capture
   try { applyQualityLevel(QLEVEL.level, true); } catch (e) { }
+  try { applyRetroState(); } catch (e) { }
 }
 
-/* --- light ray sources: project the windows to screen space each frame --- */
+/* --- selective bloom bright-pass: replaces UnrealBloomPass's stock luminosity high-pass shader (same uniforms).
+   Key = max(luma, chroma * 1.18, maxChannel * 0.82): HDR light sources + saturated neon colors cross the threshold,
+   ordinary lit walls / skin / wood stay below the soft knee so they never wash out. --- */
+function installSelectiveBloom(bp) {
+  if (!bp || !bp.materialHighPassFilter) return;
+  try {
+    const m = bp.materialHighPassFilter;
+    m.fragmentShader = `
+      uniform sampler2D tDiffuse;
+      uniform vec3 defaultColor;
+      uniform float defaultOpacity, luminosityThreshold, smoothWidth;
+      varying vec2 vUv;
+      void main(){
+        vec4 texel = texture2D(tDiffuse, vUv);
+        vec3 c = max(texel.rgb, 0.0);
+        float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        float mx = max(c.r, max(c.g, c.b));
+        float mn = min(c.r, min(c.g, c.b));
+        float chroma = mx - mn;
+        float key = max(luma, max(chroma * 1.18, mx * 0.82));
+        float w = max(smoothWidth, 0.16);
+        float alpha = smoothstep(luminosityThreshold, luminosityThreshold + w, key);
+        gl_FragColor = vec4(c * alpha, alpha);
+      }`;
+    m.needsUpdate = true;
+  } catch (e) { }
+}
+
+/* ================= RETRO STACK: low-res layout + state/uniform sync + live tick ================= */
+/* low-res grid derived from the full drawing buffer: auto block = 1 + retro * 5 (retro 0.3 -> ~2.5x, ~512x288 @720p / 768x432 @1080p);
+   explicit pixelScale (0.08..1) overrides it as an internal linear-resolution scale. */
+function retroComputeLevels() {
+  const retro = RETRO.retro;
+  // posterize levels: gentle bands at default 0.3 (~25 levels -> clear bands + visible ordered dither without noisy walls),
+  // packing down to ~6 levels at retro 1.0 and nearly clean (56) at retro 0
+  let auto = 25;
+  if (retro <= 0.45) auto = 10 + 46 * (1 - Math.min(1, retro / 0.45));
+  else auto = Math.max(6, 10 - (retro - 0.45) * 7.2);
+  const lv = RETRO.levels > 0 ? Math.round(RETRO.levels) : Math.round(auto);
+  RETRO._levels = Math.max(3, Math.min(64, lv));
+  // auto pixel block 1 + retro * 4.2: at 0.3 -> 2.26x (~425x239 @540p, ~567x319 @720p, ~850x478 @1080p)
+  const block = RETRO.pixelScale > 0 ? Math.max(1, 1 / RETRO.pixelScale) : (1 + retro * 4.2);
+  RETRO._block = block;
+  RETRO._lowResScale = 1 / block;
+}
+function retroPixelWanted() {
+  return !!(RETRO._pixelAvail && RETRO.retro > 0.02 && RETRO._block >= 1.35 && (RETRO.pixelScale === 0 || RETRO.pixelScale < 0.999));
+}
+function layoutRetro(w, h) {
+  w = Math.max(1, Math.floor(w || 1)); h = Math.max(1, Math.floor(h || 1));
+  RETRO._fw = w; RETRO._fh = h;
+  retroComputeLevels();
+  const on = retroPixelWanted() && !!retroRT;
+  const scale = RETRO._lowResScale;
+  const lw = Math.max(1, Math.min(w, Math.round(w * scale))), lh = Math.max(1, Math.min(h, Math.round(h * scale)));
+  const sizeChanged = (lw !== RETRO._lw || lh !== RETRO._lh || !RETRO._laid);
+  RETRO._lw = lw; RETRO._lh = lh; RETRO._laid = true;
+  if (sizeChanged && retroRT && RETRO._pixelAvail) { try { retroRT.setSize(lw, lh); } catch (e) { } }
+  RETRO._pixelOn = on;
+  const fx = finalPass && finalPass.uniforms;
+  if (fx) {
+    fx.uLowRes.value.set(lw, lh);
+    fx.uPixelOn.value = on ? 1 : 0;
+    // dither cells stay locked to the low-res pixel grid when pixelated, otherwise to full-res pixels
+    if (on) fx.uDitherRes.value.set(lw, lh); else fx.uDitherRes.value.set(w, h);
+  }
+  if (fxaaPass) fxaaPass.enabled = !!(fxaaBase && !on);
+  if (retroPass) retroPass.enabled = !!(POST.on && composer && on);
+}
+function retroApplyBloom() {
+  if (!bloomPass) return;
+  let base = BLOOM_PLAN.base;
+  try { if (typeof ULTRA !== 'undefined' && ULTRA.on) base = BLOOM_PLAN.ultra; } catch (e) { }
+  try {
+    bloomPass.strength = base.strength * retroBloomMul();
+    bloomPass.radius = base.radius;
+    bloomPass.threshold = base.threshold;
+  } catch (e) { }
+}
+function applyRetroState() {
+  retroComputeLevels();
+  // layout against the last known full-res size (or the live drawing buffer if we haven't sized yet)
+  if (!RETRO._laid) {
+    let w = 1, h = 1;
+    try { const s = renderer.getDrawingBufferSize(postSizeV); w = Math.max(1, Math.floor(s.x)); h = Math.max(1, Math.floor(s.y)); } catch (e) { }
+    layoutRetro(w, h);
+  } else {
+    // re-layout lazily using stored full-res dims (resizes only the tiny low-res target)
+    const fw = RETRO._fw, fh = RETRO._fh;
+    retroComputeLevels();
+    const on = retroPixelWanted() && !!retroRT;
+    const lw = Math.max(1, Math.min(fw, Math.round(fw * RETRO._lowResScale))), lh = Math.max(1, Math.min(fh, Math.round(fh * RETRO._lowResScale)));
+    RETRO._lw = lw; RETRO._lh = lh; RETRO._pixelOn = on;
+    if (retroRT && RETRO._pixelAvail && (retroRT.width !== lw || retroRT.height !== lh)) { try { retroRT.setSize(lw, lh); } catch (e) { } }
+    const fx = finalPass && finalPass.uniforms;
+    if (fx) {
+      fx.uLowRes.value.set(lw, lh);
+      fx.uPixelOn.value = on ? 1 : 0;
+      if (on) fx.uDitherRes.value.set(lw, lh); else fx.uDitherRes.value.set(fw, fh);
+    }
+    if (fxaaPass) fxaaPass.enabled = !!(fxaaBase && !on);
+    if (retroPass) retroPass.enabled = !!(POST.on && composer && on);
+  }
+  const fu = finalPass && finalPass.uniforms;
+  if (fu) {
+    const r = RETRO.retro;
+    fu.uRetro.value = r;
+    fu.uDither.value = RETRO.dither ? 1 : 0;
+    fu.uPoster.value = RETRO.posterize ? 1 : 0;
+    fu.uLevels.value = RETRO._levels;
+    fu.uLens.value = r * RETRO.lens;
+    fu.uRetroCA.value = r * RETRO.lens * 0.0011;
+    fu.uRetroVig.value = r * 0.075;
+    fu.uWobble.value = r * RETRO.wobble * 2.0;   // retroTick adds movement/hit/glitch transients every composed frame
+    // grade params
+    const g = RETRO.gradeParams;
+    fu.uGTemp.value = g.temp; fu.uGTintAmt.value = g.tint;
+    fu.uGLift.value.set(g.lift[0], g.lift[1], g.lift[2]);
+    fu.uGGamma.value.set(g.gamma[0], g.gamma[1], g.gamma[2]);
+    fu.uGGain.value.set(g.gain[0], g.gain[1], g.gain[2]);
+    fu.uGCon.value = g.con; fu.uGSat.value = g.sat; fu.uGVib.value = g.vib;
+    fu.uGFade.value = g.fade; fu.uGFadeTint.value.set(g.fadeTint[0], g.fadeTint[1], g.fadeTint[2]);
+    fu.uGBleach.value = g.bleach;
+    fu.uGShadow.value.set(g.shadow[0], g.shadow[1], g.shadow[2]);
+    fu.uGHigh.value.set(g.high[0], g.high[1], g.high[2]);
+    fu.uGHue.value = g.hue; fu.uGGrain.value = g.grain;
+  }
+  retroApplyBloom();
+  RETRO._ready = true;
+}
+/* per-frame dynamic retro uniforms (no allocations): handheld wobble/rotation/shift + movement/bob coupling + screenFX pulses */
+function retroTick() {
+  const fu = finalPass && finalPass.uniforms;
+  if (!fu) return;
+  const rc = (typeof window !== 'undefined' && window.__retroCam) ? window.__retroCam : null;
+  const T = (typeof totalT === 'number') ? totalT : 0;
+  const r = RETRO.retro, wk = RETRO.wobble, rk = RETRO.rotate;
+  const move = rc ? (+rc.move || 0) : 0, bobS = rc ? (+rc.bob || 0) : 0, bobA = rc ? (+rc.bobAmp || 0) : 0;
+  const turn = rc ? (+rc.turn || 0) : 0, strafe = rc ? (+rc.strafe || 0) : 0;
+  const hit = SCREENFX.hit, gl = SCREENFX.glitch;
+  // wobble: retro*cfg base + movement + hit/glitch transients (capped so heavy glitch never tears the UVs apart)
+  let wob = r * wk * 2.0 + move * (0.28 + 0.35 * r) * Math.min(1.5, wk + 0.35) + hit * 0.9 + gl * 1.1;
+  if (wob > 3.2) wob = 3.2; else if (wob < 0) wob = 0;
+  fu.uWobble.value = wob;
+  // rotational shift: slow handheld drift + look-turn lean + bob sway + hit/glitch jolt (radians)
+  let rot = (Math.sin(T * 0.61) * 0.010 + Math.sin(T * 1.43 + 1.2) * 0.004) * (0.25 + r) * rk;
+  rot += (turn * 0.020 + strafe * 0.006) * (0.5 + r) * rk;
+  rot += (hit * 0.012 + gl * 0.02 + SCREENFX.land * 0.004) * (rk > 0.05 ? 1 : 0.35);
+  if (rot > 0.04) rot = 0.04; else if (rot < -0.04) rot = -0.04;
+  fu.uRotate.value = rot;
+  // handheld/bob lateral+vertical shift (uv units)
+  const shk = (0.25 + r) * Math.max(0.3, rk);
+  fu.uShift.value.set(
+    ((Math.sin(T * 0.47) * 0.0006) + Math.sin(bobS * 0.5) * bobA * 0.0032 + strafe * 0.0011 + turn * 0.0006) * shk,
+    ((Math.cos(T * 0.39 + 1.1) * 0.0005) + Math.cos(bobS) * bobA * 0.0022) * shk
+  );
+}
+window.__retroTick = retroTick;
+
+/* --- light ray sources: project the warm windows to screen space each frame (top two visible sources; the shader also
+   probes source visibility for occlusion and auto-detects the brightest HDR cell in scenes with no window in view) --- */
 const RAY_SRC = [
-  { p: new THREE.Vector3(-0.44, 1.95, -2.20), col: new THREE.Color(0.86, 0.93, 1.0), power: 1.0 },   // bedroom window
-  { p: new THREE.Vector3(2.56, 1.60, 8.95), col: new THREE.Color(1.0, 0.95, 0.84), power: 1.15 }    // living room window
+  { p: new THREE.Vector3(-0.44, 1.95, -2.20), col: new THREE.Color(1.0, 0.92, 0.78), power: 1.10 },   // bedroom window (warm shafts)
+  { p: new THREE.Vector3(2.56, 1.60, 8.95), col: new THREE.Color(1.0, 0.88, 0.70), power: 1.25 }    // living room window
 ];
 const rayV = new THREE.Vector3();
 function updateGodRays() {
   if (!godPass || !godPass.enabled) return;
-  let best = 0, bx = 0.5, by = 0.5, bc = null;
-  for (const s of RAY_SRC) {
+  let k1 = 0, k2 = 0, x1 = 0.5, y1 = 0.5, x2 = 0.5, y2 = 0.5, c1 = null, c2 = null;
+  for (let i = 0; i < RAY_SRC.length; i++) {
+    const s = RAY_SRC[i];
     rayV.copy(s.p).project(camera);
     if (rayV.z > 1 || rayV.z < -1) continue;
     const dist = camera.position.distanceTo(s.p);
-    if (dist > 9.5) continue;
+    if (dist > 10.5) continue;
     const edge = Math.max(0, 1 - Math.max(Math.abs(rayV.x), Math.abs(rayV.y)) * 0.62);
-    const fall = Math.max(0, 1 - dist / 9.5);
+    const fall = Math.max(0, 1 - dist / 10.5);
     const k = s.power * edge * edge * (0.35 + 0.65 * fall);
-    if (k > best) { best = k; bx = rayV.x * 0.5 + 0.5; by = rayV.y * 0.5 + 0.5; bc = s.col; }
+    const sx = rayV.x * 0.5 + 0.5, sy = rayV.y * 0.5 + 0.5;
+    if (k > k1) { k2 = k1; x2 = x1; y2 = y1; c2 = c1; k1 = k; x1 = sx; y1 = sy; c1 = s.col; }
+    else if (k > k2) { k2 = k; x2 = sx; y2 = sy; c2 = s.col; }
   }
-  godPass.uniforms.uLight.value.set(bx, by);
-  godPass.uniforms.uIntensity.value = best * 0.55;
-  if (bc) godPass.uniforms.uTint.value.copy(bc);
+  const u = godPass.uniforms;
+  u.uLight.value.set(x1, y1); u.uLight2.value.set(x2, y2);
+  u.uIntensity.value = k1 * 1.05;
+  u.uIntensity2.value = k2 * 1.05;
+  if (c1) u.uTint.value.copy(c1);
+  if (c2) u.uTint2.value.copy(c2);
+  u.uVol.value = retroVolMul();
+  u.uHaze.value = 0.55;
 }
 
 /* --- shadow map budget: resize / dispose a single light's shadow target without leaking the old one --- */
@@ -841,6 +1411,7 @@ function sizePost() {
   if (finalPass) finalPass.uniforms.uRes.value.set(w, h);
   if (fxaaPass) fxaaPass.uniforms.uRes.value.set(w, h);
   if (ultraPass) ultraPass.uniforms.uRes.value.set(w, h);
+  layoutRetro(w, h);
 }
 
 /* --- keep pass enables + SSAO tier + MSAA samples + tone mapping consistent with POST.on / current level / IS_MOBILE --- */
@@ -894,6 +1465,7 @@ renderFn = () => {
   renderer.shadowMap.needsUpdate = !(POST.on && composer) || (shadowTick & 1) === 0;
   if (POST.on && composer) {
     finalPass.uniforms.uTime.value = totalT;
+    retroTick();
     updateGodRays();
     composer.render();
   } else {
@@ -906,18 +1478,145 @@ renderFn = () => {
     }
   }
 };
+/* ---------- warm-up core: linear-context targets, texture upload, synthetic FX material kit, no-cull frames ---------- */
+window.__warmReport = { runs: 0, textures: 0, programsBefore: 0, programsAfter: 0, lastMs: 0, ms: 0 };
+let __warmKit = null;
+const __warmSeenTex = (typeof WeakSet === 'function') ? new WeakSet() : null;
+function warmCompileTarget() {
+  if (!POST.on) return null;
+  try {
+    if (ssaoPass) return ssaoPass.normalRenderTarget || ssaoBeautyRT || null;
+    if (composer) return composer.renderTarget2 || composer.renderTarget1 || null;
+  } catch (e) { }
+  return null;
+}
+function warmDrawTarget() {
+  if (!POST.on) return null;
+  try {
+    if (ssaoPass && ssaoPass.beautyRenderTarget) return ssaoPass.beautyRenderTarget;
+    if (composer) return composer.renderTarget2 || composer.renderTarget1 || null;
+  } catch (e) { }
+  return null;
+}
+const WARM_TEX_SLOTS = ['map', 'lightMap', 'aoMap', 'emissiveMap', 'bumpMap', 'normalMap', 'displacementMap', 'roughnessMap',
+  'metalnessMap', 'alphaMap', 'envMap', 'specularMap', 'gradientMap', 'clearcoatMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap',
+  'transmissionMap', 'thicknessMap', 'sheenColorMap', 'sheenRoughnessMap', 'specularColorMap', 'specularIntensityMap'];
+function warmUploadOneTex(tex, seen) {
+  if (!tex || !tex.isTexture) return 0;
+  if (seen) { if (seen.has(tex)) return 0; seen.add(tex); }
+  if (!renderer || !renderer.initTexture) return 0;
+  if (tex.isRenderTargetTexture || tex.isVideoTexture) return 0;
+  if (!tex.image) return 0;
+  if (typeof tex.image === 'object' && tex.image.complete === false) return 0;
+  if (__warmSeenTex && __warmSeenTex.has(tex)) return 0;
+  try { renderer.initTexture(tex); if (__warmSeenTex) __warmSeenTex.add(tex); return 1; } catch (e) { return 0; }
+}
+function warmUploadUniform(v, seen) {
+  if (!v) return 0;
+  if (v.isTexture) return warmUploadOneTex(v, seen);
+  if (Array.isArray(v)) { let n = 0; for (let i = 0; i < v.length; i++) n += warmUploadUniform(v[i], seen); return n; }
+  return 0;
+}
+function warmUploadMaterial(m, seen) {
+  if (!m) return 0;
+  let n = 0;
+  for (let i = 0; i < WARM_TEX_SLOTS.length; i++) {
+    const t = m[WARM_TEX_SLOTS[i]];
+    if (t) n += warmUploadUniform(t, seen);
+  }
+  if (m.uniforms) {
+    for (const k in m.uniforms) {
+      try { const u = m.uniforms[k]; if (u) n += warmUploadUniform(u.value, seen); } catch (e) { }
+    }
+  }
+  return n;
+}
+/* uploads every texture referenced by the given roots (default: main scene + viewmodel scene) with renderer.initTexture.
+   renderer.compile() only builds GL programs — it never uploads texture pixels, which is what made the first look
+   behind the spawn camera (room turn) and the first boss explosion/FX trigger hitch on canvas/GLB textures. */
+window.__warmUploadTextures = function (roots) {
+  if (!renderer || !renderer.initTexture) return 0;
+  const seen = (typeof Set === 'function') ? new Set() : null;
+  let count = 0;
+  const processRoot = (root) => {
+    if (!root || !root.traverse) return;
+    try {
+      root.traverse((o) => {
+        const mat = o.material;
+        if (!mat) return;
+        if (Array.isArray(mat)) { for (let i = 0; i < mat.length; i++) count += warmUploadMaterial(mat[i], seen); }
+        else count += warmUploadMaterial(mat, seen);
+      });
+    } catch (e) { }
+    if (root.background && root.background.isTexture) count += warmUploadOneTex(root.background, seen);
+    if (root.environment && root.environment.isTexture) count += warmUploadOneTex(root.environment, seen);
+  };
+  if (roots === undefined) {
+    processRoot(scene); if (vmReady) processRoot(vmScene);
+  } else if (Array.isArray(roots)) {
+    for (let i = 0; i < roots.length; i++) processRoot(roots[i]);
+  } else processRoot(roots);
+  try { window.__warmReport.textures += count; } catch (e) { }
+  return count;
+};
+/* synthetic kit for material variants that gameplay creates lazily at runtime (part_10 hit blood/mist/splat, etc.):
+   compiled + texture-uploaded with the rest of the scene so the first hit/explosion never compiles a new program. */
+function warmEnsureMatKit() {
+  if (__warmKit) return __warmKit;
+  try {
+    if (typeof document === 'undefined' || !scene) return null;
+    const cv = document.createElement('canvas'); cv.width = 4; cv.height = 4;
+    const g2 = cv.getContext('2d'); g2.fillStyle = 'rgba(255,255,255,0.5)'; g2.fillRect(0, 0, 4, 4);
+    const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.needsUpdate = true;
+    const mats = [
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.5, depthWrite: false, fog: false }),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.5, depthWrite: false, fog: false, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.5, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.5, depthWrite: false, fog: false, alphaTest: 0.01 }),
+      new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.5, depthWrite: false, fog: false }),
+      new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.5, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, toneMapped: false })
+    ];
+    const grp = new THREE.Group(); grp.name = '__warmMatKit'; grp.visible = false; grp.userData.warmKit = true; grp.position.set(0, -500, 0);
+    const plane = new THREE.PlaneGeometry(0.01, 0.01);
+    for (let i = 0; i < mats.length; i++) {
+      const m = mats[i];
+      const o = m.isSpriteMaterial ? new THREE.Sprite(m) : new THREE.Mesh(plane, m);
+      o.visible = false; grp.add(o);
+    }
+    scene.add(grp);
+    __warmKit = { group: grp, tex: tex, mats: mats };
+  } catch (e) { __warmKit = null; }
+  return __warmKit;
+}
+function warmNoCullToggle(on, saved) {
+  if (!saved) return;
+  const apply = (root) => {
+    if (!root || !root.traverse) return;
+    root.traverse((o) => {
+      if ((o.isMesh || o.isSprite || o.isPoints || o.isLine) && o.frustumCulled) {
+        saved.push(o); o.frustumCulled = false;
+      }
+    });
+  };
+  if (on) { apply(scene); if (vmReady) apply(vmScene); }
+  else for (let i = saved.length - 1; i >= 0; i--) { try { saved[i].frustumCulled = true; } catch (e) { } }
+}
 /* lightweight warm-up frame used by the staged loader for variant show/hide passes: renders main + viewmodel scene
-   directly without the full post chain / SSAO / bloom multi-pass stack (only the one base warm frame runs composer) */
+   directly without the full post chain / SSAO / bloom multi-pass stack (only the one base warm frame runs composer).
+   Frustum culling is disabled for the single warm frame so EVERY visible mesh/sprite in the current context is drawn
+   -> its geometry buffers are uploaded now instead of the first time the camera turns toward it. */
 window.__warmLite = () => {
   adoptViewmodel();
   renderer.shadowMap.needsUpdate = true;
+  const savedCull = [];
+  warmNoCullToggle(true, savedCull);
   // Match the real render path's output encoding: with post on the scene draws into linear render targets
   // (encoding 3000); with post off it draws straight to the sRGB canvas (encoding 3001). Rendering the warm
   // frames into the same context avoids compiling a second, unused set of shader programs.
   let prevTarget = null, target = null, usingTarget = false;
-  if (POST.on && ssaoPass) {
+  if (POST.on) {
     try { prevTarget = renderer.getRenderTarget ? renderer.getRenderTarget() : null; } catch (e) { prevTarget = null; }
-    try { target = ssaoPass.beautyRenderTarget || ssaoPass.normalRenderTarget || null; } catch (e) { target = null; }
+    try { target = warmDrawTarget(); } catch (e) { target = null; }
     if (target && renderer.setRenderTarget) { try { renderer.setRenderTarget(target); usingTarget = true; } catch (e) { usingTarget = false; } }
   }
   try {
@@ -930,26 +1629,56 @@ window.__warmLite = () => {
     }
   } finally {
     if (usingTarget) { try { renderer.setRenderTarget(prevTarget); } catch (e) { } }
+    warmNoCullToggle(false, savedCull);
   }
 };
 /* Exhaustive warm-up helpers: force every renderable belonging to the active context visible (including hidden
    effect/attack pools and hidden non-stage groups with no lights), run renderer.compile so EVERY material program
-   variant for the current light context is compiled during the loader, render one frame to upload textures, then
-   restore the original visibility. This eliminates the multi-second first-look / Prophet-start shader compiles. */
+   variant for the current light context is compiled during the loader, upload every referenced texture, then restore
+   the original visibility. This eliminates the multi-second first-look / Prophet-start / explosion shader compiles. */
 window.__warmCompile = () => {
   try {
     if (!(renderer && scene && camera && renderer.compile)) return;
+    const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    const before = (renderer.info && renderer.info.programs) ? renderer.info.programs.length : 0;
+    warmEnsureMatKit();
     // The live game renders the 3D scene into post-processing render targets (linear output encoding = 3000),
     // whereas a bare compile()/render-to-screen uses the canvas encoding (sRGB = 3001) and would compile the
     // WRONG program variants – the real linear-context programs then compile lazily on the first camera turn.
     // Bind an offscreen render target for the compile so every material program is precompiled in the exact
-    // output-encoding context gameplay uses.
+    // output-encoding context gameplay uses (works with or without SSAO: falls back to the composer buffers).
     let prevTarget = null, target = null;
     try { prevTarget = renderer.getRenderTarget ? renderer.getRenderTarget() : null; } catch (e) { prevTarget = null; }
-    try { if (POST.on && ssaoPass) target = ssaoPass.normalRenderTarget || ssaoBeautyRT || null; } catch (e) { target = null; }
+    try { target = warmCompileTarget(); } catch (e) { target = null; }
     try { if (target && renderer.setRenderTarget) renderer.setRenderTarget(target); } catch (e) { }
-    try { renderer.compile(scene, camera); } finally { try { if (renderer.setRenderTarget) renderer.setRenderTarget(prevTarget); } catch (e) { } }
+    try {
+      renderer.compile(scene, camera);
+      if (vmReady) { try { renderer.compile(vmScene, camera); } catch (e) { } }   // viewmodel has its own 3-light rig
+    } finally { try { if (renderer.setRenderTarget) renderer.setRenderTarget(prevTarget); } catch (e) { } }
+    // compile() never uploads texture pixels: push every material map / shader uniform texture to the GPU now
+    window.__warmUploadTextures();
+    const after = (renderer.info && renderer.info.programs) ? renderer.info.programs.length : 0;
+    const rep = window.__warmReport;
+    rep.runs++; rep.programsBefore = before; rep.programsAfter = after; rep.lastMs = ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - t0; rep.ms += rep.lastMs;
   } catch (e) { }
+};
+/* full base warm frame: renders through the real post chain (renderFn) once with frustum culling disabled so every
+   visible object in the room + viewmodel uploads its geometry buffers and textures during the loader. */
+window.__warmFull = () => {
+  adoptViewmodel();
+  const savedCull = [];
+  warmNoCullToggle(true, savedCull);
+  // make sure the low-res downsample pass also compiles during warm-up even if the saved retro amount is 0
+  const warmRetro = !!(retroPass && retroRT && POST.on && composer);
+  const savedRetro = warmRetro ? retroPass.enabled : false;
+  if (warmRetro) retroPass.enabled = true;
+  try {
+    if (typeof renderFn === 'function' && renderFn) renderFn(); else renderer.render(scene, camera);
+  } finally {
+    if (warmRetro) retroPass.enabled = savedRetro;
+    warmNoCullToggle(false, savedCull);
+  }
+  try { window.__warmUploadTextures(); } catch (e) { }
 };
 /* Warm the SSAO normal/depth override pass: SSAOPass renders the whole scene with scene.overrideMaterial =
    MeshNormalMaterial, whose per-geometry variants (skinning/instancing/morph/fog/...) are NOT touched by
@@ -990,24 +1719,28 @@ window.__warmForceAll = () => {
     const ch = o.children;
     for (let i = 0; i < ch.length; i++) {
       const c = ch[i];
-      if (!c || c.isLight || c.isCamera) continue;
+      if (!c || c.isLight || c.isCamera || (c.userData && c.userData.warmKit)) continue;
       if (c.visible === false) { saved.push(c); c.visible = true; }
       forceDesc(c);
     }
   };
   const hasLight = (o) => { let found = false; try { o.traverse(x => { if (x && x.isLight) found = true; }); } catch (e) { } return found; };
-  const roots = scene.children;
-  for (let i = 0; i < roots.length; i++) {
-    const c = roots[i];
-    if (!c || c.isLight || c.isCamera) continue;
-    if (c.visible === true) {
-      forceDesc(c);
-    } else {
-      const renderable = c.isMesh || c.isSprite || c.isPoints || c.isLine;
-      if (renderable) { saved.push(c); c.visible = true; }
-      else if (!hasLight(c)) { saved.push(c); c.visible = true; forceDesc(c); }
+  const sweep = (roots) => {
+    if (!roots) return;
+    for (let i = 0; i < roots.length; i++) {
+      const c = roots[i];
+      if (!c || c.isLight || c.isCamera || (c.userData && c.userData.warmKit)) continue;
+      if (c.visible === true) {
+        forceDesc(c);
+      } else {
+        const renderable = c.isMesh || c.isSprite || c.isPoints || c.isLine;
+        if (renderable) { saved.push(c); c.visible = true; }
+        else if (!hasLight(c)) { saved.push(c); c.visible = true; forceDesc(c); }
+      }
     }
-  }
+  };
+  sweep(scene.children);
+  if (vmReady) sweep(vmScene.children);
   return saved;
 };
 window.__warmRestoreAll = (saved) => {
@@ -1055,8 +1788,8 @@ window.__room.post = POST;
 
 
 
-/* ================= ULTRA+ SHOWCASE MODE (opt-in, OFF by default): path-traced-style lighting + over-the-top post ================= */
-const ULTRA = { on: false, supported: false, fallback: false, prevLevel: 0, reason: '' };
+/* ================= ULTRA+ SHOWCASE MODE (opt-in / auto-enabled on strong desktops): path-traced-style lighting + post ================= */
+const ULTRA = { on: false, supported: false, fallback: false, prevLevel: 0, reason: '', auto: false, autoEnabled: false, autoEligible: false };
 let ultraPulse = 0, ultraSlowT = 0, ultraLastMs = 0;
 const UltraShader = {
   uniforms: { tDiffuse: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uPulse: { value: 0 }, uTime: { value: 0 }, uOn: { value: 0 } },
@@ -1107,6 +1840,26 @@ function ultraCapability() {
   } catch (e) { ok = false; why = 'probe failed'; }
   return { ok, why };
 }
+/* strong-desktop heuristic for auto-enabling ULTRA+ on boot: genuine RTX 20/30/40/50, RX 6800+, Apple M2+, Arc A5-7+,
+   never software renderers / mobile / low-core machines. A user's explicit ON/OFF choice is stored in SET (part_17). */
+function ultraAutoEligible() {
+  try {
+    if (IS_MOBILE) return false;
+    const caps = renderer.capabilities;
+    if (!caps || !caps.isWebGL2) return false;
+    const gl = renderer.getContext(), dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+    if (!gpu || /swiftshader|llvmpipe|software|basic render/i.test(gpu)) return false;
+    const g = gpu.toLowerCase();
+    const strong = /rtx\s?(20[6-9]\d|2[1-9]\d\d|[345]\d{3})|rx\s?(6[89]\d\d|[79]\d{3})|apple m[2-9]|arc a[5-7]|radeon\s?pro/.test(g);
+    if (!strong) return false;
+    const nav = (typeof navigator !== 'undefined') ? navigator : null;
+    if (nav && nav.hardwareConcurrency && nav.hardwareConcurrency < 6) return false;
+    if (nav && nav.deviceMemory && nav.deviceMemory < 4) return false;
+    return true;
+  } catch (e) { return false; }
+}
+ULTRA.autoEligible = ultraAutoEligible();
 function ultraBuildPass() {
   if (ultraPass || !POST.available || !composer) return;
   try {
@@ -1141,8 +1894,9 @@ function ultraTick() {
     if (ultraPulse > 0) { ultraPulse = Math.max(0, ultraPulse - rdt * 2.6); ultraPass.uniforms.uPulse.value = ultraPulse; }
   }
   if (!ULTRA.on) return;
-  if (rdt > 0.031) ultraSlowT += rdt; else ultraSlowT = Math.max(0, ultraSlowT - rdt * 0.5);
-  if (ultraSlowT > 3.0 && !ULTRA.fallback) {
+  // slow-device fallback: needs ~3.5s of sustained <30 fps (decays quickly when frames recover) so one janky frame never disables it
+  if (rdt > 0.034) ultraSlowT += rdt; else ultraSlowT = Math.max(0, ultraSlowT - rdt * 0.75);
+  if (ultraSlowT > 3.5 && !ULTRA.fallback) {
     // the device can't hold it: fall back to maxed-out raster/post instead of stuttering
     ULTRA.fallback = true; ULTRA.reason = 'slow device';
     applyQualityLevel(IS_MOBILE ? 7 : 8, true);
@@ -1151,22 +1905,24 @@ function ultraTick() {
     if (typeof showToast === 'function') showToast('ULTRA+ AUTO-FALLBACK · SHOWCASE LITE', false);
   }
 }
-function setUltra(on, quiet) {
+function setUltra(on, quiet, auto) {
   on = !!on;
   const probe = ultraCapability();
   ULTRA.supported = probe.ok;
   if (on && !probe.ok) { ULTRA.fallback = true; ULTRA.reason = probe.why; }
-  else ULTRA.fallback = false;
+  else { ULTRA.fallback = false; if (on) ULTRA.reason = ''; }
   const was = ULTRA.on;
   ULTRA.on = on;
+  ULTRA.auto = on ? !!auto : false;
+  ULTRA.autoEnabled = on && !!auto;
   if (on) {
     if (!was) ULTRA.prevLevel = QLEVEL.level;
     applyQualityLevel(10, true);
     if (!ultraPass) ultraBuildPass();
     if (ultraPass) { ultraPass.enabled = true; ultraPass.uniforms.uOn.value = 1; }
-    if (bloomPass) { bloomPass.enabled = true; try { bloomPass.strength = BLOOM_PLAN.ultra.strength; bloomPass.threshold = BLOOM_PLAN.ultra.threshold; bloomPass.radius = BLOOM_PLAN.ultra.radius; } catch (e) { } }
+    if (bloomPass) { bloomPass.enabled = true; try { bloomPass.strength = BLOOM_PLAN.ultra.strength * retroBloomMul(); bloomPass.threshold = BLOOM_PLAN.ultra.threshold; bloomPass.radius = BLOOM_PLAN.ultra.radius; } catch (e) { } }
     if (godPass) godPass.enabled = !IS_MOBILE || false;
-    if (fxaaPass) fxaaPass.enabled = true;
+    if (fxaaPass) fxaaPass.enabled = !RETRO._pixelOn;
     if (ssaoPass && !IS_MOBILE && !ULTRA.fallback) { try { applySSAOPlan(SSAO_PLAN.ultra); } catch (e) { } }
     if (typeof dustPts !== 'undefined') dustPts.visible = true;
     if (typeof winBeam !== 'undefined') winBeam.visible = !IS_MOBILE;
@@ -1176,11 +1932,11 @@ function setUltra(on, quiet) {
     if (!ULTRA.fallback) { ultraBakeGI(IS_MOBILE ? 2 : 3); try { if (sun && sun.shadow && !IS_MOBILE && sun.shadow.mapSize.x < 2048) setShadowCaster(sun, true, 2048); if (sun && sun.shadow) sun.shadow.radius = 4.2; } catch (e) { } }
     ultraSlowT = 0; ultraLastMs = performance.now();
     document.body.classList.add('ultra');
+    try { applyRetroState(); } catch (e) { }
     if (!quiet && typeof showToast === 'function') showToast(ULTRA.fallback ? 'ULTRA+ UNAVAILABLE (' + String(ULTRA.reason).toUpperCase() + ') · MAX RASTER SHOWCASE' : 'ULTRA+ SHOWCASE ON', true);
   } else {
     if (ultraPass) { ultraPass.enabled = false; ultraPass.uniforms.uOn.value = 0; ultraPass.uniforms.uPulse.value = 0; }
     ultraPulse = 0;
-    if (bloomPass) { try { bloomPass.strength = BLOOM_PLAN.base.strength; bloomPass.threshold = BLOOM_PLAN.base.threshold; bloomPass.radius = BLOOM_PLAN.base.radius; } catch (e) { } }
     if (typeof dustPts !== 'undefined') dustPts.visible = false;
     if (typeof winBeam !== 'undefined') winBeam.visible = false;
     if (typeof livingBeams !== 'undefined') livingBeams.visible = false;
@@ -1189,16 +1945,24 @@ function setUltra(on, quiet) {
     applyQualityLevel(ULTRA.prevLevel || QLEVEL.auto, true);
     if (was) buildIBL();            // back to the single-bounce environment
     document.body.classList.remove('ultra');
+    try { applyRetroState(); } catch (e) { }
     if (!quiet && typeof showToast === 'function') showToast('ULTRA+ OFF', false);
   }
   if (typeof window !== 'undefined' && typeof window.__settingsRefresh === 'function') { try { window.__settingsRefresh(); } catch (e) { } }
   return ULTRA.on;
 }
+/* automatic strong-PC boot decision lives in part_17 (it owns SET + persistence); __retro/probe helpers are exposed here */
 globalThis.__ultra = {
   get on() { return ULTRA.on; }, get fallback() { return ULTRA.fallback; }, get supported() { return ULTRA.supported; },
   get reason() { return ULTRA.reason; }, get pass() { return ultraPass; },
-  probe: ultraCapability, set: setUltra, impact: ultraImpact,
-  state: () => ({ on: ULTRA.on, fallback: ULTRA.fallback, supported: ULTRA.supported, reason: ULTRA.reason, level: QLEVEL.level, pulse: +ultraPulse.toFixed(2), pass: !!ultraPass, bloom: bloomPass ? +bloomPass.strength.toFixed(2) : null })
+  get auto() { return ULTRA.auto; }, get autoEnabled() { return ULTRA.autoEnabled; }, get autoEligible() { return ULTRA.autoEligible; },
+  probe: ultraCapability, autoCheck: ultraAutoEligible, set: setUltra, impact: ultraImpact,
+  state: () => ({
+    on: ULTRA.on, fallback: ULTRA.fallback, supported: ULTRA.supported, reason: ULTRA.reason, level: QLEVEL.level,
+    pulse: +ultraPulse.toFixed(2), pass: !!ultraPass, bloom: bloomPass ? +bloomPass.strength.toFixed(2) : null,
+    auto: ULTRA.auto, autoEnabled: ULTRA.autoEnabled, autoEligible: ULTRA.autoEligible,
+    manual: !!(typeof window !== 'undefined' && window.__settings && window.__settings.SET && window.__settings.SET.v && window.__settings.SET.v.ultraManual)
+  })
 };
 
 dummyNoop();

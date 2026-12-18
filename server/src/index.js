@@ -25,6 +25,11 @@ const SHOP = {
   chain: { kind: 'cos', price: 900 },
   shades: { kind: 'cos', price: 700 },
   knuckles: { kind: 'cos', price: 2500 },
+  crown: { kind: 'cos', price: 5000 },
+  halo: { kind: 'cos', price: 3500 },
+  wings: { kind: 'cos', price: 8000 },
+  cape: { kind: 'cos', price: 4500 },
+  aura: { kind: 'cos', price: 6000 },
   iron: { kind: 'up', max: 5, base: 600, growth: 1.7 },
   tank: { kind: 'up', max: 5, base: 500, growth: 1.7 },
   feet: { kind: 'up', max: 3, base: 700, growth: 1.8 },
@@ -44,7 +49,7 @@ function normMeta(o) {
   return {
     simDone: !!o.simDone,
     classicUI: !!o.classicUI,
-    trophies: { prophet: !!t.prophet, d4: !!t.d4, sim: !!t.sim, jazzy: !!t.jazzy }
+    trophies: { prophet: !!t.prophet, d4: !!t.d4, sim: !!t.sim, jazzy: !!t.jazzy, red: !!t.red }
   };
 }
 const SLOT = [
@@ -179,7 +184,7 @@ function mergeGuestIntoWallet(w, guest) {
       classicUI: !!(wm.classicUI || gm2.classicUI),
       trophies: {
         prophet: !!(wm.trophies.prophet || gm2.trophies.prophet), d4: !!(wm.trophies.d4 || gm2.trophies.d4),
-        sim: !!(wm.trophies.sim || gm2.trophies.sim), jazzy: !!(wm.trophies.jazzy || gm2.trophies.jazzy)
+        sim: !!(wm.trophies.sim || gm2.trophies.sim), jazzy: !!(wm.trophies.jazzy || gm2.trophies.jazzy), red: !!(wm.trophies.red || gm2.trophies.red)
       }
     };
     if (JSON.stringify(mm) !== JSON.stringify(wm)) { w.meta = mm; changed = true; }
@@ -330,7 +335,7 @@ async function handleState(req, env, auth, body) {
       classicUI: (body.meta.classicUI !== undefined) ? !!bm.classicUI : wm.classicUI,
       trophies: {
         prophet: !!(wm.trophies.prophet || bm.trophies.prophet), d4: !!(wm.trophies.d4 || bm.trophies.d4),
-        sim: !!(wm.trophies.sim || bm.trophies.sim), jazzy: !!(wm.trophies.jazzy || bm.trophies.jazzy)
+        sim: !!(wm.trophies.sim || bm.trophies.sim), jazzy: !!(wm.trophies.jazzy || bm.trophies.jazzy), red: !!(wm.trophies.red || bm.trophies.red)
       }
     };
   }

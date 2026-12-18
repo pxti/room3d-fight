@@ -102,6 +102,7 @@
     if (player.vx != null) { player.vx = 0; player.vz = 0; }
     CS.pick.visible = true;
     document.body.classList.add('cas-mine-on');
+    try { if (typeof CS.casAmbStop === 'function') CS.casAmbStop(); } catch (e) { }
     CS.casReleaseCursor();
     $c('cas-mine-time').textContent = '2:00'; $c('cas-mine-coal').textContent = '0'; $c('cas-mine-bar').style.width = '0%';
     try { CS.casSfx('dig', 1); } catch (e) { }
@@ -132,6 +133,7 @@
     const s = mn.saved; if (s) { player.x = s.x; player.z = s.z; player.yaw = s.yaw; player.pitch = s.pitch; }
     if (player.vx != null) { player.vx = 0; player.vz = 0; }
     try { CS.casFlash('#ffcf4a'); CS.casCoinBurst(refund > 2000 ? 70 : 36, true); CS.casBanner('SHIFT COMPLETE!', '+' + fmt(refund) + ' REFUND', refund > 2000 ? 'jackpot' : ''); CS.casSfx('refund'); CS.casSfx('coin'); } catch (e) { }
+    try { if (typeof CS.casAmbStart === 'function') CS.casAmbStart(); } catch (e) { }
     CS.casHud();
     const card = CS.casOpenModal(
       '<div class="cas-head"><h3 class="cas-title">⛏ SHIFT COMPLETE</h3><button class="cas-x" id="cas-x">✕</button></div>' +

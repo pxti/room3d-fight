@@ -77,7 +77,7 @@
     let xp = 0; try { if (typeof PROG !== 'undefined' && PROG) xp = Math.round(PROG.xp || 0); } catch (e) { }
     const gd = casNormDrugs(g && g.drugs);
     const gm = casNormMeta(g && g.meta);
-    const gmAny = !!(gm.simDone || gm.classicUI || gm.trophies.prophet || gm.trophies.d4 || gm.trophies.sim || gm.trophies.jazzy);
+    const gmAny = !!(gm.simDone || gm.classicUI || gm.trophies.prophet || gm.trophies.d4 || gm.trophies.sim || gm.trophies.jazzy || gm.trophies.red);
     const has = g && ((+g.money || 0) > 0 || Object.keys(g.owned || {}).length || Object.keys(g.up || {}).length || (g.stats && (+g.stats.spins || +g.stats.earned)) || (Array.isArray(g.losses) && g.losses.length) || gd.turbo > 0 || gd.moon > 0 || gd.demon > 0 || gmAny);
     if (!has && !xp) return null;
     return { money: Math.max(0, Math.round(+g.money || 0)), owned: g.owned || {}, up: g.up || {}, stats: g.stats || {}, losses: Array.isArray(g.losses) ? g.losses : [], drugs: casNormDrugs(g.drugs), meta: casNormMeta(g.meta), xp: Math.max(0, xp) };
@@ -127,7 +127,7 @@
     offerArmed: false, stage: null, mineStage: null, built: false, mineBuilt: false,
     cols: [], saved: null, env: null
   };
-  const M = { money: 0, peak: 0, losses: [], owned: {}, up: {}, stats: {}, debt: 0, loanDue: 0, defaulted: false, penalty: '', drugs: { turbo: 0, moon: 0, demon: 0 }, meta: { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false } } };
+  const M = { money: 0, peak: 0, losses: [], owned: {}, up: {}, stats: {}, debt: 0, loanDue: 0, defaulted: false, penalty: '', drugs: { turbo: 0, moon: 0, demon: 0 }, meta: { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false, red: false } } };
   function casNormDrugs(o) {
     o = (o && typeof o === 'object') ? o : {};
     return { turbo: Math.max(0, Math.round(+o.turbo || 0)), moon: Math.max(0, Math.round(+o.moon || 0)), demon: Math.max(0, Math.round(+o.demon || 0)) };
@@ -135,11 +135,11 @@
   function casNormMeta(o) {
     o = (o && typeof o === 'object') ? o : {};
     const t = (o.trophies && typeof o.trophies === 'object') ? o.trophies : {};
-    return { simDone: !!o.simDone, classicUI: !!o.classicUI, trophies: { prophet: !!t.prophet, d4: !!t.d4, sim: !!t.sim, jazzy: !!t.jazzy } };
+    return { simDone: !!o.simDone, classicUI: !!o.classicUI, trophies: { prophet: !!t.prophet, d4: !!t.d4, sim: !!t.sim, jazzy: !!t.jazzy, red: !!t.red } };
   }
   function casMergeMeta(a, b) {
     a = casNormMeta(a); b = casNormMeta(b);
-    return { simDone: !!(a.simDone || b.simDone), classicUI: !!(a.classicUI || b.classicUI), trophies: { prophet: !!(a.trophies.prophet || b.trophies.prophet), d4: !!(a.trophies.d4 || b.trophies.d4), sim: !!(a.trophies.sim || b.trophies.sim), jazzy: !!(a.trophies.jazzy || b.trophies.jazzy) } };
+    return { simDone: !!(a.simDone || b.simDone), classicUI: !!(a.classicUI || b.classicUI), trophies: { prophet: !!(a.trophies.prophet || b.trophies.prophet), d4: !!(a.trophies.d4 || b.trophies.d4), sim: !!(a.trophies.sim || b.trophies.sim), jazzy: !!(a.trophies.jazzy || b.trophies.jazzy), red: !!(a.trophies.red || b.trophies.red) } };
   }
   W.__casino = { CS, M };
 
@@ -248,6 +248,35 @@
   /* small radial glows behind results */
   .cas-glow{position:absolute;inset:-40%;background:radial-gradient(circle at 50% 40%,rgba(255,255,255,.2),transparent 60%);pointer-events:none;animation:casGlow 2.4s ease-in-out infinite alternate}
   @keyframes casGlow{from{opacity:.5}to{opacity:1}}
+  /* ---- 3D gambling station minimal HUD ---- */
+  body.cas-station-on{cursor:default}
+  body.cas-station-on canvas{cursor:pointer}
+  body.cas-station-on #crosshair,body.cas-station-on #hint,body.cas-station-on #mobile,body.cas-station-on #lock-btn{opacity:0!important;pointer-events:none!important}
+  body.cas-station-on #cas-wallet{opacity:.72}
+  #cas-station-hud{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:88;display:none;font-family:inherit;color:#fff;pointer-events:none;max-width:calc(100vw - 16px)}
+  body.cas-station-on #cas-station-hud{display:block}
+  .csh{pointer-events:auto;background:rgba(8,5,16,.86);border:1px solid rgba(255,255,255,.55);border-radius:6px;padding:7px 10px;display:flex;flex-direction:column;gap:5px;min-width:270px;max-width:min(94vw,560px);box-shadow:0 8px 24px rgba(0,0,0,.55);font-size:12px}
+  .csh-top{display:flex;align-items:center;gap:10px;justify-content:space-between}
+  .csh-name{font-weight:900;letter-spacing:1.4px;font-size:11px;opacity:.85;text-transform:uppercase}
+  .csh-bal{font-weight:900;color:#fff;margin-left:auto;font-size:13px}
+  .csh-x{width:24px;height:24px;padding:0;line-height:1;border-radius:4px;border:1px solid rgba(255,255,255,.45);background:rgba(0,0,0,.5);color:#fff;cursor:pointer;font-weight:900;font-size:12px}
+  .csh-x:hover{background:#fff;color:#000}
+  .csh-row{display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:center}
+  .csh-btn{border:1px solid rgba(255,255,255,.5);background:rgba(255,255,255,.1);color:#fff;border-radius:4px;padding:5px 9px;font-weight:800;font-size:11px;letter-spacing:.4px;cursor:pointer;line-height:1.1}
+  .csh-btn:hover{background:#fff;color:#000}
+  .csh-btn:disabled{opacity:.32;cursor:not-allowed}
+  .csh-btn.primary{background:#fff;color:#000;border-color:#fff}
+  .csh-btn.ghost{background:rgba(0,0,0,.35)}
+  .csh-btn.on{outline:2px solid #fff;outline-offset:1px}
+  .csh-btn.b-red{border-color:#ff6b78;color:#ffb3ba}
+  .csh-btn.b-black{border-color:#9a9aa8;color:#d8d8e0;background:rgba(20,20,26,.65)}
+  .csh-btn.b-green{border-color:#6ee7a0;color:#a8ffcc}
+  .csh-betv{min-width:62px;text-align:center;font-weight:900;font-size:12px;padding:3px 6px;border:1px solid rgba(255,255,255,.25);border-radius:4px;background:rgba(0,0,0,.4)}
+  .csh-res{min-height:16px;text-align:center;font-weight:900;font-size:13px;letter-spacing:.4px;color:#fff}
+  .csh-res.lose{color:#bdbdbd}
+  .csh-hint{text-align:center;font-size:10px;letter-spacing:.4px;opacity:.68;line-height:1.25}
+  body.re-theme .csh{background:#000;border:1px solid #fff}
+  body.re-theme .csh-betv{background:#000;border-color:#fff}
   `;
   document.head.appendChild(css);
 
@@ -288,6 +317,149 @@
     else if (kind === 'refund') { [392, 523, 659, 784, 1047].forEach((f, i) => casTone(f, 0.3, 'triangle', 0.65 * k, i * 0.11)); }
     else if (kind === 'err') { casTone(160, 0.14, 'square', 0.4 * k, 0, 110); }
   }
+
+  /* ---------------- casino ambience: lounge music loop + low crowd chatter (separate WebAudio bus) ---------------- */
+  const CAS_AMB = { on: false, built: false, master: null, musicGain: null, crowdGain: null, noiseSrc: null, lfos: [], noiseBuf: null, timer: 0, stopT: 0, nextNote: 0, step: 0, nextBurst: 0, burstN: 0 };
+  const CAS_BEAT = 60 / 98;
+  const CAS_CHORDS = [[50, 53, 57, 60], [43, 47, 50, 53], [48, 52, 55, 59], [45, 49, 52, 55]];
+  const CAS_BASS = [38, 43, 36, 33];
+  const CAS_MELODY = [72, 0, 74, 0, 76, 0, 74, 72, 0, 69, 0, 72, 74, 0, 76, 79, 0, 76, 74, 0, 72, 0, 69, 0, 67, 69, 72, 0, 74, 0, 72, 0];
+  function casMidi(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+  function casAmbNote(ctx, dest, type, midi, t, dur, vol, attack, release) {
+    try {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type; o.frequency.setValueAtTime(casMidi(midi), t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + Math.max(0.004, attack || 0.02));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur + (release || 0.15));
+      o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + (release || 0.15) + 0.04);
+    } catch (e) { }
+  }
+  function casAmbNoise(ctx, dest, t, dur, vol, ftype, f0, q, when) {
+    try {
+      if (!CAS_AMB.noiseBuf) {
+        const len = Math.floor(ctx.sampleRate * 2.2);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = buf.getChannelData(0); let seed = 0x13579bdf, last = 0;
+        for (let i = 0; i < len; i++) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+          const w = ((seed >>> 8) & 0xffffff) / 0x800000 - 1;
+          last = last * 0.985 + w * 0.12;
+          d[i] = last * 2.4 + w * 0.18;
+        }
+        CAS_AMB.noiseBuf = buf;
+      }
+      const src = ctx.createBufferSource(); src.buffer = CAS_AMB.noiseBuf; src.loop = true;
+      const f = ctx.createBiquadFilter(); f.type = ftype || 'bandpass'; f.frequency.setValueAtTime(f0, t); f.Q.setValueAtTime(q == null ? 1 : q, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(f); f.connect(g); g.connect(dest);
+      src.start(t, ((when || 0) % 1.5)); src.stop(t + dur + 0.06);
+    } catch (e) { }
+  }
+  function casAmbBuild() {
+    if (CAS_AMB.built) return true;
+    const ctx = audioCtx(); if (!ctx || !AUDIO.ready) return false;
+    try {
+      const master = ctx.createGain(); master.gain.value = 0.0001; master.connect(AUDIO.master || ctx.destination);
+      const music = ctx.createGain(); music.gain.value = 0.5; music.connect(master);
+      const crowd = ctx.createGain(); crowd.gain.value = 0.55; crowd.connect(master);
+      // looping low-level crowd room tone (brownish noise through bandpasses + slow LFO swell)
+      const len = Math.floor(ctx.sampleRate * 2.2);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0); let seed = 0x2468ace1, last = 0;
+      for (let i = 0; i < len; i++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+        const w = ((seed >>> 8) & 0xffffff) / 0x800000 - 1;
+        last = last * 0.988 + w * 0.15;
+        d[i] = last * 2.2 + w * 0.14;
+      }
+      CAS_AMB.noiseBuf = buf;
+      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      const f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = 430; f1.Q.value = 0.65;
+      const f2 = ctx.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.value = 1180; f2.Q.value = 1.05;
+      const g1 = ctx.createGain(); g1.gain.value = 0.20;
+      const g2 = ctx.createGain(); g2.gain.value = 0.10;
+      const lfo1 = ctx.createOscillator(); lfo1.frequency.value = 0.17; const lg1 = ctx.createGain(); lg1.gain.value = 0.08; lfo1.connect(lg1); lg1.connect(g1.gain);
+      const lfo2 = ctx.createOscillator(); lfo2.frequency.value = 0.29; const lg2 = ctx.createGain(); lg2.gain.value = 0.055; lfo2.connect(lg2); lg2.connect(g2.gain);
+      src.connect(f1); src.connect(f2); f1.connect(g1); g1.connect(crowd); f2.connect(g2); g2.connect(crowd);
+      src.start(); lfo1.start(); lfo2.start();
+      CAS_AMB.master = master; CAS_AMB.musicGain = music; CAS_AMB.crowdGain = crowd; CAS_AMB.noiseSrc = src; CAS_AMB.lfos = [lfo1, lfo2]; CAS_AMB.built = true;
+      return true;
+    } catch (e) { return false; }
+  }
+  function casAmbSchedule() {
+    if (!CAS_AMB.on || !CAS_AMB.built) return;
+    const ctx = AUDIO.ctx; if (!ctx || ctx.state === 'suspended') return;
+    try {
+      const now = ctx.currentTime;
+      if (CAS_AMB.nextNote < now) CAS_AMB.nextNote = now + 0.06;
+      let guard = 0;
+      while (CAS_AMB.nextNote < now + 0.45 && guard++ < 16) {
+        const step = CAS_AMB.step, t = CAS_AMB.nextNote, beat = step % 4, bar = Math.floor(step / 4) % 4;
+        if (beat === 0 || beat === 2) {
+          const ch = CAS_CHORDS[bar];
+          for (let i = 0; i < ch.length; i++) casAmbNote(ctx, CAS_AMB.musicGain, 'triangle', ch[i], t, CAS_BEAT * 1.5, 0.045, 0.03, 0.2);
+        }
+        const root = CAS_BASS[bar], bm = (beat === 1 || beat === 3) ? root + 7 : root;
+        casAmbNote(ctx, CAS_AMB.musicGain, 'sine', bm, t, CAS_BEAT * 0.82, 0.095, 0.015, 0.1);
+        casAmbNote(ctx, CAS_AMB.musicGain, 'triangle', bm + 12, t, CAS_BEAT * 0.45, 0.022, 0.01, 0.08);
+        if (beat === 1 || beat === 3) casAmbNoise(ctx, CAS_AMB.musicGain, t + CAS_BEAT * 0.5, 0.045, 0.016, 'highpass', 6800, 0.8, step * 0.13);
+        else casAmbNoise(ctx, CAS_AMB.musicGain, t + CAS_BEAT * 0.5, 0.03, 0.010, 'highpass', 7200, 0.8, step * 0.17);
+        const nm = CAS_MELODY[Math.floor(step / 2) % CAS_MELODY.length];
+        if (nm > 0) casAmbNote(ctx, CAS_AMB.musicGain, 'sine', nm, t, CAS_BEAT * 1.7, 0.038, 0.03, 0.24);
+        CAS_AMB.nextNote += CAS_BEAT; CAS_AMB.step++;
+      }
+      if (CAS_AMB.nextBurst < now) CAS_AMB.nextBurst = now + 0.35;
+      guard = 0;
+      while (CAS_AMB.nextBurst < now + 0.42 && guard++ < 4) {
+        const bn = CAS_AMB.burstN++;
+        const f = 250 + (bn % 5) * 96 + (bn % 3) * 27;
+        casAmbNoise(ctx, CAS_AMB.crowdGain, CAS_AMB.nextBurst, 0.16 + (bn % 3) * 0.08, 0.042, 'bandpass', f, 1.7, bn * 0.31);
+        CAS_AMB.nextBurst += 0.62 + ((bn * 37) % 55) / 100;
+      }
+    } catch (e) { }
+  }
+  function casAmbStart() {
+    CAS_AMB.on = true;
+    if (CAS_AMB.stopT) { clearTimeout(CAS_AMB.stopT); CAS_AMB.stopT = 0; }
+    if (!CAS_AMB.built) casAmbBuild();
+    if (!CAS_AMB.built) return;
+    try {
+      const ctx = AUDIO.ctx, t = ctx.currentTime;
+      CAS_AMB.master.gain.cancelScheduledValues(t);
+      CAS_AMB.master.gain.setValueAtTime(Math.max(0.0001, CAS_AMB.master.gain.value), t);
+      CAS_AMB.master.gain.exponentialRampToValueAtTime(0.5, t + 1.6);
+    } catch (e) { }
+    if (!CAS_AMB.timer) {
+      CAS_AMB.nextNote = 0; CAS_AMB.nextBurst = 0; CAS_AMB.step = 0;
+      CAS_AMB.timer = setInterval(casAmbSchedule, 110);
+    }
+  }
+  function casAmbStop() {
+    CAS_AMB.on = false;
+    if (!CAS_AMB.built) { if (CAS_AMB.timer) { clearInterval(CAS_AMB.timer); CAS_AMB.timer = 0; } return; }
+    try {
+      const ctx = AUDIO.ctx, t = ctx.currentTime;
+      CAS_AMB.master.gain.cancelScheduledValues(t);
+      CAS_AMB.master.gain.setValueAtTime(Math.max(0.0001, CAS_AMB.master.gain.value), t);
+      CAS_AMB.master.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+    } catch (e) { }
+    if (CAS_AMB.stopT) clearTimeout(CAS_AMB.stopT);
+    CAS_AMB.stopT = setTimeout(() => {
+      CAS_AMB.stopT = 0;
+      if (CAS_AMB.on) return;
+      if (CAS_AMB.timer) { clearInterval(CAS_AMB.timer); CAS_AMB.timer = 0; }
+      try { if (CAS_AMB.noiseSrc) CAS_AMB.noiseSrc.stop(); } catch (e) { }
+      try { for (const l of CAS_AMB.lfos) l.stop(); } catch (e) { }
+      try { if (CAS_AMB.master) CAS_AMB.master.disconnect(); if (CAS_AMB.musicGain) CAS_AMB.musicGain.disconnect(); if (CAS_AMB.crowdGain) CAS_AMB.crowdGain.disconnect(); } catch (e) { }
+      CAS_AMB.built = false; CAS_AMB.master = CAS_AMB.musicGain = CAS_AMB.crowdGain = CAS_AMB.noiseSrc = null; CAS_AMB.lfos = []; CAS_AMB.noiseBuf = null;
+    }, 1150);
+  }
+  W.addEventListener('pointerdown', () => { if (CAS_AMB.on && !CAS_AMB.built) casAmbStart(); }, { passive: true });
+  W.addEventListener('keydown', () => { if (CAS_AMB.on && !CAS_AMB.built) casAmbStart(); });
 
   /* ---------------- effects ---------------- */
   function casFlash(color) { flashEl.style.setProperty('--fc', '#ffffff'); flashEl.classList.remove('go'); void flashEl.offsetWidth; flashEl.classList.add('go'); }
@@ -429,7 +601,7 @@
     if (all[key]) return { ok: false, err: 'That name already exists. Try sign in.' };
     const salt = Math.random().toString(16).slice(2) + Date.now().toString(16);
     const hash = await casHash(String(pass), salt);
-    all[key] = { name: name, pass: hash, salt: salt, created: Date.now(), last: Date.now(), money: 0, peak: 0, losses: [], owned: {}, up: {}, stats: { earned: 0, lost: 0, won: 0, spins: 0, best: 0 }, drugs: { turbo: 0, moon: 0, demon: 0 }, meta: { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false } } };
+    all[key] = { name: name, pass: hash, salt: salt, created: Date.now(), last: Date.now(), money: 0, peak: 0, losses: [], owned: {}, up: {}, stats: { earned: 0, lost: 0, won: 0, spins: 0, best: 0 }, drugs: { turbo: 0, moon: 0, demon: 0 }, meta: { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false, red: false } } };
     casStoreAll(all);
     const ok = await casLogin(name, pass);
     return ok;
@@ -536,6 +708,12 @@
 
   /* ---------------- cosmetics ---------------- */
   function casGoldMat(hex) { return new THREE.MeshStandardMaterial({ color: hex || 0xffc93a, metalness: 1, roughness: 0.25, emissive: 0x4a2c00, emissiveIntensity: 0.6 }); }
+  function casGlowMat(color, emissive, op) {
+    return new THREE.MeshStandardMaterial({ color: color || 0xffffff, metalness: 0.15, roughness: 0.3, emissive: emissive == null ? (color || 0xffffff) : emissive, emissiveIntensity: 1.1, transparent: op != null && op < 1, opacity: op == null ? 1 : op, side: THREE.DoubleSide });
+  }
+  const CAS_COS_KINDS = ['hat', 'chain', 'shades', 'knuckles', 'crown', 'halo', 'wings', 'cape', 'aura'];
+  const CAS_COS_HEAD = { hat: 1, shades: 1, crown: 1, halo: 1 };
+  const CAS_COS_TORSO = { chain: 1, wings: 1, cape: 1 };
   function casCosGroup(kind) {
     const g = new THREE.Group();
     if (kind === 'hat') {
@@ -560,19 +738,102 @@
         const ring = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.017, 8, 18), fm);
         ring.position.set(sx * 0.062, 0, -0.02); g.add(ring);
       }
+    } else if (kind === 'crown') {
+      const gm = casGoldMat(0xffd24a);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.145, 0.075, 18, 1, true), gm); band.position.y = 0.035; g.add(band);
+      const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.07, 16), new THREE.MeshStandardMaterial({ color: 0x7a1028, roughness: 0.5 }));
+      inner.position.y = 0.04; g.add(inner);
+      for (let i = 0; i < 5; i++) {
+        const a = i / 5 * Math.PI * 2;
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.13, 8), gm);
+        spike.position.set(Math.cos(a) * 0.132, 0.135, Math.sin(a) * 0.132); g.add(spike);
+        const gem = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), casGlowMat(i % 2 ? 0xff3355 : 0x4ad8ff, i % 2 ? 0xaa0022 : 0x0077cc));
+        gem.position.set(Math.cos(a) * 0.148, 0.045, Math.sin(a) * 0.148); g.add(gem);
+      }
+      const frontGem = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 10), casGlowMat(0xff3355, 0xaa0022));
+      frontGem.position.set(0, 0.06, -0.14); g.add(frontGem);
+      g.position.set(0, 0.255, 0);
+    } else if (kind === 'halo') {
+      const gm = casGlowMat(0xfff2a8, 0xffcf4a);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.018, 10, 32), gm);
+      ring.rotation.x = Math.PI / 2; g.add(ring);
+      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.007, 8, 26), gm);
+      ring2.rotation.x = Math.PI / 2; ring2.position.y = 0.012; g.add(ring2);
+      g.position.set(0, 0.34, 0);
+    } else if (kind === 'wings') {
+      const fm = casGlowMat(0xf4f8ff, 0x9fd8ff);
+      const gm = casGoldMat(0xffd76a);
+      const mkSide = (sx) => {
+        const w = new THREE.Group();
+        for (let i = 0; i < 4; i++) {
+          const len = 0.30 + i * 0.075;
+          const feather = new THREE.Mesh(new THREE.BoxGeometry(len, 0.055 - i * 0.005, 0.016), i === 0 ? fm : gm);
+          feather.position.set(sx * (0.17 + len * 0.45), 0.02 + i * 0.075, -i * 0.012);
+          feather.rotation.z = sx * (0.32 - i * 0.16);
+          w.add(feather);
+        }
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), fm);
+        tip.position.set(sx * 0.62, 0.24, 0); w.add(tip);
+        return w;
+      };
+      const wl = mkSide(-1), wr = mkSide(1);
+      g.add(wl); g.add(wr); g.userData.wl = wl; g.userData.wr = wr;
+      g.position.set(0, 0.38, 0.16);
+    } else if (kind === 'cape') {
+      const cmDark = new THREE.MeshStandardMaterial({ color: 0x5a0c22, roughness: 0.55, metalness: 0.25, emissive: 0x24000c, emissiveIntensity: 0.45 });
+      const cmTrim = casGoldMat(0xffcf5a);
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.92, 0.035), cmDark);
+      panel.position.set(0, -0.43, 0.02); panel.rotation.x = 0.08; g.add(panel);
+      const panel2 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.86, 0.03), cmDark);
+      panel2.position.set(0, -0.41, 0.05); panel2.rotation.x = 0.12; g.add(panel2);
+      for (const sx of [-1, 1]) {
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.94, 0.045), cmTrim);
+        trim.position.set(sx * 0.25, -0.43, 0.025); trim.rotation.x = 0.08; g.add(trim);
+      }
+      const collar = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.085, 0.16), cmTrim);
+      collar.position.set(0, 0.02, 0.01); g.add(collar);
+      const gem = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), casGlowMat(0xff3355, 0xaa0022));
+      gem.position.set(0, 0.02, -0.085); g.add(gem);
+      g.position.set(0, 0.46, 0.17);
+    } else if (kind === 'aura') {
+      const am = new THREE.MeshBasicMaterial({ color: 0x5ce8ff, transparent: true, opacity: 0.32, depthWrite: false, toneMapped: false });
+      const am2 = new THREE.MeshBasicMaterial({ color: 0xff4fd8, transparent: true, opacity: 0.25, depthWrite: false, toneMapped: false });
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.44, 32), am);
+      disc.rotation.x = -Math.PI / 2; disc.position.y = 0.03; g.add(disc);
+      const r1 = new THREE.Mesh(new THREE.TorusGeometry(0.40, 0.022, 8, 36), am);
+      r1.rotation.x = Math.PI / 2; r1.position.y = 0.08; g.add(r1);
+      const r2 = new THREE.Mesh(new THREE.TorusGeometry(0.30, 0.014, 8, 30), am2);
+      r2.rotation.x = Math.PI / 2; r2.position.y = 0.15; g.add(r2);
+      const orbs = new THREE.Group();
+      for (let i = 0; i < 6; i++) {
+        const a = i / 6 * Math.PI * 2;
+        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), i % 2 ? am : am2);
+        orb.position.set(Math.cos(a) * 0.4, 0.12 + (i % 3) * 0.08, Math.sin(a) * 0.4); orbs.add(orb);
+      }
+      g.add(orbs); g.userData.orbs = orbs; g.userData.r1 = r1; g.userData.r2 = r2;
+      g.position.set(0, 0, 0);
     }
     return g;
   }
-  CS.cos = {};
+  CS.cos = {}; CS.cosRefs = {};
   function casApplyCosmetics() {
     try {
       const sb = selfBody, P = sb && sb.userData && sb.userData.parts;
       if (P) {
-        for (const id of ['hat', 'chain', 'shades']) {
+        for (const id of CAS_COS_KINDS) {
+          if (id === 'knuckles' || id === 'aura') continue;
           let g = P['_cas_' + id];
-          if (!g) { g = casCosGroup(id); g.userData.casCos = true; g.visible = false; (id === 'chain' ? P.torso : P.head).add(g); P['_cas_' + id] = g; }
+          const parent = CAS_COS_TORSO[id] ? P.torso : P.head;
+          if (!g) { g = casCosGroup(id); g.userData.casCos = true; g.visible = false; parent.add(g); P['_cas_' + id] = g; }
           g.visible = !!M.owned[id];
+          if (id === 'wings') { CS.cosRefs.wingL = g.userData.wl; CS.cosRefs.wingR = g.userData.wr; }
+          if (id === 'cape') CS.cosRefs.cape = g;
+          if (id === 'halo') CS.cosRefs.halo = g;
         }
+        let au = P._cas_aura;
+        if (!au) { au = casCosGroup('aura'); au.userData.casCos = true; au.visible = false; sb.add(au); P._cas_aura = au; }
+        au.visible = !!M.owned.aura;
+        CS.cosRefs.aura = au; CS.cosRefs.auraOrbs = au.userData.orbs; CS.cosRefs.auraR1 = au.userData.r1; CS.cosRefs.auraR2 = au.userData.r2;
       }
       for (const f of [fistR, fistL]) {
         if (!f) continue; let g = f.userData._casKnuck;
@@ -586,6 +847,29 @@
       }
     } catch (e) { }
   }
+  let casCosT = 0;
+  try {
+    frameHooks.push(function (dt) {
+      casCosT += dt;
+      try { if (typeof selfBody !== 'undefined' && selfBody && CS._cosBodyRef !== selfBody) { CS._cosBodyRef = selfBody; casApplyCosmetics(); } } catch (e) { }
+      const R = CS.cosRefs; if (!R) return;
+      try {
+        if (R.halo && R.halo.visible) { R.halo.rotation.y = casCosT * 1.3; R.halo.position.y = 0.34 + Math.sin(casCosT * 2.2) * 0.014; }
+        if (R.cape && R.cape.visible) R.cape.rotation.x = Math.sin(casCosT * 1.7) * 0.055;
+        if (R.wingL && R.wingR) {
+          R.wingL.rotation.z = Math.sin(casCosT * 2.1) * 0.09 + 0.04;
+          R.wingR.rotation.z = -Math.sin(casCosT * 2.1) * 0.09 - 0.04;
+        }
+        if (R.aura && R.aura.visible) {
+          R.aura.rotation.y = casCosT * 0.8;
+          const pulse = 1 + Math.sin(casCosT * 3.1) * 0.045; R.aura.scale.setScalar(pulse);
+          if (R.auraOrbs) R.auraOrbs.rotation.y = -casCosT * 1.4;
+          if (R.auraR1) { R.auraR1.rotation.z = casCosT * 0.9; }
+          if (R.auraR2) { R.auraR2.rotation.z = -casCosT * 1.2; }
+        }
+      } catch (e) { }
+    });
+  } catch (e) { }
 
   /* ---------------- modal helpers ---------------- */
   function casTimers() { for (const t of CS.timer) { clearTimeout(t); clearInterval(t); } CS.timer = []; }
@@ -701,17 +985,17 @@
     if (e.repeat) return;
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-    if (e.code === 'KeyU' && !CS.modal) { e.preventDefault(); e.stopPropagation(); casOpenAccount(); }
+    if (e.code === 'KeyU' && !CS.modal && !CS.stationMode) { e.preventDefault(); e.stopPropagation(); casOpenAccount(); }
   }, true);
 
-  Object.assign(CS, { casNormMeta, casMergeMeta, casHud, casPersist, casAddMoney, casSpend, casRecordLoss, casRecentLoss, casWinMul, casEarnMul, casApplyCosmetics, casSfx, casOpenModal, casCloseModal, casBalanceHtml, casOpenAccount, casRenderAccount, casFlash, casCoinBurst, casBanner, casShake, casWinFx, casLoseFx, casRegister, casLogin, casLogout, casInitAccount, casHudInit, casReleaseCursor, casRelockCursor, casTimers, casTone });
+  Object.assign(CS, { casNormMeta, casMergeMeta, casHud, casPersist, casAddMoney, casSpend, casRecordLoss, casRecentLoss, casWinMul, casEarnMul, casApplyCosmetics, casSfx, casOpenModal, casCloseModal, casBalanceHtml, casOpenAccount, casRenderAccount, casFlash, casCoinBurst, casBanner, casShake, casWinFx, casLoseFx, casRegister, casLogin, casLogout, casInitAccount, casHudInit, casReleaseCursor, casRelockCursor, casTimers, casTone, casAmbStart, casAmbStop });
   CS.api = {
     base: () => API.base, enabled: () => casServerMode(), token: () => API.token,
     req: apiReq, applyWallet: casApplyServerWallet, role: () => CS.role,
     syncState: casScheduleStateSync, ping: casApiPing, status: () => ({ base: API.base, online: API.online, lastErr: API.lastErr, lastAt: API.lastAt })
   };
   W.__casino.api = {
-    state: () => ({ user: CS.user, role: CS.role, server: !!API.base, online: !!API.online, lastErr: API.lastErr, base: API.base, money: M.money, peak: M.peak, losses: casRecentLoss(), up: Object.assign({}, M.up), owned: Object.assign({}, M.owned), inCasino: CS.inCasino, inMine: CS.inMine, modal: CS.modal }),
+    state: () => ({ user: CS.user, role: CS.role, server: !!API.base, online: !!API.online, lastErr: API.lastErr, base: API.base, money: M.money, peak: M.peak, losses: casRecentLoss(), up: Object.assign({}, M.up), owned: Object.assign({}, M.owned), inCasino: CS.inCasino, inMine: CS.inMine, modal: CS.modal, stationMode: CS.stationMode || null }),
     register: casRegister, login: casLogin, logout: casLogout, openAccount: casOpenAccount, addLoss: casRecordLoss,
     refresh: () => casInitAccount()
   };

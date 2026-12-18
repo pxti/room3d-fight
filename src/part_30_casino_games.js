@@ -1,44 +1,149 @@
-/* PART 30 — LUCKY ROOM GAMES (slots, roulette, blackjack, plinko) + JAZZY'S SHOP */
+/* PART 30 — LUCKY ROOM 3D GAMES (in-world slots, roulette, blackjack, plinko) + JAZZY'S SHOP */
 (() => {
   'use strict';
   const W = window, $c = (id) => document.getElementById(id);
   const CS = W.__casino.CS, M = W.__casino.M;
+  const CX = 0, CZ = -520;
+  const ONE = Math.PI * 2;
   const fmt = (n) => '$' + Math.round(n).toLocaleString();
 
+  function apiOn() { try { return !!(CS.api && CS.api.enabled && CS.api.enabled()); } catch (e) { return false; } }
   function updBal() {
-    const el = $c('cas-top-wallet'); if (el) el.textContent = fmt(M.money);
-    const g = $c('cas-ball'); if (g) g.textContent = fmt(M.money);
+    try { if (CS.casHud) CS.casHud(); } catch (e) { }
+    if (hudBalEl) hudBalEl.textContent = fmt(M.money);
   }
-  function head(title, big) {
-    return '<div class="cas-head"><h3 class="cas-title">' + title + '</h3><button class="cas-x" id="cas-x">✕</button></div>' +
-      '<div class="cas-bal"><span>WALLET</span><b id="cas-top-wallet">' + fmt(M.money) + '</b></div>';
-  }
-  function betHtml() {
-    return '<div class="cas-row center" style="margin:8px 0"><button class="cas-btn ghost sm" data-bet="-1">−</button><span class="cas-bet">BET <b id="cas-bet-v">$50</b></span><button class="cas-btn ghost sm" data-bet="1">+</button><button class="cas-btn ghost sm" data-bet="max">MAX</button></div>';
-  }
-  const STEPS = [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
-  function mkBet(card, start) {
-    const o = { v: Math.min(start || 50, Math.max(10, M.money || 10)) };
-    const show = () => { const el = $c('cas-bet-v'); if (el) el.textContent = fmt(o.v); };
-    if (o.v < 10) o.v = 10; show();
-    card.querySelectorAll('[data-bet]').forEach(b => {
-      b.onclick = () => {
-        const d = b.getAttribute('data-bet');
-        if (d === 'max') { o.v = Math.max(10, M.money); }
-        else if (d === '1') { let i = STEPS.findIndex(s => s > o.v); o.v = i < 0 ? STEPS[STEPS.length - 1] : STEPS[i]; if (M.money >= 10 && o.v > M.money) o.v = Math.max(10, M.money); }
-        else { let i = -1; for (let j = STEPS.length - 1; j >= 0; j--) if (STEPS[j] < o.v) { i = j; break; } o.v = i < 0 ? STEPS[0] : STEPS[i]; }
-        CS.casSfx('chip', 0.7); show();
-      };
+
+  /* ================= minimal HUD ================= */
+  let hudEl = null, hudBetEl = null, hudBalEl = null, hudResEl = null, hudBtns = {}, hudResLast = '';
+  function ensureHud() {
+    if (hudEl) return hudEl;
+    hudEl = document.createElement('div'); hudEl.id = 'cas-station-hud'; document.body.appendChild(hudEl);
+    hudEl.addEventListener('click', (e) => {
+      const b = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
+      if (!b) return;
+      e.preventDefault(); e.stopPropagation();
+      if (b.disabled) return;
+      hudAct(b.getAttribute('data-act'));
     });
-    return { get v() { return o.v; }, set v(n) { o.v = Math.max(10, Math.round(n)); show(); }, show: show };
+    return hudEl;
   }
-  function settle(bet, mult, msgEl, prefix, serverPay) {
+  function setHudResult(txt, cls) {
+    if (!hudResEl) return;
+    const c = 'csh-res' + (cls ? ' ' + cls : '');
+    if (hudResEl.textContent !== txt) hudResEl.textContent = txt;
+    if (hudResEl.className !== c) hudResEl.className = c;
+    hudResLast = txt || '';
+  }
+  function hudBuild(id) {
+    ensureHud();
+    const titles = { slots: 'SLOT MACHINES', roulette: 'ROULETTE', blackjack: 'BLACKJACK', plinko: 'PLINKO' };
+    let acts = '', hint = '';
+    if (id === 'slots') {
+      acts = '<button class="csh-btn primary" data-act="slots-spin">SPIN</button>';
+      hint = 'CLICK A 3D SLOT MACHINE LEVER / CABINET OR PRESS SPACE TO SPIN';
+    } else if (id === 'roulette') {
+      acts = '<button class="csh-btn b-red" data-act="rou-red">RED 2x</button><button class="csh-btn b-black" data-act="rou-black">BLACK 2x</button><button class="csh-btn b-green" data-act="rou-green">GREEN 14x</button><button class="csh-btn ghost" data-act="rou-odd">ODD</button><button class="csh-btn ghost" data-act="rou-even">EVEN</button>';
+      hint = 'CLICK A BETTING SPOT ON THE 3D TABLE (OR PRESS 1–5) TO PLACE A BET & SPIN';
+    } else if (id === 'blackjack') {
+      acts = '<button class="csh-btn primary" data-act="bj-deal">DEAL</button><button class="csh-btn" data-act="bj-hit">HIT</button><button class="csh-btn" data-act="bj-stand">STAND</button><button class="csh-btn ghost" data-act="bj-double">DOUBLE</button>';
+      hint = 'CLICK THE 3D CARDS / TABLE PADS OR HUD · H = HIT · S = STAND · D = DOUBLE';
+    } else if (id === 'plinko') {
+      acts = '<button class="csh-btn primary" data-act="plinko-drop">DROP BALL</button>';
+      hint = 'CLICK THE 3D PLINKO BOARD / DROP BUTTON OR PRESS SPACE';
+    }
+    const bet = getBet(id);
+    hudEl.innerHTML = '<div class="csh">' +
+      '<div class="csh-top"><span class="csh-name">' + titles[id] + '</span><span class="csh-bal">' + fmt(M.money) + '</span><button class="csh-x" data-act="exit" title="Step away">✕</button></div>' +
+      '<div class="csh-row"><button class="csh-btn ghost" data-act="bet-">−</button><span class="csh-betv">' + fmt(bet) + '</span><button class="csh-btn ghost" data-act="bet+">+</button><button class="csh-btn ghost" data-act="betmax">MAX</button></div>' +
+      '<div class="csh-row">' + acts + '</div>' +
+      '<div class="csh-res"></div><div class="csh-hint">' + hint + '</div></div>';
+    hudBetEl = hudEl.querySelector('.csh-betv');
+    hudBalEl = hudEl.querySelector('.csh-bal');
+    hudResEl = hudEl.querySelector('.csh-res');
+    hudBtns = {};
+    hudEl.querySelectorAll('[data-act]').forEach(b => { hudBtns[b.getAttribute('data-act')] = b; });
+    hudResLast = '';
+    syncHudButtons();
+  }
+  function hudClose() {
+    if (!hudEl) return;
+    hudEl.innerHTML = ''; hudBtns = {}; hudBetEl = hudBalEl = hudResEl = null; hudResLast = '';
+  }
+
+  const STEPS = [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
+  function getBet(id) { return id === 'slots' ? SL.bet : id === 'roulette' ? RO.bet : id === 'plinko' ? PL.bet : BJ.bet; }
+  function setBet(id, v) {
+    v = Math.max(10, Math.round(+v || 10));
+    if (id === 'slots') SL.bet = v; else if (id === 'roulette') RO.bet = v; else if (id === 'plinko') PL.bet = v; else BJ.bet = v;
+  }
+  function adjustBet(dir) {
+    const id = CS.stationMode; if (!id) return;
+    if (id === 'slots' && SL.busy) return;
+    if (id === 'roulette' && RO.busy) return;
+    if (id === 'plinko' && PL.busy) return;
+    if (id === 'blackjack' && !(BJ.phase === 'bet' || BJ.phase === 'done')) return;
+    let v = getBet(id);
+    if (dir === 'max') v = Math.max(10, M.money);
+    else if (dir === 1) {
+      let i = STEPS.findIndex(s => s > v);
+      v = i < 0 ? STEPS[STEPS.length - 1] : STEPS[i];
+      if (M.money >= 10 && v > M.money) v = Math.max(10, M.money);
+    } else {
+      let i = -1; for (let j = STEPS.length - 1; j >= 0; j--) if (STEPS[j] < v) { i = j; break; }
+      v = i < 0 ? STEPS[0] : STEPS[i];
+    }
+    setBet(id, v);
+    try { CS.casSfx('chip', 0.7); } catch (e) { }
+    if (hudBetEl) hudBetEl.textContent = fmt(v);
+    if (id === 'blackjack') updateBjChips();
+    syncHudButtons();
+  }
+  function syncHudButtons() {
+    if (!hudEl || !CS.stationMode) return;
+    const id = CS.stationMode;
+    const busy = id === 'slots' ? SL.busy : id === 'roulette' ? RO.busy : id === 'plinko' ? PL.busy : (id === 'blackjack' ? !(BJ.phase === 'bet' || BJ.phase === 'done') : false);
+    if (hudBtns.exit) hudBtns.exit.disabled = busy;
+    const bm = hudBtns['bet-'], bp = hudBtns['bet+'], bx = hudBtns['betmax'];
+    if (bm) bm.disabled = busy; if (bp) bp.disabled = busy; if (bx) bx.disabled = busy;
+    if (id === 'slots') {
+      const b = hudBtns['slots-spin']; if (b) { b.disabled = SL.busy; b.textContent = SL.busy ? 'SPINNING...' : 'SPIN'; }
+      if (hudBetEl) hudBetEl.textContent = fmt(SL.bet);
+    } else if (id === 'roulette') {
+      for (const t of ['red', 'black', 'green', 'odd', 'even']) { const b = hudBtns['rou-' + t]; if (b) b.disabled = RO.busy; }
+      if (hudBetEl) hudBetEl.textContent = fmt(RO.bet);
+    } else if (id === 'plinko') {
+      const b = hudBtns['plinko-drop']; if (b) { b.disabled = PL.busy; b.textContent = PL.busy ? 'DROPPING...' : 'DROP BALL'; }
+      if (hudBetEl) hudBetEl.textContent = fmt(PL.bet);
+    } else if (id === 'blackjack') {
+      const ph = BJ.phase;
+      if (hudBtns['bj-deal']) { hudBtns['bj-deal'].disabled = !(ph === 'bet' || ph === 'done'); hudBtns['bj-deal'].textContent = ph === 'done' ? 'PLAY AGAIN' : 'DEAL'; }
+      if (hudBtns['bj-hit']) hudBtns['bj-hit'].disabled = ph !== 'play';
+      if (hudBtns['bj-stand']) hudBtns['bj-stand'].disabled = ph !== 'play';
+      if (hudBtns['bj-double']) hudBtns['bj-double'].disabled = !(ph === 'play' && BJ.p.length === 2 && M.money >= BJ.stake);
+      if (hudBetEl) hudBetEl.textContent = fmt(BJ.bet);
+      updateBjPadsState();
+      updateBjChips();
+    }
+  }
+  function hudAct(act) {
+    if (act === 'exit') { requestExitStation(); return; }
+    if (act === 'bet-') { adjustBet(-1); return; }
+    if (act === 'bet+') { adjustBet(1); return; }
+    if (act === 'betmax') { adjustBet('max'); return; }
+    if (act === 'slots-spin') { slotsSpin(); return; }
+    if (act === 'plinko-drop') { plinkoDrop(); return; }
+    if (act === 'bj-deal') { bjDeal(); return; }
+    if (act === 'bj-hit') { bjAction('hit'); return; }
+    if (act === 'bj-stand') { bjAction('stand'); return; }
+    if (act === 'bj-double') { bjAction('double'); return; }
+    if (act.indexOf('rou-') === 0) { rouSpin(act.slice(4)); return; }
+  }
+
+  function settle(bet, mult, prefix, serverPay) {
     let pay;
     if (serverPay !== undefined && serverPay !== null) {
-      // server-authoritative result: wallet, losses and stats were already updated by the API response
       pay = Math.max(0, Math.floor(+serverPay || 0));
     } else {
-      // local fallback (no API configured / guest offline): Push (1x) returns exactly the stake — Midas must not multiply pushes.
       const wm = (Math.abs(mult - 1) < 1e-9) ? 1 : CS.casWinMul();
       pay = Math.max(0, Math.floor(bet * mult * wm));
       if (pay > 0) CS.casAddMoney(pay);
@@ -46,21 +151,129 @@
       if (net < 0) CS.casRecordLoss(-net);
       M.stats.spins = (M.stats.spins || 0) + 1; if (pay > (M.stats.best || 0)) M.stats.best = pay;
     }
-    const ratio = pay / bet;
+    const ratio = pay / Math.max(1, bet);
     try {
       if (pay > 0 && ratio > 1.0001) CS.casWinFx(ratio, pay);
       else if (pay > 0) { CS.casFlash('#8dffb8'); CS.casCoinBurst(6, false); CS.casSfx('coin'); }
       else CS.casLoseFx();
     } catch (e) { }
     updBal();
-    if (msgEl) {
-      msgEl.className = 'cas-msg ' + (pay > bet ? 'win' : (pay <= 0 ? 'lose' : ''));
-      msgEl.textContent = (prefix ? prefix + ' · ' : '') + (pay > bet ? ('YOU WIN ' + fmt(pay) + '!') : (pay === bet ? ('PUSH · BET BACK ' + fmt(pay)) : (pay > 0 ? ('SMALL RETURN ' + fmt(pay)) : 'NO WIN')));
-    }
-    try { if (typeof CS.casCheckBailout === 'function') CS.casCheckBailout(); } catch (e) { }
+    const txt = (prefix ? prefix + ' · ' : '') + (pay > bet ? ('YOU WIN ' + fmt(pay) + '!') : (pay === bet ? ('PUSH · BET BACK ' + fmt(pay)) : (pay > 0 ? ('SMALL RETURN ' + fmt(pay)) : 'NO WIN')));
+    setHudResult(txt, pay > bet ? 'win' : (pay <= 0 ? 'lose' : ''));
     return pay;
   }
-  function apiOn() { try { return !!(CS.api && CS.api.enabled && CS.api.enabled()); } catch (e) { return false; } }
+
+  /* ================= station views / mode ================= */
+  const VIEWS = {
+    slots: { x: -6.25, z: -4.98, tx: -6.25, ty: 1.55, tz: -7.15 },
+    roulette: { x: -2.4, z: 0.72, tx: -2.4, ty: 1.03, tz: -1.2 },
+    blackjack: { x: 3.2, z: 0.8, tx: 3.2, ty: 0.99, tz: -0.92 },
+    plinko: { x: 8.15, z: -2.7, tx: 10.5, ty: 2.08, tz: -2.7 }
+  };
+  function applyStationView(id) {
+    const v = VIEWS[id]; if (!v) return;
+    const dx = v.tx - v.x, dz = v.tz - v.z;
+    player.x = CX + v.x; player.z = CZ + v.z; player.y = 0; if (player.vy != null) { player.vy = 0; player.onGround = true; }
+    player.vx = 0; player.vz = 0;
+    player.yaw = Math.atan2(-dx, -dz);
+    player.pitch = Math.max(-1.1, Math.min(0.9, Math.atan2(v.ty - 1.62, Math.hypot(dx, dz))));
+    if (typeof applyPose === 'function') { try { applyPose(); } catch (e) { } }
+  }
+  function stationBusy() {
+    const id = CS.stationMode; if (!id) return false;
+    if (id === 'slots') return SL.busy;
+    if (id === 'roulette') return RO.busy;
+    if (id === 'plinko') return PL.busy;
+    if (id === 'blackjack') return !(BJ.phase === 'bet' || BJ.phase === 'done');
+    return false;
+  }
+  function openStation(id) {
+    if (id === 'shop') return casOpenShop();
+    if (!VIEWS[id]) return false;
+    if (!CS.inCasino || CS.inMine) {
+      if (!CS.inCasino && W.__casino && typeof W.__casino.enter === 'function') { try { W.__casino.enter({ guest: true }); } catch (e) { } }
+      if (!CS.inCasino) return false;
+    }
+    if (CS.modal) { try { CS.casCloseModal(); } catch (e) { } }
+    if (CS.stationMode) stopStation(true);
+    ensureFixtures();
+    CS.stationMode = id; CS.stationId = id;
+    CS.stationPrevCursor = !!W.__sbxCursor;
+    CS.stationWasThird = false;
+    try { if (typeof thirdPerson !== 'undefined' && thirdPerson) { CS.stationWasThird = true; if (typeof setThirdPerson === 'function') setThirdPerson(false); } } catch (e) { }
+    W.__sbxCursor = true;
+    try { CS.casReleaseCursor(); } catch (e) { }
+    document.body.classList.add('cas-station-on');
+    applyStationView(id);
+    hudBuild(id);
+    if (id === 'slots') { initSlotsVisuals(); setHudResult(SL.lastMsg || 'Pick a bet and spin!', ''); }
+    else if (id === 'roulette') { setHudResult(RO.lastMsg || 'Place a bet on the 3D table!', ''); }
+    else if (id === 'plinko') { setHudResult(PL.lastMsg || 'Pick a bet and drop the ball!', ''); }
+    else if (id === 'blackjack') { syncHudButtons(); if (!BJ.result) setHudResult('Place your bet and deal!', ''); else setHudResult(BJ.result, ''); }
+    W.__casGameStop = function () { if (CS.stationMode) stopStation(true); };
+    return true;
+  }
+  function stopStation(silent) {
+    if (!CS.stationMode) return;
+    const id = CS.stationMode;
+    try {
+      if (id === 'blackjack') bjStop();
+      else if (id === 'slots') slotsStop();
+    } catch (e) { }
+    CS.stationMode = null; CS.stationId = null;
+    hudClose();
+    document.body.classList.remove('cas-station-on');
+    try {
+      if (CS.stationWasThird && typeof setThirdPerson === 'function') setThirdPerson(true);
+      CS.stationWasThird = false;
+      if (CS.wasLocked) CS.casRelockCursor();
+      else { W.__sbxCursor = !!CS.stationPrevCursor; }
+    } catch (e) { }
+    W.__casGameStop = null;
+    if (!silent) {
+      try { if (!CS.modal && CS.inCasino && typeof CS.casCheckBailout === 'function') CS.casCheckBailout(); } catch (e) { }
+    }
+  }
+  function requestExitStation() {
+    if (!CS.stationMode) return;
+    if (stationBusy()) {
+      try { CS.casSfx('err'); } catch (e) { }
+      setHudResult('FINISH THE ROUND FIRST!', 'lose');
+      return;
+    }
+    stopStation(false);
+  }
+  /* click / tap raycasting on the 3D controls */
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  function stationPointerDown(e) {
+    if (!CS.stationMode || CS.modal) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    try { camera.updateMatrixWorld(); } catch (err) { }
+    ray.setFromCamera(ndc, camera);
+    const id = CS.stationMode;
+    try {
+      if (id === 'slots') {
+        const hits = ray.intersectObjects(CS.slotClick || [], false);
+        if (hits.length) slotsSpin();
+      } else if (id === 'roulette') {
+        const hits = ray.intersectObjects(CS.rouPads || [], false);
+        if (hits.length) { const b = hits[0].object.userData.casBet; if (b) rouSpin(b); }
+      } else if (id === 'plinko') {
+        if (CS.plinkoG) { const hits = ray.intersectObjects([CS.plinkoG], true); if (hits.length) plinkoDrop(); }
+      } else if (id === 'blackjack') {
+        const hits = ray.intersectObjects(CS.bjButtons || [], true);
+        if (hits.length) {
+          let o = hits[0].object, tag = null;
+          while (o) { if (o.userData && o.userData.casBj) { tag = o.userData.casBj; break; } o = o.parent; }
+          if (tag) bjClick(tag);
+        }
+      }
+    } catch (err) { }
+  }
+  try { renderer.domElement.addEventListener('pointerdown', stationPointerDown, true); } catch (e) { }
 
   /* ================= SLOTS ================= */
   const SLOT = [
@@ -68,273 +281,244 @@
     { e: '🍀', w: 8, three: 8, pair: 1.2 }, { e: '💎', w: 12, three: 25, pair: 2 }, { e: '7️⃣', w: 6, three: 50, pair: 2 }
   ];
   const SLOT_W = SLOT.reduce((s, x) => s + x.w, 0);
+  const SLOT_IDX = {}; SLOT.forEach((s, i) => { SLOT_IDX[s.e] = i; });
   function slotPick() { let r = Math.random() * SLOT_W; for (const s of SLOT) { r -= s.w; if (r <= 0) return s.e; } return SLOT[0].e; }
   CS.slotSpinResult = null; // test override: array of 3 symbols
-  function casOpenSlots() {
-    const card = CS.casOpenModal(head('🎰 SLOT MACHINES', true) +
-      '<div class="cas-reels"><div class="cas-reel" id="cas-r0">🍒</div><div class="cas-reel" id="cas-r1">🔔</div><div class="cas-reel" id="cas-r2">⭐</div></div>' +
-      betHtml() +
-      '<div class="cas-row center"><button class="cas-btn" id="cas-go" style="font-size:18px;padding:12px 34px">SPIN 🎰</button></div>' +
-      '<div class="cas-msg" id="cas-msg">Pick a bet and spin!</div>' +
-      '<div class="cas-note">3 of a kind: 🍒 x6 · 🔔 x10 · ⭐ x12 · 🍀 x8 · 💎 x25 · 7️⃣ x50. Two of a kind: x1.2 to x2.</div>', true);
-    const bet = mkBet(card, 50); let busy = false;
-    const els = [0, 1, 2].map(i => $c('cas-r' + i));
-    const msg = $c('cas-msg'), go = $c('cas-go');
-    const setReels = (a) => { for (let i = 0; i < 3; i++) els[i].textContent = a[i]; };
-    let alive = true;
-    W.__casGameStop = () => { busy = false; alive = false; };
-    go.onclick = async () => {
-      if (busy) return;
-      if (M.money < bet.v) { msg.className = 'cas-msg lose'; msg.textContent = 'NOT ENOUGH MONEY!'; CS.casSfx('err'); return; }
-      const useSrv = apiOn();
-      if (!useSrv && !CS.casSpend(bet.v)) return;
-      alive = true; updBal(); busy = true; go.disabled = true;
-      msg.className = 'cas-msg'; msg.textContent = 'SPINNING...'; CS.casSfx('spin');
-      els.forEach(e => { e.classList.remove('win'); e.classList.add('spin'); });
-      const roll = setInterval(() => { for (let i = 0; i < 3; i++) if (els[i].classList.contains('spin')) { els[i].textContent = SLOT[(Math.random() * SLOT.length) | 0].e; CS.casSfx('tick', 0.25); } }, 70);
-      CS.timer.push(roll);
-      let res, srvPay = null;
-      if (useSrv) {
-        const rr = await CS.api.req('POST', '/casino/slots', { bet: bet.v });
-        if (!alive) { clearInterval(roll); return; }
-        if (!rr.ok) {
-          clearInterval(roll); busy = false; go.disabled = false; els.forEach(e => e.classList.remove('spin'));
-          msg.className = 'cas-msg lose'; msg.textContent = (rr.err || 'SERVER ERROR').toUpperCase(); CS.casSfx('err'); return;
-        }
-        CS.api.applyWallet(rr.data.wallet); res = rr.data.reels; srvPay = rr.data.pay; updBal();
-      } else {
-        res = (CS.slotSpinResult && CS.slotSpinResult.length === 3) ? CS.slotSpinResult.slice() : [slotPick(), slotPick(), slotPick()];
-      }
-      for (let i = 0; i < 3; i++) {
-        const t = setTimeout(() => {
-          if (!alive) return;
-          els[i].textContent = res[i]; els[i].classList.remove('spin'); CS.casSfx('reelstop', 0.8 + i * 0.12);
-          if (i === 2) {
-            clearInterval(roll);
-            let mult = 0, label = '';
-            if (res[0] === res[1] && res[1] === res[2]) { mult = SLOT.find(s => s.e === res[0]).three; label = 'THREE ' + res[0] + '!'; els.forEach(e => e.classList.add('win')); }
-            else { for (const s of SLOT) { const c = res.filter(x => x === s.e).length; if (c === 2) { mult = s.pair; label = 'PAIR ' + s.e; els.forEach(e => { if (e.textContent === s.e) e.classList.add('win'); }); break; } } }
-            try { settle(bet.v, mult, msg, label || 'NO MATCH', srvPay); } catch (e) { }
-            busy = false; go.disabled = false; updBal();
-          }
-        }, 650 + i * 320);
-        CS.timer.push(t);
-      }
+  const SL = { bet: 50, busy: false, phase: 'idle', t0: 0, result: null, resultReady: false, stopAt: [0, 0, 0], stopped: [false, false, false], srvPay: null, winCols: [false, false, false], winT: 0, lastMsg: '' };
+  function slotSetReelOffset(col, idx) { const t = CS.slotReelTex && CS.slotReelTex[col]; if (t) t.offset.y = (5 - Math.max(0, Math.min(5, idx))) / 6; }
+  function initSlotsVisuals() {
+    for (let col = 0; col < 3; col++) slotSetReelOffset(col, 0);
+    for (const m of CS.slotMachines || []) { if (m.leverG) m.leverG.rotation.z = -0.24; m.reelPulse[0] = m.reelPulse[1] = m.reelPulse[2] = 0; for (const r of m.reels) r.scale.set(1, 1, 1); }
+  }
+  function slotsStop() {
+    SL.busy = false; SL.phase = 'idle'; SL.resultReady = false; SL.winCols = [false, false, false]; SL.winT = 0;
+  }
+  function slotsSpin() {
+    if (CS.stationMode !== 'slots' || SL.busy) return;
+    const bet = SL.bet;
+    if (M.money < bet) { setHudResult('NOT ENOUGH MONEY!', 'lose'); try { CS.casSfx('err'); } catch (e) { } return; }
+    const useSrv = apiOn();
+    if (!useSrv && !CS.casSpend(bet)) { setHudResult('NOT ENOUGH MONEY!', 'lose'); return; }
+    updBal();
+    SL.busy = true; SL.phase = 'spin'; SL.t0 = performance.now(); SL.result = null; SL.resultReady = false; SL.stopped = [false, false, false]; SL.winCols = [false, false, false]; SL.srvPay = null; SL.stopAt = [0, 0, 0]; SL.winT = 0;
+    for (const m of CS.slotMachines || []) { m.reelPulse[0] = m.reelPulse[1] = m.reelPulse[2] = 0; for (const r of m.reels) r.scale.set(1, 1, 1); }
+    try { CS.casSfx('spin'); } catch (e) { }
+    SL.lastMsg = 'SPINNING...'; setHudResult('SPINNING...', '');
+    syncHudButtons();
+    const finishStart = (res, srvPay) => {
+      SL.result = res; SL.srvPay = srvPay; SL.resultReady = true;
+      const now = performance.now();
+      SL.stopAt = [now + 650, now + 980, now + 1310];
     };
+    if (useSrv) {
+      CS.api.req('POST', '/casino/slots', { bet: bet }).then(rr => {
+        if (SL.phase !== 'spin') return;
+        if (!rr.ok) {
+          SL.busy = false; SL.phase = 'idle'; syncHudButtons();
+          SL.lastMsg = (rr.err || 'SERVER ERROR').toUpperCase(); setHudResult(SL.lastMsg, 'lose'); try { CS.casSfx('err'); } catch (e) { }
+          return;
+        }
+        CS.api.applyWallet(rr.data.wallet); updBal();
+        finishStart(rr.data.reels || [slotPick(), slotPick(), slotPick()], rr.data.pay);
+      }).catch(() => {
+        if (SL.phase !== 'spin') return;
+        SL.busy = false; SL.phase = 'idle'; syncHudButtons();
+        SL.lastMsg = 'SERVER UNREACHABLE'; setHudResult(SL.lastMsg, 'lose');
+      });
+    } else {
+      const res = (CS.slotSpinResult && CS.slotSpinResult.length === 3) ? CS.slotSpinResult.slice() : [slotPick(), slotPick(), slotPick()];
+      finishStart(res, null);
+    }
+  }
+  function slotsResolve() {
+    const res = SL.result, bet = SL.bet;
+    let mult = 0, label = '';
+    const winCols = [false, false, false];
+    if (res && res[0] === res[1] && res[1] === res[2]) {
+      const s = SLOT.find(x => x.e === res[0]); mult = s ? s.three : 0; label = 'THREE ' + res[0] + '!'; winCols[0] = winCols[1] = winCols[2] = true;
+    } else if (res) {
+      for (const s of SLOT) {
+        let c = 0; for (let i = 0; i < 3; i++) if (res[i] === s.e) c++;
+        if (c === 2) { mult = s.pair; label = 'PAIR ' + s.e; for (let i = 0; i < 3; i++) if (res[i] === s.e) winCols[i] = true; break; }
+      }
+    }
+    SL.winCols = winCols; SL.winT = performance.now(); SL.busy = false; SL.phase = mult > 0 ? 'win' : 'idle'; SL.resultReady = false;
+    for (const m of CS.slotMachines || []) for (let col = 0; col < 3; col++) m.reelPulse[col] = winCols[col] ? 1 : 0;
+    const pay = settle(bet, mult, label || 'NO MATCH', SL.srvPay);
+    SL.lastMsg = hudResLast;
+    SL.srvPay = null;
+    syncHudButtons(); updBal();
+  }
+  function slotsTick(dt, now) {
+    if (SL.phase === 'spin') {
+      const el = Math.max(0, (now - SL.t0) / 1000);
+      const scroll = (el * 2.4) % 1;
+      for (let col = 0; col < 3; col++) {
+        if (!SL.stopped[col]) { const t = CS.slotReelTex && CS.slotReelTex[col]; if (t) t.offset.y = (scroll + col * 0.17) % 1; }
+      }
+      const pull = Math.max(0, 1 - el * 2.4);
+      for (const m of CS.slotMachines || []) { if (m.leverG) m.leverG.rotation.z = -0.24 - Math.sin(pull * Math.PI) * 1.0; }
+      if (SL.resultReady) {
+        for (let col = 0; col < 3; col++) {
+          if (!SL.stopped[col] && now >= SL.stopAt[col]) {
+            SL.stopped[col] = true;
+            const sym = SL.result[col];
+            slotSetReelOffset(col, SLOT_IDX[sym] != null ? SLOT_IDX[sym] : 0);
+            try { CS.casSfx('reelstop', 0.8 + col * 0.12); } catch (e) { }
+            for (const m of CS.slotMachines || []) m.reelPulse[col] = 1;
+          }
+        }
+        if (SL.stopped[0] && SL.stopped[1] && SL.stopped[2]) slotsResolve();
+      }
+      for (let i = 0; i < (CS.slotLamps || []).length; i++) {
+        const l = CS.slotLamps[i]; l.scale.setScalar(1.05 + 0.35 * Math.sin(now * 0.02 + i * 1.9));
+      }
+    } else {
+      // win pulse + settle reels / lever back to idle
+      const winAge = SL.winT ? (now - SL.winT) : 9999;
+      if (SL.phase === 'win' && winAge > 1700) { SL.phase = 'idle'; SL.winCols = [false, false, false]; }
+      const winPulse = SL.phase === 'win' ? 1 + 0.06 * Math.sin(now * 0.012) : 1;
+      for (const m of CS.slotMachines || []) {
+        if (m.leverG) m.leverG.rotation.z += (-0.24 - m.leverG.rotation.z) * Math.min(1, dt * 7);
+        for (let col = 0; col < 3; col++) {
+          m.reelPulse[col] = Math.max(0, m.reelPulse[col] - dt * 2.6);
+          const base = (SL.phase === 'win' && SL.winCols[col]) ? winPulse : 1;
+          const sc = base + m.reelPulse[col] * 0.14;
+          for (const rm of m.reels) { /* each machine has 3 meshes in order */ }
+          const mesh = m.reels[col]; if (mesh) mesh.scale.set(sc, sc, 1);
+        }
+      }
+      for (let i = 0; i < (CS.slotLamps || []).length; i++) {
+        const l = CS.slotLamps[i];
+        if (SL.phase === 'win') l.scale.setScalar(1.0 + 0.4 * Math.abs(Math.sin(now * 0.018 + i * 0.7)));
+        else l.scale.setScalar(0.9 + 0.35 * Math.sin(now * 0.006 + i * 2.1));
+      }
+    }
   }
 
   /* ================= ROULETTE ================= */
   const ROU_ORDER = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
   const ROU_RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
   function rouColor(n) { return n === 0 ? 'green' : (ROU_RED.has(n) ? 'red' : 'black'); }
-  function drawRoulette(cv, rot, ballA, ballR) {
-    const x = cv.getContext('2d'), w = cv.width, h = cv.height, cx = w / 2, cy = h / 2, R = w / 2 - 8, arc = Math.PI * 2 / 37;
-    x.clearRect(0, 0, w, h);
-    x.save(); x.translate(cx, cy);
-    x.beginPath(); x.arc(0, 0, R, 0, 7); x.fillStyle = '#4a260c'; x.fill();
-    for (let i = 0; i < 37; i++) {
-      const n = ROU_ORDER[i], c = rouColor(n);
-      x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, R - 26, rot + i * arc, rot + (i + 1) * arc); x.closePath();
-      x.fillStyle = c === 'green' ? '#0a8a3e' : (c === 'red' ? '#c8102e' : '#161616'); x.fill();
-      x.strokeStyle = 'rgba(255,215,0,.5)'; x.lineWidth = 1.5; x.stroke();
-    }
-    for (let i = 0; i < 37; i++) {
-      const n = ROU_ORDER[i], a = rot + (i + 0.5) * arc;
-      x.save(); x.rotate(a + Math.PI / 2); x.fillStyle = '#fff'; x.font = 'bold ' + Math.round(w * 0.036) + 'px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.fillText(String(n), 0, -(R - 46)); x.restore();
-    }
-    x.beginPath(); x.arc(0, 0, R - 26, 0, 7); x.strokeStyle = '#d4a017'; x.lineWidth = 7; x.stroke();
-    x.beginPath(); x.arc(0, 0, 46, 0, 7); x.fillStyle = '#d4a017'; x.fill();
-    x.beginPath(); x.arc(0, 0, 18, 0, 7); x.fillStyle = '#5a3212'; x.fill();
-    if (ballA != null) {
-      const bx = Math.cos(ballA) * ballR, by = Math.sin(ballA) * ballR;
-      x.beginPath(); x.arc(bx, by, w * 0.024, 0, 7); x.fillStyle = '#fff'; x.fill(); x.strokeStyle = '#888'; x.lineWidth = 2; x.stroke();
-    }
-    x.restore();
-  }
   CS.rouNext = null; // test override number
-  function casOpenRoulette() {
-    const card = CS.casOpenModal(head('🎡 ROULETTE', true) +
-      '<div class="cas-rou-wrap"><canvas id="cas-rou" width="520" height="520"></canvas></div>' +
-      betHtml() +
-      '<div class="cas-rou-bets"><button class="cas-btn red" data-b="red">RED x2</button><button class="cas-btn" style="background:#1a1a1a;color:#fff;box-shadow:0 3px 0 #000" data-b="black">BLACK x2</button><button class="cas-btn green" data-b="green">GREEN x14</button><button class="cas-btn ghost" data-b="odd">ODD x2</button><button class="cas-btn ghost" data-b="even">EVEN x2</button><button class="cas-btn ghost" id="cas-rou-last" disabled>LAST —</button></div>' +
-      '<div class="cas-msg" id="cas-msg">Place a bet on the table!</div>' +
-      '<div class="cas-note">Land on the color or parity you pick to double your bet. Green pays 14x.</div>', true);
-    const bet = mkBet(card, 50); const cv = $c('cas-rou'), msg = $c('cas-msg');
-    let rot = 0.3, busy = false; drawRoulette(cv, rot, null, 0);
-    const btns = card.querySelectorAll('[data-b]');
-    /* returns null if the player is already busy; otherwise { ok, offline } — shared guards for server + local paths */
-    function spinOn(type) {
-      return spinOnAsync(type);
-    }
-    async function spinOnAsync(type) {
-      if (busy) return;
-      if (M.money < bet.v) { msg.className = 'cas-msg lose'; msg.textContent = 'NOT ENOUGH MONEY!'; CS.casSfx('err'); return; }
-      const useSrv = apiOn();
-      if (!useSrv && !CS.casSpend(bet.v)) return;
-      updBal(); busy = true; btns.forEach(b => b.disabled = true);
-      msg.className = 'cas-msg'; msg.textContent = 'NO MORE BETS...'; CS.casSfx('spin');
+  const REST_ANGLE = Math.PI / 2;         // ball settles at the south side of the wheel (facing the player)
+  const RO = { bet: 50, busy: false, phase: 'idle', t0: 0, dur: 2600, n: 0, lastN: null, type: null, srvPay: null, srvMult: null, phi0: 0, phiEnd: 0, aN: 0, lastMsg: '', tickAcc: 0 };
+  function rouPocketLocal(n) { const idx = ROU_ORDER.indexOf(n); return -Math.PI / 2 + ((idx < 0 ? 0 : idx) + 0.5) * (ONE / 37); }
+  function rouPlaceBall(angle, radius, y) {
+    if (!CS.rball) return;
+    CS.rball.position.x = Math.cos(angle) * radius;
+    CS.rball.position.z = Math.sin(angle) * radius;
+    if (y != null) CS.rball.position.y = y;
+  }
+  function clearRouPadHighlight() { for (const p of CS.rouPads || []) { p.userData.casOn = false; p.scale.setScalar(1); if (p.material) p.material.emissiveIntensity = 0.25; } }
+  function rouSpin(type) {
+    if (CS.stationMode !== 'roulette' || RO.busy) return;
+    if (!['red', 'black', 'green', 'odd', 'even'].includes(type)) return;
+    const bet = RO.bet;
+    if (M.money < bet) { setHudResult('NOT ENOUGH MONEY!', 'lose'); try { CS.casSfx('err'); } catch (e) { } return; }
+    const useSrv = apiOn();
+    if (!useSrv && !CS.casSpend(bet)) { setHudResult('NOT ENOUGH MONEY!', 'lose'); return; }
+    updBal();
+    RO.busy = true; RO.phase = 'wait'; RO.type = type; RO.t0 = performance.now(); RO.srvPay = null; RO.srvMult = null; RO.tickAcc = 0;
+    RO.lastMsg = 'NO MORE BETS...'; setHudResult('NO MORE BETS...', '');
+    try { CS.casSfx('spin'); } catch (e) { }
+    for (const p of CS.rouPads || []) p.userData.casOn = (p.userData.casBet === type);
+    syncHudButtons();
+    const begin = (n, srvPay, srvMult) => {
+      if (RO.phase !== 'wait') return;
+      n = ((n | 0) % 37 + 37) % 37;
+      RO.n = n; RO.srvPay = srvPay; RO.srvMult = srvMult;
+      RO.phase = 'spin'; RO.t0 = performance.now(); RO.dur = 2600;
+      RO.phi0 = CS.wheel ? CS.wheel.rotation.y : 0;
+      RO.aN = rouPocketLocal(n);
+      let dphi = (RO.aN - REST_ANGLE - RO.phi0) % ONE; if (dphi < 0) dphi += ONE;
+      RO.phiEnd = RO.phi0 + ONE * 6 + dphi;
       try { CS.wheelSpeed = 17; } catch (e) { }
-      let n, srvPay = null, srvMult = null, alive = true;
-      if (useSrv) {
-        const rr = await CS.api.req('POST', '/casino/roulette', { bet: bet.v, pick: type });
+      RO.tickAcc = 0;
+    };
+    if (useSrv) {
+      CS.api.req('POST', '/casino/roulette', { bet: bet, pick: type }).then(rr => {
+        if (RO.phase !== 'wait') return;
         if (!rr.ok) {
-          busy = false; btns.forEach(b => b.disabled = false);
-          msg.className = 'cas-msg lose'; msg.textContent = (rr.err || 'SERVER ERROR').toUpperCase(); CS.casSfx('err'); return;
-        }
-        CS.api.applyWallet(rr.data.wallet); n = rr.data.n; srvPay = rr.data.pay; srvMult = rr.data.mult; updBal();
-      } else {
-        n = (typeof CS.rouNext === 'number') ? CS.rouNext : ((Math.random() * 37) | 0);
-      }
-      const idx = ROU_ORDER.indexOf(n), arc = Math.PI * 2 / 37;
-      const start = performance.now(), dur = useSrv ? 1900 : 2400, rot0 = rot % (Math.PI * 2);
-      const rotEnd = Math.PI * 6 - (idx + 0.5) * arc;
-      const iv = setInterval(() => {
-        if (!alive) return;
-        const t = Math.min(1, (performance.now() - start) / dur), e = 1 - Math.pow(1 - t, 3);
-        rot = rot0 + (rotEnd - rot0) * e;
-        const ballA = -Math.PI / 2 + (1 - e) * Math.PI * 9 * (1 - t);
-        drawRoulette(cv, rot, e > 0.55 ? -Math.PI / 2 : ballA, e > 0.55 ? (cv.width / 2 - 8) * (0.98 - 0.2 * ((e - 0.55) / 0.45)) : (cv.width / 2 - 8) * 0.9);
-        if (Math.random() < 0.25 && t < 0.9) CS.casSfx('tick', 0.18);
-        if (t >= 1) {
-          clearInterval(iv); drawRoulette(cv, rotEnd, -Math.PI / 2, (cv.width / 2 - 8) * 0.78);
-          const c = rouColor(n);
-          let mult = srvMult;
-          if (mult == null) {
-            mult = 0;
-            if (type === 'red' && c === 'red') mult = 2; else if (type === 'black' && c === 'black') mult = 2; else if (type === 'green' && c === 'green') mult = 14;
-            else if (type === 'odd' && n !== 0 && n % 2 === 1) mult = 2; else if (type === 'even' && n !== 0 && n % 2 === 0) mult = 2;
-          }
-          const lb = $c('cas-rou-last'); if (lb) { lb.textContent = 'LAST ' + n + ' ' + c.toUpperCase(); }
-          try { settle(bet.v, mult, msg, 'BALL ON ' + n + ' ' + c.toUpperCase(), srvPay); } catch (e) { }
-          busy = false; btns.forEach(b => b.disabled = false); updBal();
-        }
-      }, 33);
-      CS.timer.push(iv);
-      W.__casGameStop = () => { alive = false; clearInterval(iv); busy = false; };
-    }
-    btns.forEach(b => { b.onclick = () => spinOn(b.getAttribute('data-b')); });
-  }
-
-  /* ================= BLACKJACK ================= */
-  function bjDeck() { const d = []; for (const s of ['♠', '♥', '♦', '♣']) for (const r of ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']) d.push({ r: r, s: s }); for (let i = d.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = d[i]; d[i] = d[j]; d[j] = t; } return d; }
-  function bjVal(cards) { let v = 0, a = 0; for (const c of cards) { if (c.r === 'A') { v += 11; a++; } else if (c.r === 'J' || c.r === 'Q' || c.r === 'K') v += 10; else v += +c.r; } while (v > 21 && a > 0) { v -= 10; a--; } return v; }
-  function bjCardHtml(c, hide) {
-    if (hide) return '<div class="bj-card back">?</div>';
-    const red = (c.s === '♥' || c.s === '♦');
-    return '<div class="bj-card' + (red ? ' red' : '') + '">' + c.r + c.s + '</div>';
-  }
-  function casOpenBlackjack() {
-    const card = CS.casOpenModal(head('♠ BLACKJACK ♥', true) +
-      '<div class="cas-bj"><div class="cas-bj-label">DEALER <span id="cas-bj-dv"></span></div><div class="cas-bj-hand" id="cas-bj-d"></div>' +
-      '<div class="cas-bj-label">YOU <span id="cas-bj-pv"></span></div><div class="cas-bj-hand" id="cas-bj-p"></div></div>' +
-      betHtml() +
-      '<div class="cas-row center" id="cas-bj-btns"><button class="cas-btn" id="cas-bj-deal">DEAL</button><button class="cas-btn green" id="cas-bj-hit" disabled>HIT</button><button class="cas-btn red" id="cas-bj-stand" disabled>STAND</button><button class="cas-btn ghost" id="cas-bj-dbl" disabled>DOUBLE</button></div>' +
-      '<div class="cas-msg" id="cas-msg">Place your bet and deal!</div>' +
-      '<div class="cas-note">Get closer to 21 than the dealer. Blackjack pays 2.5x. Win pays 2x. Push returns your bet. Dealer stands on 17.</div>', true);
-    const bet = mkBet(card, 50); const msg = $c('cas-msg');
-    let deck = [], p = [], d = [], stake = 0, phase = 'bet', serverRound = null;
-    const els = { pd: $c('cas-bj-d'), pp: $c('cas-bj-p'), dv: $c('cas-bj-dv'), pv: $c('cas-bj-pv'), deal: $c('cas-bj-deal'), hit: $c('cas-bj-hit'), stand: $c('cas-bj-stand'), dbl: $c('cas-bj-dbl') };
-    function render(hole) {
-      els.pp.innerHTML = p.map(c => bjCardHtml(c)).join('');
-      els.pd.innerHTML = d.map((c, i) => bjCardHtml(c, hole && i === 1)).join('');
-      els.pv.textContent = p.length ? '(' + bjVal(p) + ')' : '';
-      els.dv.textContent = (hole && d.length) ? '(' + bjVal([d[0]]) + ' + ?)' : (d.length ? '(' + bjVal(d) + ')' : '');
-    }
-    function setPhase(ph) {
-      phase = ph;
-      els.deal.disabled = !(ph === 'bet' || ph === 'done'); els.deal.textContent = ph === 'done' ? 'PLAY AGAIN' : 'DEAL';
-      els.hit.disabled = ph !== 'play'; els.stand.disabled = ph !== 'play'; els.dbl.disabled = !(ph === 'play' && p.length === 2 && M.money >= stake);
-    }
-    function draw() { return deck.pop(); }
-    function finish(mult, label) {
-      render(false);
-      settle(stake, mult, msg, label);
-      setPhase('done'); updBal();
-    }
-    function dealerPlay() {
-      setPhase('dealer'); render(false); CS.casSfx('card');
-      const tick = () => {
-        if (bjVal(d) < 17) { d.push(draw()); render(false); CS.casSfx('card'); const t = setTimeout(tick, 380); CS.timer.push(t); return; }
-        const pv = bjVal(p), dv = bjVal(d);
-        if (pv > 21) finish(0, 'BUST ' + pv);
-        else if (dv > 21) finish(2, 'DEALER BUST!');
-        else if (pv > dv) finish(2, 'YOU WIN ' + pv + ' vs ' + dv);
-        else if (pv === dv) finish(1, 'PUSH ' + pv);
-        else finish(0, 'DEALER WINS ' + dv + ' vs ' + pv);
-        setPhase('done');
-      };
-      const t = setTimeout(tick, 420); CS.timer.push(t);
-    }
-    async function srvAction(action) {
-      if (!serverRound) return;
-      const rr = await CS.api.req('POST', '/casino/blackjack/action', { roundId: serverRound, action: action });
-      if (!rr.ok) {
-        msg.className = 'cas-msg lose'; msg.textContent = (rr.err || 'SERVER ERROR').toUpperCase(); CS.casSfx('err');
-        setPhase('play'); return;
-      }
-      CS.api.applyWallet(rr.data.wallet); updBal();
-      p = rr.data.p || p; d = rr.data.d || d; stake = rr.data.stake || stake;
-      if (rr.data.status === 'done') {
-        serverRound = null; render(false);
-        try { settle(stake, rr.data.mult, msg, rr.data.label || '', rr.data.pay); } catch (e) { }
-        setPhase('done'); updBal();
-      } else {
-        render(true); msg.className = 'cas-msg'; msg.textContent = 'YOUR MOVE'; setPhase('play');
-      }
-    }
-    els.deal.onclick = async () => {
-      if (phase === 'play' || phase === 'dealer') return;
-      if (M.money < bet.v) { msg.className = 'cas-msg lose'; msg.textContent = 'NOT ENOUGH MONEY!'; CS.casSfx('err'); return; }
-      if (apiOn()) {
-        setPhase('dealer'); msg.className = 'cas-msg'; msg.textContent = 'DEALING...'; CS.casSfx('card');
-        const rr = await CS.api.req('POST', '/casino/blackjack/start', { bet: bet.v });
-        if (!rr.ok) {
-          msg.className = 'cas-msg lose'; msg.textContent = (rr.err || 'SERVER ERROR').toUpperCase(); CS.casSfx('err');
-          setPhase('bet'); return;
+          RO.busy = false; RO.phase = 'idle'; RO.type = null; clearRouPadHighlight(); syncHudButtons();
+          RO.lastMsg = (rr.err || 'SERVER ERROR').toUpperCase(); setHudResult(RO.lastMsg, 'lose'); try { CS.casSfx('err'); } catch (e) { }
+          return;
         }
         CS.api.applyWallet(rr.data.wallet); updBal();
-        serverRound = rr.data.roundId; stake = rr.data.stake || bet.v; p = rr.data.p || []; d = rr.data.d || [];
-        if (rr.data.status === 'done') {
-          serverRound = null; render(false);
-          try { settle(stake, rr.data.mult, msg, rr.data.label || '', rr.data.pay); } catch (e) { }
-          setPhase('done'); updBal();
-        } else {
-          render(true); msg.className = 'cas-msg'; msg.textContent = 'YOUR MOVE'; setPhase('play');
+        begin(rr.data.n, rr.data.pay, rr.data.mult);
+      }).catch(() => {
+        if (RO.phase !== 'wait') return;
+        RO.busy = false; RO.phase = 'idle'; RO.type = null; clearRouPadHighlight(); syncHudButtons();
+        RO.lastMsg = 'SERVER UNREACHABLE'; setHudResult(RO.lastMsg, 'lose');
+      });
+    } else {
+      const n = (typeof CS.rouNext === 'number') ? CS.rouNext : ((Math.random() * 37) | 0);
+      begin(n, null, null);
+    }
+  }
+  function rouIdle(dt, now) {
+    if (CS.wheel) CS.wheel.rotation.y += dt * 0.14;
+    const last = RO.lastN == null ? 0 : RO.lastN;
+    if (CS.wheel) rouPlaceBall(rouPocketLocal(last) - CS.wheel.rotation.y, 0.50, 1.148);
+    for (const p of CS.rouPads || []) {
+      if (p.userData.casOn) { p.scale.setScalar(1.1 + 0.05 * Math.sin(now * 0.008)); if (p.material) p.material.emissiveIntensity = 0.85; }
+      else { p.scale.setScalar(1); if (p.material) p.material.emissiveIntensity = 0.25; }
+    }
+  }
+  function rouTick(dt, now) {
+    if (RO.phase === 'wait') {
+      if (CS.wheel) CS.wheel.rotation.y += dt * 11;
+      rouPlaceBall((now * 0.004) % ONE, 0.6, 1.148);
+      for (const p of CS.rouPads || []) {
+        if (p.userData.casOn) { p.scale.setScalar(1.1 + 0.05 * Math.sin(now * 0.008)); if (p.material) p.material.emissiveIntensity = 0.9; }
+      }
+      return;
+    }
+    if (RO.phase === 'spin') {
+      const t = Math.min(1, Math.max(0, (now - RO.t0) / RO.dur));
+      const e = 1 - Math.pow(1 - t, 3);
+      const phi = RO.phi0 + (RO.phiEnd - RO.phi0) * e;
+      if (CS.wheel) CS.wheel.rotation.y = phi;
+      const e55 = 1 - Math.pow(1 - 0.55, 3);
+      const pocket55 = RO.aN - (RO.phi0 + (RO.phiEnd - RO.phi0) * e55);
+      let ballAngle, rad, by;
+      if (t < 0.55) {
+        const u = t / 0.55, eu = 1 - Math.pow(1 - u, 2);
+        ballAngle = pocket55 + ONE * 5 * (1 - eu);
+        rad = 0.6 - 0.1 * u;
+        by = 1.148;
+      } else {
+        const u = (t - 0.55) / 0.45;
+        ballAngle = RO.aN - phi;
+        rad = 0.5;
+        by = 1.148 + Math.abs(Math.sin(u * Math.PI * 5)) * 0.022 * (1 - u);
+      }
+      rouPlaceBall(ballAngle, rad, by);
+      RO.tickAcc += dt;
+      if (t < 0.96 && RO.tickAcc > 0.085) { RO.tickAcc = 0; try { CS.casSfx('tick', 0.2); } catch (e) { } }
+      for (const p of CS.rouPads || []) {
+        if (p.userData.casOn) { p.scale.setScalar(1.1 + 0.05 * Math.sin(now * 0.008)); if (p.material) p.material.emissiveIntensity = 0.9; }
+      }
+      if (t >= 1) {
+        if (CS.wheel) CS.wheel.rotation.y = RO.phiEnd;
+        rouPlaceBall(REST_ANGLE, 0.5, 1.148);
+        RO.lastN = RO.n;
+        const n = RO.n, c = rouColor(n), pick = RO.type;
+        let mult = RO.srvMult;
+        if (mult == null) {
+          mult = 0;
+          if (pick === 'red' && c === 'red') mult = 2; else if (pick === 'black' && c === 'black') mult = 2; else if (pick === 'green' && c === 'green') mult = 14;
+          else if (pick === 'odd' && n !== 0 && n % 2 === 1) mult = 2; else if (pick === 'even' && n !== 0 && n % 2 === 0) mult = 2;
         }
-        return;
+        RO.busy = false; RO.phase = 'idle'; RO.type = null; clearRouPadHighlight(); CS.wheelSpeed = 0;
+        const pay = settle(RO.bet, mult, 'BALL ON ' + n + ' ' + c.toUpperCase(), RO.srvPay);
+        RO.lastMsg = hudResLast;
+        RO.srvPay = null; RO.srvMult = null;
+        syncHudButtons(); updBal();
       }
-      if (!CS.casSpend(bet.v)) return;
-      stake = bet.v; deck = bjDeck(); p = [draw(), draw()]; d = [draw(), draw()];
-      updBal(); msg.className = 'cas-msg'; msg.textContent = 'YOUR MOVE'; CS.casSfx('card');
-      render(true); setPhase('play');
-      if (bjVal(p) === 21) {
-        const t = setTimeout(() => {
-          if (bjVal(d) === 21) { msg.textContent = 'BOTH BLACKJACK'; render(false); finish(1, 'PUSH'); }
-          else finish(2.5, 'BLACKJACK!');
-        }, 500); CS.timer.push(t);
-        setPhase('dealer');
-      }
-    };
-    els.hit.onclick = () => {
-      if (phase !== 'play') return;
-      if (serverRound) { srvAction('hit'); return; }
-      p.push(draw()); CS.casSfx('card'); render(true);
-      const v = bjVal(p);
-      if (v > 21) { render(false); finish(0, 'BUST ' + v); }
-      else if (v === 21) dealerPlay();
-      else setPhase('play');
-    };
-    els.stand.onclick = () => { if (phase !== 'play') return; if (serverRound) { srvAction('stand'); return; } dealerPlay(); };
-    els.dbl.onclick = () => {
-      if (phase !== 'play') return;
-      if (serverRound) { srvAction('double'); return; }
-      if (!CS.casSpend(stake)) return;
-      stake *= 2; bet.v = stake; updBal(); CS.casSfx('chip');
-      p.push(draw()); CS.casSfx('card'); render(false);
-      if (bjVal(p) > 21) { finish(0, 'BUST ' + bjVal(p)); } else dealerPlay();
-    };
-    render(true); setPhase('bet');
+      return;
+    }
+    rouIdle(dt, now);
   }
 
   /* ================= PLINKO ================= */
@@ -342,89 +526,594 @@
   const PL_COL = ['#ff2fd0', '#ff6b6b', '#ffc93a', '#ffc93a', '#8a5cff', '#2fe6ff', '#7dffb0', '#2fe6ff', '#8a5cff', '#ffc93a', '#ffc93a', '#ff6b6b', '#ff2fd0'];
   const PL_ROWS = 12;
   CS.plForcedBucket = null;
-  function casOpenPlinko() {
-    const card = CS.casOpenModal(head('🟣 PLINKO', true) +
-      '<div class="cas-pl-wrap"><canvas id="cas-pl" width="380" height="430"></canvas></div>' +
-      betHtml() +
-      '<div class="cas-row center"><button class="cas-btn" id="cas-pl-go" style="font-size:18px;padding:12px 34px">DROP BALL 🔮</button></div>' +
-      '<div class="cas-msg" id="cas-msg">Pick a bet and drop the ball!</div>' +
-      '<div class="cas-note">The ball bounces down the pegs. Edge buckets pay 13x, the middle pays 0.2x.</div>', true);
-    const bet = mkBet(card, 50); const cv = $c('cas-pl'), x = cv.getContext('2d'), msg = $c('cas-msg'), go = $c('cas-pl-go');
-    const Wd = cv.width, H = cv.height, sp = (Wd - 64) / 12, topY = 84, rowH = 26;
-    let busy = false, ball = null, landed = -1, landT = 0;
-    function draw() {
-      x.clearRect(0, 0, Wd, H);
-      const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#25104a'); g.addColorStop(1, '#0c0520'); x.fillStyle = g; x.fillRect(0, 0, Wd, H);
-      // pegs
-      for (let r = 0; r < PL_ROWS; r++) for (let j = 0; j <= r; j++) {
-        const px = Wd / 2 + (j - r / 2) * sp, py = topY + r * rowH;
-        x.beginPath(); x.arc(px, py, 3.2, 0, 7); x.fillStyle = '#9df3ff'; x.shadowColor = '#2fe6ff'; x.shadowBlur = 8; x.fill(); x.shadowBlur = 0;
-      }
-      // buckets
-      for (let k = 0; k < 13; k++) {
-        const bx = Wd / 2 + (k - 6) * sp, by = topY + PL_ROWS * rowH + 6, bw = sp - 4, bh = 34;
-        const on = (landed === k && performance.now() - landT < 1400);
-        x.fillStyle = on ? '#fff6c8' : PL_COL[k]; x.globalAlpha = on ? 1 : 0.82;
-        x.beginPath(); x.roundRect ? x.roundRect(bx - bw / 2, by, bw, bh, 6) : x.rect(bx - bw / 2, by, bw, bh); x.fill(); x.globalAlpha = 1;
-        if (on) { x.shadowColor = '#ffe27a'; x.shadowBlur = 18; x.fill(); x.shadowBlur = 0; }
-        x.fillStyle = '#12061f'; x.font = 'bold ' + (k === 0 || k === 12 ? 11 : 12) + 'px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle';
-        x.fillText(PL_MULT[k] + 'x', bx, by + bh / 2 + 1);
-      }
-      // ball
-      if (ball) {
-        x.beginPath(); x.arc(ball.x, ball.y, 9, 0, 7); x.fillStyle = '#ffe27a'; x.shadowColor = '#ffae00'; x.shadowBlur = 18; x.fill(); x.shadowBlur = 0;
-        x.beginPath(); x.arc(ball.x - 3, ball.y - 3, 3, 0, 7); x.fillStyle = '#fff'; x.fill();
-      }
-    }
-    const iv = setInterval(() => { draw(); if (landed >= 0 && performance.now() - landT > 1500) landed = -1; }, 33); CS.timer.push(iv);
-    draw();
-    W.__casGameStop = () => { clearInterval(iv); busy = false; };
-    go.onclick = async () => {
-      if (busy) return;
-      if (M.money < bet.v) { msg.className = 'cas-msg lose'; msg.textContent = 'NOT ENOUGH MONEY!'; CS.casSfx('err'); return; }
-      const useSrv = apiOn();
-      if (!useSrv && !CS.casSpend(bet.v)) return;
-      updBal(); busy = true; go.disabled = true; landed = -1; CS.casSfx('spin');
-      msg.className = 'cas-msg'; msg.textContent = 'DROPPING...';
-      let dirs, k, srvPay = null;
-      if (useSrv) {
-        const rr = await CS.api.req('POST', '/casino/plinko', { bet: bet.v });
+  const PL = { bet: 50, busy: false, phase: 'idle', t0: 0, dur: 1050, dirs: [], k: 0, srvPay: null, landed: -1, landT: 0, lastRow: -1, lastMsg: '' };
+  const PL_PTS = []; for (let i = 0; i < 14; i++) PL_PTS.push({ x: 0, y: 0 });
+  function clearPlinkoHighlight() { for (const b of CS.plinkoBuckets || []) { if (b.mesh) b.mesh.scale.set(1, 1, 1); if (b.mat) b.mat.emissiveIntensity = 0.42; } }
+  function plinkoDrop() {
+    if (CS.stationMode !== 'plinko' || PL.busy) return;
+    const bet = PL.bet;
+    if (M.money < bet) { setHudResult('NOT ENOUGH MONEY!', 'lose'); try { CS.casSfx('err'); } catch (e) { } return; }
+    const useSrv = apiOn();
+    if (!useSrv && !CS.casSpend(bet)) { setHudResult('NOT ENOUGH MONEY!', 'lose'); return; }
+    updBal();
+    PL.busy = true; PL.phase = 'wait'; PL.t0 = performance.now(); PL.landed = -1; PL.lastRow = -1; PL.srvPay = null; clearPlinkoHighlight();
+    PL.lastMsg = 'DROPPING...'; setHudResult('DROPPING...', '');
+    syncHudButtons();
+    try { CS.casSfx('spin'); } catch (e) { }
+    const start = (dirs, k, srvPay) => {
+      PL.dirs = dirs || []; PL.k = ((k | 0) % 13 + 13) % 13; PL.srvPay = srvPay;
+      let cum = 0; const sp = 2.3 / 11;
+      PL_PTS[0].x = 0; PL_PTS[0].y = 4.04;
+      for (let i = 0; i < PL_ROWS; i++) { cum += (PL.dirs[i] ? 1 : 0); PL_PTS[i + 1].x = (cum - (i + 1) / 2) * sp; PL_PTS[i + 1].y = 3.62 - i * 0.235; }
+      PL_PTS[13].x = (PL.k - 6) * 0.2; PL_PTS[13].y = 0.9;
+      PL.t0 = performance.now(); PL.dur = 1050; PL.lastRow = -1; PL.busy = true; PL.phase = 'bounce';
+      if (CS.plinkoBall) { CS.plinkoBall.visible = true; CS.plinkoBall.position.set(PL_PTS[0].x, PL_PTS[0].y, 0.25); }
+    };
+    if (useSrv) {
+      CS.api.req('POST', '/casino/plinko', { bet: bet }).then(rr => {
+        if (PL.phase !== 'wait') return;
         if (!rr.ok) {
-          busy = false; go.disabled = false; msg.className = 'cas-msg lose'; msg.textContent = (rr.err || 'SERVER ERROR').toUpperCase(); CS.casSfx('err'); return;
+          PL.busy = false; PL.phase = 'idle'; syncHudButtons();
+          PL.lastMsg = (rr.err || 'SERVER ERROR').toUpperCase(); setHudResult(PL.lastMsg, 'lose'); try { CS.casSfx('err'); } catch (e) { }
+          return;
         }
         CS.api.applyWallet(rr.data.wallet); updBal();
-        dirs = rr.data.dirs; k = rr.data.bucket | 0; srvPay = rr.data.pay;
+        start(rr.data.dirs, rr.data.bucket, rr.data.pay);
+      }).catch(() => {
+        if (PL.phase !== 'wait') return;
+        PL.busy = false; PL.phase = 'idle'; syncHudButtons();
+        PL.lastMsg = 'SERVER UNREACHABLE'; setHudResult(PL.lastMsg, 'lose');
+      });
+    } else {
+      let dirs = [], k = 0;
+      if (typeof CS.plForcedBucket === 'number') {
+        k = Math.max(0, Math.min(12, CS.plForcedBucket | 0));
+        for (let i = 0; i < PL_ROWS; i++) dirs.push(i < k ? 1 : 0);
+        for (let i = dirs.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = dirs[i]; dirs[i] = dirs[j]; dirs[j] = t; }
       } else {
-        dirs = []; k = 0;
-        if (typeof CS.plForcedBucket === 'number') { k = Math.max(0, Math.min(12, CS.plForcedBucket | 0)); for (let i = 0; i < PL_ROWS; i++) dirs.push(i < k ? 1 : 0); for (let i = dirs.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = dirs[i]; dirs[i] = dirs[j]; dirs[j] = t; } }
-        else { for (let i = 0; i < PL_ROWS; i++) { const dd = Math.random() < 0.5 ? 0 : 1; dirs.push(dd); k += dd; } }
+        for (let i = 0; i < PL_ROWS; i++) { const dd = Math.random() < 0.5 ? 0 : 1; dirs.push(dd); k += dd; }
       }
-      const pts = [{ x: Wd / 2, y: 44 }]; let cx = 0;
-      for (let r = 1; r <= PL_ROWS; r++) { cx += dirs[r - 1]; pts.push({ x: Wd / 2 + (cx - r / 2) * sp, y: topY + (r - 1) * rowH + 4 }); }
-      const endY = topY + PL_ROWS * rowH + 22; pts.push({ x: Wd / 2 + (k - 6) * sp, y: endY });
-      const t0 = performance.now(), stepT = 68, total = (pts.length - 1) * stepT;
-      let lastRow = -1;
-      const iv2 = setInterval(() => {
-        const el = performance.now() - t0, prog = Math.min(1, el / total), fi = prog * (pts.length - 1), i0 = Math.min(pts.length - 2, Math.floor(fi)), f = fi - i0;
-        const a = pts[i0], b = pts[i0 + 1];
-        ball = { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
-        if (i0 !== lastRow) { lastRow = i0; CS.casSfx('tick', 0.5); }
-        if (prog >= 1) {
-          clearInterval(iv2); busy = false; go.disabled = false; landed = k; landT = performance.now(); ball = null;
-          let pay = 0; try { pay = settle(bet.v, PL_MULT[k], msg, PL_MULT[k] + 'x BUCKET!', srvPay); } catch (e) { }
-          updBal();
+      start(dirs, k, null);
+    }
+  }
+  function plinkoLand() {
+    PL.busy = false; PL.phase = 'idle'; PL.landed = PL.k; PL.landT = performance.now(); PL.lastRow = -1;
+    const bx = (PL.k - 6) * 0.2;
+    if (CS.plinkoBall) CS.plinkoBall.position.set(bx, 0.9, 0.25);
+    const mult = PL_MULT[PL.k];
+    const pay = settle(PL.bet, mult, mult + 'x BUCKET!', PL.srvPay);
+    PL.lastMsg = hudResLast; PL.srvPay = null;
+    syncHudButtons(); updBal();
+  }
+  function plinkoTick(dt, now) {
+    if (PL.busy && PL.phase === 'bounce') {
+      const t = Math.min(1, Math.max(0, (now - PL.t0) / PL.dur));
+      const fi = t * 13, i0 = Math.min(12, Math.floor(fi)), f = fi - i0;
+      const a = PL_PTS[i0], b = PL_PTS[i0 + 1];
+      const bx = a.x + (b.x - a.x) * f;
+      const by = a.y + (b.y - a.y) * f + Math.sin(f * Math.PI) * 0.045;
+      if (CS.plinkoBall) { CS.plinkoBall.visible = true; CS.plinkoBall.position.set(bx, by, 0.25); }
+      if (i0 !== PL.lastRow) { PL.lastRow = i0; if (i0 > 0) { try { CS.casSfx('tick', 0.45); } catch (e) { } } }
+      if (t >= 1) plinkoLand();
+    }
+    if (PL.landed >= 0) {
+      const age = now - PL.landT;
+      if (age > 1500) { clearPlinkoHighlight(); PL.landed = -1; if (CS.plinkoBall) CS.plinkoBall.visible = false; }
+      else {
+        const pulse = 1 + 0.14 * Math.abs(Math.sin(age * 0.012));
+        for (const b of CS.plinkoBuckets || []) {
+          if (b.k === PL.landed) { if (b.mesh) b.mesh.scale.set(pulse, pulse, pulse); if (b.mat) b.mat.emissiveIntensity = 0.42 + 1.1 * (1 - age / 1500); }
+          else { if (b.mesh) b.mesh.scale.set(1, 1, 1); if (b.mat) b.mat.emissiveIntensity = 0.42; }
         }
-      }, 30);
-      CS.timer.push(iv2); CS.timer.push(setTimeout(() => { clearInterval(iv2); if (busy) { busy = false; go.disabled = false; } }, 5000));
+      }
+    }
+    if (CS.plinkoDropBtn) { const k = 1 + 0.03 * Math.sin(now * 0.005); CS.plinkoDropBtn.scale.set(k, k, 1); }
+    if (CS.plinkoChute) CS.plinkoChute.rotation.z = now * 0.002;
+  }
+
+  /* ================= BLACKJACK ================= */
+  function bjDeck() {
+    const d = []; for (const s of ['♠', '♥', '♦', '♣']) for (const r of ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']) d.push({ r: r, s: s });
+    for (let i = d.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = d[i]; d[i] = d[j]; d[j] = t; } return d;
+  }
+  function bjVal(cards) {
+    let v = 0, a = 0; for (const c of cards) { if (c.r === 'A') { v += 11; a++; } else if (c.r === 'J' || c.r === 'Q' || c.r === 'K') v += 10; else v += +c.r; }
+    while (v > 21 && a > 0) { v -= 10; a--; } return v;
+  }
+  const BJ_SUIT = { '♠': 'spade', '♥': 'heart', '♦': 'diamond', '♣': 'club' };
+  const BJ = { bet: 50, phase: 'bet', deck: [], p: [], d: [], stake: 0, serverRound: null, holeHidden: true, timers: [], dealInfo: null, result: '' };
+  let bjActiveP = [], bjActiveD = [], bjPool = [], bjPoolUsed = 0;
+  const BJ_CHIP_COL = [0xd42a3a, 0x2a6ed4, 0x2a9d5a, 0xf0f0e8, 0x1a1a22, 0xd8a22a, 0x8a5cff, 0xff2fd0];
+  function bjStop() {
+    for (const id of BJ.timers) clearTimeout(id);
+    BJ.timers = [];
+    // normal exits are only allowed in 'bet' / 'done'; a forced exit (leave casino) resets any half-played hand visually
+    if (BJ.phase !== 'bet' && BJ.phase !== 'done') {
+      BJ.phase = 'bet'; BJ.serverRound = null; BJ.result = ''; BJ.holeHidden = true;
+      bjClearCards();
+    }
+  }
+  function bjLater(fn, ms) {
+    const id = setTimeout(() => {
+      const i = BJ.timers.indexOf(id); if (i >= 0) BJ.timers.splice(i, 1);
+      if (CS.stationMode !== 'blackjack') return;
+      try { fn(); } catch (e) { console.warn('[blackjack]', e); }
+    }, ms);
+    BJ.timers.push(id); return id;
+  }
+  function bjClearCards() {
+    for (const c of bjPool) { c.mesh.visible = false; c.mesh.scale.set(1, 1, 1); c.mesh.position.set(0, -5, 0); c.mesh.userData.casBj = 'none'; c.anim = null; c.flip = null; c.onLand = null; c.card = null; c.who = null; }
+    bjActiveP = []; bjActiveD = []; bjPoolUsed = 0;
+  }
+  function bjDrawFaceInto(pool, card) {
+    const ctx = pool.ctx; ctx.clearRect(0, 0, 128, 180);
+    try { CS.drawCardFace(ctx, 128, 180, card.r, BJ_SUIT[card.s] || 'spade'); } catch (e) { }
+    pool.tex.needsUpdate = true;
+  }
+  function bjAcquire() {
+    if (!bjPool.length) return null;
+    if (bjPoolUsed >= bjPool.length) return bjPool[bjPoolUsed % bjPool.length];
+    return bjPool[bjPoolUsed++];
+  }
+  function bjTarget(who, index, count) {
+    const spacing = who === 'p' ? 0.17 : 0.16;
+    const z = who === 'p' ? 0.7 : 0.21;
+    return { x: (index - (count - 1) / 2) * spacing, z: z };
+  }
+  function bjRetarget(who, skip) {
+    const arr = who === 'p' ? bjActiveP : bjActiveD; const n = arr.length;
+    for (let i = 0; i < n; i++) {
+      const c = arr[i]; if (c === skip) continue;
+      const t = bjTarget(who, i, n);
+      const m = c.mesh;
+      if (c.anim) { c.anim.toX = t.x; c.anim.toZ = t.z; c.anim.toY = 1.002 + (i % 4) * 0.002; }
+      else if (Math.abs(m.position.x - t.x) > 0.002 || Math.abs(m.position.z - t.z) > 0.002) {
+        c.anim = { t0: performance.now(), delay: 0, dur: 170, fromX: m.position.x, fromY: m.position.y, fromZ: m.position.z, toX: t.x, toY: 1.002 + (i % 4) * 0.002, toZ: t.z, arc: 0 };
+      }
+    }
+  }
+  function bjCardTo(who, index, card, faceUp, delay) {
+    const count = (who === 'p' ? BJ.p.length : BJ.d.length);
+    const pool = bjAcquire(); if (!pool) return null;
+    const pos = bjTarget(who, index, count);
+    pool.card = card; pool.who = who; pool.faceUp = !!faceUp; pool.tag = who === 'p' ? 'hit' : 'none';
+    pool.mesh.visible = false; pool.mesh.scale.set(1, 1, 1);
+    pool.mesh.userData.casBj = pool.tag;
+    bjDrawFaceInto(pool, card);
+    pool.mesh.material.map = faceUp ? pool.tex : CS.bjBackTex;
+    pool.mesh.material.emissiveMap = faceUp ? pool.tex : CS.bjBackTex;
+    pool.mesh.material.needsUpdate = true;
+    const sx = 0.86, sy = 1.08, sz = 0.16;
+    pool.mesh.position.set(sx, sy, sz);
+    pool.anim = { t0: performance.now(), delay: delay || 0, dur: 270, fromX: sx, fromY: sy, fromZ: sz, toX: pos.x, toY: 1.002 + (index % 4) * 0.002, toZ: pos.z, arc: 0.32 };
+    pool.flip = null;
+    if (who === 'p') bjActiveP.push(pool); else bjActiveD.push(pool);
+    bjRetarget(who, pool);
+    return pool;
+  }
+  function bjFlip(pool, reveal, dur, done) {
+    if (!pool) { if (done) done(); return; }
+    pool.flip = { t0: performance.now(), dur: dur || 320, reveal: !!reveal, swapped: false, done: done || null };
+  }
+  function bjRevealHole() {
+    if (!BJ.holeHidden) return;
+    BJ.holeHidden = false;
+    const c = bjActiveD[1];
+    if (c && !c.faceUp && !c.flip) { bjFlip(c, true, 320); try { CS.casSfx('card'); } catch (e) { } }
+  }
+  function bjTickCards(now) {
+    for (let w = 0; w < 2; w++) {
+      const arr = w === 0 ? bjActiveP : bjActiveD;
+      for (let i = 0; i < arr.length; i++) {
+        const c = arr[i], m = c.mesh;
+        if (c.anim) {
+          const el = now - c.anim.t0 - c.anim.delay;
+          if (el < 0) { m.visible = false; }
+          else {
+            m.visible = true;
+            const k = c.anim.dur > 0 ? Math.min(1, el / c.anim.dur) : 1;
+            const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+            m.position.x = c.anim.fromX + (c.anim.toX - c.anim.fromX) * e;
+            m.position.z = c.anim.fromZ + (c.anim.toZ - c.anim.fromZ) * e;
+            m.position.y = c.anim.fromY + (c.anim.toY - c.anim.fromY) * e + Math.sin(Math.PI * k) * (c.anim.arc || 0);
+            if (k >= 1) {
+              m.position.set(c.anim.toX, c.anim.toY, c.anim.toZ); c.anim = null;
+              if (c.onLand) { const cb = c.onLand; c.onLand = null; cb(); }
+            }
+          }
+        }
+        if (c.flip) {
+          const k = Math.min(1, (now - c.flip.t0) / c.flip.dur);
+          const sc = Math.max(0.03, Math.abs(1 - 2 * k));
+          m.scale.x = sc;
+          if (!c.flip.swapped && k >= 0.5) {
+            c.flip.swapped = true;
+            if (c.flip.reveal) { m.material.map = c.tex; m.material.emissiveMap = c.tex; c.faceUp = true; }
+            else { m.material.map = CS.bjBackTex; m.material.emissiveMap = CS.bjBackTex; c.faceUp = false; }
+            m.material.needsUpdate = true;
+          }
+          if (k >= 1) { m.scale.x = 1; const d = c.flip.done; c.flip = null; if (d) d(); }
+        }
+      }
+    }
+  }
+  function updateBjPadsState() {
+    if (!CS.bjPads) return;
+    const ph = BJ.phase;
+    for (const p of CS.bjPads) {
+      const t = p.userData.casBj;
+      let on = false;
+      if (t === 'deal') on = (ph === 'bet' || ph === 'done');
+      else if (t === 'hit' || t === 'stand') on = (ph === 'play');
+      else if (t === 'double') on = (ph === 'play' && BJ.p.length === 2 && M.money >= BJ.stake);
+      p.userData.casOn = on;
+      if (p.userData.baseMat) p.userData.baseMat.emissiveIntensity = on ? 0.75 : 0.22;
+    }
+  }
+  function updateBjChips() {
+    if (!CS.bjChipMeshes) return;
+    const amt = (BJ.phase === 'bet' || BJ.phase === 'done') ? BJ.bet : (BJ.stake || BJ.bet);
+    const n = Math.max(1, Math.min(CS.bjChipMeshes.length, Math.round(Math.log2(Math.max(16, amt) / 16)) + 1));
+    for (let i = 0; i < CS.bjChipMeshes.length; i++) {
+      const m = CS.bjChipMeshes[i];
+      m.visible = i < n;
+      if (m.visible) { m.position.y = 0.02 + i * 0.021; m.rotation.y = i * 0.35; }
+    }
+  }
+  function pulseBjPads(now) {
+    if (!CS.bjPads) return;
+    for (const p of CS.bjPads) {
+      if (p.userData.casOn) p.scale.setScalar(1.06 + 0.05 * Math.sin(now * 0.007 + (p.position.x || 0)));
+      else p.scale.setScalar(1);
+    }
+  }
+  function bjClick(tag) {
+    if (CS.stationMode !== 'blackjack') return;
+    if (tag === 'deal') { if (BJ.phase === 'bet' || BJ.phase === 'done') bjDeal(); }
+    else if (tag === 'hit' || tag === 'stand' || tag === 'double') { if (BJ.phase === 'play') bjAction(tag); }
+  }
+  function bjRevealAndFinish(info) {
+    bjRevealHole();
+    bjLater(() => { if (CS.stationMode !== 'blackjack') return; BJ.serverRound = null; bjFinish(info.mult, info.label || '', info.pay); }, 360);
+  }
+  function bjFinish(mult, label, serverPay) {
+    BJ.phase = 'done'; BJ.serverRound = null;
+    bjRevealHole();
+    const pay = settle(BJ.stake, mult, label, serverPay);
+    BJ.result = hudResLast || label;
+    syncHudButtons(); updBal();
+  }
+  function bjBeginDeal() {
+    BJ.holeHidden = true;
+    bjClearCards();
+    if (BJ.p[0]) bjCardTo('p', 0, BJ.p[0], true, 0);
+    if (BJ.d[0]) bjCardTo('d', 0, BJ.d[0], true, 130);
+    if (BJ.p[1]) bjCardTo('p', 1, BJ.p[1], true, 260);
+    if (BJ.d[1]) bjCardTo('d', 1, BJ.d[1], false, 390);
+    try { CS.casSfx('card'); } catch (e) { }
+    bjLater(bjAfterDeal, 760);
+  }
+  function bjAfterDeal() {
+    if (CS.stationMode !== 'blackjack') return;
+    const pv = bjVal(BJ.p), dv = bjVal(BJ.d);
+    if (BJ.dealInfo) {
+      const info = BJ.dealInfo; BJ.dealInfo = null;
+      if (info.status === 'done') {
+        setHudResult('DEALING...', '');
+        bjLater(() => { bjRevealHole(); bjLater(() => { if (CS.stationMode !== 'blackjack') return; BJ.serverRound = null; bjFinish(info.mult, info.label || '', info.pay); }, 380); }, 0);
+      } else {
+        BJ.phase = 'play'; setHudResult('YOUR MOVE · ' + pv + ' vs ' + bjVal([BJ.d[0]]) + ' + ?', ''); syncHudButtons();
+      }
+      return;
+    }
+    if (pv === 21 || dv === 21) {
+      bjRevealHole();
+      bjLater(() => {
+        if (CS.stationMode !== 'blackjack') return;
+        let mult = 0, label = '';
+        if (pv === 21 && dv === 21) { mult = 1; label = 'BOTH BLACKJACK · PUSH'; }
+        else if (pv === 21) { mult = 2.5; label = 'BLACKJACK!'; }
+        else { mult = 0; label = 'DEALER BLACKJACK ' + dv; }
+        bjFinish(mult, label);
+      }, 400);
+    } else {
+      BJ.phase = 'play'; setHudResult('YOUR MOVE · ' + pv, ''); syncHudButtons();
+    }
+  }
+  function bjDeal() {
+    if (CS.stationMode !== 'blackjack') return;
+    if (BJ.phase !== 'bet' && BJ.phase !== 'done') return;
+    const bet = BJ.bet;
+    if (M.money < bet) { setHudResult('NOT ENOUGH MONEY!', 'lose'); try { CS.casSfx('err'); } catch (e) { } return; }
+    for (const id of BJ.timers) clearTimeout(id); BJ.timers = [];
+    bjClearCards();
+    BJ.dealInfo = null; BJ.serverRound = null; BJ.holeHidden = true; BJ.result = ''; BJ.stake = 0;
+    if (apiOn()) {
+      BJ.phase = 'dealing'; syncHudButtons(); setHudResult('DEALING...', '');
+      try { CS.casSfx('card'); } catch (e) { }
+      CS.api.req('POST', '/casino/blackjack/start', { bet: bet }).then(rr => {
+        if (CS.stationMode !== 'blackjack') return;
+        if (!rr.ok) {
+          BJ.phase = 'bet'; syncHudButtons();
+          const t = (rr.err || 'SERVER ERROR').toUpperCase(); BJ.result = t; setHudResult(t, 'lose'); try { CS.casSfx('err'); } catch (e) { }
+          return;
+        }
+        CS.api.applyWallet(rr.data.wallet); updBal();
+        BJ.serverRound = rr.data.roundId || null;
+        BJ.stake = rr.data.stake || bet;
+        BJ.p = Array.isArray(rr.data.p) ? rr.data.p : [];
+        BJ.d = Array.isArray(rr.data.d) ? rr.data.d : [];
+        BJ.dealInfo = { status: rr.data.status, mult: rr.data.mult, pay: rr.data.pay, label: rr.data.label };
+        bjBeginDeal();
+      }).catch(() => {
+        if (CS.stationMode !== 'blackjack') return;
+        BJ.phase = 'bet'; syncHudButtons(); setHudResult('SERVER UNREACHABLE', 'lose');
+      });
+    } else {
+      if (!CS.casSpend(bet)) { setHudResult('NOT ENOUGH MONEY!', 'lose'); return; }
+      BJ.phase = 'dealing'; BJ.deck = bjDeck();
+      BJ.p = [BJ.deck.pop(), BJ.deck.pop()]; BJ.d = [BJ.deck.pop(), BJ.deck.pop()];
+      BJ.stake = bet; BJ.serverRound = null; updBal();
+      syncHudButtons(); setHudResult('DEALING...', '');
+      bjBeginDeal();
+    }
+  }
+  function bjHandleServerAction(rr, action) {
+    if (!rr.ok) {
+      BJ.phase = 'play'; syncHudButtons();
+      const t = (rr.err || 'SERVER ERROR').toUpperCase(); BJ.result = t; setHudResult(t, 'lose'); try { CS.casSfx('err'); } catch (e) { }
+      return;
+    }
+    CS.api.applyWallet(rr.data.wallet); updBal();
+    const oldP = BJ.p.length, oldD = BJ.d.length;
+    BJ.p = Array.isArray(rr.data.p) ? rr.data.p : BJ.p;
+    BJ.d = Array.isArray(rr.data.d) ? rr.data.d : BJ.d;
+    BJ.stake = rr.data.stake || BJ.stake;
+    const newP = BJ.p.length, newD = BJ.d.length;
+    const done = rr.data.status === 'done';
+    let delay = 0;
+    for (let i = oldP; i < newP; i++) { bjCardTo('p', i, BJ.p[i], true, delay); delay += 280; }
+    const reveal = done || action === 'stand' || action === 'double';
+    if (reveal && BJ.holeHidden) {
+      if (newP > oldP) { bjLater(() => { bjRevealHole(); }, delay); delay += 380; }
+      else { bjRevealHole(); delay += 380; }
+    }
+    if (done) {
+      for (let i = oldD; i < newD; i++) {
+        const card = BJ.d[i], ii = i;
+        bjLater(() => { if (CS.stationMode !== 'blackjack') return; bjCardTo('d', ii, card, true, 0); try { CS.casSfx('card'); } catch (e) { } }, delay);
+        delay += 380;
+      }
+      const info = { mult: rr.data.mult, label: rr.data.label || '', pay: rr.data.pay };
+      bjLater(() => { if (CS.stationMode !== 'blackjack') return; BJ.serverRound = null; bjFinish(info.mult, info.label, info.pay); }, Math.max(380, delay + 300));
+    } else {
+      bjLater(() => {
+        if (CS.stationMode !== 'blackjack') return;
+        BJ.phase = 'play'; const pv = bjVal(BJ.p);
+        setHudResult('YOUR MOVE · ' + pv, ''); syncHudButtons();
+      }, Math.max(260, newP > oldP ? 290 : 100));
+    }
+  }
+  function bjDealerPlayLocal() {
+    BJ.phase = 'dealer'; syncHudButtons(); setHudResult('DEALER PLAYS...', '');
+    bjRevealHole();
+    const step = () => {
+      if (CS.stationMode !== 'blackjack') return;
+      if (bjVal(BJ.d) < 17) {
+        BJ.d.push(BJ.deck.pop());
+        bjCardTo('d', BJ.d.length - 1, BJ.d[BJ.d.length - 1], true, 0);
+        try { CS.casSfx('card'); } catch (e) { }
+        bjLater(step, 450);
+      } else {
+        const pv = bjVal(BJ.p), dv = bjVal(BJ.d);
+        let mult = 0, label = '';
+        if (pv > 21) { mult = 0; label = 'BUST ' + pv; }
+        else if (dv > 21) { mult = 2; label = 'DEALER BUST!'; }
+        else if (pv > dv) { mult = 2; label = 'YOU WIN ' + pv + ' vs ' + dv; }
+        else if (pv === dv) { mult = 1; label = 'PUSH ' + pv; }
+        else { mult = 0; label = 'DEALER WINS ' + dv + ' vs ' + pv; }
+        bjFinish(mult, label);
+      }
     };
+    bjLater(step, 500);
+  }
+  function bjAction(action) {
+    if (CS.stationMode !== 'blackjack' || BJ.phase !== 'play') return;
+    if (action === 'hit') {
+      if (BJ.serverRound) {
+        BJ.phase = 'anim'; syncHudButtons(); setHudResult('YOUR MOVE...', '');
+        const rnd = BJ.serverRound;
+        CS.api.req('POST', '/casino/blackjack/action', { roundId: rnd, action: 'hit' }).then(rr => {
+          if (CS.stationMode !== 'blackjack') return; bjHandleServerAction(rr, 'hit');
+        }).catch(() => { if (CS.stationMode === 'blackjack') { BJ.phase = 'play'; setHudResult('SERVER UNREACHABLE', 'lose'); syncHudButtons(); } });
+        return;
+      }
+      BJ.phase = 'anim'; syncHudButtons(); setHudResult('YOUR MOVE...', '');
+      BJ.p.push(BJ.deck.pop());
+      try { CS.casSfx('card'); } catch (e) { }
+      bjCardTo('p', BJ.p.length - 1, BJ.p[BJ.p.length - 1], true, 0);
+      bjLater(() => {
+        if (CS.stationMode !== 'blackjack') return;
+        const v = bjVal(BJ.p);
+        if (v > 21) {
+          bjRevealHole();
+          bjLater(() => { if (CS.stationMode === 'blackjack') bjFinish(0, 'BUST ' + v); }, 380);
+        } else if (v === 21) bjDealerPlayLocal();
+        else { BJ.phase = 'play'; setHudResult('YOUR MOVE · ' + v, ''); syncHudButtons(); }
+      }, 310);
+    } else if (action === 'stand') {
+      if (BJ.serverRound) {
+        BJ.phase = 'dealer'; syncHudButtons(); setHudResult('DEALER PLAYS...', '');
+        const rnd = BJ.serverRound;
+        CS.api.req('POST', '/casino/blackjack/action', { roundId: rnd, action: 'stand' }).then(rr => {
+          if (CS.stationMode !== 'blackjack') return; bjHandleServerAction(rr, 'stand');
+        }).catch(() => { if (CS.stationMode === 'blackjack') { BJ.phase = 'play'; setHudResult('SERVER UNREACHABLE', 'lose'); syncHudButtons(); } });
+        return;
+      }
+      bjDealerPlayLocal();
+    } else if (action === 'double') {
+      if (BJ.serverRound) {
+        BJ.phase = 'anim'; syncHudButtons(); setHudResult('YOUR MOVE...', '');
+        const rnd = BJ.serverRound;
+        CS.api.req('POST', '/casino/blackjack/action', { roundId: rnd, action: 'double' }).then(rr => {
+          if (CS.stationMode !== 'blackjack') return; bjHandleServerAction(rr, 'double');
+        }).catch(() => { if (CS.stationMode === 'blackjack') { BJ.phase = 'play'; setHudResult('SERVER UNREACHABLE', 'lose'); syncHudButtons(); } });
+        return;
+      }
+      if (BJ.p.length !== 2 || M.money < BJ.stake) return;
+      if (!CS.casSpend(BJ.stake)) return;
+      BJ.stake *= 2; updBal(); try { CS.casSfx('chip'); } catch (e) { }
+      BJ.phase = 'anim'; syncHudButtons();
+      BJ.p.push(BJ.deck.pop());
+      try { CS.casSfx('card'); } catch (e) { }
+      bjCardTo('p', BJ.p.length - 1, BJ.p[BJ.p.length - 1], true, 0);
+      bjLater(() => {
+        if (CS.stationMode !== 'blackjack') return;
+        if (bjVal(BJ.p) > 21) {
+          const v = bjVal(BJ.p); bjRevealHole();
+          bjLater(() => { if (CS.stationMode === 'blackjack') bjFinish(0, 'BUST ' + v); }, 380);
+        } else bjDealerPlayLocal();
+      }, 310);
+    }
+  }
+  function bjTick(dt, now) {
+    bjTickCards(now);
+    pulseBjPads(now);
+    for (const c of bjPool) {
+      if (!c.mesh.visible) continue;
+      // gentle idle bob only on nothing; keep cards static on felt
+    }
+  }
+
+  /* ================= 3D FIXTURES (built lazily once the casino room exists) ================= */
+  function makeCanvasTex(w, h, draw) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    draw(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c); try { t.encoding = THREE.sRGBEncoding; } catch (e) { } t.anisotropy = 4; t.needsUpdate = true; return t;
+  }
+  function buildRouPads() {
+    CS.rouPads = []; CS.rou3dOwned = true;
+    const defs = [
+      { t: 'red', hex: '#c8102e', e: 0xc8102e, label: 'RED 2x', a: 0.55 },
+      { t: 'black', hex: '#16161f', e: 0x16161f, label: 'BLACK 2x', a: 1.05 },
+      { t: 'green', hex: '#0b8a3e', e: 0x0b8a3e, label: 'GREEN 14x', a: Math.PI / 2 },
+      { t: 'odd', hex: '#3a2a6a', e: 0x3a2a6a, label: 'ODD 2x', a: 2.05 },
+      { t: 'even', hex: '#3a2a6a', e: 0x3a2a6a, label: 'EVEN 2x', a: 2.55 }
+    ];
+    for (const d of defs) {
+      const tex = makeCanvasTex(256, 144, (c, w, h) => {
+        const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, d.hex); g.addColorStop(1, '#08040e'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+        c.strokeStyle = '#f2d27a'; c.lineWidth = 8; c.strokeRect(5, 5, w - 10, h - 10);
+        c.strokeStyle = 'rgba(255,255,255,.28)'; c.lineWidth = 2; c.strokeRect(16, 16, w - 32, h - 32);
+        c.font = '900 50px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff8e0'; c.fillText(d.label, w / 2, h / 2 + 3, w - 26);
+      });
+      const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.12, emissive: d.e, emissiveIntensity: 0.25, envMapIntensity: 0.55 });
+      const pad = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.20), mat);
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(Math.cos(d.a) * 0.9, 0.968, Math.sin(d.a) * 0.9);
+      pad.userData.casBet = d.t; pad.userData.casOn = false;
+      CS.rouGroup.add(pad); CS.rouPads.push(pad);
+    }
+    RO.lastN = null;
+    if (CS.wheel) rouPlaceBall(rouPocketLocal(0) - CS.wheel.rotation.y, 0.5, 1.148);
+  }
+  function buildPlinko3D() {
+    if (!CS.plinkoG) return;
+    const ballM = new THREE.MeshStandardMaterial({ color: 0xffe27a, emissive: 0xffae00, emissiveIntensity: 1.2, roughness: 0.25, metalness: 0.35, envMapIntensity: 0.8 });
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), ballM);
+    ball.position.set(0, 4.04, 0.25); ball.visible = false; CS.plinkoG.add(ball); CS.plinkoBall = ball;
+    const chute = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.025, 8, 22), new THREE.MeshBasicMaterial({ color: 0x7dffb0, toneMapped: false }));
+    chute.position.set(0, 4.13, 0.25); CS.plinkoG.add(chute); CS.plinkoChute = chute;
+    const btnTex = makeCanvasTex(512, 96, (c, w, h) => {
+      const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#3a1470'); g.addColorStop(1, '#12062a'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+      c.strokeStyle = '#2fe6ff'; c.lineWidth = 6; c.strokeRect(4, 4, w - 8, h - 8);
+      c.font = '900 50px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.shadowColor = '#2fe6ff'; c.shadowBlur = 16; c.fillStyle = '#e8fbff'; c.fillText('DROP BALL', w / 2, h / 2 + 4);
+    });
+    const btnM = new THREE.MeshStandardMaterial({ map: btnTex, emissiveMap: btnTex, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.4, metalness: 0.2 });
+    const btn = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.19, 0.06), btnM);
+    btn.position.set(0, 0.56, 0.27); CS.plinkoG.add(btn); CS.plinkoDropBtn = btn;
+    CS.plinkoBuckets = CS.plinkoBuckets || [];
+  }
+  function buildBj3D() {
+    if (!CS.bjTable) return;
+    const backTex = makeCanvasTex(128, 180, (c, w, h) => {
+      const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#7a1028'); g.addColorStop(0.5, '#4a0a1a'); g.addColorStop(1, '#7a1028'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+      c.strokeStyle = '#e8c26a'; c.lineWidth = 5; c.strokeRect(5, 5, w - 10, h - 10);
+      c.strokeStyle = 'rgba(232,194,106,.5)'; c.lineWidth = 2;
+      for (let i = -h; i < w + h; i += 14) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i + h, h); c.stroke(); c.beginPath(); c.moveTo(i, h); c.lineTo(i + h, 0); c.stroke(); }
+      c.fillStyle = 'rgba(232,194,106,.12)'; c.fillRect(18, 18, w - 36, h - 36);
+      c.strokeStyle = '#e8c26a'; c.lineWidth = 3; c.beginPath(); c.arc(w / 2, h / 2, 22, 0, Math.PI * 2); c.stroke();
+      c.fillStyle = '#e8c26a'; c.beginPath(); c.arc(w / 2, h / 2, 8, 0, Math.PI * 2); c.fill();
+    });
+    CS.bjBackTex = backTex;
+    // card pool
+    bjPool = []; bjPoolUsed = 0;
+    for (let i = 0; i < 24; i++) {
+      const cvs = document.createElement('canvas'); cvs.width = 128; cvs.height = 180; const ctx = cvs.getContext('2d');
+      const tex = new THREE.CanvasTexture(cvs); try { tex.encoding = THREE.sRGBEncoding; } catch (e) { } tex.anisotropy = 4;
+      const mat = new THREE.MeshStandardMaterial({ map: backTex, roughness: 0.55, metalness: 0.02, emissiveMap: backTex, emissive: 0xffffff, emissiveIntensity: 0.1, envMapIntensity: 0.4 });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.31), mat);
+      mesh.rotation.x = -Math.PI / 2; mesh.position.set(0, -5, 0); mesh.visible = false; mesh.userData.casBj = 'none';
+      CS.bjTable.add(mesh);
+      bjPool.push({ mesh: mesh, mat: mat, tex: tex, ctx: ctx, cvs: cvs, card: null, who: null, faceUp: false, anim: null, flip: null, onLand: null });
+    }
+    // 3D action pads (HIT / STAND / DOUBLE / DEAL) on the felt
+    CS.bjButtons = []; CS.bjPads = [];
+    const pads = [
+      { t: 'hit', label: 'HIT', col: 0x1f8a4c, x: -0.78, z: 0.43 },
+      { t: 'stand', label: 'STAND', col: 0xc8102e, x: -0.54, z: 0.43 },
+      { t: 'double', label: 'DOUBLE', col: 0xd8a22a, x: 0.54, z: 0.43 },
+      { t: 'deal', label: 'DEAL', col: 0x2a6ed4, x: 0.78, z: 0.43 }
+    ];
+    for (const pd of pads) {
+      const g = new THREE.Group(); g.position.set(pd.x, 0.995, pd.z); g.userData.casBj = pd.t; g.userData.casOn = false;
+      const baseMat = new THREE.MeshStandardMaterial({ color: pd.col, roughness: 0.42, metalness: 0.25, emissive: pd.col, emissiveIntensity: 0.22, envMapIntensity: 0.7 });
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.1, 0.03, 18), baseMat); base.position.y = 0.016; base.userData.casBj = pd.t; g.add(base);
+      const lt = makeCanvasTex(160, 64, (c, w, h) => {
+        c.fillStyle = 'rgba(8,5,16,.55)'; c.fillRect(0, 0, w, h);
+        c.font = '900 38px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff'; c.fillText(pd.label, w / 2, h / 2 + 2);
+      });
+      const lbl = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.068), new THREE.MeshBasicMaterial({ map: lt, toneMapped: false, transparent: true }));
+      lbl.rotation.x = -Math.PI / 2; lbl.position.y = 0.034; lbl.userData.casBj = pd.t; g.add(lbl);
+      g.userData.baseMat = baseMat;
+      CS.bjTable.add(g); CS.bjPads.push(g); CS.bjButtons.push(g);
+    }
+    // 3D bet chip stack near the player
+    const chipG = new THREE.Group(); chipG.position.set(0, 1.0, 0.97); chipG.userData.casBj = 'deal'; CS.bjTable.add(chipG);
+    CS.bjChipMeshes = [];
+    for (let i = 0; i < 8; i++) {
+      const col = BJ_CHIP_COL[i % BJ_CHIP_COL.length];
+      const cm = new THREE.MeshStandardMaterial({ color: col, roughness: 0.5, metalness: 0.08, emissive: col, emissiveIntensity: 0.08, envMapIntensity: 0.75 });
+      const chip = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.019, 16), cm);
+      chip.position.set(0, 0.02 + i * 0.021, 0); chip.userData.casBj = 'deal'; chip.visible = false;
+      chipG.add(chip); CS.bjChipMeshes.push(chip);
+    }
+    CS.bjButtons.push(chipG);
+    // pool cards are clickable too: player cards act as HIT, dealer cards ignored
+    for (const c of bjPool) CS.bjButtons.push(c.mesh);
+    updateBjChips();
+  }
+  function ensureFixtures() {
+    if (CS._g3dBuilt) return;
+    if (!CS.stage || !CS.bjTable || !CS.rouGroup || !CS.plinkoG) return;
+    CS._g3dBuilt = true;
+    buildRouPads();
+    buildPlinko3D();
+    buildBj3D();
+    initSlotsVisuals();
   }
 
   /* ================= JAZZY'S SHOP ================= */
   const SHOP = [
-    { id: 'hat', kind: 'cos', name: '🎩 Top Hat', desc: 'A dapper black top hat with a red band.', price: 1500 },
+    { id: 'hat', kind: 'cos', name: '🎩 Top Hat', desc: 'A dapper black top hat with a crimson band.', price: 1500 },
     { id: 'chain', kind: 'cos', name: '📿 Gold Chain', desc: 'A shining 24k chain and medallion.', price: 900 },
     { id: 'shades', kind: 'cos', name: '🕶 Cool Shades', desc: 'Dark sunglasses. Zero glare.', price: 700 },
     { id: 'knuckles', kind: 'cos', name: '🥊 Gold Knuckles', desc: 'Solid gold bands on both fists.', price: 2500 },
+    { id: 'crown', kind: 'cos', name: '👑 Royal Crown', desc: 'A gold crown set with ruby and sapphire gems.', price: 5000 },
+    { id: 'halo', kind: 'cos', name: '😇 Golden Halo', desc: 'A slowly spinning halo of light above your head.', price: 3500 },
+    { id: 'wings', kind: 'cos', name: '🪽 Gilded Wings', desc: 'Glowing feathered wings spread across your back.', price: 8000 },
+    { id: 'cape', kind: 'cos', name: '🧣 Crimson Cape', desc: 'A royal velvet cape with gold trim and gem clasp.', price: 4500 },
+    { id: 'aura', kind: 'cos', name: '✨ Neon Aura', desc: 'Pulsing energy rings and orbiting sparks around you.', price: 6000 },
     { id: 'iron', kind: 'up', name: '💪 Iron Fists', desc: '+10% melee damage per level.', max: 5, base: 600, growth: 1.7 },
     { id: 'tank', kind: 'up', name: '🛡 Thick Skin', desc: '+25 max HP per level.', max: 5, base: 500, growth: 1.7 },
     { id: 'feet', kind: 'up', name: '👟 Quick Feet', desc: '+4% move speed per level.', max: 3, base: 700, growth: 1.8 },
@@ -454,11 +1143,13 @@
   }
   const QUOTES = ['A fine choice, pal.', 'No refunds. Mostly.', 'You look richer already.', 'Cash only. I do not take bones.', 'The moustache stays on.', 'One of a kind. Trust me.', 'You drive a hard bargain.'];
   function casOpenShop() {
-    const card = CS.casOpenModal(head("🧔 JAZZY'S SHOP", true) +
+    const card = CS.casOpenModal(
+      '<div class="cas-head"><h3 class="cas-title">JAZZY\'S SHOP</h3><button class="cas-x" id="cas-x">✕</button></div>' +
       '<div style="display:flex;align-items:center;gap:12px;margin-bottom:8px"><div style="font-size:38px">🐕</div><div><div style="font-weight:900;color:#fff">JAZZY</div><div style="font-size:12px;opacity:.85" id="cas-shop-q">"' + QUOTES[(Math.random() * QUOTES.length) | 0] + '"</div></div></div>' +
       '<div class="cas-shop-list" id="cas-shop-list"></div>' +
       '<div class="cas-msg" id="cas-msg"></div>' +
-      '<div class="cas-note">Cosmetics show on your character and fists. Upgrades work everywhere in the game and stay on your account.</div>', true);
+      '<div class="cas-note">Cosmetics show on your character (third-person / multiplayer) and upgrades work everywhere. Purchases stay on your account.</div>', true);
+    if (!card) return;
     const msg = $c('cas-msg');
     function render() {
       const list = $c('cas-shop-list'); if (!list) return;
@@ -476,7 +1167,7 @@
           const id = b.getAttribute('data-buy');
           b.disabled = true;
           let res; try { res = await shopBuy(id); } catch (e) { res = { ok: false, err: 'Purchase failed' }; }
-          if (!res || !res.ok) { b.disabled = false; msg.className = 'cas-msg lose'; msg.textContent = ((res && res.err) || 'PURCHASE FAILED').toUpperCase(); CS.casSfx('err'); return; }
+          if (!res || !res.ok) { b.disabled = false; msg.className = 'cas-msg lose'; msg.textContent = ((res && res.err) || 'PURCHASE FAILED').toUpperCase(); try { CS.casSfx('err'); } catch (e) { } return; }
           msg.className = 'cas-msg win'; msg.textContent = 'BOUGHT! ' + (id.toUpperCase());
           const q = $c('cas-shop-q'); if (q) q.textContent = '"' + QUOTES[(Math.random() * QUOTES.length) | 0] + '"';
           updBal(); render();
@@ -484,9 +1175,85 @@
       });
     }
     render();
+    updBal();
   }
 
-  Object.assign(CS, { casOpenSlots, casOpenRoulette, casOpenBlackjack, casOpenPlinko, casOpenShop });
-  W.__casino.games = { slots: casOpenSlots, roulette: casOpenRoulette, blackjack: casOpenBlackjack, plinko: casOpenPlinko, shop: casOpenShop };
+  /* ================= input + frame ================= */
+  W.addEventListener('keydown', (e) => {
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (!CS.stationMode) return;
+    if (e.code === 'Escape' || e.code === 'KeyE') {
+      e.preventDefault(); e.stopImmediatePropagation();
+      requestExitStation();
+      return;
+    }
+    e.stopImmediatePropagation();
+    if (e.code === 'KeyU') { e.preventDefault(); return; }
+    if (e.repeat) { e.preventDefault(); return; }
+    const id = CS.stationMode;
+    if (id === 'slots') {
+      if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); slotsSpin(); }
+      else if (e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); adjustBet(1); }
+      else if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); adjustBet(-1); }
+    } else if (id === 'roulette') {
+      const map = { Digit1: 'red', Digit2: 'black', Digit3: 'green', Digit4: 'odd', Digit5: 'even', Numpad1: 'red', Numpad2: 'black', Numpad3: 'green', Numpad4: 'odd', Numpad5: 'even' };
+      if (map[e.code]) { e.preventDefault(); rouSpin(map[e.code]); }
+      else if (e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); adjustBet(1); }
+      else if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); adjustBet(-1); }
+    } else if (id === 'plinko') {
+      if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); plinkoDrop(); }
+      else if (e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); adjustBet(1); }
+      else if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); adjustBet(-1); }
+    } else if (id === 'blackjack') {
+      if (e.code === 'KeyH') { e.preventDefault(); bjAction('hit'); }
+      else if (e.code === 'KeyS') { e.preventDefault(); bjAction('stand'); }
+      else if (e.code === 'KeyD') { e.preventDefault(); bjAction('double'); }
+      else if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (BJ.phase === 'bet' || BJ.phase === 'done') bjDeal(); }
+      else if (e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); adjustBet(1); }
+      else if (e.code === 'ArrowDown') { e.preventDefault(); adjustBet(-1); }
+    }
+  }, true);
+  let g3dT = 0;
+  frameHooks.push(function (dt) {
+    const now = performance.now();
+    g3dT += dt;
+    if (CS.stationMode) {
+      for (const k in keys) keys[k] = false;
+      player.vx = 0; player.vz = 0;
+      if (typeof MOVE !== 'undefined' && MOVE) { MOVE.blocking = false; MOVE.rollT = 0; }
+      if (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.atk && FIGHT.atk.on) FIGHT.atk.on = false;
+      const id = CS.stationMode;
+      applyStationView(id);
+      if (id === 'slots') slotsTick(dt, now);
+      else if (id === 'roulette') rouTick(dt, now);
+      else if (id === 'plinko') plinkoTick(dt, now);
+      else if (id === 'blackjack') bjTick(dt, now);
+    } else if (CS.inCasino && !CS.inMine && CS._g3dBuilt) {
+      if (CS.rou3dOwned && !RO.busy) rouIdle(dt, now);
+      if (CS.plinkoDropBtn) { const k = 1 + 0.03 * Math.sin(now * 0.005); CS.plinkoDropBtn.scale.set(k, k, 1); }
+      if (CS.plinkoChute) CS.plinkoChute.rotation.z = now * 0.002;
+      pulseBjPads(now);
+    }
+  });
+
+  /* ================= exports / compat aliases ================= */
+  function casOpenSlots() { return openStation('slots'); }
+  function casOpenRoulette() { return openStation('roulette'); }
+  function casOpenBlackjack() { return openStation('blackjack'); }
+  function casOpenPlinko() { return openStation('plinko'); }
+  Object.assign(CS, { casOpenSlots, casOpenRoulette, casOpenBlackjack, casOpenPlinko, casOpenShop, openStation: openStation, stopStation: stopStation, requestExitStation: requestExitStation });
+  W.__casino.games = {
+    slots: casOpenSlots, roulette: casOpenRoulette, blackjack: casOpenBlackjack, plinko: casOpenPlinko, shop: casOpenShop,
+    openStation: openStation, closeStation: stopStation, requestExit: requestExitStation,
+    slotsSpin: slotsSpin, rouletteSpin: rouSpin, plinkoDrop: plinkoDrop, blackjackDeal: bjDeal, blackjackAction: bjAction,
+    state: () => ({
+      station: CS.stationMode || null,
+      slots: { bet: SL.bet, busy: SL.busy, phase: SL.phase, result: SL.result, stopped: SL.stopped.slice(), winCols: SL.winCols.slice() },
+      roulette: { bet: RO.bet, busy: RO.busy, phase: RO.phase, n: RO.n, lastN: RO.lastN },
+      plinko: { bet: PL.bet, busy: PL.busy, landed: PL.landed, k: PL.k },
+      blackjack: { bet: BJ.bet, phase: BJ.phase, stake: BJ.stake, p: BJ.p.slice(), d: BJ.d.slice(), holeHidden: BJ.holeHidden }
+    })
+  };
   W.__casino.shop = { items: SHOP, price: shopPrice, buy: shopBuy };
 })();

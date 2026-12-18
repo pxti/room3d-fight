@@ -49,8 +49,8 @@
    Hooks wrapped (kept intact otherwise):
      inWorld      -> lets the arena rect act as walkable world while the stage is active (hits() depends on it)
      doHit        -> observes local melee/gun strikes at hitT and forwards them to the boss
-     teleportPlayer -> redirects room round teleports back onto the stage while the boss is live
-     resetPlayer  -> R during the boss respawns on the stage instead of resetting to the room start
+     teleportPlayer -> a room round/login teleport out of the arena ends the encounter (defeat) instead of trapping
+     resetPlayer  -> R during the boss ends the encounter (defeat) and performs the normal main-room reset (no respawn)
 
    This file runs inside the shared async game closure (strict mode), so outer helpers (scene, camera,
    player, colliders, frameHooks, MP, FIGHT, BOT, mpRelay, doHit, ...) are used directly. */
@@ -147,7 +147,7 @@
     /* close-range kick state + phase-2 world theatre (redK 0→1 lerp, randomized event timers) */
     closeT: 0, kickCd: 0, kickT: 0, kickYaw: 0,
     redK: 0, redTarget: 0, quakeNext: 4, distNext: 5, distN: 0,
-    respawnT: 0, respawnN: 0,
+    respawnT: 0, respawnN: 0, defeatT: 0,
     saved: null, savedFar: 0, savedFogD: 0, savedFogC: 0, savedBgC: 0, savedWorldVis: true, envSet: false,
     botSaved: null, hudSig: '', colRefs: []
   };
@@ -1663,12 +1663,16 @@
     yVis = 0; seated = false; sitBlend = 0;
     if (typeof FIGHT !== 'undefined' && FIGHT) { FIGHT.buffer = null; FIGHT.atk.on = false; }
   }
+  /* brief KO beat (seconds) between the killing blow and the encounter-end cleanup; no mid-fight respawn */
+  const DEFEAT_KO_T = 0.85;
   function bossDownLocal() {
-    B.respawnT = 2.5;
+    if (!B.active || B.over || B.dead) return;
+    B.respawnT = 0; B.defeatT = DEFEAT_KO_T;
     FIGHT.hp = 0; FIGHT.downed = true; FIGHT.downT = totalT; FIGHT.atk.on = false; FIGHT.buffer = null; FIGHT.killedBy = 'boss';
     if (MOVE.rollT > 0) MOVE.rollT = 0;
+    KFLY.on = false; KFLY.stun = 0;
     if (typeof sfx === 'function') sfx('ko', 0.9);
-    if (typeof showToast === 'function') showToast('THE PROPHET GOT YOU — GETTING BACK UP…', false);
+    if (typeof showToast === 'function') showToast('THE PROPHET GOT YOU — RETURNING TO THE ROOM…', false);
     if (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.wpn === 'holy') {
       // carrying the golden blade: drop it back at the beacon spot so it is not lost on death
       FIGHT.wpn = ''; FIGHT.ammo = 0;
@@ -1677,23 +1681,24 @@
     }
     if (typeof mpSendState === 'function') { try { mpSendState(); } catch (e) { } }
   }
-  function bossRespawn() {
-    B.respawnT = 0;
+  /* The encounter ends on player death: no stage respawn. Authority broadcasts the normal `end` packet with
+     win:false so part_18/part_19 clean up on every client; a non-authority client ends locally too. */
+  function endDefeat() {
+    B.defeatT = 0;
     if (!B.active) return;
-    if (typeof resetSelf === 'function') resetSelf();
-    else { FIGHT.hp = maxHpVal(); FIGHT.dead = false; FIGHT.downed = false; FIGHT.deathK = 0; FIGHT.killedBy = ''; }
-    // pick a stage spawn well away from the boss, alternating sides
-    let sx = STAGE_X + ((B.respawnN++ & 1) ? 7 : -7), sz = 11;
-    if (Math.hypot(sx - B.x, sz - B.z) < 8) sx = STAGE_X - (sx - STAGE_X);
-    if (Math.hypot(sx - B.x, sz - B.z) < 8) sz = 13;
-    const yaw = Math.atan2(-(B.x - sx), -(B.z - sz));
-    teleportLocal(sx, sz, yaw, 0.06);
-    if (typeof showToast === 'function') showToast('BACK IN THE FIGHT!', true);
-    if (typeof mpSendState === 'function') { try { mpSendState(); } catch (e) { } }
+    B.victory = false;
+    const msg = { t: 'boss', a: 'end', win: false, i: ((typeof MP !== 'undefined' && MP && MP.myId) || 'me') };
+    if (isAuth()) {
+      bossBroadcast(msg);
+      handleMsg(msg);
+    } else {
+      bossBroadcast(msg);
+      stop();
+    }
   }
   function bossHurtLocal(dmg, sx, sz, big) {
     if (!B.active || B.over || B.dead) return;
-    if (typeof FIGHT === 'undefined' || FIGHT.dead || FIGHT.downed || B.respawnT > 0) return;
+    if (typeof FIGHT === 'undefined' || FIGHT.dead || FIGHT.downed || B.defeatT > 0) return;
     if (MOVE.invuln > 0) return;                          // roll i-frames
     let d = Math.max(1, Math.round(+dmg || 10)), blocked = false;
     if (MOVE.blocking && MOVE.guardBreak <= 0) { blocked = true; d = Math.max(1, Math.round(d * 0.5)); }
@@ -1717,7 +1722,7 @@
   }
   function hitLocalInRadius(x, z, r, dmg, big) {
     if (!B.active || B.over || B.dead) return;
-    if (typeof FIGHT === 'undefined' || FIGHT.dead || B.respawnT > 0) return;
+    if (typeof FIGHT === 'undefined' || FIGHT.dead || FIGHT.downed || B.defeatT > 0) return;
     const dx = player.x - x, dz = player.z - z;
     if (dx * dx + dz * dz > r * r) return;
     if (player.y > 3.4) return;                           // very high jumps clear the blast
@@ -1772,8 +1777,15 @@
     SPEC.on = false; hideSkyFx();
     setBossAnim('dead', 3.2, 9);
     clearSlots();
-    // a player who was downed by the last blast gets up for the victory beat
-    if (typeof FIGHT !== 'undefined' && FIGHT && (FIGHT.downed || FIGHT.dead || B.respawnT > 0)) { try { bossRespawn(); } catch (e) { } }
+    // a player who was downed by the last blast is simply revived in place (no stage respawn/exposure):
+    // the victory beat plays out and stop() returns everyone to the main-room start with victory intact
+    B.defeatT = 0; B.respawnT = 0; KFLY.on = false; KFLY.stun = 0;
+    if (typeof FIGHT !== 'undefined' && FIGHT && (FIGHT.downed || FIGHT.dead || FIGHT.hp <= 0 || FIGHT.killedBy === 'boss')) {
+      try {
+        if (typeof resetSelf === 'function') resetSelf();
+        else { FIGHT.hp = maxHpVal(); FIGHT.dead = false; FIGHT.downed = false; FIGHT.deathK = 0; FIGHT.killedBy = ''; }
+      } catch (e) { }
+    }
     camShake = Math.max(camShake, 1.2);
     bossSfx('roar', 1); bossSfx('death', 1);
     if (typeof showToast === 'function') showToast('THE PROPHET FALLS!', true);
@@ -1793,7 +1805,7 @@
   }
   function updateTarget() {
     _tg.best = 1e9; _tg.x = STAGE_X; _tg.z = 12; _tg.has = false;
-    if (typeof FIGHT !== 'undefined' && !FIGHT.dead && !FIGHT.downed && B.respawnT <= 0) {
+    if (typeof FIGHT !== 'undefined' && !FIGHT.dead && !FIGHT.downed && B.defeatT <= 0) {
       const d = Math.hypot(player.x - B.x, player.z - B.z);
       if (d < _tg.best) { _tg.best = d; _tg.x = player.x; _tg.z = player.z; _tg.has = true; }
     }
@@ -1887,7 +1899,7 @@
     camShake = Math.min(SHAKE_CAP, Math.max(camShake, 0.95));
     addQuake(0.9, 0.4);
     if (!B.active || B.over || B.dead) return false;
-    if (typeof FIGHT === 'undefined' || FIGHT.dead || FIGHT.downed || B.respawnT > 0) { bossSfx('kick', 0.7); return false; }
+    if (typeof FIGHT === 'undefined' || FIGHT.dead || FIGHT.downed || B.defeatT > 0) { bossSfx('kick', 0.7); return false; }
     const dx = player.x - px, dz = player.z - pz, d = Math.hypot(dx, dz) || 1e-3;
     let hit = d <= KICK_HIT_R;
     if (hit && d > 0.65) { const dot = (dx * fx + dz * fz) / d; if (dot < KICK_ARC_COS) hit = false; }
@@ -1941,7 +1953,7 @@
   }
   function updateKickFlight(dt) {
     if (!KFLY.on && KFLY.stun <= 0) return;
-    if (!B.active || B.respawnT > 0 || (typeof FIGHT !== 'undefined' && FIGHT && (FIGHT.dead || FIGHT.downed))) { KFLY.on = false; KFLY.stun = 0; return; }
+    if (!B.active || (typeof FIGHT !== 'undefined' && FIGHT && (FIGHT.dead || FIGHT.downed))) { KFLY.on = false; KFLY.stun = 0; return; }
     if (KFLY.stun > 0) {
       KFLY.stun = Math.max(0, KFLY.stun - dt);
       player.vx = 0; player.vz = 0;                       // brief landing stun: inputs do not accelerate away
@@ -2233,7 +2245,7 @@
         const pdx = player.x - cx, pdz = player.z - cz, dist = Math.sqrt(pdx * pdx + pdz * pdz);
         if (Rr + 0.35 >= dist) {
           SPEC.tested = true;                            // one test per wave
-          if (typeof FIGHT !== 'undefined' && FIGHT && !FIGHT.dead && !FIGHT.downed && B.respawnT <= 0) {
+          if (typeof FIGHT !== 'undefined' && FIGHT && !FIGHT.dead && !FIGHT.downed && B.defeatT <= 0) {
             const py = (typeof player !== 'undefined' && player) ? (player.y || 0) : 0;
             if (py < WAVE_HIT_Y) bossHurtLocal(SPEC.dmg, cx, cz, true);
             else if (typeof showToast === 'function') showToast('JUMPED THE WAVE!', true);
@@ -2514,7 +2526,7 @@
   const BOSS_CRIT = { chain: 0, lastT: -999 };
   function bossPlayerHit(def) {
     if (!B.active || B.dead || B.over) return;
-    if (typeof FIGHT === 'undefined' || FIGHT.dead || FIGHT.downed || B.respawnT > 0) return;
+    if (typeof FIGHT === 'undefined' || FIGHT.dead || FIGHT.downed || B.defeatT > 0) return;
     if (!def || def.key === 'boss') return;
     const key = def.key || 'punch';
     const holy = key === 'holy' || (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.wpn === 'holy');
@@ -2670,10 +2682,16 @@
         return true;
       }
       if (a === 'end') {
-        if (!B.dead) { B.hp = 0; bossDie(); }
         B.endPending = true;
-        if (isAuth()) { B.victory = !!d.win; stop(); }
-        else { if (d.win) B.victory = true; else B.victory = false; if (B.overT >= FINAL_END) stop(); }
+        if (d.win) {
+          if (!B.dead) { B.hp = 0; bossDie(); }
+          B.victory = true;
+          if (isAuth()) stop();
+          else if (B.overT >= FINAL_END) stop();
+        } else {
+          B.victory = false;
+          stop();
+        }
         return true;
       }
     } catch (e) { if (W.console) W.console.error('boss msg error', e, d); return true; }
@@ -2691,7 +2709,18 @@
     // AI attack gate: expires on its own clock even if the cast/scream clip is still playing
     if (B.animLockT > 0) { B.animLockT = Math.max(0, B.animLockT - dt); if (B.animLockT <= 0) B.animLock = 0; }
     if (B.hitFlashT > 0) B.hitFlashT = Math.max(0, B.hitFlashT - dt * 3.5);
-    if (B.respawnT > 0) { B.respawnT -= dt; if (B.respawnT <= 0) bossRespawn(); }
+    // player KO: after the short defeat beat the encounter ends and returns to the main room (no respawn loop)
+    if (B.defeatT > 0) {
+      B.defeatT -= dt;
+      if (B.defeatT <= 0) {
+        if (B.active && typeof FIGHT !== 'undefined' && FIGHT && (FIGHT.downed || FIGHT.dead || FIGHT.hp <= 0)) { endDefeat(); return; }
+        B.defeatT = 0;
+      }
+    }
+    // safety net: if the local player somehow goes down without passing through bossHurtLocal/bossDownLocal, end the fight too
+    if (!B.over && !B.dead && typeof FIGHT !== 'undefined' && FIGHT && (FIGHT.downed || FIGHT.dead || FIGHT.hp <= 0) && B.defeatT <= 0) {
+      B.defeatT = DEFEAT_KO_T; B.respawnT = 0;
+    }
     // one-shot clips (scream / cast / stomp) hand control back to idle when their clock runs out
     if (B.anim !== 'idle' && B.anim !== 'walk' && B.anim !== 'dead' && B.animT > B.animDur) { B.anim = 'idle'; B.animT = 0; B.animDur = 1e9; B.animLock = 0; B.animLockT = 0; }
 
@@ -2778,7 +2807,7 @@
     // reset boss state
     B.hp = BOSS_HP_MAX; B.phase = 1; B.dead = false; B.over = false; B.overT = 0; B.finStep = 0; B.endSent = false; B.endPending = false; B.victory = false;
     B.t = 0; B.x = STAGE_X; B.z = STAGE_Z - 12; B.yaw = Math.PI; B.netX = B.x; B.netZ = B.z;
-    B.atkCd = 3.6; B.lockMove = 2.2; B.comboLeft = 0; B.comboT = 0; B.respawnT = 0; B.respawnN = 0;
+    B.atkCd = 3.6; B.lockMove = 2.2; B.comboLeft = 0; B.comboT = 0; B.respawnT = 0; B.respawnN = 0; B.defeatT = 0;
     B.flinchT = 0; B.stagT = 0; B.subCount = 0; B.hitFlashT = 0; B.walkPhase = 0; B.anim = 'scream'; B.animT = 0; B.animDur = 2.0; B.animLock = 2.0; B.animLockT = 2.0;
     B.specialLeft = 0; B.specialCd = 0; B.holySpawned = false; B.holyHeld = false;
     B.closeT = 0; B.kickCd = 0; B.kickT = 0; B.kickYaw = 0;
@@ -2811,6 +2840,7 @@
 
   function stop() {
     if (!B.active) {
+      B.defeatT = 0; B.respawnT = 0;
       showHud(false); if (stageG) stageG.visible = false; if (bossRig) bossRig.root.visible = false;
       hideSkyFx(); setBeaconVisible(false);
       return false;
@@ -2842,7 +2872,7 @@
     if (bossRig) bossRig.root.visible = false;
     restoreBots();
     applyStageEnv(false);
-    B.respawnT = 0; B.comboLeft = 0; B.over = false; B.dead = false; B.endPending = false; B.lockMove = 0;
+    B.respawnT = 0; B.defeatT = 0; B.comboLeft = 0; B.over = false; B.dead = false; B.endPending = false; B.lockMove = 0;
     if (hudEls) { showHud(false); }
     document.body.classList.remove('boss-active');
 
@@ -2854,7 +2884,7 @@
     }
     // after the Prophet encounter ends, always spawn back in the main room (bedroom start), not where the player entered
     {
-      const hs = (typeof START !== 'undefined' && START) ? START : { x: -0.58 * (typeof WORLD_SCALE !== 'undefined' ? WORLD_SCALE : 1.25), z: 0.46 * (typeof WORLD_SCALE !== 'undefined' ? WORLD_SCALE : 1.25), yaw: -0.24, pitch: -0.04 };
+      const hs = (typeof START !== 'undefined' && START) ? START : { x: -0.725, z: 0.575, yaw: -0.24, pitch: -0.04 };
       player.x = hs.x; player.y = 0; player.z = hs.z; player.yaw = hs.yaw; player.pitch = hs.pitch;
       player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = true;
       yVis = 0; seated = false; sitBlend = 0;
@@ -2886,7 +2916,7 @@
     return {
       active: B.active, hp: Math.round(B.hp), phase: B.phase, boss: { x: +B.x.toFixed(2), z: +B.z.toFixed(2) },
       players: players, authority: isAuth(), dead: B.dead, over: B.over, victory: B.victory, anim: B.anim,
-      respawnT: +B.respawnT.toFixed(2), t: +B.t.toFixed(2),
+      respawnT: +B.respawnT.toFixed(2), defeatT: +B.defeatT.toFixed(2), t: +B.t.toFixed(2),
       name: BOSS_NAME, specialLeft: B.specialLeft, specialCd: +B.specialCd.toFixed(2), special: SPEC.on,
       waveR: SPEC.on ? +(SPEC.r * clamp((SPEC.t - SKY_WAVE_T0) / SPEC.dur, 0, 1)).toFixed(2) : 0,
       jumpY: +SPEC.jumpY.toFixed(2), holy: holyPresent(), holySpawned: B.holySpawned, holySpot: { x: HOLY_X, z: HOLY_Z },
@@ -2931,11 +2961,9 @@
   const _origTeleportPlayer = (typeof teleportPlayer === 'function') ? teleportPlayer : null;
   if (_origTeleportPlayer) {
     teleportPlayer = function (x, z, yaw) {
+      // a room round/login teleport out of the arena ends the encounter (defeat, no trap / no stage redirect)
       if (B.active && (x < STAGE_X - 60 || x > STAGE_X + 60 || z < -60 || z > 60)) {
-        // room round/login teleports are redirected to a stage spawn while the boss is live
-        B.respawnT = 0;
-        teleportLocal(STAGE_X + ((B.respawnN++ & 1) ? 7 : -7), 11, 0, 0.05);
-        return;
+        try { if (B.over || B.dead) stop(); else endDefeat(); } catch (e) { try { stop(); } catch (e2) { } }
       }
       return _origTeleportPlayer(x, z, yaw);
     };
@@ -2943,7 +2971,10 @@
   const _origResetPlayer = (typeof resetPlayer === 'function') ? resetPlayer : null;
   if (_origResetPlayer) {
     resetPlayer = function () {
-      if (B.active) { bossRespawn(); return; }
+      // pressing R during the fight ends the encounter and performs the normal main-room reset
+      if (B.active) {
+        try { if (B.over || B.dead) stop(); else endDefeat(); } catch (e) { try { stop(); } catch (e2) { } }
+      }
       return _origResetPlayer();
     };
   }
@@ -2982,6 +3013,36 @@
           }
           if (distLight) distLight.intensity = 0;
         } catch (e) { }
+        // force every pooled explosion / FX / pickup material into the current stage light context (opacity stays 0
+        // for the pools; the warm frame draws them so programs, textures and vertex buffers are all ready up front)
+        try {
+          for (let i = 0; i < SLOTS.length; i++) SLOTS[i].mesh.visible = true;
+          for (let i = 0; i < BOOMS.length; i++) {
+            const b = BOOMS[i]; b.ring.visible = true; b.core.visible = true;
+            for (let p = 0; p < b.parts.length; p++) b.parts[p].sp.visible = true;
+          }
+          for (let i = 0; i < CLOUDS.length; i++) {
+            const c = CLOUDS[i];
+            for (let p = 0; p < c.fire.length; p++) c.fire[p].sp.visible = true;
+            for (let p = 0; p < c.smoke.length; p++) c.smoke[p].sp.visible = true;
+            c.flash.visible = true; c.shock.visible = true;
+          }
+          for (let i = 0; i < DUST.length; i++) DUST[i].sp.visible = true;
+          for (let i = 0; i < GOLDS.length; i++) {
+            const g2 = GOLDS[i]; g2.flash.visible = true;
+            for (let p = 0; p < g2.parts.length; p++) g2.parts[p].sp.visible = true;
+          }
+          for (let i = 0; i < FLOATS.length; i++) FLOATS[i].sp.visible = true;
+          if (skyFx) {
+            skyFx.beam.visible = true; skyFx.beam2.visible = true; skyFx.imp.visible = true; skyFx.scorch.visible = true;
+            skyFx.wave.visible = true; skyFx.curtain.visible = true;
+            for (let i = 0; i < skyFx.glow.length; i++) skyFx.glow[i].visible = true;
+          }
+          if (beacon) {
+            beacon.group.visible = true; beacon.col.visible = true; beacon.disc.visible = true;
+            beacon.tor.visible = true; beacon.spr.visible = true;
+          }
+        } catch (e) { }
         B.x = STAGE_X; B.z = STAGE_Z - 12; B.yaw = Math.PI; resetBossRig();
         // stand inside the arena looking at the boss so the boss, floor, rocks, sky, braziers and embers all render
         camera.position.set(STAGE_X, 2.7, STAGE_Z + 6.0);
@@ -2994,7 +3055,7 @@
         PW.snapped = false;
         if (stageG) stageG.visible = false;
         if (bossRig) bossRig.root.visible = false;
-        try { clearSlots(); clearBooms(); clearClouds(); clearDust(); clearDistant(); hideSkyFx(); setBeaconVisible(false); } catch (e) { }
+        try { clearSlots(); clearBooms(); clearClouds(); clearDust(); clearFloats(); clearDistant(); hideSkyFx(); setBeaconVisible(false); } catch (e) { }
         applyRed(0);
         applyStageEnv(false);
         camera.position.copy(PW.pos); camera.quaternion.copy(PW.quat); camera.fov = PW.fov;

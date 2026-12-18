@@ -30,13 +30,22 @@ function surfaceAt(x, z) {
   return 'out';
 }
 
-/* ---------- local footstep (called from part_09's bob-driven step hook) ---------- */
+/* ---------- local footstep (called from part_09's bob-driven step hook) ----------
+   speed / crouch shape volume + pitch, surface nudges the tone, and a left/right alternation adds a few cents of
+   foot-to-foot pitch difference on top of part_09's 4-variant round robin (no allocations per step). */
+let STEP_ALT = 1;
 function stepSfx(x, z, speed, crouch) {
   if (typeof sfx !== 'function') return;
-  const sp = speed || 1.5, cr = Math.max(0, Math.min(1, crouch || 0));
-  const sprint = Math.max(0, Math.min(1, (sp - 1.7) / 0.8));
-  const vol = Math.max(0.28, 0.62 + 0.3 * sprint - 0.24 * cr);
-  sfx('step_' + surfaceAt(x, z), vol, 1 - 0.08 * cr + 0.05 * sprint);
+  const sp = Math.max(0.35, speed || 1.55), cr = Math.max(0, Math.min(1, crouch || 0));
+  const sprint = Math.max(0, Math.min(1, (sp - 1.85) / 0.75));
+  const walk = Math.max(0, Math.min(1, (sp - 0.45) / 1.15));
+  const surf = surfaceAt(x, z);
+  const surfPitch = surf === 'tile' ? 1.025 : surf === 'carpet' ? 0.955 : surf === 'out' ? 0.98 : 1.0;
+  const vol = Math.max(0.22, 0.40 + 0.17 * walk + 0.22 * sprint - 0.16 * cr);
+  STEP_ALT = -STEP_ALT;
+  const foot = STEP_ALT > 0 ? 1.018 : 0.982;
+  const pitch = (1 - 0.09 * cr + 0.045 * sprint) * surfPitch * foot;
+  sfx('step_' + surf, vol, pitch);
 }
 
 (function initJuice20() {
@@ -137,8 +146,13 @@ function stepSfx(x, z, speed, crouch) {
     const ph = Math.floor(r.phase / Math.PI);
     if (g && !r.dead && !r.down && c.v > 0.45 && (c.se || 0) < 0.5 && !r.atk) {
       if (s.seen && ph !== s.ph) {
-        const sprint = Math.max(0, Math.min(1, (c.v - 1.7) / 0.8));
-        sfxAt('step_' + surfaceAt(c.x, c.z), c.x, c.z, 0.5 + 0.3 * sprint, 1 - 0.08 * (c.cr || 0) + 0.05 * sprint);
+        const sprint = Math.max(0, Math.min(1, (c.v - 1.85) / 0.75));
+        const walk = Math.max(0, Math.min(1, (c.v - 0.45) / 1.15));
+        const crR = c.cr || 0;
+        const surf = surfaceAt(c.x, c.z);
+        const surfPitch = surf === 'tile' ? 1.025 : surf === 'carpet' ? 0.955 : surf === 'out' ? 0.98 : 1.0;
+        const foot = (ph & 1) ? 1.016 : 0.985;
+        sfxAt('step_' + surf, c.x, c.z, Math.max(0.16, 0.38 + 0.17 * walk + 0.22 * sprint - 0.16 * crR), (1 - 0.09 * crR + 0.04 * sprint) * surfPitch * foot);
       }
     }
     s.ph = ph; s.seen = true;

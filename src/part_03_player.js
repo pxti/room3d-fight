@@ -13,9 +13,29 @@ function bossCamBounds() {
 let eyeH = EYE, crouchAmt = 0, yVis = 0, landSquash = 0, camShake = 0;
 const keys = Object.create(null);
 const TOUCH = { joyActive: false, joyId: null, joyX: 0, joyY: 0, lookId: null, lookX: 0, lookY: 0, run: false };
-let playing = false, redOn = true, lampOn = true, showMap = true, hintTimer = 0, bobAmp = 0;
+let playing = false, redOn = false, lampOn = false, showMap = true, hintTimer = 0, bobAmp = 0;
 let thirdPerson = false, selfBodyReady = false;
 const MOVE = { blocking: false, rollT: 0, rollCd: 0, invuln: 0, guardBreak: 0, rollDirX: 0, rollDirZ: 0, stunT: 0 };
+/* camera feel state shared with the post-processing final pass (part_04 reads window.__retroCam each frame; no allocations) */
+const RETRO_CAM = (typeof window !== 'undefined') ? (window.__retroCam = window.__retroCam || {}) : {};
+(function retroCamInit() {
+  const d = { move: 0, bobAmp: 0, bob: 0, fwd: 0, sprint: 0, turn: 0, strafe: 0, kick: 0, roll: 0, crouch: 0, prevYaw: player.yaw, fov: 72 };
+  for (const k in d) if (typeof RETRO_CAM[k] !== 'number') RETRO_CAM[k] = d[k];
+})();
+function retroCamReset() {
+  RETRO_CAM.move = 0; RETRO_CAM.fwd = 0; RETRO_CAM.sprint = 0; RETRO_CAM.turn = 0; RETRO_CAM.strafe = 0;
+  RETRO_CAM.kick = 0; RETRO_CAM.roll = 0; RETRO_CAM.crouch = 0; RETRO_CAM.bob = 0; RETRO_CAM.bobAmp = 0; RETRO_CAM.prevYaw = player.yaw;
+}
+function retroFovCfg() {
+  try { const R = (typeof window !== 'undefined') ? window.__retro : null; if (R && typeof R.fovKick === 'number') return R.fovKick; } catch (e) { }
+  return 1;
+}
+/* dodge roll timing/easing helpers (shared by camera, view-model + movement) */
+const ROLL_DUR = 0.42, ROLL_SPIN = Math.PI * 2;
+function rollProgress() { return MOVE.rollT > 0 ? clamp(1 - MOVE.rollT / ROLL_DUR, 0, 1) : 0; }
+function rollEase(p) { p = clamp(p, 0, 1); return p * p * p * (p * (p * 6 - 15) + 10); }   // smootherstep: eased in/out
+function rollBell(p) { return Math.sin(clamp(p, 0, 1) * Math.PI); }
+function rollSpeedAt(p) { const q = 1 - clamp(p, 0, 1); return 10.2 * (0.20 + 0.80 * q * q); }  // strong launch burst -> settle
 let renderFn = null;   // part_04 swaps this for the post-processing composer
 let skipRender = false; // test hook: simulate without drawing
 const frameHooks = [];   // part_05 (character body + multiplayer) pushes per-frame callbacks here
@@ -55,84 +75,262 @@ function cameraBlockedAt(x, y, z) {
 }
 const tpFwd = new THREE.Vector3(), tpRight = new THREE.Vector3(), tpTarget = new THREE.Vector3(), tpWant = new THREE.Vector3(), tpSample = new THREE.Vector3(), tpDir = new THREE.Vector3();
 const tpRay = new THREE.Raycaster();
+const TP_MAX_DIST = 2.85, TP_BASE_SIDE = 0.30, TP_BASE_RAISE = 0.92;
 const TP_SIDES = [0.30, 0.0, 0.65, -0.35, -0.85, 1.0, -1.25];
-let tpSidePref = 0.30;
+const TP_RAISES = [0.92, 1.30, 1.68];
+let tpSidePref = TP_BASE_SIDE, tpRaisePref = TP_BASE_RAISE, tpGoalSide = TP_BASE_SIDE, tpGoalRaise = TP_BASE_RAISE;
+let tpCurDist = TP_MAX_DIST, tpCamInit = false, tpLastPoseT = 0;
+function tpResetCam() { tpSidePref = TP_BASE_SIDE; tpRaisePref = TP_BASE_RAISE; tpGoalSide = TP_BASE_SIDE; tpGoalRaise = TP_BASE_RAISE; tpCurDist = TP_MAX_DIST; tpCamInit = false; tpLastPoseT = 0; }
+function tpWantFor(side, raise) {
+  tpWant.copy(tpTarget).addScaledVector(tpFwd, -TP_MAX_DIST).addScaledVector(tpRight, side);
+  tpWant.y += raise;
+  return tpWant;
+}
+function tpScore(dist, side, raise) {
+  const sd = Math.abs(side - TP_BASE_SIDE) * 0.10;
+  const rd = raise > TP_BASE_RAISE ? (raise - TP_BASE_RAISE) * 0.24 : (TP_BASE_RAISE - raise) * 0.06;
+  return dist - sd - rd;
+}
+/* first obstacle distance along target->want: solid world meshes + analytic collider sweep + room/ceiling bounds */
 function tpObstacleDistance(target, want) {
   tpDir.copy(want).sub(target);
   const total = tpDir.length();
-  if (total < 0.01 || typeof worldRoot === 'undefined') return total;
+  if (total < 1e-4) return Math.max(0, total);
   tpDir.divideScalar(total);
-  tpRay.set(target, tpDir); tpRay.near = 0.12; tpRay.far = total;
-  const hits = tpRay.intersectObjects(worldRoot.children, true);
-  for (const hit of hits) {
-    const o = hit.object;
-    if (!o.isMesh) continue;
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
-    let solid = false;
-    for (const m of mats) {
-      const op = m && m.opacity !== undefined ? m.opacity : 1;
-      if (m && (!m.transparent || op >= 0.8)) { solid = true; break; }
+  const ox = target.x, oy = target.y, oz = target.z;
+  const dx = tpDir.x, dy = tpDir.y, dz = tpDir.z;
+  let limit = total;
+  // 1) solid static world meshes (walls, fittings, merged furniture)
+  if (typeof worldRoot !== 'undefined' && worldRoot && worldRoot.visible !== false) {
+    tpRay.set(target, tpDir); tpRay.near = 0.015; tpRay.far = total;
+    const hits = tpRay.intersectObjects(worldRoot.children, true);
+    for (let i = 0; i < hits.length; i++) {
+      const hit = hits[i], o = hit.object;
+      if (!o || !o.isMesh || o.visible === false) continue;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      let solid = false;
+      for (let j = 0; j < mats.length; j++) {
+        const m = mats[j]; if (!m) continue;
+        const op = m.opacity !== undefined ? m.opacity : 1;
+        if (!m.transparent || op >= 0.8) { solid = true; break; }
+      }
+      if (!solid) continue;
+      const d = hit.distance - 0.16;
+      if (d < limit) limit = d > 0.01 ? d : 0.01;
+      break;
     }
-    if (!solid) continue;
-    return Math.max(0.30, hit.distance - 0.16);
   }
-  return total;
+  // 2) analytic camera-radius sweep against every active collider (furniture / tall props)
+  if (typeof colliders !== 'undefined' && colliders && limit > 0.01) {
+    const CR = 0.14, PAD = 0.04;
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i]; if (!c || c.off) continue;
+      const x1 = c.x1 - CR, x2 = c.x2 + CR, z1 = c.z1 - CR, z2 = c.z2 + CR, top = c.top + 0.10;
+      let tmin = 0, tmax = limit;
+      if (Math.abs(dx) < 1e-7) { if (ox < x1 || ox > x2) continue; }
+      else { let t1 = (x1 - ox) / dx, t2 = (x2 - ox) / dx; if (t1 > t2) { const tt = t1; t1 = t2; t2 = tt; } if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) continue; }
+      if (Math.abs(dy) < 1e-7) { if (oy > top || oy < -0.5) continue; }
+      else { let t1 = (top - oy) / dy, t2 = (-0.5 - oy) / dy; if (t1 > t2) { const tt = t1; t1 = t2; t2 = tt; } if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) continue; }
+      if (Math.abs(dz) < 1e-7) { if (oz < z1 || oz > z2) continue; }
+      else { let t1 = (z1 - oz) / dz, t2 = (z2 - oz) / dz; if (t1 > t2) { const tt = t1; t1 = t2; t2 = tt; } if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) continue; }
+      if (tmin <= tmax && tmin < limit) {
+        const d = tmin - PAD;
+        limit = d > 0.01 ? d : 0.01;
+      }
+    }
+  }
+  // 3) room bounds / wall openings / ceiling / floor: stop tightly before leaving walkable space
+  const bcb = (typeof bossCamBounds === 'function') ? bossCamBounds() : null;
+  if (limit > 0.05) {
+    const STEP_S = 0.09;
+    let prev = 0;
+    for (let t = STEP_S; t < limit; t += STEP_S) {
+      const x = ox + dx * t, y = oy + dy * t, z = oz + dz * t;
+      let bad = false;
+      if (bcb) {
+        if (x < bcb.x1 + 0.05 || x > bcb.x2 - 0.05 || z < bcb.z1 + 0.05 || z > bcb.z2 - 0.05 || y < bcb.y1 + 0.04 || y > bcb.y2 - 0.04) bad = true;
+      } else if (y < 0.16 || y > ROOM.h - 0.16 || !inWorld(x, z, 0.13)) bad = true;
+      if (bad) { limit = prev > 0.01 ? prev : 0.01; break; }
+      prev = t;
+    }
+  }
+  return Math.max(0.01, limit);
+}
+/* hide/fade dynamic props that sit right on the camera sightline or clip inside the camera */
+const tpPropHidden = [];
+function tpRestoreHiddenProps() {
+  if (!tpPropHidden.length) return;
+  for (let i = 0; i < tpPropHidden.length; i++) { const g = tpPropHidden[i]; if (g) g.visible = true; }
+  tpPropHidden.length = 0;
+}
+function tpUpdateOccluders(camX, camY, camZ, ax, ay, az, bx, by, bz, hasB, active) {
+  tpRestoreHiddenProps();
+  if (!active || typeof window === 'undefined' || !window.__props || !window.__props.list) return;
+  const list = window.__props.list;
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i]; if (!p || !p.g || p.g.visible === false || p.held || p.heldBy) continue;
+    const px = p.x, py = p.y + (p.hy || 0.08), pz = p.z;
+    const rad = (p.rad2 || p.rad || 0.1) * 1.15;
+    let hide = false;
+    if (Math.hypot(px - camX, py - camY, pz - camZ) < 0.42 + rad) hide = true;
+    if (!hide) {
+      let ddx = ax - camX, ddy = ay - camY, ddz = az - camZ;
+      let L2 = ddx * ddx + ddy * ddy + ddz * ddz;
+      if (L2 > 1e-4) {
+        const t = ((px - camX) * ddx + (py - camY) * ddy + (pz - camZ) * ddz) / L2;
+        if (t > 0.01 && t < 0.92) {
+          const qx = camX + ddx * t, qy = camY + ddy * t, qz = camZ + ddz * t;
+          const lim = 0.16 + rad;
+          if ((px - qx) * (px - qx) + (py - qy) * (py - qy) + (pz - qz) * (pz - qz) < lim * lim) hide = true;
+        }
+      }
+    }
+    if (!hide && hasB) {
+      let ddx = bx - camX, ddy = by - camY, ddz = bz - camZ;
+      let L2 = ddx * ddx + ddy * ddy + ddz * ddz;
+      if (L2 > 1e-4) {
+        const t = ((px - camX) * ddx + (py - camY) * ddy + (pz - camZ) * ddz) / L2;
+        if (t > 0.01 && t < 0.92) {
+          const qx = camX + ddx * t, qy = camY + ddy * t, qz = camZ + ddz * t;
+          const lim = 0.16 + rad;
+          if ((px - qx) * (px - qx) + (py - qy) * (py - qy) + (pz - qz) * (pz - qz) < lim * lim) hide = true;
+        }
+      }
+    }
+    if (hide) { p.g.visible = false; tpPropHidden.push(p.g); }
+  }
+}
+/* subtle first-person roll screen FX: motion streaks + shockwave ring + dip vignette */
+let rollFxRoot = null, rollFxVig = null, rollFxStreaks = null, rollFxRing = null, rollFxOn = false;
+function ensureRollFx() {
+  if (rollFxRoot || typeof document === 'undefined' || !document.body) return;
+  if (!document.getElementById('rollfx-style')) {
+    const st = document.createElement('style'); st.id = 'rollfx-style';
+    st.textContent =
+      '#rollfx{position:fixed;inset:0;pointer-events:none;z-index:3;overflow:hidden;opacity:0;will-change:opacity}' +
+      '#rollfx .rf-vig{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at 50% 54%,rgba(0,0,0,0) 37%,rgba(0,0,0,.42) 100%)}' +
+      '#rollfx .rf-streaks{position:absolute;left:50%;top:50%;width:170vmax;height:170vmax;opacity:0;background:repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,255,255,0) 0deg,rgba(255,255,255,.34) 1.1deg,rgba(255,255,255,0) 2.3deg,rgba(255,255,255,0) 8.5deg);-webkit-mask-image:radial-gradient(circle at 50% 50%,transparent 30%,#000 64%,transparent 94%);mask-image:radial-gradient(circle at 50% 50%,transparent 30%,#000 64%,transparent 94%);mix-blend-mode:screen}' +
+      '#rollfx .rf-ring{position:absolute;left:50%;top:50%;width:42vmin;height:42vmin;margin:-21vmin 0 0 -21vmin;border-radius:50%;border:2px solid rgba(255,255,255,.5);box-shadow:0 0 18px rgba(210,230,255,.34),inset 0 0 18px rgba(210,230,255,.22);opacity:0}';
+    document.head.appendChild(st);
+  }
+  const root = document.createElement('div'); root.id = 'rollfx';
+  root.innerHTML = '<div class="rf-vig"></div><div class="rf-streaks"></div><div class="rf-ring"></div>';
+  document.body.appendChild(root);
+  rollFxRoot = root; rollFxVig = root.querySelector('.rf-vig'); rollFxStreaks = root.querySelector('.rf-streaks'); rollFxRing = root.querySelector('.rf-ring');
+}
+function updateRollFx(p, active) {
+  if (typeof document === 'undefined') return;
+  if (!active || p <= 0 || p >= 1) {
+    if (rollFxOn && rollFxRoot) {
+      rollFxRoot.style.opacity = '0';
+      if (rollFxVig) rollFxVig.style.opacity = '0';
+      if (rollFxStreaks) rollFxStreaks.style.opacity = '0';
+      if (rollFxRing) rollFxRing.style.opacity = '0';
+      rollFxOn = false;
+    }
+    return;
+  }
+  ensureRollFx(); if (!rollFxRoot) return;
+  rollFxOn = true;
+  const arc = Math.sin(p * Math.PI);
+  const env = Math.min(1, p * 10) * Math.min(1, (1 - p) * 7);
+  rollFxRoot.style.opacity = (0.88 * env).toFixed(3);
+  rollFxVig.style.opacity = Math.min(1, 0.42 + arc * 0.58).toFixed(3);
+  rollFxStreaks.style.opacity = (0.26 * arc * arc).toFixed(3);
+  rollFxStreaks.style.transform = 'translate(-50%,-50%) rotate(' + (p * 80).toFixed(1) + 'deg) scale(' + (0.78 + 0.42 * arc).toFixed(3) + ')';
+  if (p < 0.66) {
+    const s = p / 0.66;
+    rollFxRing.style.opacity = ((1 - s) * Math.min(1, p * 12) * 0.48).toFixed(3);
+    rollFxRing.style.transform = 'scale(' + (0.38 + 1.85 * s).toFixed(3) + ')';
+  } else rollFxRing.style.opacity = '0';
 }
 function applyPose() {
-  const rollK = MOVE.rollT > 0 ? Math.sin((1 - MOVE.rollT / 0.42) * Math.PI) : 0;
+  const rollP = rollProgress();
+  const rollK = MOVE.rollT > 0 ? rollBell(rollP) : 0;
+  const rollSpin = MOVE.rollT > 0 ? rollEase(rollP) * ROLL_SPIN : 0;
+  // subtle movement/look-turn camera lean (first-person + half strength third-person; cutscene/finisher cameras called from
+  // frameHooks later overwrite the camera pose, so those overrides are unaffected)
+  const leanRoll = MOVE.rollT > 0 ? 0 : clamp(RETRO_CAM.strafe * 0.018 - RETRO_CAM.turn * 0.012 + Math.sin(player.bob * 0.5) * 0.003 * bobAmp, -0.045, 0.045);
+  RETRO_CAM.roll = leanRoll;
   let e = 0;
   if (thirdPerson) {
     const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
     tpFwd.set(-Math.sin(player.yaw) * cp, sp, -Math.cos(player.yaw) * cp);
     tpRight.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
     const deadK = FIGHT && (FIGHT.dead || FIGHT.downed) ? Math.min(1, FIGHT.deathK || 0) : 0;
-    tpTarget.set(player.x, yVis + 1.36 - crouchAmt * 0.42 - sitBlend * 0.58 - deadK * 0.92, player.z);
-    tpWant.copy(tpTarget).addScaledVector(tpFwd, -2.85).addScaledVector(tpRight, tpSidePref);
-    tpWant.y += 0.92;
-    let camDist = tpObstacleDistance(tpTarget, tpWant);
-    if (camDist < 1.8) {
-      let bestDist = camDist, bestSide = tpSidePref;
-      for (const side of TP_SIDES) {
-        if (Math.abs(side - tpSidePref) < 0.01) continue;
-        tpWant.copy(tpTarget).addScaledVector(tpFwd, -2.85).addScaledVector(tpRight, side);
-        tpWant.y += 0.92;
+    tpTarget.set(player.x, yVis + 1.36 - crouchAmt * 0.42 - sitBlend * 0.58 - deadK * 0.92 - rollK * 0.16, player.z);
+    let tpDt = totalT - tpLastPoseT;
+    if (!(tpDt > 0) || tpDt > 0.05) tpDt = 0;
+    tpLastPoseT = totalT;
+    tpWantFor(tpSidePref, tpRaisePref);
+    let safe = tpObstacleDistance(tpTarget, tpWant);
+    if (safe < 2.15) {
+      let bestSide = tpSidePref, bestRaise = tpRaisePref, bestDist = safe;
+      let bestScore = tpScore(safe, tpSidePref, tpRaisePref);
+      for (let i = 0; i < TP_SIDES.length; i++) {
+        const side = TP_SIDES[i];
+        if (Math.abs(side - tpSidePref) < 0.08) continue;
+        tpWantFor(side, tpRaisePref);
         const d = tpObstacleDistance(tpTarget, tpWant);
-        if (d > bestDist) { bestDist = d; bestSide = side; }
-        if (d >= 1.8) break;
+        const sc = tpScore(d, side, tpRaisePref);
+        if (sc > bestScore + 0.02) { bestScore = sc; bestDist = d; bestSide = side; bestRaise = tpRaisePref; }
       }
-      camDist = bestDist; tpSidePref = bestSide;
-      tpWant.copy(tpTarget).addScaledVector(tpFwd, -2.85).addScaledVector(tpRight, bestSide);
-      tpWant.y += 0.92;
+      if (bestDist < 1.9) {
+        for (let r = 0; r < TP_RAISES.length; r++) {
+          const raise = TP_RAISES[r];
+          if (Math.abs(raise - bestRaise) < 0.06) continue;
+          tpWantFor(bestSide, raise);
+          const d = tpObstacleDistance(tpTarget, tpWant);
+          const sc = tpScore(d, bestSide, raise);
+          if (sc > bestScore + 0.02) { bestScore = sc; bestDist = d; bestRaise = raise; }
+        }
+        if (Math.abs(bestSide - TP_BASE_SIDE) > 0.08) {
+          for (let r = 0; r < TP_RAISES.length; r++) {
+            const raise = TP_RAISES[r];
+            if (Math.abs(raise - tpRaisePref) < 0.06) continue;
+            tpWantFor(TP_BASE_SIDE, raise);
+            const d = tpObstacleDistance(tpTarget, tpWant);
+            const sc = tpScore(d, TP_BASE_SIDE, raise);
+            if (sc > bestScore + 0.02) { bestScore = sc; bestDist = d; bestSide = TP_BASE_SIDE; bestRaise = raise; }
+          }
+        }
+      }
+      tpGoalSide = bestSide; tpGoalRaise = bestRaise;
+    } else { tpGoalSide = TP_BASE_SIDE; tpGoalRaise = TP_BASE_RAISE; }
+    const prevSide = tpSidePref, prevRaise = tpRaisePref;
+    if (tpDt > 0) {
+      const k = 1 - Math.exp(-tpDt * 10);
+      tpSidePref += (tpGoalSide - tpSidePref) * k; tpRaisePref += (tpGoalRaise - tpRaisePref) * k;
     }
+    if (Math.abs(tpSidePref - prevSide) > 1e-4 || Math.abs(tpRaisePref - prevRaise) > 1e-4) {
+      tpWantFor(tpSidePref, tpRaisePref);
+      safe = tpObstacleDistance(tpTarget, tpWant);
+    }
+    if (!tpCamInit) { tpCurDist = safe; tpCamInit = true; }
+    else if (safe < tpCurDist) tpCurDist = safe;
+    else tpCurDist += (safe - tpCurDist) * (1 - Math.exp(-Math.max(0, tpDt) * 7));
+    if (tpCurDist > safe) tpCurDist = safe;
+    tpWantFor(tpSidePref, tpRaisePref);
     tpDir.copy(tpWant).sub(tpTarget).normalize();
-    camera.position.copy(tpTarget).addScaledVector(tpDir, camDist);
-    const cpx = camera.position.x, cpz = camera.position.z;
+    camera.position.copy(tpTarget).addScaledVector(tpDir, tpCurDist);
     const bcb = bossCamBounds();
     if (bcb) {
-      camera.position.x = clamp(cpx, bcb.x1, bcb.x2);
-      camera.position.z = clamp(cpz, bcb.z1, bcb.z2);
+      camera.position.x = clamp(camera.position.x, bcb.x1, bcb.x2);
+      camera.position.z = clamp(camera.position.z, bcb.z1, bcb.z2);
       camera.position.y = clamp(camera.position.y, bcb.y1, bcb.y2);
     } else {
-      if (cpz > SPARE.z1 - 0.14 && cpx > SPARE.x1 + 0.14 && cpx < SPARE.x2 - 0.14) {
-        camera.position.x = clamp(cpx, SPARE.x1 + 0.14, SPARE.x2 - 0.14);
-        camera.position.z = clamp(cpz, -ROOM.hd + 0.14, SPARE.z2 - 0.14);
-      } else if (cpz > ROOM.hd - 0.14 && cpx > LIVING.x1 + 0.14 && cpx < LIVING.x2 - 0.14) {
-        camera.position.x = clamp(cpx, LIVING.x1 + 0.14, LIVING.x2 - 0.14);
-        camera.position.z = clamp(cpz, -ROOM.hd + 0.14, LIVING.z2 - 0.14);
-      } else {
-        camera.position.x = clamp(cpx, -ROOM.hw + 0.14, ROOM.hw - 0.14);
-        camera.position.z = clamp(cpz, -ROOM.hd + 0.14, ROOM.hd - 0.14);
-      }
-      camera.position.y = clamp(camera.position.y, 0.28, ROOM.h - 0.28);
+      camera.position.y = clamp(camera.position.y, 0.18, ROOM.h - 0.18);
     }
     tpSample.copy(tpTarget).addScaledVector(tpFwd, 0.62).addScaledVector(tpRight, 0.10);
     camera.lookAt(tpSample);
-    camera.rotateZ(rollK * 0.42);
-    if (selfBodyReady) selfBody.visible = camDist > 0.58;
+    camera.rotateZ(rollK * 0.36 + leanRoll * 0.5);
+    if (selfBodyReady) selfBody.visible = tpCurDist > 0.58;
+    tpUpdateOccluders(camera.position.x, camera.position.y, camera.position.z, tpTarget.x, tpTarget.y, tpTarget.z, 0, 0, 0, false, true);
   } else {
     if (selfBodyReady) selfBody.visible = false;
+    tpUpdateOccluders(0, 0, 0, 0, 0, 0, 0, 0, 0, false, false);
     let px = player.x, pz = player.z;
-    let py = player.y + eyeH + Math.sin(player.bob) * 0.013 * bobAmp * (1 - 0.6 * crouchAmt) - landSquash * 0.05 - rollK * 0.42;
+    let py = player.y + eyeH + Math.sin(player.bob) * 0.013 * bobAmp * (1 - 0.6 * crouchAmt) - landSquash * 0.05 - rollK * 0.72;
     if (sitBlend > 0.001) {
       e = sitBlend * sitBlend * (3 - 2 * sitBlend);
       px += (SIT.x - px) * e; pz += (SIT.z - pz) * e;
@@ -145,8 +343,10 @@ function applyPose() {
       camera.position.set(px, py, pz);
       camera.rotation.set(player.pitch * (1 - q), player.yaw, 1.15 * q);
     } else {
+      const ceilNow = (player.x > SPARE.x1 && player.x < SPARE.x2 && player.z > SPARE.z1 && player.z < SPARE.z2) ? SPARE.h : ROOM.h;
+      py = clamp(py, Math.max(0.12, player.y + 0.26), Math.max(0.34, ceilNow - 0.20));
       camera.position.set(px, py, pz);
-      camera.rotation.set(player.pitch, player.yaw, rollK * 0.68);
+      camera.rotation.set(player.pitch, player.yaw, rollSpin + leanRoll);
     }
   }
   if (camShake > 0.001) {
@@ -154,11 +354,24 @@ function applyPose() {
     camera.position.y += (Math.random() - 0.5) * camShake * 0.045;
     camera.rotateZ((Math.random() - 0.5) * camShake * 0.05);
   }
-  const fov = ((thirdPerson ? 68 : 72 - 4 * e) + rollK * 5) * (typeof fovMul === 'function' ? fovMul() : 1);
-  if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  const fovCfg = Math.max(0, Math.min(2.5, retroFovCfg()));
+  // existing roll/dive FOV is kept (slightly boosted by fovKick); movement-driven kick is smoothed in frame()
+  const rollFov = MOVE.rollT > 0 ? rollK * (5.5 + 1.2 * Math.min(2, fovCfg)) : 0;
+  const fov = ((thirdPerson ? 68 : 72 - 4 * e) + rollFov + (RETRO_CAM.kick || 0)) * (typeof fovMul === 'function' ? fovMul() : 1);
+  // part_33's legacy drug visualTick hook (runs after applyPose in frameHooks) eases camera.fov 15% back toward BASE_FOV 72
+  // every frame when no drug is active. Pre-compensate so the rendered FOV matches the intended value exactly (third-person 68,
+  // settings FOV, movement kick, roll/dive, crouch/block/aim). Skipped while a drug effect is driving the camera itself.
+  let fovSet = fov;
+  let drugDriven = false;
+  try { drugDriven = !!(typeof DRUG !== 'undefined' && DRUG && DRUG.self); } catch (err) { drugDriven = false; }
+  if (!drugDriven && Math.abs(fov - 72) > 0.1) fovSet = 72 + (fov - 72) / 0.85;
+  if (Math.abs(camera.fov - fovSet) > 0.01) { camera.fov = fovSet; camera.updateProjectionMatrix(); }
+  RETRO_CAM.fov = fov;
+  updateRollFx(MOVE.rollT > 0 ? rollP : 0, MOVE.rollT > 0 && playing && !seated && !(FIGHT && (FIGHT.dead || FIGHT.downed)));
 }
 function setThirdPerson(v) {
   thirdPerson = !!v;
+  tpResetCam();
   document.body.classList.toggle('thirdperson', thirdPerson);
   if (selfBodyReady) {
     if (selfBody.userData.setHeadVisible) selfBody.userData.setHeadVisible(thirdPerson);
@@ -200,6 +413,8 @@ function resetPlayer() {
   player.x = START.x; player.z = START.z; player.yaw = START.yaw; player.pitch = START.pitch; player.vx = player.vz = 0;
   player.y = 0; player.vy = 0; player.onGround = true; yVis = 0; seated = false; sitBlend = 0;
   MOVE.blocking = false; MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.invuln = 0; MOVE.guardBreak = 0;
+  tpResetCam();
+  retroCamReset();
 }
 function sitDown() {
   if (seated) return;
@@ -557,18 +772,29 @@ function toggleRed() { redOn = !redOn; setRed(redOn); if (typeof sfx === 'functi
 function toggleLamp() { lampOn = !lampOn; setLamp(lampOn); if (typeof sfx === 'function') sfx('switch'); }
 const redSet = [ledGroup];
 function setRed(on) {
+  on = !!on;
   for (let i = 0; i < redSet.length; i++) redSet[i].visible = on;
   // NEVER toggle a light's .visible at runtime: that changes NUM_POINT_LIGHTS / NUM_SPOT_LIGHTS, and three.js then has to
   // recompile every lit shader material in the scene (a multi-hundred-ms freeze on F / wall-switch). The lights stay in
   // the scene graph and their intensity is driven to 0 in frame() instead.
-  for (let i = 0; i < redLights.length; i++) if (!redLights[i].visible) redLights[i].visible = true;
+  for (let i = 0; i < redLights.length; i++) {
+    if (!redLights[i].visible) redLights[i].visible = true;
+    if (!on) redLights[i].intensity = 0;
+  }
 }
 function setLamp(on) {
+  on = !!on;
   lamp.visible = on; lampMat.color.set(on ? 0xe8c6b6 : 0x2a2626);
   if (lampLight && !lampLight.visible) lampLight.visible = true;
   if (typeof lampSpot !== 'undefined' && lampSpot && !lampSpot.visible) lampSpot.visible = true;
+  if (!on) {
+    if (lampLight) lampLight.intensity = 0;
+    if (typeof lampSpot !== 'undefined' && lampSpot) lampSpot.intensity = 0;
+  }
 }
 window.__red = setRed; window.__lamp = setLamp;
+// room switches start OFF at boot (physically + visually)
+setRed(false); setLamp(false);
 
 /* ---------- minimap: the static map (rooms, doors, colliders, labels) is baked ONCE into an offscreen canvas and only
    re-baked when the collider list changes (fan cage toppled, boss-arena colliders added/removed, props knocked off a
@@ -667,7 +893,7 @@ function nudgeFree(x, z, feet) {
 }
 function stepMovement(h, tvx, tvz) {
   // momentum: ground traction vs reduced air control; dodging overrides with a fast burst
-  const traction = MOVE.rollT > 0 ? 26 : (player.onGround ? 12 : 3.2);
+  const traction = MOVE.rollT > 0 ? 32 : (player.onGround ? 12 : 3.2);
   const k = 1 - Math.exp(-h * traction);
   player.vx += (tvx - player.vx) * k; player.vz += (tvz - player.vz) * k;
   const sp = Math.hypot(player.vx, player.vz);
@@ -738,7 +964,14 @@ function frame(now) {
   const len = Math.hypot(mf, ms) || 1;
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
   let tvx = (fx * mf + rx * ms) / len * sp * (playing ? 1 : 0), tvz = (fz * mf + rz * ms) / len * sp * (playing ? 1 : 0);
-  if (MOVE.rollT > 0) { tvx = MOVE.rollDirX * 5.6; tvz = MOVE.rollDirZ * 5.6; }
+  if (MOVE.rollT > 0) {
+    const rs = rollSpeedAt(rollProgress());
+    let rvx = MOVE.rollDirX * rs, rvz = MOVE.rollDirZ * rs;
+    // stop pushing into walls/furniture: the roll clamps at the obstacle but keeps its tumble/i-frames
+    if (rvx !== 0 && hits(player.x + (rvx > 0 ? 0.07 : -0.07), player.z)) rvx = 0;
+    if (rvz !== 0 && hits(player.x, player.z + (rvz > 0 ? 0.07 : -0.07))) rvz = 0;
+    tvx = rvx; tvz = rvz;
+  }
   // --- fixed-timestep movement: consistent across refresh rates, with ground traction vs air control ---
   fixedAcc += dt;
   let physSteps = 0;
@@ -761,6 +994,37 @@ function frame(now) {
   bobAmp += (((moving > 0.15 && player.onGround && !seated) ? Math.min(1, moving / 1.4) : 0) - bobAmp) * (1 - Math.exp(-dt * 8));
   player.bob += dt * (5.2 + moving * 2.6);
   lockAssistTick(dt);
+  // --- retro camera feel: turn/strafe/bob signals + smooth movement-driven FOV kick (no allocations) ---
+  {
+    let ryaw = player.yaw - RETRO_CAM.prevYaw;
+    while (ryaw > Math.PI) ryaw -= Math.PI * 2; while (ryaw < -Math.PI) ryaw += Math.PI * 2;
+    RETRO_CAM.prevYaw = player.yaw;
+    const turnT = dt > 0.0001 ? clamp(ryaw / dt * 0.50, -1, 1) : 0;
+    RETRO_CAM.turn += (turnT - RETRO_CAM.turn) * (1 - Math.exp(-dt * 7));
+    const fwdSpd = fx * player.vx + fz * player.vz;
+    const latSpd = rx * player.vx + rz * player.vz;
+    const fwdFrac = fwdSpd / Math.max(0.1, player.speed);
+    RETRO_CAM.move += (clamp(moving / Math.max(0.1, player.sprint), 0, 1) - RETRO_CAM.move) * (1 - Math.exp(-dt * 6));
+    RETRO_CAM.fwd = fwdFrac;
+    RETRO_CAM.strafe += (clamp(latSpd / Math.max(0.1, player.speed), -1.2, 1.2) - RETRO_CAM.strafe) * (1 - Math.exp(-dt * 8));
+    RETRO_CAM.bob = Math.sin(player.bob); RETRO_CAM.bobAmp = bobAmp; RETRO_CAM.crouch = crouchAmt;
+    const deadNow = !!(FIGHT && (FIGHT.dead || FIGHT.downed));
+    const sprintingFwd = (playing && player.onGround && !seated && !deadNow && fwdFrac > 0.25 && (keys.ShiftLeft || keys.ShiftRight || TOUCH.run)) ? 1 : 0;
+    RETRO_CAM.sprint += (sprintingFwd - RETRO_CAM.sprint) * (1 - Math.exp(-dt * 5));
+    let fovT = 0;
+    if (playing && !deadNow) {
+      // walk ~+2 deg, sprint ~+5.3 deg forward, crouch/block/PC-focus narrow slightly; cfg fovKick scales the kick
+      if (!seated) {
+        fovT = Math.max(0, fwdFrac) * 2.0 + RETRO_CAM.sprint * Math.max(0, fwdFrac - 0.85) * 2.6;
+        fovT *= (1 - 0.55 * crouchAmt);
+        fovT -= crouchAmt * 2.2 + (blocking ? 1.2 : 0);
+      }
+      if (typeof PC16 !== 'undefined' && PC16 && PC16.focus) fovT -= 3.0;   // aiming at the desk PC narrows the view
+    }
+    fovT *= retroFovCfg();
+    RETRO_CAM.kick += (fovT - RETRO_CAM.kick) * (1 - Math.exp(-dt * (fovT > RETRO_CAM.kick ? 5.0 : 6.5)));
+    if (Math.abs(RETRO_CAM.kick) < 0.002 && fovT === 0) RETRO_CAM.kick = 0;
+  }
   applyPose();
 
   // --- prompts ---
@@ -799,8 +1063,8 @@ function frame(now) {
     if (!redOn) fl = 0;
     for (let i = 0; i < redLights.length; i++) redLights[i].intensity = (0.64 + 0.05 * Math.sin(totalT * 2 + i)) * fl;
   }
-  if (lampOn) { lampLight.intensity = 0.11 + 0.006 * Math.sin(totalT * 31); if (typeof lampSpot !== 'undefined' && lampSpot) lampSpot.intensity = 0.78 + 0.015 * Math.sin(totalT * 31); }
-  else { lampLight.intensity = 0; }
+  if (lampOn) { lampLight.intensity = 0.11 + 0.006 * Math.sin(totalT * 31); if (typeof lampSpot !== 'undefined' && lampSpot) lampSpot.intensity = LAMP_SPOT_BASE + 0.015 * Math.sin(totalT * 31); }
+  else { lampLight.intensity = 0; if (typeof lampSpot !== 'undefined' && lampSpot) lampSpot.intensity = 0; }
   if (typeof updateAtmosphere === 'function') updateAtmosphere(dt, totalT);
   if (typeof updateLivingDust === 'function') updateLivingDust(totalT);
 
@@ -817,7 +1081,7 @@ function frame(now) {
 
 /* ---------- debug / test API ---------- */
 window.__room = {
-  setPose(x, z, yaw, pitch) { player.x = x; player.z = z; player.yaw = yaw; player.pitch = pitch; player.vx = player.vz = 0; player.y = 0; player.vy = 0; player.onGround = true; yVis = 0; seated = false; sitBlend = 0; applyPose(); },
+  setPose(x, z, yaw, pitch) { player.x = x; player.z = z; player.yaw = yaw; player.pitch = pitch; player.vx = player.vz = 0; player.y = 0; player.vy = 0; player.onGround = true; yVis = 0; seated = false; sitBlend = 0; tpResetCam(); retroCamReset(); applyPose(); },
   getPose() { return { x: +player.x.toFixed(3), z: +player.z.toFixed(3), y: +player.y.toFixed(3), eye: +eyeH.toFixed(3), ground: player.onGround, seated, yaw: +player.yaw.toFixed(3), pitch: +player.pitch.toFixed(3), thirdPerson }; },
   setRed, setLamp, scene, camera, renderer, colliders, player, resetPlayer, sit: sitDown, stand: standUp,
   jump: doJump, roll: startRoll, use: doUse, lookingAt, aimDotTo, supportAt, hits, frame, frameHooks, keys, TOUCH, MOVE, isMobile: IS_MOBILE, thirdPerson: () => thirdPerson, toggleThird: () => setThirdPerson(!thirdPerson),

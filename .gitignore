@@ -13,3 +13,4 @@ capserv.py
 
 # local Cloudflare Wrangler cache (account/token cache)
 server/.wrangler/
+.wrangler/

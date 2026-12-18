@@ -4,15 +4,25 @@
   const W = window, $c = (id) => document.getElementById(id);
   const CS = W.__casino.CS, M = W.__casino.M;
   const CX = 0, CZ = -520, HX = 10.6, HZ = 7.6;
+  const PX = -3.0 * WORLD_SCALE, PZ = 4.965 * WORLD_SCALE;   // living-room pantry door (world coords)
 
   CS.stations = [
     { id: 'slots', lx: -6.2, lz: -5.9, r: 2.3, label: 'PLAY SLOT MACHINES', fn: () => casOpenStation('slots') },
     { id: 'roulette', lx: -2.4, lz: 0.3, r: 2.0, label: 'PLAY ROULETTE', fn: () => casOpenStation('roulette') },
-    { id: 'blackjack', lx: 3.2, lz: 0.3, r: 2.0, label: 'PLAY BLACKJACK', fn: () => casOpenStation('blackjack') },
-    { id: 'plinko', lx: 8.3, lz: -5.0, r: 2.3, label: 'PLAY PLINKO', fn: () => casOpenStation('plinko') },
-    { id: 'shop', lx: 0, lz: 3.25, r: 2.0, label: "JAZZY'S SHOP", fn: () => casOpenStation('shop') },
-    { id: 'exit', lx: 0, lz: 6.9, r: 1.6, label: 'EXIT THE LUCKY ROOM', fn: () => casExitCasino() }
+    { id: 'blackjack', lx: 3.2, lz: 0.35, r: 2.0, label: 'PLAY BLACKJACK', fn: () => casOpenStation('blackjack') },
+    { id: 'plinko', lx: 8.7, lz: -2.7, r: 2.2, label: 'PLAY PLINKO', fn: () => casOpenStation('plinko') },
+    { id: 'shop', lx: 0, lz: 3.55, r: 1.65, label: "JAZZY'S SHOP", fn: () => casOpenStation('shop') }
   ];
+  function casOpenStation(id) {
+    if (CS && typeof CS.openStation === 'function') {
+      try { const r = CS.openStation(id); if (r !== false) return r; } catch (e) { console.warn('[casino] station open failed', e); }
+    }
+    const alias = { slots: 'casOpenSlots', roulette: 'casOpenRoulette', blackjack: 'casOpenBlackjack', plinko: 'casOpenPlinko', shop: 'casOpenShop' }[id];
+    const fn = alias && CS && CS[alias];
+    if (typeof fn === 'function') return fn();
+    return false;
+  }
+  W.casOpenStation = casOpenStation; CS.casOpenStation = casOpenStation;
   function casNearestStation() {
     if (!CS.inCasino || CS.inMine) return null;
     let best = null, bd = 1e9;
@@ -1045,7 +1055,8 @@
     CS.lights = [];
     const lightDefs = [
       [0xffe2b0, 0, 4.1, -0.8, 1.24, 24], [0xff4fd8, -6.4, 3.6, -4.6, 0.98, 18],
-      [0x5ce8ff, 4.0, 3.6, 0.2, 0.94, 18], [0xffc050, 0, 3.7, 4.0, 1.06, 18]
+      [0x5ce8ff, 4.0, 3.6, 0.2, 0.94, 18], [0xffc050, 0, 3.7, 4.0, 1.06, 18],
+      [0x6fe8ff, 8.3, 3.0, -2.7, 0.82, 16]
     ];
     for (const L of lightDefs) { const pl = new THREE.PointLight(L[0], L[4], L[5], 1.5); pl.position.set(L[1], L[2], L[3]); g.add(pl); CS.lights.push(pl); }
 
@@ -1061,13 +1072,33 @@
       CS.neons.push({ m: bulb.material, base: new THREE.Color(0xffe2a8), ph: P[0] * 2.1 });
     }
 
-    /* ---------- SLOT MACHINES (north wall, left): 3 detailed cabinets ---------- */
-    CS.slotLamps = []; CS.slotReels = [];
+    /* ---------- SLOT MACHINES (north wall, left): 3 detailed cabinets with live scrolling reel strips ---------- */
+    CS.slotLamps = []; CS.slotReels = []; CS.slotMachines = []; CS.slotClick = []; CS.slotReelTex = []; CS.slotReelMats = [];
     const slotThemes = [
       { body: 0x6a1026, glow: 0xff2fd0, txt: 'LUCKY 7s', sym: ['seven', 'gem', 'cherry'] },
       { body: 0x2a1470, glow: 0x2fe6ff, txt: 'DIAMOND', sym: ['gem', 'star', 'bell'] },
       { body: 0x70400f, glow: 0xffc93a, txt: 'GOLD BAR', sym: ['bell', 'clover', 'bar'] }
     ];
+    const SLOT_STRIP_KINDS = ['cherry', 'bell', 'star', 'clover', 'gem', 'seven'];
+    // 3 shared scrolling reel strip textures (6 symbols stacked vertically; repeat.y = 1/6 shows one symbol)
+    for (let col = 0; col < 3; col++) {
+      const stripT = makeTex(128, 768, (c, w, h) => {
+        for (let k = 0; k < 6; k++) {
+          const gr = c.createLinearGradient(0, k * 128, 0, k * 128 + 128);
+          gr.addColorStop(0, k % 2 ? '#e6d8ba' : '#fff7e6'); gr.addColorStop(0.5, '#fffdf5'); gr.addColorStop(1, k % 2 ? '#ddcfb0' : '#f0e6d0');
+          c.fillStyle = gr; c.fillRect(0, k * 128, w, 128);
+          drawSlotSymbol(c, SLOT_STRIP_KINDS[k], 64, k * 128 + 64, 54);
+          c.fillStyle = 'rgba(120,80,20,.42)'; c.fillRect(0, k * 128, w, 3);
+          c.fillStyle = 'rgba(255,255,255,.55)'; c.fillRect(0, k * 128 + 3, w, 2);
+        }
+        const vg = c.createLinearGradient(0, 0, w, 0); vg.addColorStop(0, 'rgba(30,14,0,.5)'); vg.addColorStop(0.16, 'rgba(30,14,0,0)'); vg.addColorStop(0.84, 'rgba(30,14,0,0)'); vg.addColorStop(1, 'rgba(30,14,0,.5)'); c.fillStyle = vg; c.fillRect(0, 0, w, h);
+        const vt = c.createLinearGradient(0, 0, 0, h); vt.addColorStop(0, 'rgba(20,8,0,.5)'); vt.addColorStop(0.12, 'rgba(20,8,0,0)'); vt.addColorStop(0.86, 'rgba(20,8,0,0)'); vt.addColorStop(1, 'rgba(20,8,0,.5)'); c.fillStyle = vt; c.fillRect(0, 0, w, h);
+      }, { wrap: true });
+      stripT.wrapS = THREE.ClampToEdgeWrapping; stripT.wrapT = THREE.RepeatWrapping;
+      stripT.repeat.set(1, 1 / 6); stripT.offset.set(0, 5 / 6);
+      CS.slotReelTex.push(stripT);
+      CS.slotReelMats.push(new THREE.MeshBasicMaterial({ map: stripT, toneMapped: false }));
+    }
     // shared cabinet bump + coin plate art
     const cabinetBump = makeTex(256, 256, (c, w, h) => drawSlotCabinet(c, w, h, 'bump', 0x000000, 0), { wrap: true, linear: true });
     const coinTex = makeTex(128, 64, (c, w, h) => {
@@ -1079,6 +1110,7 @@
     const slotX = [-7.8, -6.25, -4.7], slotZ = -7.25;
     for (let i = 0; i < 3; i++) {
       const th = slotThemes[i], x = slotX[i], z = slotZ;
+      const machine = { i: i, x: x, z: z, glow: th.glow, reels: [], lamps: [], leverG: null, reelPulse: [0, 0, 0] };
       const cabTex = makeTex(256, 256, (c, w, h) => drawSlotCabinet(c, w, h, 'color', th.body, th.glow), { wrap: true });
       const cabinetM = new THREE.MeshStandardMaterial({ map: cabTex, bumpMap: cabinetBump, bumpScale: 0.008, roughness: 0.34, metalness: 0.3, emissiveMap: cabTex, emissive: 0xffffff, emissiveIntensity: 0.12, envMapIntensity: 1.05 });
       // cabinet base + plinth + top housing
@@ -1110,21 +1142,13 @@
       });
       const mqp = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.34), new THREE.MeshBasicMaterial({ map: mq, toneMapped: false }));
       mqp.position.set(x, 2.0, z + 0.325); g.add(mqp);
-      // three backlit reel strips in a recessed window
+      // three backlit reel strips in a recessed window (shared scrolling textures)
       bx(g, 0.88, 0.42, 0.06, cm(0x08040d, { roughness: 0.25, metalness: 0.4 }), x, 1.5, z + 0.325);
       for (let r = 0; r < 3; r++) {
-        const rtex = makeTex(128, 384, (c, w, h) => {
-          const gr = c.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#e8dcc0'); gr.addColorStop(0.5, '#fffaf0'); gr.addColorStop(1, '#e4d8bc'); c.fillStyle = gr; c.fillRect(0, 0, w, h);
-          for (let k = 0; k < 3; k++) {
-            c.fillStyle = k % 2 ? 'rgba(180,150,90,.12)' : 'rgba(255,255,255,.35)'; c.fillRect(0, k * 128, w, 128);
-            drawSlotSymbol(c, th.sym[(k + r) % 3], 64, 64 + k * 128, 56);
-            c.fillStyle = 'rgba(120,80,20,.35)'; c.fillRect(0, k * 128, w, 2); c.fillStyle = 'rgba(255,255,255,.5)'; c.fillRect(0, k * 128 + 2, w, 1);
-          }
-          const vg = c.createLinearGradient(0, 0, w, 0); vg.addColorStop(0, 'rgba(30,14,0,.42)'); vg.addColorStop(0.16, 'rgba(30,14,0,0)'); vg.addColorStop(0.84, 'rgba(30,14,0,0)'); vg.addColorStop(1, 'rgba(30,14,0,.42)'); c.fillStyle = vg; c.fillRect(0, 0, w, h);
-        });
-        const reel = new THREE.Mesh(new THREE.PlaneGeometry(0.215, 0.40), new THREE.MeshBasicMaterial({ map: rtex, toneMapped: false }));
+        const reel = new THREE.Mesh(new THREE.PlaneGeometry(0.215, 0.40), CS.slotReelMats[r]);
         reel.position.set(x - 0.24 + r * 0.24, 1.5, z + 0.363); g.add(reel);
         CS.slotReels.push(reel);
+        machine.reels.push(reel);
       }
       // brass reel dividers + glass over the reels
       for (const sx of [-1, 1]) bx(g, 0.014, 0.4, 0.012, goldM, x + sx * 0.12, 1.5, z + 0.37);
@@ -1135,18 +1159,24 @@
       for (let b = 0; b < 3; b++) sp(g, 0.035, cb([0xff4a4a, 0xffd75e, 0x5ce8ff][b]), x - 0.2 + b * 0.2, 1.2, z + 0.52, 1, 0.6, 1);
       rbox(0.7, 0.12, 0.3, 0.03, leatherM, x, 0.86, z + 0.48, { parent: g, cast: false });
       bx(g, 0.62, 0.04, 0.2, goldM, x, 0.8, z + 0.48);
-      // side lever with red ball
-      cy(g, 0.03, 0.03, 0.62, chromeM, x + 0.62, 1.34, z + 0.08, 10).rotation.z = -0.22;
-      sp(g, 0.095, cb(0xff2a4a), x + 0.69, 1.66, z + 0.08);
+      // side lever with red ball (pivots for the pull animation)
+      const leverG = new THREE.Group(); leverG.position.set(x + 0.59, 1.12, z + 0.09); g.add(leverG);
+      const lvShaft = cy(leverG, 0.03, 0.03, 0.62, chromeM, 0, 0.24, 0, 10);
+      const lvBall = sp(leverG, 0.095, cb(0xff2a4a), 0.075, 0.57, 0);
+      leverG.rotation.z = -0.24; machine.leverG = leverG; machine.leverBall = lvBall;
       // marquee bulbs row
       const lampGroup = new THREE.Group(); lampGroup.position.set(x, 2.24, z + 0.26); g.add(lampGroup);
-      for (let b = -2; b <= 2; b++) { const lm = cb(b % 2 ? 0xffe27a : th.glow); CS.slotLamps.push(sp(lampGroup, 0.045, lm, b * 0.2, 0, 0)); }
+      for (let b = -2; b <= 2; b++) { const lm = cb(b % 2 ? 0xffe27a : th.glow); const lmesh = sp(lampGroup, 0.045, lm, b * 0.2, 0, 0); CS.slotLamps.push(lmesh); machine.lamps.push(lmesh); }
+      // invisible click proxy in front of the machine (used by the 3D station raycast)
+      const proxy = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2.45), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false, toneMapped: false }));
+      proxy.position.set(x + 0.08, 1.38, z + 0.46); proxy.userData.casAction = 'slots'; proxy.userData.casIndex = i; g.add(proxy); CS.slotClick.push(proxy);
       // stool in front
       cy(g, 0.035, 0.045, 0.52, brassM, x, 0.28, z + 1.16, 10);
       cy(g, 0.24, 0.24, 0.05, goldM, x, 0.05, z + 1.16, 16);
       cy(g, 0.25, 0.22, 0.12, velvetM, x, 0.58, z + 1.16, 18);
       rbox(0.48, 0.07, 0.48, 0.1, velvetM, x, 0.65, z + 1.16, { parent: g, cast: false });
       decal(1.8, 1.6, x, z + 0.3, 0.62);
+      CS.slotMachines.push(machine);
     }
     const slotsSign = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 0.78), new THREE.MeshBasicMaterial({ map: signTex(640, 112, (c, w, h) => { c.fillStyle = '#16061f'; c.fillRect(0, 0, w, h); c.strokeStyle = '#ff2fd0'; c.lineWidth = 5; c.strokeRect(4, 4, w - 8, h - 8); c.font = '900 64px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.shadowColor = '#ff2fd0'; c.shadowBlur = 20; c.fillStyle = '#ff7be8'; c.fillText('SLOTS', w / 2, h / 2 + 4); }), toneMapped: false, transparent: true }));
     slotsSign.scale.set(0.86, 0.86, 1);
@@ -1176,13 +1206,17 @@
     const wheelTex = makeTex(512, 512, (c, w, h) => drawWheel(c, w, h, false), { wrap: true });
     const wheelBump = makeTex(512, 512, (c, w, h) => drawWheel(c, w, h, true), { wrap: true, linear: true });
     const wheelM = new THREE.MeshStandardMaterial({ map: wheelTex, bumpMap: wheelBump, bumpScale: 0.01, roughness: 0.34, metalness: 0.24, emissive: 0x1a1206, emissiveIntensity: 0.35, envMapIntensity: 0.9 });
-    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.08, 48), [lacquerM, wheelM, wheelM]);
-    wheel.position.y = 1.055; rg.add(wheel); CS.wheel = wheel; CS.wheelSpeed = 0;
+    // wheel = group (side ring + flat numbered top disc so the 3D ball lands on the exact pocket)
+    const wheel = new THREE.Group(); wheel.position.y = 1.055; rg.add(wheel);
+    const wheelSide = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.08, 48, 1, true), lacquerM); wheel.add(wheelSide);
+    const wheelDisc = new THREE.Mesh(new THREE.CircleGeometry(0.62, 48), wheelM);
+    wheelDisc.rotation.x = -Math.PI / 2; wheelDisc.position.y = 0.041; wheel.add(wheelDisc);
+    CS.wheel = wheel; CS.wheelDisc = wheelDisc; CS.rouGroup = rg; CS.wheelSpeed = 0;
     // golden turret + cross handles
     cy(rg, 0.1, 0.22, 0.16, goldM, 0, 1.16, 0, 20);
     sp(rg, 0.055, goldM, 0, 1.26, 0);
     for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; const h = cy(rg, 0.018, 0.018, 0.42, brassM, Math.cos(a) * 0.2, 1.22, Math.sin(a) * 0.2, 8); h.rotation.z = Math.PI / 2; h.rotation.y = -a; sp(rg, 0.038, goldM, Math.cos(a) * 0.41, 1.22, Math.sin(a) * 0.41); }
-    const rball = sp(rg, 0.05, cb(0xffffff), 0.4, 1.125, 0); CS.rball = rball;
+    const rball = sp(rg, 0.05, cb(0xffffff), 0.5, 1.125, 0); CS.rball = rball;
     // overhead ROULETTE sign (with gold frame)
     const rouSignT = signTex(640, 140, (c, w, h) => { c.fillStyle = '#140620'; c.fillRect(0, 0, w, h); c.strokeStyle = '#20d26a'; c.lineWidth = 6; c.strokeRect(4, 4, w - 8, h - 8); c.font = '900 74px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.shadowColor = '#20d26a'; c.shadowBlur = 22; c.fillStyle = '#8dffbe'; c.fillText('ROULETTE', w / 2, h / 2 + 4); });
     CS.rouSign = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 0.68), new THREE.MeshBasicMaterial({ map: rouSignT, toneMapped: false, transparent: true }));
@@ -1193,46 +1227,40 @@
     for (const sx of [-1, 1]) cy(g, 0.015, 0.015, 1.95, brassM, -2.4 + sx * 1.3, 3.74, -3.27, 6);
     decal(3.1, 3.1, -2.4, -1.2, 0.55);
 
-    /* ---------- BLACKJACK TABLE (center-right) ---------- */
-    const bg = new THREE.Group(); bg.position.set(3.2, 0, -1.2); g.add(bg);
-    // curved base + pedestal
-    const bBase = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.32, 0.14, 30, 1, false, 0, Math.PI), woodDarkM); bBase.position.y = 0.07; bg.add(bBase);
-    const bCol = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.62, 24, 1, false, 0, Math.PI), woodM); bCol.position.y = 0.45; bg.add(bCol);
-    const bSkirt = new THREE.Mesh(new THREE.CylinderGeometry(1.22, 1.28, 0.2, 30, 1, false, 0, Math.PI), woodM); bSkirt.position.y = 0.81; bg.add(bSkirt);
-    const bRimPad = new THREE.Mesh(new THREE.TorusGeometry(1.22, 0.08, 12, 40, Math.PI), leatherM); bRimPad.rotation.x = Math.PI / 2; bRimPad.position.y = 0.97; bg.add(bRimPad);
-    const bRimG = new THREE.Mesh(new THREE.TorusGeometry(1.26, 0.026, 8, 40, Math.PI), goldM); bRimG.rotation.x = Math.PI / 2; bRimG.position.y = 0.95; bg.add(bRimG);
-    const bfelt = new THREE.Mesh(new THREE.CylinderGeometry(1.19, 1.19, 0.09, 34, 1, false, 0, Math.PI), feltM); bfelt.position.y = 0.93; bg.add(bfelt);
-    // printed felt layout (transparent overlay on the textured felt)
+    /* ---------- BLACKJACK TABLE (center-right): proper D-shaped semicircle, curved edge toward the player ---------- */
+    const bg = new THREE.Group(); bg.position.set(3.2, 0, -1.2); g.add(bg); CS.bjTable = bg;
+    const bjRot = -Math.PI / 2; // half-cylinders bulge toward +z (south / player side), flat diameter faces the dealer
+    const bBase = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.32, 0.14, 36, 1, false, 0, Math.PI), woodDarkM); bBase.rotation.y = bjRot; bBase.position.y = 0.07; bg.add(bBase);
+    const bCol = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.74, 0.58, 28, 1, false, 0, Math.PI), woodM); bCol.rotation.y = bjRot; bCol.position.y = 0.43; bg.add(bCol);
+    const bSkirt = new THREE.Mesh(new THREE.CylinderGeometry(1.22, 1.28, 0.2, 40, 1, false, 0, Math.PI), woodM); bSkirt.rotation.y = bjRot; bSkirt.position.y = 0.81; bg.add(bSkirt);
+    // dealer-side flat fascia closes the open diameter of the half table
+    rbox(2.46, 0.92, 0.16, 0.04, woodDarkM, 0, 0.5, -0.04, { parent: bg, cast: false });
+    bx(bg, 2.52, 0.14, 0.2, woodM, 0, 0.98, -0.04);
+    bx(bg, 2.52, 0.05, 0.22, goldM, 0, 1.06, -0.04);
+    const bRimPad = new THREE.Mesh(new THREE.TorusGeometry(1.22, 0.08, 12, 48, Math.PI), leatherM); bRimPad.rotation.x = Math.PI / 2; bRimPad.position.y = 0.97; bg.add(bRimPad);
+    const bRimG = new THREE.Mesh(new THREE.TorusGeometry(1.27, 0.026, 8, 48, Math.PI), goldM); bRimG.rotation.x = Math.PI / 2; bRimG.position.y = 0.95; bg.add(bRimG);
+    const bfelt = new THREE.Mesh(new THREE.CylinderGeometry(1.19, 1.19, 0.09, 56, 1, false, 0, Math.PI), feltM); bfelt.rotation.y = bjRot; bfelt.position.y = 0.93; bg.add(bfelt);
+    // printed felt layout (transparent overlay; canvas top points away from the player)
     const bjLayout = makeTex(512, 256, drawBlackjackLayout);
-    const bjPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 1.0), new THREE.MeshBasicMaterial({ map: bjLayout, transparent: true, toneMapped: false, depthWrite: false }));
-    bjPlane.rotation.x = -Math.PI / 2; bjPlane.rotation.z = Math.PI; bjPlane.position.set(0, 0.982, 0.15); bg.add(bjPlane);
-    // chips stacks, card shoe, face-up cards, dealer chip tray
-    const chipPos = [[-0.72, -0.6, 0xd42a3a], [-0.64, -0.66, 0x2a6ed4], [-0.56, -0.62, 0xf0f0e8], [0.72, -0.62, 0x2a9d5a], [0.62, -0.68, 0x1a1a22]];
+    const bjPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 0.8), new THREE.MeshBasicMaterial({ map: bjLayout, transparent: true, toneMapped: false, depthWrite: false }));
+    bjPlane.rotation.x = -Math.PI / 2; bjPlane.position.set(0, 0.982, 0.48); bg.add(bjPlane);
+    // decorative chip stacks along the rail, card shoe + discard tray
+    const chipPos = [[-0.92, 0.34, 0xd42a3a], [-0.84, 0.42, 0x2a6ed4], [-0.76, 0.34, 0xf0f0e8], [0.92, 0.36, 0x2a9d5a], [0.84, 0.44, 0x1a1a22]];
     for (const [cxp, czp, col] of chipPos) for (let k = 0; k < 3 + (cxp > 0 ? 2 : 0); k++) cy(bg, 0.05, 0.05, 0.02, chipMat(col), cxp, 0.99 + k * 0.02, czp, 14);
-    rbox(0.24, 0.12, 0.34, 0.04, leatherM, 0.88, 0.99, 0.38, { parent: bg, cast: false });
-    rbox(0.2, 0.02, 0.5, 0.01, cm(0xd8d0bc, { roughness: 0.7 }), -0.86, 0.99, 0.36, { parent: bg, cast: false });
-    const cardSpecs = [['A', 'spade'], ['K', 'heart'], ['Q', 'diamond']];
-    for (let i = 0; i < 3; i++) {
-      const ang = i * 0.3 - 0.3;
-      const card = rbox(0.24, 0.014, 0.34, 0.008, cm(0xf5f0e0, { roughness: 0.55 }), -0.45 + i * 0.45, 0.995, 0.18 - i * 0.1, { parent: bg, cast: false, ry: ang });
-      card.rotation.y = ang;
-      const ct = makeTex(128, 180, (c, w, h) => drawCardFace(c, w, h, cardSpecs[i][0], cardSpecs[i][1]));
-      const faceGeo = new THREE.PlaneGeometry(0.225, 0.325); faceGeo.rotateX(-Math.PI / 2);
-      const face = new THREE.Mesh(faceGeo, new THREE.MeshStandardMaterial({ map: ct, roughness: 0.52, metalness: 0.02, emissiveMap: ct, emissive: 0xffffff, emissiveIntensity: 0.16, envMapIntensity: 0.5 }));
-      face.position.set(-0.45 + i * 0.45, 1.004, 0.18 - i * 0.1); face.rotation.y = ang; bg.add(face);
-    }
+    rbox(0.26, 0.12, 0.36, 0.04, leatherM, 0.9, 0.99, 0.15, { parent: bg, cast: false, ry: -0.25 });
+    rbox(0.22, 0.02, 0.3, 0.01, cm(0xd8d0bc, { roughness: 0.7 }), 0.9, 1.06, 0.15, { parent: bg, cast: false, ry: -0.25 });
     // overhead BLACKJACK sign
     const bjSignT = signTex(640, 140, (c, w, h) => { c.fillStyle = '#140620'; c.fillRect(0, 0, w, h); c.strokeStyle = '#ffcf4a'; c.lineWidth = 6; c.strokeRect(4, 4, w - 8, h - 8); c.font = '900 72px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.shadowColor = '#ffcf4a'; c.shadowBlur = 22; c.fillStyle = '#ffe27a'; c.fillText('BLACKJACK', w / 2, h / 2 + 4); });
     CS.bjSign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.68), new THREE.MeshBasicMaterial({ map: bjSignT, toneMapped: false, transparent: true }));
     CS.bjSign.scale.set(0.9, 0.9, 1);
     CS.bjSign.position.set(3.2, 2.43, -3.25); g.add(CS.bjSign);
-    bx(g, 3.1, 0.055, 0.08, goldM, 3.2, 2.75, -3.27); bx(g, 3.1, 0.055, 0.08, goldM, 3.2, 2.11, -3.27);
+    bx(g, 3.05, 0.055, 0.08, goldM, 3.2, 2.75, -3.27); bx(g, 3.05, 0.055, 0.08, goldM, 3.2, 2.11, -3.27);
     bx(g, 0.055, 0.7, 0.08, goldM, 1.66, 2.43, -3.27); bx(g, 0.055, 0.7, 0.08, goldM, 4.74, 2.43, -3.27);
     for (const sx of [-1, 1]) cy(g, 0.015, 0.015, 1.95, brassM, 3.2 + sx * 1.45, 3.74, -3.27, 6);
-    decal(3.3, 2.4, 3.2, -1.2, 0.55);
+    decal(3.3, 2.4, 3.2, -0.8, 0.55);
 
-    /* ---------- PLINKO BOARD (east wall) ---------- */
-    const pg = new THREE.Group(); pg.position.set(10.66, 0, -5.0); pg.rotation.y = -Math.PI / 2; g.add(pg);
+    /* ---------- PLINKO BOARD (east wall, centred in the bay between the two fluted columns) ---------- */
+    const pg = new THREE.Group(); pg.position.set(10.66, 0, -2.7); pg.rotation.y = -Math.PI / 2; g.add(pg); CS.plinkoG = pg;
     rbox(3.3, 3.95, 0.16, 0.05, woodDarkM, 0, 2.32, 0, { parent: pg, cast: false });
     const plinkoT = makeTex(512, 600, drawPlinkoBoard);
     const pbg = new THREE.Mesh(new THREE.PlaneGeometry(2.86, 3.42), new THREE.MeshStandardMaterial({ map: plinkoT, emissiveMap: plinkoT, emissive: 0xffffff, emissiveIntensity: 0.72, color: 0x9999aa, roughness: 0.45, metalness: 0.08, envMapIntensity: 0.6 }));
@@ -1247,21 +1275,26 @@
     for (let r = 0; r < 12; r++) for (let j = 0; j <= r; j++) { const px = ((j - r / 2) / 11) * 2.3, py = 3.62 - r * 0.235; sp(pg, 0.042, pegM, px, py, 0.16, 1, 1, 0.8); }
     const PL_COLS = [0xff2fd0, 0xff6b6b, 0xffc93a, 0xffc93a, 0x8a5cff, 0x2fe6ff, 0x7dffb0, 0x2fe6ff, 0x8a5cff, 0xffc93a, 0xffc93a, 0xff6b6b, 0xff2fd0];
     const PL_M = [13, 3, 1.3, 0.7, 0.4, 0.2, 0.2, 0.2, 0.4, 0.7, 1.3, 3, 13];
+    CS.plinkoBuckets = [];
     for (let k = 0; k < 13; k++) {
       const px = -1.2 + k * 0.2;
       const bmat = cm(PL_COLS[k], { roughness: 0.35, metalness: 0.15, emissive: PL_COLS[k], emissiveIntensity: 0.42 });
-      rbox(0.18, 0.26, 0.22, 0.04, bmat, px, 1.18, 0.16, { parent: pg, cast: false });
+      const bm = rbox(0.18, 0.26, 0.22, 0.04, bmat, px, 0.84, 0.16, { parent: pg, cast: false });
       const lbl = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.09), new THREE.MeshBasicMaterial({ map: signTex(96, 54, (c, w, h) => { c.fillStyle = 'rgba(8,4,18,.75)'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = 'bold 26px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(PL_M[k] + 'x', w / 2, h / 2 + 2); }), toneMapped: false, transparent: true }));
-      lbl.position.set(px, 1.19, 0.278); pg.add(lbl);
+      lbl.position.set(px, 0.85, 0.278); pg.add(lbl);
       // glowing floor line under each bucket
-      bx(pg, 0.175, 0.025, 0.03, cb(PL_COLS[k]), px, 1.04, 0.24);
+      bx(pg, 0.175, 0.025, 0.03, cb(PL_COLS[k]), px, 0.68, 0.24);
+      CS.plinkoBuckets.push({ mesh: bm, mat: bmat, baseScale: 1, k: k });
     }
+    // dark catch shelf under the buckets
+    bx(pg, 2.95, 0.10, 0.32, woodDarkM, 0, 0.6, 0.06);
+    bx(pg, 2.8, 0.03, 0.04, goldM, 0, 0.655, 0.24);
     // glass front sheen
     const pglass = new THREE.Mesh(new THREE.PlaneGeometry(2.86, 3.35), new THREE.MeshBasicMaterial({ color: 0xbfeaff, transparent: true, opacity: 0.045, depthWrite: false, toneMapped: false }));
-    pglass.position.set(0, 2.36, 0.30); pg.add(pglass);
+    pglass.position.set(0, 2.36, 0.30); pg.add(pglass); CS.plinkoGlass = pglass;
     bx(pg, 3.44, 0.14, 0.24, goldM, 0, 4.34, 0.02); bx(pg, 3.44, 0.14, 0.24, goldM, 0, 0.36, 0.02);
     bx(pg, 0.12, 4.1, 0.2, goldM, -1.66, 2.35, 0.02); bx(pg, 0.12, 4.1, 0.2, goldM, 1.66, 2.35, 0.02);
-    decal(3.0, 3.2, 9.7, -5.0, 0.5);
+    decal(3.0, 3.2, 9.8, -2.7, 0.5);
 
     /* ---------- JAZZY'S EMPORIUM SHOP (south side) ---------- */
     const sg = new THREE.Group(); sg.position.set(0, 0, 5.4); g.add(sg); CS.shopG = sg;
@@ -1296,7 +1329,7 @@
     rbox(0.5, 0.16, 0.22, 0.04, brassM, 1.55, 1.51, -0.9, { parent: sg, cast: false, rx: -0.25 });
     for (let r = 0; r < 2; r++) for (let cc = 0; cc < 4; cc++) sp(sg, 0.025, cb(0xfff0c0), 1.38 + cc * 0.11, 1.27 + r * 0.06, -0.55);
     // price cards + small goods on the counter top
-    const priceLabels = ['$5', '$25', '$100', '$500'];
+    const priceLabels = ['$700', '$1500', '$4000', '$8000'];
     const goods = [[-0.45, 0xd42a3a], [0.05, 0xffc93a], [0.55, 0x2fe6ff], [1.0, 0xff2fd0]];
     for (let gi = 0; gi < goods.length; gi++) {
       const gx = goods[gi][0], col = goods[gi][1];
@@ -1322,39 +1355,58 @@
     shopSign.position.set(0, 3.28, 2.3); shopSign.rotation.y = Math.PI; sg.add(shopSign);
     bx(sg, 5.2, 0.08, 0.1, goldM, 0, 3.8, 2.33); bx(sg, 5.2, 0.08, 0.1, goldM, 0, 2.76, 2.33);
     bx(sg, 0.08, 1.06, 0.1, goldM, -2.56, 3.28, 2.33); bx(sg, 0.08, 1.06, 0.1, goldM, 2.56, 3.28, 2.33);
-    // wooden riser for the shopkeeper dog + velvet top
-    rbox(1.15, 0.6, 0.74, 0.04, woodM, 0, 0.3, 1.45, { parent: sg, cast: false });
-    rbox(1.2, 0.07, 0.8, 0.03, goldM, 0, 0.62, 1.45, { parent: sg, cast: false });
-    rbox(1.08, 0.05, 0.68, 0.03, velvetM, 0, 0.665, 1.45, { parent: sg, cast: false });
-    CS.npc = buildNpcJazzy(); CS.npc.position.set(0, 0.69, 1.45); sg.add(CS.npc);
-    // velvety backdrop curtain behind the shopkeeper (crushed-velvet panel folds)
-    rbox(4.8, 3.1, 0.08, 0.03, velvetDkM, 0, 1.65, 2.05, { parent: sg, cast: false });
-    for (let i = -3; i <= 3; i++) rbox(0.18, 3.0, 0.12, 0.05, i % 2 ? curtainAM : curtainBM, i * 0.68, 1.65, 1.99, { parent: sg, cast: false });
+    // wooden riser for the shopkeeper dog + velvet top: moved right up to the back edge of the counter
+    rbox(1.15, 0.56, 0.68, 0.04, woodM, 0, 0.28, 0.18, { parent: sg, cast: false });
+    rbox(1.2, 0.07, 0.74, 0.03, goldM, 0, 0.59, 0.18, { parent: sg, cast: false });
+    rbox(1.08, 0.05, 0.62, 0.03, velvetM, 0, 0.635, 0.18, { parent: sg, cast: false });
+    CS.npc = buildNpcJazzy(); CS.npc.position.set(0, 0.655, 0.18); sg.add(CS.npc);
+    // velvet backdrop curtain closer behind the shopkeeper (compact, no longer hiding her behind a wall of cloth)
+    rbox(4.4, 2.55, 0.08, 0.03, velvetDkM, 0, 1.38, 1.18, { parent: sg, cast: false });
+    for (let i = -3; i <= 3; i++) rbox(0.16, 2.45, 0.11, 0.05, i % 2 ? curtainAM : curtainBM, i * 0.62, 1.38, 1.12, { parent: sg, cast: false });
+    bx(sg, 4.5, 0.06, 0.14, goldM, 0, 2.66, 1.14);
     decal(4.4, 2.0, 0, 4.9, 0.5);
 
-    /* ---------- EXIT DOOR (south wall, faces north) ---------- */
-    rbox(2.0, 2.72, 0.2, 0.04, woodDarkM, 0, 1.36, 7.9, { parent: g, cast: false });
-    for (const sx of [-1, 1]) {
-      rbox(0.82, 2.4, 0.1, 0.03, lacquerDkM, sx * 0.46, 1.3, 7.78, { parent: g, cast: false });
-      rbox(0.62, 0.9, 0.06, 0.02, goldM, sx * 0.46, 1.85, 7.72, { parent: g, cast: false });
-      rbox(0.62, 0.72, 0.06, 0.02, goldM, sx * 0.46, 0.72, 7.72, { parent: g, cast: false });
-      cy(g, 0.022, 0.022, 0.42, brassM, sx * 0.12, 1.18, 7.67, 10);
-    }
-    rbox(2.35, 0.16, 0.28, 0.04, goldM, 0, 2.78, 7.86, { parent: g, cast: false });
-    rbox(2.2, 0.1, 0.22, 0.03, woodDarkM, 0, 0.04, 7.82, { parent: g, cast: false });
+    /* ---------- EXIT DOOR (south wall, animated double doors, faces north) ---------- */
+    const exG = new THREE.Group(); g.add(exG); CS.exitDoorG = exG;
+    // dark doorway recess behind the leaves
+    bx(exG, 1.44, 2.5, 0.08, cm(0x05030a, { roughness: 0.95, metalness: 0 }), 0, 1.25, 7.93);
+    const exGlow = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 2.35), new THREE.MeshBasicMaterial({ color: 0x8a5cff, transparent: true, opacity: 0.16, toneMapped: false }));
+    exGlow.position.set(0, 1.22, 7.885); exGlow.rotation.y = Math.PI; exG.add(exGlow);
+    // mahogany + gold door frame
+    rbox(0.16, 2.76, 0.26, 0.04, woodDarkM, -0.78, 1.38, 7.82, { parent: exG, cast: false });
+    rbox(0.16, 2.76, 0.26, 0.04, woodDarkM, 0.78, 1.38, 7.82, { parent: exG, cast: false });
+    rbox(1.72, 0.16, 0.26, 0.04, woodDarkM, 0, 2.69, 7.82, { parent: exG, cast: false });
+    rbox(1.84, 0.06, 0.3, 0.02, goldM, 0, 2.78, 7.82, { parent: exG, cast: false });
+    rbox(1.52, 0.05, 0.2, 0.02, goldM, 0, 0.06, 7.82, { parent: exG, cast: false });
+    // hinged double leaves (swing inward toward the room when open)
+    const mkLeaf = (sx) => {
+      const pv = new THREE.Group(); pv.position.set(sx * 0.68, 0, 7.80); exG.add(pv);
+      rbox(0.64, 2.42, 0.075, 0.02, lacquerDkM, sx * -0.32, 1.25, 0, { parent: pv, cast: false });
+      rbox(0.46, 0.92, 0.045, 0.01, goldM, sx * -0.32, 1.82, -0.045, { parent: pv, cast: false });
+      rbox(0.46, 0.78, 0.045, 0.01, goldM, sx * -0.32, 0.68, -0.045, { parent: pv, cast: false });
+      rbox(0.56, 0.055, 0.1, 0.015, goldM, sx * -0.32, 2.39, 0, { parent: pv, cast: false });
+      rbox(0.56, 0.055, 0.1, 0.015, goldM, sx * -0.32, 0.12, 0, { parent: pv, cast: false });
+      sp(pv, 0.045, goldM, sx * -0.54, 1.16, -0.08);
+      cy(pv, 0.018, 0.018, 0.12, brassM, sx * -0.54, 1.16, -0.06, 10).rotation.x = Math.PI / 2;
+      return pv;
+    };
+    const exL = mkLeaf(-1), exR = mkLeaf(1);
+    CS.exitDoor = { open: false, k: 0, vel: 0, pL: exL, pR: exR, collider: null, cx: CX, cz: CZ + 7.82 };
     const exitSign = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.42), new THREE.MeshBasicMaterial({ map: signTex(384, 96, (c, w, h) => { c.fillStyle = '#031a0c'; c.fillRect(0, 0, w, h); c.strokeStyle = '#20ff7a'; c.lineWidth = 5; c.strokeRect(4, 4, w - 8, h - 8); c.font = '900 64px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.shadowColor = '#20ff7a'; c.shadowBlur = 18; c.fillStyle = '#8dffbe'; c.fillText('EXIT', w / 2, h / 2 + 4); }), toneMapped: false, transparent: true }));
-    exitSign.position.set(0, 3.24, 7.9); exitSign.rotation.y = Math.PI; g.add(exitSign);
+    exitSign.position.set(0, 3.16, 7.84); exitSign.rotation.y = Math.PI; exG.add(exitSign);
 
-    /* ---------- decorative velvet rope stanchions near the entrance ---------- */
+    /* ---------- decorative velvet rope stanchions flanking the exit door (clear walkway) ---------- */
     for (const sx of [-1, 1]) {
-      const bx0 = sx * 4.3, bz0 = 6.35;
+      const bx0 = sx * 1.45, bz0 = 7.15;
       cy(g, 0.16, 0.2, 0.07, goldM, bx0, 0.04, bz0, 16);
       cy(g, 0.035, 0.045, 1.02, brassM, bx0, 0.56, bz0, 12);
       sp(g, 0.085, goldM, bx0, 1.1, bz0);
     }
-    // red rope curve between the posts
-    const ropePts = [new THREE.Vector3(-4.3, 0.98, 6.35), new THREE.Vector3(-2.1, 0.8, 6.35), new THREE.Vector3(0, 0.76, 6.35), new THREE.Vector3(2.1, 0.8, 6.35), new THREE.Vector3(4.3, 0.98, 6.35)];
-    const rope = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ropePts), 28, 0.032, 8, false), velvetM, 0, 0, 0, { parent: g, cast: false });
+    // short ropes running from the posts to the side walls (doorway stays unobstructed)
+    for (const sx of [-1, 1]) {
+      const pts = [new THREE.Vector3(sx * 1.45, 0.98, 7.15), new THREE.Vector3(sx * 2.2, 0.78, 7.15), new THREE.Vector3(sx * 3.0, 0.82, 7.2), new THREE.Vector3(sx * 3.6, 0.98, 7.35)];
+      mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.028, 6, false), velvetM, 0, 0, 0, { parent: g, cast: false });
+    }
 
     /* ---------- framed art-deco posters on the side walls ---------- */
     const postT = [
@@ -1371,6 +1423,14 @@
         bx(g, 0.055, 1.74, 0.075, goldM, fx, 2.95, pz + 0.63); bx(g, 0.055, 1.74, 0.075, goldM, fx, 2.95, pz - 0.63);
       }
     }
+  }
+
+  /* ---------------- living-room entry door: reuse the normal cream pantry door (built in part_02b) ---------------- */
+  CS.entryDoor = W.__livingPantryDoor || null;
+  if (CS.entryDoor) {
+    CS.entryDoor.zc = 4.965;
+    CS.entryDoor.px = PX;
+    CS.entryDoor.pz = PZ;
   }
 
   /* ---------------- enter / exit ---------------- */
@@ -1393,46 +1453,74 @@
     if (!CS.user && !(opt && opt.guest)) { openAccountModal('Create an account or sign in to enter the Lucky Room.'); return; }
     casBuildRoom();
     casSaveEnv();
-    CS.saved = { x: player.x, z: player.z, y: player.y, yaw: player.yaw || 0, pitch: player.pitch || 0 };
+    // exiting always returns to the living room right outside the entry door
+    CS.saved = { x: PX + 0.95, z: PZ, y: 0, yaw: Math.PI / 2, pitch: 0 };
+    if (CS.entryDoor) { CS.entryDoor.open = false; CS.entryDoor.k = 0; CS.entryDoor.vel = 0; if (CS.entryDoor.pivot) CS.entryDoor.pivot.rotation.y = 0; }
     CS.inCasino = true;
     worldRoot.visible = false; CS.stage.visible = true; if (CS.mineStage) CS.mineStage.visible = false;
     casSetEnv(0x07030f, 0x0c0518, 0.0155, 140);
+    if (CS.exitDoor) { CS.exitDoor.open = false; CS.exitDoor.k = 0; CS.exitDoor.vel = 0; if (CS.exitDoor.pL) { CS.exitDoor.pL.rotation.y = 0; CS.exitDoor.pR.rotation.y = 0; } }
+    const exitCol = { x1: CX - 0.70, x2: CX + 0.70, z1: CZ + 7.66, z2: CZ + 8.12, top: 6, off: false };
     casAddCols([
       { x1: CX - 12, x2: CX - 10.65, z1: CZ - 9, z2: CZ + 9, top: 6, off: 0 }, { x1: CX + 10.65, x2: CX + 12, z1: CZ - 9, z2: CZ + 9, top: 6, off: 0 },
-      { x1: CX - 12, x2: CX + 12, z1: CZ - 9, z2: CZ - 7.65, top: 6, off: 0 }, { x1: CX - 12, x2: CX + 12, z1: CZ + 7.65, z2: CZ + 9, top: 6, off: 0 },
-      { x1: CX - 2.35, x2: CX + 2.35, z1: CZ + 4.1, z2: CZ + 5.2, top: 1.15, off: 0 },
-      { x1: CX - 3.45, x2: CX - 1.35, z1: CZ - 2.3, z2: CZ - 0.1, top: 1.0, off: 0 },
-      { x1: CX + 2.1, x2: CX + 4.3, z1: CZ - 2.3, z2: CZ - 0.1, top: 1.0, off: 0 },
+      { x1: CX - 12, x2: CX + 12, z1: CZ - 9, z2: CZ - 7.65, top: 6, off: 0 },
+      { x1: CX - 12, x2: CX - 0.72, z1: CZ + 7.65, z2: CZ + 9, top: 6, off: 0 },
+      { x1: CX + 0.72, x2: CX + 12, z1: CZ + 7.65, z2: CZ + 9, top: 6, off: 0 },
+      exitCol,
+      { x1: CX - 2.35, x2: CX + 2.35, z1: CZ + 4.1, z2: CZ + 5.25, top: 1.15, off: 0 },
+      { x1: CX - 0.62, x2: CX + 0.62, z1: CZ + 5.22, z2: CZ + 5.94, top: 0.9, off: 0 },
+      { x1: CX - 3.55, x2: CX - 1.25, z1: CZ - 2.35, z2: CZ - 0.05, top: 1.0, off: 0 },
+      { x1: CX + 2.0, x2: CX + 4.4, z1: CZ - 1.28, z2: CZ + 0.06, top: 1.0, off: 0 },
       { x1: CX - 8.38, x2: CX - 7.22, z1: CZ - 7.66, z2: CZ - 6.84, top: 2.2, off: 0 },
       { x1: CX - 6.83, x2: CX - 5.67, z1: CZ - 7.66, z2: CZ - 6.84, top: 2.2, off: 0 },
       { x1: CX - 5.28, x2: CX - 4.12, z1: CZ - 7.66, z2: CZ - 6.84, top: 2.2, off: 0 },
-      { x1: CX - 4.35, x2: CX + 4.35, z1: CZ + 6.27, z2: CZ + 6.43, top: 1.0, off: 0 }
+      { x1: CX + 10.2, x2: CX + 11, z1: CZ - 4.45, z2: CZ - 0.95, top: 4.4, off: 0 }
     ]);
+    if (CS.exitDoor) CS.exitDoor.collider = exitCol;
     player.x = CX + 4.6; player.z = CZ + 5.7; player.y = 0; player.yaw = 0.55; player.pitch = -0.04;
     if (player.vx != null) { player.vx = 0; player.vz = 0; }
     try { sfx('door', 0.85); } catch (e) { }
     try { CS.casFlash('#8a5cff'); } catch (e) { }
     try { CS.casHud(); } catch (e) { }
+    try { if (typeof CS.casAmbStart === 'function') CS.casAmbStart(); } catch (e) { }
   }
   function casExitCasino() {
     if (!CS.inCasino) return;
+    if (CS.stationMode && typeof CS.stopStation === 'function') { try { CS.stopStation(true); } catch (e) { } }
     if (CS.modal) { try { CS.casCloseModal(); } catch (e) { } }
     CS.inCasino = false;
     CS.stage.visible = false;
+    if (CS.exitDoor) { CS.exitDoor.open = false; CS.exitDoor.k = 0; CS.exitDoor.vel = 0; if (CS.exitDoor.pL) { CS.exitDoor.pL.rotation.y = 0; CS.exitDoor.pR.rotation.y = 0; } if (CS.exitDoor.collider) CS.exitDoor.collider = null; }
     casRemoveCols(); casRestoreEnv();
-    const s = CS.saved;
-    if (s) { player.x = s.x; player.z = s.z; player.y = s.y || 0; player.yaw = s.yaw; player.pitch = s.pitch; }
+    if (CS.entryDoor) { CS.entryDoor.open = false; CS.entryDoor.k = 0; CS.entryDoor.vel = 0; if (CS.entryDoor.pivot) CS.entryDoor.pivot.rotation.y = 0; }
+    player.x = PX + 0.95; player.z = PZ; player.y = 0; player.yaw = Math.PI / 2; player.pitch = 0;
     if (player.vx != null) { player.vx = 0; player.vz = 0; }
+    try { if (typeof CS.casAmbStop === 'function') CS.casAmbStop(); } catch (e) { }
     try { sfx('door', 0.85); } catch (e) { }
     try { CS.casFlash('#b98cff'); } catch (e) { }
   }
 
-  /* ---------------- pantry door hook ---------------- */
-  const PX = -3.0 * WORLD_SCALE, PZ = 4.965 * WORLD_SCALE;
+  /* ---------------- entry / exit door helpers ---------------- */
   function casNearPantry() {
     if (CS.inCasino || CS.inMine || !playing) return false;
-    if (player.x > -0.5 || player.z < 4.6 || player.z > 7.9) return false;
-    return Math.hypot(player.x - (PX + 0.62), player.z - PZ) < 1.25 && player.y < 0.8;
+    if (player.y > 0.8) return false;
+    if (player.x < PX - 0.8 || player.x > PX + 2.3 || Math.abs(player.z - PZ) > 1.9) return false;
+    return Math.hypot(player.x - (PX + 0.72), player.z - PZ) < 1.25;
+  }
+  function casToggleEntryDoor() {
+    const d = CS.entryDoor; if (!d) return;
+    d.open = !d.open;
+    try { sfx('door', 0.85); } catch (e) { }
+  }
+  function casNearExitDoor() {
+    if (!CS.inCasino || CS.inMine || !playing) return false;
+    const d = CS.exitDoor; if (!d) return false;
+    return player.y < 0.8 && Math.abs(player.x - CX) < 1.3 && player.z > CZ + 6.25;
+  }
+  function casToggleExitDoor() {
+    const d = CS.exitDoor; if (!d) return;
+    d.open = !d.open;
+    try { sfx('door', 0.85); } catch (e) { }
   }
   function openAccountModal(msg) {
     try { if (typeof CS.casOpenAccount === 'function') { CS.casOpenAccount(msg); return; } } catch (e) { }
@@ -1447,46 +1535,98 @@
   const origUse = doUse;
   doUse = function () {
     if (CS.modal) return true;
+    if (CS.stationMode) {
+      if (typeof CS.requestExitStation === 'function') CS.requestExitStation();
+      else if (typeof CS.stopStation === 'function') CS.stopStation(true);
+      return true;
+    }
     if (CS.inMine) { if (typeof CS.casDig === 'function') CS.casDig(); return true; }
-    if (CS.inCasino) { const s = casNearestStation(); if (s) { try { CS.casSfx('chip', 0.7); } catch (e) { } s.fn(); } return true; }
-    if (casNearPantry()) { casTryEnter(); return true; }
+    if (CS.inCasino) {
+      if (casNearExitDoor()) { casToggleExitDoor(); return true; }
+      const s = casNearestStation();
+      if (s) { try { CS.casSfx('chip', 0.7); } catch (e) { } s.fn(); }
+      return true;
+    }
+    if (casNearPantry()) { casToggleEntryDoor(); return true; }
     return origUse();
   };
   const origInWorld = inWorld;
   inWorld = function (x, z, m) {
-    if (CS.inCasino) return Math.abs(x - CX) < HX && Math.abs(z - CZ) < HZ;
+    if (CS.inCasino) {
+      if (Math.abs(x - CX) < HX && Math.abs(z - CZ) < HZ) return true;
+      const d = CS.exitDoor;
+      if (d && d.open && d.k > 0.3 && Math.abs(x - CX) < 0.52 && z > CZ + 7.2 && z < CZ + 8.3) return true;
+      return false;
+    }
     if (CS.inMine) return Math.abs(x) < 6.6 && Math.abs(z + 800) < 4.6;
+    // open cream pantry doorway cuts through the living-room west wall (respects the caller's body margin)
+    const ed = CS.entryDoor;
+    if (ed && ed.open) {
+      const half = Math.max(0.14, 0.52 - (m || 0.13));
+      if (Math.abs(z - PZ) < Math.min(0.40, half) && x > PX - 0.72 && x < PX + 0.55) return true;
+    }
     return origInWorld(x, z, m);
   };
 
   /* ---------------- frame hook ---------------- */
-  let lastPrompt = null;
   function casSetPrompt(t) {
     promptText = t;
     const el = $c('prompt'); if (!el) return;
     if (el.textContent !== t) el.textContent = t;
     el.classList.toggle('show', !!t);
   }
+  function casDoorStep(door, dt, isExit) {
+    if (!door) return;
+    const tgt = door.open ? 1 : 0;
+    door.vel += ((tgt - door.k) * 42 - door.vel * 10) * dt;
+    door.k += door.vel * dt;
+    if (door.k < 0) { door.k = 0; door.vel = 0; }
+    else if (door.k > 1) { door.k = 1; door.vel = 0; }
+    else if (Math.abs(tgt - door.k) < 0.002 && Math.abs(door.vel) < 0.03) { door.k = tgt; door.vel = 0; }
+    if (isExit) {
+      if (door.pL) door.pL.rotation.y = door.k * 1.34;
+      if (door.pR) door.pR.rotation.y = -door.k * 1.34;
+      if (door.collider) door.collider.off = door.open || door.k > 0.45;
+    } else if (door.pivot) {
+      door.pivot.rotation.y = door.k * (door.openAngle != null ? door.openAngle : 1.42);
+    }
+  }
   let tN = 0;
   frameHooks.push(function (dt) {
     tN += dt;
+    // doors animate every frame (entry door lives in the living room, exit door inside the casino)
+    try { casDoorStep(CS.entryDoor, dt, false); } catch (e) { }
+    if (CS.inCasino) { try { casDoorStep(CS.exitDoor, dt, true); } catch (e) { } }
+    // walking through the open doors enters / leaves the casino
+    if (!CS.inCasino && !CS.inMine && playing && CS.entryDoor && CS.entryDoor.open) {
+      if (player.x < PX - 0.24 && Math.abs(player.z - PZ) < 0.32 && player.y < 0.8) {
+        if (!CS.user) {
+          player.x = PX + 0.8; player.z = PZ; player.vx = 0; player.vz = 0;
+          openAccountModal('Create an account or sign in to enter the Lucky Room.');
+        } else {
+          enterCasino();
+        }
+      }
+    } else if (CS.inCasino && !CS.inMine && !CS.stationMode && CS.exitDoor && CS.exitDoor.open && CS.exitDoor.k > 0.35) {
+      if (Math.abs(player.x - CX) < 0.52 && player.z > CZ + 7.86 && player.y < 0.8) { casExitCasino(); return; }
+    }
     // animations while casino visible
     if (CS.inCasino && CS.stage && CS.stage.visible) {
       try {
         for (const n of CS.neons) { const k = 0.62 + 0.38 * Math.sin(tN * 2.1 + n.ph); n.m.color.copy(n.base).multiplyScalar(0.55 + 0.45 * k + (Math.sin(tN * 17 + n.ph * 3) > 0.96 ? 0.5 : 0)); }
         if (CS.signMat) CS.signMat.opacity = 0.9 + 0.1 * Math.sin(tN * 3.1);
         for (let i = 0; i < CS.slotLamps.length; i++) { const l = CS.slotLamps[i]; const s = 0.9 + 0.35 * Math.sin(tN * 6 + i * 2.1); l.scale.setScalar(s); }
-        if (CS.wheel) { CS.wheelSpeed *= Math.exp(-dt * 1.1); CS.wheel.rotation.y += CS.wheelSpeed * dt; if (CS.rball) { CS.rball.position.x = Math.cos(tN * (2 + CS.wheelSpeed * 2.5)) * (0.36 + 0.08 * Math.min(1, Math.abs(CS.wheelSpeed))); CS.rball.position.z = Math.sin(tN * (2 + CS.wheelSpeed * 2.5)) * (0.36 + 0.08 * Math.min(1, Math.abs(CS.wheelSpeed))); } }
+        if (CS.wheel && !CS.rou3dOwned) { CS.wheelSpeed *= Math.exp(-dt * 1.1); CS.wheel.rotation.y += CS.wheelSpeed * dt; if (CS.rball) { CS.rball.position.x = Math.cos(tN * (2 + CS.wheelSpeed * 2.5)) * (0.36 + 0.08 * Math.min(1, Math.abs(CS.wheelSpeed))); CS.rball.position.z = Math.sin(tN * (2 + CS.wheelSpeed * 2.5)) * (0.36 + 0.08 * Math.min(1, Math.abs(CS.wheelSpeed))); } }
         if (CS.npc) {
           ensureNpcJazzyModel();
           const npc = CS.npc.userData.npc;
-          if (npc) { try { if (typeof chJazzyNpcTick === 'function') chJazzyNpcTick(npc, tN); } catch (e) { } CS.npc.position.y = 0.69 + Math.abs(Math.sin(tN * 1.4)) * 0.012; }
-          else { CS.npc.rotation.z = Math.sin(tN * 1.6) * 0.035; CS.npc.position.y = 0.69 + Math.abs(Math.sin(tN * 3.2)) * 0.02; if (CS.npc.userData.parts && CS.npc.userData.parts.tail) CS.npc.userData.parts.tail.rotation.z = Math.sin(tN * 7) * 0.5; }
+          if (npc) { try { if (typeof chJazzyNpcTick === 'function') chJazzyNpcTick(npc, tN); } catch (e) { } CS.npc.position.y = 0.655 + Math.abs(Math.sin(tN * 1.4)) * 0.012; }
+          else { CS.npc.rotation.z = Math.sin(tN * 1.6) * 0.035; CS.npc.position.y = 0.655 + Math.abs(Math.sin(tN * 3.2)) * 0.02; if (CS.npc.userData.parts && CS.npc.userData.parts.tail) CS.npc.userData.parts.tail.rotation.z = Math.sin(tN * 7) * 0.5; }
         }
         for (const L of CS.lights) { if (!L.userData.base) L.userData.base = L.intensity; L.intensity = L.userData.base * (0.9 + 0.1 * Math.sin(tN * 3 + L.position.x)); }
       } catch (e) { }
     }
-    // modal: freeze player input while a game window is open
+    // modal: freeze player input while a game / shop window is open
     if (CS.modal) {
       for (const k in keys) keys[k] = false;
       player.vx = 0; player.vz = 0;
@@ -1495,20 +1635,28 @@
     }
     // prompts
     if (CS.inMine) { return; }
+    const pre = (typeof IS_MOBILE !== 'undefined' && IS_MOBILE) ? 'TAP USE — ' : 'E — ';
+    if (CS.stationMode) {
+      casSetPrompt((typeof IS_MOBILE !== 'undefined' && IS_MOBILE) ? 'TAP ✕ TO STEP AWAY' : 'E / ESC — STEP AWAY');
+      return;
+    }
     if (CS.inCasino) {
       if (CS.modal) return;
+      if (casNearExitDoor()) { casSetPrompt(pre + (CS.exitDoor.open ? 'CLOSE THE EXIT DOOR' : 'OPEN THE EXIT DOOR')); return; }
       const s = casNearestStation();
-      const pre = (typeof IS_MOBILE !== 'undefined' && IS_MOBILE) ? 'TAP USE — ' : 'E — ';
       casSetPrompt(s ? (pre + s.label) : '');
     } else if (casNearPantry() && !CS.modal) {
-      const pre = (typeof IS_MOBILE !== 'undefined' && IS_MOBILE) ? 'TAP USE — ' : 'E — ';
-      casSetPrompt(pre + (CS.user ? 'ENTER THE LUCKY ROOM' : 'THE LUCKY ROOM (SIGN IN FIRST)'));
+      const d = CS.entryDoor;
+      casSetPrompt(pre + (d && d.open ? 'WALK THROUGH ? CLOSE THE DOOR' : 'OPEN THE DOOR'));
     }
   });
 
   try { if (W.__room) W.__room.use = doUse; } catch (e) { }
   W.__casino.enter = enterCasino; W.__casino.exit = casExitCasino; W.__casino.exitCasino = casExitCasino;
   W.__casino.nearPantry = casNearPantry; W.__casino.pantry = [PX, PZ]; W.__casino.stations = CS.stations;
+  W.__casino.entryDoor = () => CS.entryDoor; W.__casino.exitDoor = () => CS.exitDoor;
+  W.__casino.toggleEntryDoor = casToggleEntryDoor; W.__casino.toggleExitDoor = casToggleExitDoor;
+  CS.drawCardFace = drawCardFace;
 
   /* prewarm: build the casino room + costumed Jazzy during the loader so the first entry does not hitch compiling it */
   try {

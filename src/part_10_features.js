@@ -40,6 +40,27 @@ function xpInfo(xp) {
   return { level, rem, need, pct: level >= MAX_LEVEL ? 100 : Math.min(100, rem / need * 100) };
 }
 function levelTitle(l) { return l >= 20 ? 'LEGEND' : l >= 18 ? 'CHAMPION' : l >= 15 ? 'MASTER' : l >= 12 ? 'VETERAN' : l >= 10 ? 'BRAWLER' : l >= 5 ? 'BRONZE' : l >= 3 ? 'SCOUT' : l >= 1 ? 'ROOKIE' : 'NEWCOMER'; }
+/* exact XP needed to advance `levels` full levels from the current level (sum of xpNeed thresholds, capped at MAX_LEVEL) */
+function xpForLevelGain(levels) {
+  const gain = Math.max(0, Number(levels) || 0);
+  if (gain <= 0) return 0;
+  const info = xpInfo(PROG.xp);
+  if (info.level >= MAX_LEVEL) return 0;
+  let lv = info.level, rem = gain, xp = 0;
+  while (rem > 1e-9 && lv < MAX_LEVEL) {
+    const step = Math.min(1, rem);
+    xp += xpNeed(lv) * step;
+    rem -= step; lv++;
+  }
+  // also cover the partial current bar + the fractional next level (whichever is larger guarantees >= gain levels)
+  let xp2 = info.need > 0 ? Math.max(0, info.need - info.rem) : 0, lv2 = info.level + 1, rem2 = Math.max(0, gain - 1);
+  while (rem2 > 1e-9 && lv2 < MAX_LEVEL) {
+    const step = Math.min(1, rem2);
+    xp2 += xpNeed(lv2) * step;
+    rem2 -= step; lv2++;
+  }
+  return Math.ceil(Math.max(xp, xp2));
+}
 function progNameKey() {
   // signed-in game accounts own their level progress (stored/synced via the server account)
   try { const cs = window.__casino && window.__casino.CS; if (cs && cs.user) return String(cs.user).toLowerCase(); } catch (e) { }
@@ -76,7 +97,7 @@ function addXP(n, win) {
   if (PROG.level > before) {
     const r = REWARD_BY_LV[PROG.level];
     if (typeof sfx === 'function') sfx('levelup');
-    showToast('LEVEL ' + PROG.level + '! ' + (r ? r.name + ' — ' + r.desc : ''), true);
+    showToast('LEVEL ' + PROG.level + '! ' + (r ? r.name + ' — ' + r.desc : '') + ' · +' + m + ' XP', true);
     applyCosmetics();
     if (typeof screenFxPulse === 'function') screenFxPulse('level', 1);
     try {
@@ -1116,40 +1137,58 @@ function botPushState(b, relay) {
   const r = MP.remotes.get(b.id); if (r) r.isBot = true;
   if (relay) mpRelay(d, null);
 }
-/* ---------- bot personalities: 3 simple styles, randomly assigned to each bot ---------- */
+/* ---------- bot personalities: aggressive styles, randomly assigned to each bot ---------- */
 const BOT_PERSONAS = {
-  brawler: { name: 'BRAWLER', speed: 1.08, hold: 0, heavy: 0.42, kick: 0.14, cdMul: 0.78, strafeMin: 0.6, strafeVar: 0.7, flip: 0.3, counter: false, goofy: false, rushJump: true },
-  dodger: { name: 'DODGER', speed: 0.98, hold: 1.32, heavy: 0.08, kick: 0.30, cdMul: 1.05, strafeMin: 0.8, strafeVar: 1.0, flip: 0.55, counter: true, goofy: false, rushJump: false },
-  goofy: { name: 'GOOFY', speed: 0.92, hold: 0.96, heavy: 0.12, kick: 0.34, cdMul: 1.3, strafeMin: 1.0, strafeVar: 1.4, flip: 0.5, counter: false, goofy: true, rushJump: false }
+  brawler: { name: 'BRAWLER', speed: 1.16, hold: 0.78, heavy: 0.46, kick: 0.14, cdMul: 0.62, strafeMin: 0.55, strafeVar: 0.65, flip: 0.30, counter: false, punish: true, combo: 0.48, guard: 0.28, goofy: false, rushJump: true },
+  dodger: { name: 'DODGER', speed: 1.08, hold: 1.10, heavy: 0.14, kick: 0.26, cdMul: 0.82, strafeMin: 0.70, strafeVar: 0.85, flip: 0.55, counter: true, punish: true, combo: 0.34, guard: 0.46, goofy: false, rushJump: false },
+  goofy: { name: 'GOOFY', speed: 1.00, hold: 0.95, heavy: 0.16, kick: 0.32, cdMul: 0.95, strafeMin: 0.95, strafeVar: 1.30, flip: 0.50, counter: false, punish: false, combo: 0.22, guard: 0.14, goofy: true, rushJump: false },
+  striker: { name: 'STRIKER', speed: 1.20, hold: 0.86, heavy: 0.20, kick: 0.34, cdMul: 0.68, strafeMin: 0.55, strafeVar: 0.80, flip: 0.45, counter: true, punish: true, combo: 0.58, guard: 0.36, goofy: false, rushJump: true },
+  brute: { name: 'BRUTE', speed: 1.02, hold: 0.72, heavy: 0.55, kick: 0.10, cdMul: 0.74, strafeMin: 0.60, strafeVar: 0.60, flip: 0.22, counter: false, punish: true, combo: 0.30, guard: 0.34, goofy: false, rushJump: true }
 };
-const BOT_PERSONA_KEYS = ['brawler', 'dodger', 'goofy'];
+const BOT_PERSONA_KEYS = ['brawler', 'dodger', 'goofy', 'striker', 'brute'];
 const BOT_EMOTES = ['👋', '😂', '🤪', '💃', '🎉', '🤷', '😎', '👀'];
 function botPickPersona() { return BOT_PERSONA_KEYS[Math.floor(Math.random() * BOT_PERSONA_KEYS.length)]; }
-/* random bot appearance pool: rolls a fresh look on every add and every new round */
-const BOT_SKINS = [0xf2c9a5, 0xe8b894, 0xd49a6a, 0xb97a4f, 0x8a5a3a, 0x5e3d28, 0xc98f68, 0xf6d6bd];
-const BOT_SHIRTS = [0xe0603a, 0x6b4fe0, 0x2f8f6a, 0xd9b23a, 0x3a7fd0, 0xc94f7a, 0x3d3f4a, 0xe8e2d4, 0x8a3a2e, 0x2a8a8a];
-const BOT_PANTS = [0x1b1d24, 0x23252e, 0x2f3f5a, 0x3a4a3a, 0x4a3f36, 0x555a66, 0x1f2a3a];
-const BOT_SHOES = [0x111216, 0x2a2c33, 0x5a5f6a, 0x7a3a2a, 0xcfd2d8];
-const BOT_HAIRS = [0x1a1310, 0x161310, 0x2a1c14, 0x4a2f1c, 0x8a6a3a, 0xb98a4a, 0xd9c08a, 0x777777, 0x3a2a4a];
-const BOT_EYES = [0x2c5a8a, 0x3a7a52, 0x4a3221, 0x1a1a1a, 0x6a8a9a];
-const BOT_BODIES = ['slim', 'average', 'athletic', 'heavy'];
-const BOT_HAIRSTYLES = ['short', 'buzz', 'long', 'bun', 'mohawk'];
-const BOT_TOPS = ['tee', 'hoodie', 'jacket'];
-const BOT_BOTTOMS = ['jeans', 'shorts'];
-const BOT_SHOESTYLES = ['sneakers', 'canvas'];
+/* random bot appearance pool: rolls a fresh look with all customization options every add / every new round */
+const BOT_SKINS = [0xf6d6bd, 0xf2c9a5, 0xe8b894, 0xd49a6a, 0xc98f68, 0xb97a4f, 0x9a6a48, 0x8a5a3a, 0x6b4429, 0x5e3d28, 0x4a2e1e];
+const BOT_SHIRTS = [0xe0603a, 0x6b4fe0, 0x2f8f6a, 0xd9b23a, 0x3a7fd0, 0xc94f7a, 0x3d3f4a, 0xe8e2d4, 0x8a3a2e, 0x2a8a8a, 0xd16a9a, 0xf79646, 0x1f8a9e, 0x2e8b57];
+const BOT_PANTS = [0x1b1d24, 0x23252e, 0x2f3f5a, 0x3a4a3a, 0x4a3f36, 0x555a66, 0x1f2a3a, 0x4c3b2e, 0x3d4656, 0x2f2a38];
+const BOT_SHOES = [0x111216, 0x2a2c33, 0x5a5f6a, 0x7a3a2a, 0xcfd2d8, 0x3e2b20, 0xdddad2, 0x2f4a3a];
+const BOT_HAIRS = [0x1a1310, 0x161310, 0x2a1c14, 0x4a2f1c, 0x8a6a3a, 0xb98a4a, 0xd9c08a, 0x777777, 0x3a2a4a, 0xb03030, 0x3a4fa0, 0x6a3a9a, 0xe8e6e0];
+const BOT_EYES = [0x2c5a8a, 0x3a7a52, 0x4a3221, 0x1d1f24, 0x6a8a9a, 0x5a6670, 0x7a5a2a];
+const BOT_BODIES = ['slim', 'average', 'athletic', 'heavy', 'buff'];
+const BOT_HAIRSTYLES = ['short', 'buzz', 'long', 'bun', 'mohawk', 'quiff', 'afro', 'ponytail', 'spiky', 'braids', 'bald'];
+const BOT_TOPS = ['tee', 'hoodie', 'jacket', 'tank', 'polo', 'flannel'];
+const BOT_BOTTOMS = ['jeans', 'shorts', 'cargo', 'joggers'];
+const BOT_SHOESTYLES = ['sneakers', 'canvas', 'boots', 'sandals'];
+const BOT_PATTERNS = ['solid', 'solid', 'stripes', 'hoops', 'plaid', 'camo', 'graphic'];
+const BOT_FACES = ['oval', 'round', 'square', 'long', 'heart'];
+const BOT_EYESHAPES = ['round', 'almond', 'narrow', 'wide'];
+const BOT_BROWS = ['natural', 'thick', 'thin', 'arched', 'angry'];
+const BOT_EXPRS = ['neutral', 'smile', 'grin', 'serious'];
+const BOT_BEARDS = ['none', 'none', 'none', 'stubble', 'goatee', 'moustache', 'full'];
+const BOT_GLASSES = ['round', 'square', 'shades', 'aviator'];
+const BOT_HATS = ['none', 'none', 'none', 'cap', 'beanie', 'bucket', 'cowboy'];
 function botRandomLook(prev) {
   const pick = a => a[Math.floor(Math.random() * a.length)];
+  const hat = pick(BOT_HATS), facialHair = pick(BOT_BEARDS), glasses = Math.random() < 0.34;
   const lk = {
     skin: pick(BOT_SKINS), shirt: pick(BOT_SHIRTS), pants: pick(BOT_PANTS), shoes: pick(BOT_SHOES),
-    hair: pick(BOT_HAIRS), eye: pick(BOT_EYES), body: pick(BOT_BODIES), height: +(0.94 + Math.random() * 0.12).toFixed(2),
+    hair: pick(BOT_HAIRS), eye: pick(BOT_EYES), body: pick(BOT_BODIES),
+    height: +(0.90 + Math.random() * 0.18).toFixed(2), build: +(0.88 + Math.random() * 0.26).toFixed(2),
     hairStyle: pick(BOT_HAIRSTYLES), top: pick(BOT_TOPS), bottom: pick(BOT_BOTTOMS), shoeStyle: pick(BOT_SHOESTYLES),
-    belt: Math.random() < 0.6, headphones: Math.random() < 0.45, glasses: Math.random() < 0.3, cap: Math.random() < 0.35, beard: Math.random() < 0.3
+    pattern: pick(BOT_PATTERNS), faceShape: pick(BOT_FACES), eyeShape: pick(BOT_EYESHAPES), browStyle: pick(BOT_BROWS),
+    expression: pick(BOT_EXPRS), facialHair: facialHair, beard: facialHair !== 'none',
+    glasses: glasses, glassesStyle: pick(BOT_GLASSES), hatStyle: hat, cap: hat !== 'none',
+    belt: Math.random() < 0.65, headphones: Math.random() < 0.36,
+    chain: Math.random() < 0.30, earrings: Math.random() < 0.24, watch: Math.random() < 0.24,
+    bandana: Math.random() < 0.14, mask: Math.random() < 0.12
   };
   if (prev) {
-    // never repeat the same shirt / hair / skin two rolls in a row
     if (lk.shirt === prev.shirt) lk.shirt = BOT_SHIRTS[(BOT_SHIRTS.indexOf(prev.shirt) + 1 + Math.floor(Math.random() * 3)) % BOT_SHIRTS.length];
     if (lk.hairStyle === prev.hairStyle) lk.hairStyle = BOT_HAIRSTYLES[(BOT_HAIRSTYLES.indexOf(prev.hairStyle) + 1) % BOT_HAIRSTYLES.length];
     if (lk.skin === prev.skin) lk.skin = BOT_SKINS[(BOT_SKINS.indexOf(prev.skin) + 2) % BOT_SKINS.length];
+    if (lk.top === prev.top) lk.top = BOT_TOPS[(BOT_TOPS.indexOf(prev.top) + 1) % BOT_TOPS.length];
+    if (lk.hatStyle === prev.hatStyle) lk.hatStyle = BOT_HATS[(BOT_HATS.indexOf(prev.hatStyle) + 2) % BOT_HATS.length];
   }
   return lk;
 }
@@ -1166,6 +1205,7 @@ function botMake(def, idx) {
   return {
     id: def.id, baseName: def.name, name: def.name + ' · ' + ps.name, persona: pk, ps, color: look.shirt, look,
     goofT: 0, goofX: 0, goofZ: 0, emoteT: 1.5 + Math.random() * 2, counterT: 0, wasTgtAtk: false,
+    comboLeft: 0, comboN: 0, blockT: 0, tgtAtkPrev: false,
     x: sp[0], z: sp[1], y: 0, vy: 0, onGround: true, vx: 0, vz: 0,
     yaw: sp[2], v: 0, hp: maxHpVal(), dead: false, down: false, downT: 0, wpn: '', ac: 0, ak: 'light', hc: 0, bl: 0,
     atk: null, cd: 1.0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, stuckT: 0, jitT: 0, jitX: 0, jitZ: 0, thinkT: 0, seen: 0,
@@ -1192,11 +1232,11 @@ function clearBots() {
   updateBotButton();
 }
 function botFinish(id) { const b = BOT.list.find(x => x.id === id); if (b && b.down) { b.down = false; b.dead = true; b.atk = null; b.path = null; } }
-/* bot difficulty ramps up with every match played: match 1 is medium, then damage/cadence/speed climb for ~6 matches */
+/* bot difficulty ramps up with every match played; even match 1 bots hit hard and keep pressure on */
 function botDiff() {
   const n = Math.max(0, Math.min(6, ((typeof MATCH !== 'undefined' && MATCH.count) || 1) - 1));
   const t = n / 6;
-  return { level: n + 1, dmg: 0.70 + 0.55 * t, cd: 1.30 - 0.45 * t, spd: 0.90 + 0.16 * t, pause: 0.42 - 0.30 * t };
+  return { level: n + 1, dmg: 1.12 + 0.88 * t, cd: 0.72 - 0.26 * t, spd: 0.98 + 0.16 * t, pause: 0.16 - 0.10 * t, aggr: 0.78 + 0.22 * t };
 }
 function botRecvFight(msg) {
   if (!msg || msg.t !== 'hit') return;
@@ -1209,14 +1249,16 @@ function botRecvFight(msg) {
     if (typeof spawnHitFx === 'function') spawnHitFx({ x: b.x, y: b.y + (msg.head ? 1.58 : 1.32), z: b.z }, null, { heavy: msg.a === 'heavy', blocked: false, weapon: msg.w || '' });
     if ((msg.crit || (msg.a === 'heavy' && msg.w && msg.w !== 'gun')) && typeof impactFrame === 'function') impactFrame(1);
   }
-  if (msg.stun && b.hp > 0) { b.stunT = Math.max(b.stunT || 0, +msg.stun || 2); b.atk = null; b.path = null; b.v = 0; }
-  if (b.hp <= 0) { b.down = true; b.downT = 0; b.atk = null; b.v = 0; b.path = null; }   // downed: a human can pick a finisher
+  if (msg.stun && b.hp > 0) { b.stunT = Math.max(b.stunT || 0, +msg.stun || 2); b.atk = null; b.path = null; b.v = 0; b.comboN = 0; b.comboLeft = 0; }
+  if (b.hp <= 0) { b.down = true; b.downT = 0; b.atk = null; b.v = 0; b.path = null; b.comboN = 0; b.comboLeft = 0; }   // downed: a human can pick a finisher
 }
 function botSendHit(b, targetId, def) {
   const D = botDiff();
-  const head = Math.random() < (def.action === 'heavy' ? 0.28 : 0.14);
-  const stun = (head && def.action === 'heavy' && Math.random() < 0.07) ? 2 : 0;
-  const dmg = Math.max(1, Math.round(def.dmg * D.dmg * (head ? 1.25 : 1)));
+  const head = Math.random() < (def.action === 'heavy' ? 0.36 : 0.20);
+  const stun = (head && def.action === 'heavy' && Math.random() < 0.12) ? 2 : 0;
+  const comboRamp = 1 + 0.06 * Math.min(3, b.comboN || 0);
+  const dmg = Math.max(1, Math.round(def.dmg * D.dmg * comboRamp * (head ? 1.25 : 1)));
+  b.comboN = Math.min(4, (b.comboN || 0) + 1);
   const msg = { t: 'hit', i: b.id, to: targetId, d: dmg, w: def.key, a: def.action, kb: def.knock, head: head ? 1 : 0, stun };
   if (mpNetActive() && MP.isHost) mpRelay(msg, null);
   if (targetId === MP.myId) applyHit(msg);
@@ -1505,7 +1547,7 @@ function botTick(dt, now) {
       const sp = set[(oi >= 0 ? oi : (i + 1)) % set.length];
       b.x = sp[0]; b.z = sp[1]; b.yaw = sp[2] || 0; b.y = 0; b.vy = 0; b.onGround = true; b.vx = 0; b.vz = 0;
       b.hp = maxHpVal(); b.dead = false; b.down = false; b.downT = 0; b.wpn = ''; b.atk = null; b.v = 0; b.hc = 0;
-      b.cd = (0.9 + i * 0.35) * D.cd + D.pause; b.stunT = 0; b.stuckT = 0; b.jitT = 0; b.bl = 0; b.path = null; b.pathI = 0; b.pathT = 0; b.jumpCd = 0; b.counterT = 0; b.wasTgtAtk = false; b.goofT = 0; b.emoteT = 1.2 + i * 0.8;
+      b.cd = (0.62 + i * 0.22) * D.cd + D.pause; b.stunT = 0; b.stuckT = 0; b.jitT = 0; b.bl = 0; b.path = null; b.pathI = 0; b.pathT = 0; b.jumpCd = 0; b.counterT = 0; b.wasTgtAtk = false; b.goofT = 0; b.emoteT = 2.4 + i * 0.8; b.comboLeft = 0; b.comboN = 0; b.blockT = 0;
       // shuffled appearance + persona every round
       b.look = botRandomLook(b.look); b.color = b.look.shirt;
       b.persona = botPickPersona(); b.ps = BOT_PERSONAS[b.persona]; b.name = (b.baseName || 'BOT') + ' · ' + b.ps.name;
@@ -1523,7 +1565,7 @@ function botTick(dt, now) {
     // heavy head-hit stun: frozen in place, cannot attack or move
     if (b.stunT > 0) {
       b.stunT = Math.max(0, b.stunT - dt);
-      b.v = 0; b.atk = null; b.path = null; b.vx = 0; b.vz = 0; b.bl = 0;
+      b.v = 0; b.atk = null; b.path = null; b.vx = 0; b.vz = 0; b.bl = 0; b.comboN = 0; b.comboLeft = 0;
       botGravity(b, dt);
       continue;
     }
@@ -1563,7 +1605,7 @@ function botTick(dt, now) {
         mpRelay({ t: 'take', k: weaponRun.k, by: b.id }, null);
         b.path = null;
       } else {
-        moveSpeed = 1.85 * D.spd; moving = true;
+        moveSpeed = 2.05 * D.spd; moving = true;
         botNavigate(b, weaponRun.x, weaponRun.z, 0, moveSpeed, dt);
       }
     } else if (tgt) {
@@ -1573,23 +1615,34 @@ function botTick(dt, now) {
       const ux = dx / (dist || 1), uz = dz / (dist || 1);
       b.strafeT -= dt;
       if (b.strafeT <= 0) { b.strafeT = P.strafeMin + Math.random() * P.strafeVar; if (Math.random() < P.flip) b.strafe = -b.strafe; }
-      // personality reaction layer: wants distance, optional back-off / guard (dodger waits + counters)
-      let wantDist = P.hold ? range * P.hold : range + 0.05, backoff = 0, holdFire = false;
-      if (P.counter) {
-        const rr = tgt.id === MP.myId ? null : MP.remotes.get(tgt.id);
-        const tgtAtk = tgt.id === MP.myId ? !!FIGHT.atk.on : !!(rr && rr.atk);
-        if (tgtAtk && dist < 2.6) { b.bl = 1; b.wasTgtAtk = true; holdFire = true; backoff = 0.9; wantDist = Math.max(wantDist, 2.1); }
-        else { if (b.wasTgtAtk && !tgtAtk) { b.wasTgtAtk = false; b.counterT = 0.9; } b.bl = 0; }
+      // personality reaction layer: wants distance, optional back-off / guard (dodger/striker block + counter/punish)
+      let wantDist = P.hold ? range * P.hold : range + 0.02, backoff = 0, holdFire = false;
+      const rrTgt = tgt.id === MP.myId ? null : MP.remotes.get(tgt.id);
+      const tgtAtk = tgt.id === MP.myId ? !!(FIGHT.atk && FIGHT.atk.on) : !!(rrTgt && rrTgt.atk);
+      if (P.counter || P.punish) {
+        if (tgtAtk && dist < 2.9) {
+          b.wasTgtAtk = true; holdFire = true;
+          if (P.counter && dist < 2.4) { b.bl = 1; backoff = 0.72; wantDist = Math.max(wantDist, 1.95); }
+          else { backoff = 0.32; wantDist = Math.max(wantDist, range * 0.92); }
+        } else {
+          if (b.wasTgtAtk && !tgtAtk) { b.wasTgtAtk = false; b.counterT = Math.max(b.counterT || 0, (P.counter ? 1.05 : 0.62) * D.aggr); }
+          if (!tgtAtk) b.bl = 0;
+        }
         if (b.counterT > 0) b.counterT = Math.max(0, b.counterT - dt);
-        if (b.counterT > 0) wantDist = range;   // dash in to punish the whiff
-      } else b.bl = 0;
+        if (b.counterT > 0) { wantDist = range * 0.92; holdFire = false; }   // dash in to punish the whiff / recovery
+      } else {
+        // shorter guard bursts even for non-counter personas so they don't just eat swings
+        if (tgtAtk && dist < range + 0.75 && (P.guard || 0) > 0 && Math.random() < 0.55) b.blockT = 0.30;
+        if (b.blockT > 0) { b.blockT = Math.max(0, b.blockT - dt); b.bl = 1; holdFire = true; backoff = 0.30; }
+        else b.bl = 0;
+      }
       let handled = false;
-      // goofy: wanders to loose props, kicks/flails at anything close, emotes, only really fights when cornered
+      // goofy: still wanders/kicks props but scrappier when the target is in reach
       if (P.goofy) {
         b.goofT -= dt; b.emoteT -= dt;
-        if (b.emoteT <= 0) { b.emoteT = 3.5 + Math.random() * 4.5; botEmote(b); }
+        if (b.emoteT <= 0) { b.emoteT = 5.0 + Math.random() * 5.0; botEmote(b); }
         if (b.goofT <= 0) {
-          b.goofT = 2.0 + Math.random() * 2.8;
+          b.goofT = 1.4 + Math.random() * 2.2;
           let gx = 0, gz = 0;
           const pl = (typeof window !== 'undefined' && window.__props && window.__props.list) ? window.__props.list : null;
           let picked = false;
@@ -1610,37 +1663,37 @@ function botTick(dt, now) {
           b.goofX = gx; b.goofZ = gz; b.path = null; b.pathT = 0;
         }
         const goofDist = Math.hypot(b.goofX - b.x, b.goofZ - b.z);
-        if (goofDist > 0.45 && dist > 1.15) {
-          moveSpeed = 1.3 * (P.speed || 1) * D.spd; moving = true;
+        if (goofDist > 0.45 && dist > 1.05) {
+          moveSpeed = 1.65 * (P.speed || 1) * D.spd; moving = true;
           botNavigate(b, b.goofX, b.goofZ, supportAt(b.goofX, b.goofZ), moveSpeed, dt);
-          if (b.onGround && b.jumpCd <= 0 && Math.random() < dt * 0.6) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.9; }
-          if (!b.atk && b.cd <= 0 && dist <= range + 0.1 && dy < 0.85 && Math.random() < 0.5) {
-            const spec = attackSpec(b.wpn, Math.random() < 0.5 ? 'kick' : 'light');
+          if (b.onGround && b.jumpCd <= 0 && Math.random() < dt * 0.75) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.9; }
+          if (!b.atk && b.cd <= 0 && dist <= range + 0.12 && dy < 0.85 && Math.random() < 0.72) {
+            const spec = attackSpec(b.wpn, Math.random() < 0.45 ? 'kick' : (Math.random() < 0.2 ? 'heavy' : 'light'));
             b.atk = { t: 0, dur: spec.dur, hitT: spec.hitT, def: spec, done: false, targetId: tgt.id };
-            b.ak = spec.action || 'kick'; b.ac++; b.cd = spec.cd * P.cdMul * D.cd + 0.3 + D.pause;
+            b.ak = spec.action || 'kick'; b.ac++; b.cd = spec.cd * P.cdMul * D.cd * 0.72 + 0.04 + D.pause;
           }
           handled = true;
         }
       }
       if (!handled) {
-        if (dist > wantDist + (P.hold ? 0.3 : 0.05) || dy > 0.8) {
-          moveSpeed = (dist > 2.2 ? 1.95 : 1.65) * (P.speed || 1) * D.spd; moving = true;
+        if (dist > wantDist + (P.hold ? 0.16 : 0.04) || dy > 0.8) {
+          moveSpeed = (dist > 2.2 ? 2.25 : 1.90) * (P.speed || 1) * D.spd; moving = true;
           botNavigate(b, tgt.x, tgt.z, tgt.y, moveSpeed, dt);   // approaches / hops up when the target is on furniture
-          if (P.rushJump && b.onGround && b.jumpCd <= 0 && dist > 1.3 && dist < 2.5 && Math.random() < dt * 1.1) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.8; }
-        } else if ((backoff > 0 || dist < wantDist * 0.55) && !(P.counter && b.counterT > 0)) {
-          // too close, or guarding while the opponent swings: give ground facing the target
+          if (P.rushJump && b.onGround && b.jumpCd <= 0 && dist > 1.25 && dist < 2.6 && Math.random() < dt * 1.4) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.7; }
+        } else if ((backoff > 0 || dist < wantDist * 0.52) && !(b.counterT > 0)) {
+          // too close, or guarding while the opponent swings: give ground facing the target (never far / passive)
           b.path = null; moving = true;
           botAimYawToward(b, tgt.x, tgt.z, dt, 12);
-          const bo = backoff > 0 ? backoff : (P.hold ? 1.25 : 1.0);
+          const bo = backoff > 0 ? backoff : (P.hold ? 0.95 : 0.70);
           botStepPhys(b, -ux * bo, -uz * bo, dt);
         } else {
           b.path = null;
           botAimYawToward(b, tgt.x, tgt.z, dt, 12);
           if (dy > 0.3 && b.onGround && b.jumpCd <= 0) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.5; }
           if (dist > range * 0.8) {
-            botStepPhys(b, ux * 1.4, uz * 1.4, dt);
-          } else if (dist < range * 0.45) {
-            botStepPhys(b, -ux * 1.1, -uz * 1.1, dt);
+            botStepPhys(b, ux * 1.7, uz * 1.7, dt);
+          } else if (dist < range * 0.42) {
+            botStepPhys(b, -ux * 0.9, -uz * 0.9, dt);
           } else {
             const sx = -uz * b.strafe, sz = ux * b.strafe;
             if (hits(b.x + sx * 0.4, b.z + sz * 0.4, b.y)) {
@@ -1649,14 +1702,22 @@ function botTick(dt, now) {
               if (ahead > b.y + STEP && ahead - b.y <= NAV_MAX_UP && b.onGround && b.jumpCd <= 0) { b.vy = JUMP_V; b.onGround = false; b.jumpCd = 0.6; }
             } else botStepPhys(b, sx, sz, dt);
           }
-          // start an attack when close enough and ready
-          if (!b.atk && b.cd <= 0 && dist <= range + 0.12 && dy < 0.85 && !holdFire) {
-            const roll = Math.random();
-            const action = roll < P.heavy ? 'heavy' : roll < P.heavy + P.kick ? 'kick' : 'light';
+          // start an attack / combo string when close enough and ready
+          if (!b.atk && b.cd <= 0 && dist <= range + 0.14 && dy < 0.85 && !holdFire) {
+            let action;
+            if (b.comboLeft > 0) {
+              b.comboLeft--;
+              action = Math.random() < 0.58 ? 'light' : (Math.random() < 0.5 ? 'kick' : 'heavy');
+            } else {
+              const roll = Math.random();
+              action = roll < P.heavy ? 'heavy' : roll < P.heavy + P.kick ? 'kick' : 'light';
+            }
             const spec = attackSpec(b.wpn, action);
             b.atk = { t: 0, dur: spec.dur, hitT: spec.hitT, def: spec, done: false, targetId: tgt.id };
             b.ak = action; b.ac++;
-            b.cd = spec.cd * P.cdMul * D.cd * (b.counterT > 0 ? 0.55 : 1.0) + 0.1 + D.pause;
+            if (b.comboLeft <= 0 && Math.random() < (P.combo || 0.25) * (b.counterT > 0 ? 1.25 : 1) * D.aggr) b.comboLeft = 1 + (Math.random() < 0.32 ? 1 : 0);
+            b.cd = spec.cd * P.cdMul * D.cd * (b.counterT > 0 ? 0.42 : 0.72) + 0.03 + D.pause * 0.5;
+            if (b.counterT > 0) b.counterT = 0;
           }
         }
       }
@@ -1957,7 +2018,10 @@ frameHooks.push((dt) => {
     const xpMul = botFight ? 0.2 : 1;
     const base = Math.round((win ? 260 : 110) * xpMul);
     const bonus = Math.round(Math.min(180, Math.round(DMG_DEALT * 0.45)) * xpMul);
-    setTimeout(() => { try { addXP(base + bonus, win); } catch (e) { } }, 500);
+    const normalGain = base + bonus;
+    // every match victory (bot / online / local) guarantees at least 1.2 levels of XP from the current level
+    const gain = win ? Math.max(normalGain, xpForLevelGain(1.2)) : normalGain;
+    setTimeout(() => { try { addXP(gain, win); } catch (e) { } }, 500);
   }
   if (R.st === 'idle') { if (XP.lastSeq !== R.seq) XP.lastSeq = R.seq; if (XP.awardSeq !== R.seq) XP.awardSeq = R.seq; }
   // dog + bots + HUD
@@ -1982,7 +2046,7 @@ window.__dog = {
   state: () => ({ x: +DOG.x.toFixed(2), z: +DOG.z.toFixed(2), yaw: +DOG.yaw.toFixed(2), inLiving: dogInLivingArea(DOG.x, DOG.z), sit: +DOG.sitK.toFixed(2), v: +DOG.v.toFixed(2), gait: +DOG.gait.toFixed(2), gaitAmp: +DOG.gaitAmp.toFixed(2), happy: +DOG.happyT.toFixed(2), petSeq: DOG.petSeq, petIdleT: +DOG.petIdleT.toFixed(1), glb: !!DOG.glb, glbLoading: !!DOG.pending, seg: !!(DOG.rig && DOG.rig.segOK), parts: DOG.rig && DOG.rig.parts ? Object.keys(DOG.rig.parts).filter(k => DOG.rig.parts[k]).length : 0, buff: { kind: BUF.pet.kind, t: +BUF.pet.t.toFixed(2), str: BUF.pet.str } })
 };
 window.__lvl = {
-  PROG, REWARDS, MAX_LEVEL, xpInfo, xpNeed, addXP, hasReward, modifyAttackSpec, playerLevel,
+  PROG, REWARDS, MAX_LEVEL, xpInfo, xpNeed, xpForLevelGain, addXP, hasReward, modifyAttackSpec, playerLevel,
   setXP: (x) => { PROG.xp = Math.max(0, +x || 0); PROG.level = xpInfo(PROG.xp).level; saveProg(); applyCosmetics(); updateProgUI(true); if (levelsOpen) updateLevelsModal(); },
   open: openLevels, close: closeLevels,
   state: () => ({ name: PROG.name, xp: PROG.xp, level: PROG.level, title: levelTitle(PROG.level), info: xpInfo(PROG.xp), buff: { pet: { kind: BUF.pet.kind, t: +BUF.pet.t.toFixed(2), dur: BUF.pet.dur, str: BUF.pet.str }, frenzy: +BUF.frenzy.t.toFixed(2) }, dmgDealt: DMG_DEALT, regenT: +regenT.toFixed(2) })

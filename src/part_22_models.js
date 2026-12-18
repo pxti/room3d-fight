@@ -78,6 +78,19 @@ const MODELS22 = (() => {
       if (o !== proto && o.name) nodes.push(o.name);
     });
     if (name === 'crane' || name === 'crane_empty') tuneCrane(proto);
+    if (name === 'revolver') {
+      /* gold/ebony PBR check: bright reflective gold, soft wood-grain ebony grip, sRGB texture decode */
+      proto.traverse(o => {
+        if (!o.isMesh || !o.material) return;
+        const m = o.material, nm = m.name || '';
+        const ebony = /Ebony/i.test(nm);
+        m.envMapIntensity = ebony ? 0.55 : 1.20;
+        if (m.map) { m.map.encoding = THREE.sRGBEncoding; m.map.needsUpdate = true; }
+        if (ebony) m.roughness = Math.max(m.roughness || 0.45, 0.46);
+        else if (/Gold_Bright|Polished/i.test(nm)) m.roughness = 0.15;
+        m.needsUpdate = true;
+      });
+    }
     const maxAniso = (typeof renderer !== 'undefined' && renderer.capabilities) ? Math.min(4, renderer.capabilities.getMaxAnisotropy()) : 1;
     proto.traverse(o => {
       if (o.isMesh && o.material && o.material.map) { o.material.map.anisotropy = maxAniso; o.material.needsUpdate = true; }
@@ -148,9 +161,11 @@ const MODELS22 = (() => {
 /* =====================================================================================
    1. GOLDEN REVOLVER (part_06 'gun' weapon)
    GLB axes: muzzle +X, up +Y, width Z. The procedural gun's local frame is barrel +Y, top +Z, grip -Z, so the model
-   sits in an orient group (basis columns: X->+Y, Y->+Z, Z->+X) scaled 1.8x with the grip centred where the old
-   ivory grip was (~0, -0.02, -0.10). MuzzleTip marks the barrel crown for tracer/flash spawn. */
-const M22_GUN = { S: 1.8, oy: 0.025, oz: 0.008, mx: 0.201, myTop: 0.0125 };
+   sits in an orient group (basis columns: X->+Y, Y->+Z, Z->+X) scaled 1.8x. The grip (ebony mesh glb bounds
+   x -0.080..-0.020, y -0.122..-0.0265 -> midpoint -0.050, -0.0743) is centred exactly on the model origin
+   (oy = 0.090, oz = 0.134), so the handle sits in the palm in first/third person and the revolver spins around
+   its grip on the ground. MuzzleTip marks the barrel crown for tracer/flash spawn. */
+const M22_GUN = { S: 1.8, oy: 0.090, oz: 0.134, mx: 0.201, myTop: 0.0125 };
 let gunTpl22 = null;
 function buildGunTpl22() {
   const st = MODELS22.get('revolver'); if (!st) return null;
