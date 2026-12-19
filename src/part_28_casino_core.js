@@ -77,7 +77,7 @@
     let xp = 0; try { if (typeof PROG !== 'undefined' && PROG) xp = Math.round(PROG.xp || 0); } catch (e) { }
     const gd = casNormDrugs(g && g.drugs);
     const gm = casNormMeta(g && g.meta);
-    const gmAny = !!(gm.simDone || gm.classicUI || gm.trophies.prophet || gm.trophies.d4 || gm.trophies.sim || gm.trophies.jazzy || gm.trophies.red);
+    const gmAny = !!(gm.simDone || gm.classicUI || gm.ending || gm.star || gm.jazzyWhiteEyes || gm.trophies.prophet || gm.trophies.d4 || gm.trophies.sim || gm.trophies.jazzy || gm.trophies.red);
     const has = g && ((+g.money || 0) > 0 || Object.keys(g.owned || {}).length || Object.keys(g.up || {}).length || (g.stats && (+g.stats.spins || +g.stats.earned)) || (Array.isArray(g.losses) && g.losses.length) || gd.turbo > 0 || gd.moon > 0 || gd.demon > 0 || gmAny);
     if (!has && !xp) return null;
     return { money: Math.max(0, Math.round(+g.money || 0)), owned: g.owned || {}, up: g.up || {}, stats: g.stats || {}, losses: Array.isArray(g.losses) ? g.losses : [], drugs: casNormDrugs(g.drugs), meta: casNormMeta(g.meta), xp: Math.max(0, xp) };
@@ -127,7 +127,7 @@
     offerArmed: false, stage: null, mineStage: null, built: false, mineBuilt: false,
     cols: [], saved: null, env: null
   };
-  const M = { money: 0, peak: 0, losses: [], owned: {}, up: {}, stats: {}, debt: 0, loanDue: 0, defaulted: false, penalty: '', drugs: { turbo: 0, moon: 0, demon: 0 }, meta: { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false, red: false } } };
+  const M = { money: 0, peak: 0, losses: [], owned: {}, up: {}, stats: {}, debt: 0, loanDue: 0, defaulted: false, penalty: '', drugs: { turbo: 0, moon: 0, demon: 0 }, meta: { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false, red: false }, ending: '', star: false, jazzyWhiteEyes: false, resetAt: 0 } };
   function casNormDrugs(o) {
     o = (o && typeof o === 'object') ? o : {};
     return { turbo: Math.max(0, Math.round(+o.turbo || 0)), moon: Math.max(0, Math.round(+o.moon || 0)), demon: Math.max(0, Math.round(+o.demon || 0)) };
@@ -135,11 +135,31 @@
   function casNormMeta(o) {
     o = (o && typeof o === 'object') ? o : {};
     const t = (o.trophies && typeof o.trophies === 'object') ? o.trophies : {};
-    return { simDone: !!o.simDone, classicUI: !!o.classicUI, trophies: { prophet: !!t.prophet, d4: !!t.d4, sim: !!t.sim, jazzy: !!t.jazzy, red: !!t.red } };
+    const end = (o.ending === 'unplugged' || o.ending === 'antivirus' || o.ending === 'letbe') ? o.ending : '';
+    return {
+      simDone: !!o.simDone, classicUI: !!o.classicUI,
+      trophies: { prophet: !!t.prophet, d4: !!t.d4, sim: !!t.sim, jazzy: !!t.jazzy, red: !!t.red },
+      ending: end, star: !!o.star, jazzyWhiteEyes: !!o.jazzyWhiteEyes, resetAt: Math.max(0, Math.round(+o.resetAt || 0))
+    };
   }
   function casMergeMeta(a, b) {
     a = casNormMeta(a); b = casNormMeta(b);
-    return { simDone: !!(a.simDone || b.simDone), classicUI: !!(a.classicUI || b.classicUI), trophies: { prophet: !!(a.trophies.prophet || b.trophies.prophet), d4: !!(a.trophies.d4 || b.trophies.d4), sim: !!(a.trophies.sim || b.trophies.sim), jazzy: !!(a.trophies.jazzy || b.trophies.jazzy), red: !!(a.trophies.red || b.trophies.red) } };
+    // antivirus reset carries a newer resetAt epoch: it replaces old progress instead of OR-merging it back in
+    if (a.resetAt !== b.resetAt) {
+      const base = (a.resetAt > b.resetAt) ? a : b, other = (a.resetAt > b.resetAt) ? b : a;
+      const out = casNormMeta(base);
+      out.star = !!(base.star || other.star);
+      if (!out.ending && other.ending) out.ending = other.ending;
+      return out;
+    }
+    let end = (a.ending === 'unplugged' || b.ending === 'unplugged') ? 'unplugged' : (a.ending || b.ending);
+    if (a.ending === 'antivirus' && b.ending === '' && (b.simDone || b.trophies.prophet || b.trophies.d4 || b.trophies.sim || b.trophies.jazzy || b.trophies.red)) end = '';
+    if (b.ending === 'antivirus' && a.ending === '' && (a.simDone || a.trophies.prophet || a.trophies.d4 || a.trophies.sim || a.trophies.jazzy || a.trophies.red)) end = '';
+    return {
+      simDone: !!(a.simDone || b.simDone), classicUI: !!(a.classicUI || b.classicUI),
+      trophies: { prophet: !!(a.trophies.prophet || b.trophies.prophet), d4: !!(a.trophies.d4 || b.trophies.d4), sim: !!(a.trophies.sim || b.trophies.sim), jazzy: !!(a.trophies.jazzy || b.trophies.jazzy), red: !!(a.trophies.red || b.trophies.red) },
+      ending: end, star: !!(a.star || b.star), jazzyWhiteEyes: !!(a.jazzyWhiteEyes || b.jazzyWhiteEyes), resetAt: a.resetAt
+    };
   }
   W.__casino = { CS, M };
 

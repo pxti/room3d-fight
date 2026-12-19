@@ -46,10 +46,37 @@ function normDrugs(o) {
 function normMeta(o) {
   o = (o && typeof o === 'object') ? o : {};
   const t = (o.trophies && typeof o.trophies === 'object') ? o.trophies : {};
+  const end = (o.ending === 'unplugged' || o.ending === 'antivirus' || o.ending === 'letbe') ? o.ending : '';
   return {
     simDone: !!o.simDone,
     classicUI: !!o.classicUI,
-    trophies: { prophet: !!t.prophet, d4: !!t.d4, sim: !!t.sim, jazzy: !!t.jazzy, red: !!t.red }
+    trophies: { prophet: !!t.prophet, d4: !!t.d4, sim: !!t.sim, jazzy: !!t.jazzy, red: !!t.red },
+    ending: end,
+    star: !!o.star,
+    jazzyWhiteEyes: !!o.jazzyWhiteEyes,
+    resetAt: Math.max(0, int(o.resetAt, 0))
+  };
+}
+function mergeMetaSticky(wm, bm, classicOverride) {
+  wm = normMeta(wm); bm = normMeta(bm);
+  if (wm.ending === 'unplugged') return Object.assign({}, wm, { star: !!(wm.star || bm.star) });
+  if (bm.resetAt > wm.resetAt) {
+    return Object.assign({}, bm, { star: !!(bm.star || wm.star), classicUI: (classicOverride !== undefined) ? !!classicOverride : bm.classicUI });
+  }
+  if (bm.resetAt < wm.resetAt) return wm;
+  let end = (bm.ending === 'unplugged') ? 'unplugged' : (wm.ending === 'antivirus' && bm.ending === 'antivirus' ? 'antivirus' : (wm.ending || bm.ending));
+  if (wm.ending === 'antivirus' && !bm.ending && (bm.simDone || bm.trophies.prophet || bm.trophies.d4 || bm.trophies.sim || bm.trophies.jazzy || bm.trophies.red)) end = '';
+  return {
+    simDone: !!(wm.simDone || bm.simDone),
+    classicUI: (classicOverride !== undefined) ? !!classicOverride : (wm.classicUI || bm.classicUI),
+    trophies: {
+      prophet: !!(wm.trophies.prophet || bm.trophies.prophet), d4: !!(wm.trophies.d4 || bm.trophies.d4),
+      sim: !!(wm.trophies.sim || bm.trophies.sim), jazzy: !!(wm.trophies.jazzy || bm.trophies.jazzy), red: !!(wm.trophies.red || bm.trophies.red)
+    },
+    ending: end,
+    star: !!(wm.star || bm.star),
+    jazzyWhiteEyes: !!(wm.jazzyWhiteEyes || bm.jazzyWhiteEyes),
+    resetAt: wm.resetAt
   };
 }
 const SLOT = [
@@ -179,14 +206,7 @@ function mergeGuestIntoWallet(w, guest) {
   }
   if (guest.meta && typeof guest.meta === 'object') {
     const gm2 = normMeta(guest.meta), wm = normMeta(w.meta);
-    const mm = {
-      simDone: !!(wm.simDone || gm2.simDone),
-      classicUI: !!(wm.classicUI || gm2.classicUI),
-      trophies: {
-        prophet: !!(wm.trophies.prophet || gm2.trophies.prophet), d4: !!(wm.trophies.d4 || gm2.trophies.d4),
-        sim: !!(wm.trophies.sim || gm2.trophies.sim), jazzy: !!(wm.trophies.jazzy || gm2.trophies.jazzy), red: !!(wm.trophies.red || gm2.trophies.red)
-      }
-    };
+    const mm = mergeMetaSticky(wm, gm2);
     if (JSON.stringify(mm) !== JSON.stringify(wm)) { w.meta = mm; changed = true; }
   }
   pruneLosses(w);
@@ -322,6 +342,16 @@ async function handleLogin(req, env, body) {
 async function handleState(req, env, auth, body) {
   const uid = auth.user.id;
   const w = await getWallet(env, uid);
+  if (body.metaReset === 'antivirus') {
+    // full progression reset for the ANTIVIRUS ending: keep only the white-star badge; settings/customization are client-side
+    w.money = 0; w.peak = 0; w.losses = []; w.owned = {}; w.up = {}; w.stats = { earned: 0, lost: 0, won: 0, spins: 0, best: 0 };
+    w.debt = 0; w.loanDue = 0; w.defaulted = false; w.penalty = ''; w.drugs = normDrugs({});
+    w.meta = { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false, red: false }, ending: 'antivirus', star: true, jazzyWhiteEyes: false, resetAt: nowMs() };
+    await putWallet(env, uid, w);
+    const ts = nowMs();
+    await env.DB.prepare('INSERT INTO progress (user_id, xp, updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET xp = 0, updated_at = excluded.updated_at').bind(uid, 0, ts).run();
+    return json({ ok: true, wallet: w, progress: { xp: 0, updated_at: ts }, reset: true });
+  }
   if (body.debt !== undefined) w.debt = clamp(int(body.debt, 0), 0, 100000000);
   if (body.loanDue !== undefined) w.loanDue = int(body.loanDue, 0);
   if (body.defaulted !== undefined) w.defaulted = !!body.defaulted;
@@ -329,15 +359,8 @@ async function handleState(req, env, auth, body) {
   if (Array.isArray(body.losses)) w.losses = body.losses.slice(-120);
   if (body.meta && typeof body.meta === 'object') {
     const bm = normMeta(body.meta), wm = normMeta(w.meta);
-    // additive unlock flags so a stale client/guest payload can never erase unlocked progress
-    w.meta = {
-      simDone: !!(wm.simDone || bm.simDone),
-      classicUI: (body.meta.classicUI !== undefined) ? !!bm.classicUI : wm.classicUI,
-      trophies: {
-        prophet: !!(wm.trophies.prophet || bm.trophies.prophet), d4: !!(wm.trophies.d4 || bm.trophies.d4),
-        sim: !!(wm.trophies.sim || bm.trophies.sim), jazzy: !!(wm.trophies.jazzy || bm.trophies.jazzy), red: !!(wm.trophies.red || bm.trophies.red)
-      }
-    };
+    // additive unlock flags with resetAt epoch + sticky endings so a stale client can never erase an ending/reset
+    w.meta = mergeMetaSticky(wm, bm, (body.meta.classicUI !== undefined) ? !!bm.classicUI : undefined);
   }
   await putWallet(env, uid, w);
   if (body.xp !== undefined) {

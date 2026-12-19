@@ -83,9 +83,10 @@
   function ramp(param, target, tc) {
     if (!param || !S.ctx) return;
     try {
-      const t = S.ctx.currentTime;
+      const t = S.ctx.currentTime, cur = param.value;
       param.cancelScheduledValues(t);
-      param.setTargetAtTime(Math.max(0, target), t, Math.max(0.01, tc));
+      param.setValueAtTime(cur, t);
+      param.setTargetAtTime(Math.max(0, target), t, Math.max(0.05, tc));
     } catch (e) { try { param.value = Math.max(0, target); } catch (e2) { } }
   }
   function cancelSongStop() {
@@ -130,7 +131,7 @@
       scheduleSongStop();
     } else {
       ramp(S.songGain.gain, 0, CFG.fadeOutTc);
-      ramp(S.humGain.gain, 0, CFG.fadeOutTc);
+      ramp(S.humGain.gain, 0, Math.max(0.18, CFG.fadeOutTc));
       scheduleSongStop();
     }
   }
@@ -141,7 +142,7 @@
         try { const t = S.ctx.currentTime; S.songGain.gain.cancelScheduledValues(t); S.songGain.gain.setTargetAtTime(0, t, 0.02); } catch (e) { }
       }
       if (S.humGain) {
-        try { const t = S.ctx.currentTime; S.humGain.gain.cancelScheduledValues(t); S.humGain.gain.setTargetAtTime(0, t, 0.02); } catch (e) { }
+        try { const t = S.ctx.currentTime, g = S.humGain.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t + 0.22); } catch (e) { }
       }
     }
     stopSongSource(true);
@@ -170,16 +171,25 @@
       S.bus = bus;
       const songGain = ctx.createGain(); songGain.gain.value = 0; songGain.connect(bus); S.songGain = songGain;
       const humGain = ctx.createGain(); humGain.gain.value = 0; humGain.connect(bus); S.humGain = humGain;
-      // gentle low-Hz room hum: 54 Hz sine + 108 Hz sine + soft 57 Hz triangle through a 190 Hz lowpass (SIM-room style)
+      // gentle low-Hz room hum rendered into a seamless integer-cycle loop buffer (zero-crossing loop, no live
+      // oscillators or fast gain jumps -> no clicks/pops when fading in/out or switching accounts/tabs)
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 190; lp.Q.value = 0.5; lp.connect(humGain);
       S.humLP = lp; S.humOsc = [];
-      const addOsc = function (type, f, g) {
-        const o = ctx.createOscillator(); o.type = type; o.frequency.value = f;
-        const og = ctx.createGain(); og.gain.value = g;
-        o.connect(og); og.connect(lp); o.start();
-        S.humOsc.push(o);
-      };
-      addOsc('sine', 54, 0.55); addOsc('sine', 108, 0.22); addOsc('triangle', 57, 0.12);
+      try {
+        const secs = 6, sr = ctx.sampleRate, len = Math.max(1, Math.floor(secs * sr));
+        const buf = ctx.createBuffer(1, len, sr), d = buf.getChannelData(0);
+        const TAU = Math.PI * 2;
+        for (let i = 0; i < len; i++) {
+          const ph = i / len;
+          // all frequencies complete an integer number of cycles over the 6 s loop => seamless
+          const sw = 0.5 + 0.5 * Math.sin(TAU * ph * 2 - Math.PI / 2);
+          d[i] = (Math.sin(TAU * 54 * secs * ph) * 0.55 + Math.sin(TAU * 108 * secs * ph) * 0.20 +
+                  Math.sin(TAU * 57 * secs * ph) * 0.10 + Math.sin(TAU * 162 * secs * ph) * 0.035) * (0.86 + 0.14 * sw);
+        }
+        // every partial starts and ends at phase 0, so the loop point is seamless with no dip
+        const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.connect(lp); src.start();
+        S.humSrc = src;
+      } catch (e) { }
     } catch (e) { S.err = 'graph'; S.ctx = null; return false; }
     decodeAsync();
     applyGains(S.mode);

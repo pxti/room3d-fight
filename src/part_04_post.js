@@ -476,7 +476,7 @@ function screenFxTick() {
 const FinalGradeShader = {
   uniforms: {
     tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) },
-    uGrain: { value: 0.0026 }, uVig: { value: 0.24 }, uCA: { value: 0.00045 }, uSat: { value: 1.08 }, uVib: { value: 0.12 }, uCon: { value: 1.10 }, uExp: { value: 1.0 }, uSharp: { value: 0.22 },
+    uGrain: { value: 0.0026 }, uVig: { value: 0.24 }, uCA: { value: 0.00045 }, uSat: { value: 1.08 }, uVib: { value: 0.12 }, uCon: { value: 1.10 }, uExp: { value: 1.0 }, uSharp: { value: 0.22 }, uSatMul: { value: 1 },
     uFxCA: { value: 0 }, uFxZoom: { value: 0 }, uFxVig: { value: 0 }, uFxHurt: { value: 0 }, uFxFlash: { value: 0 }, uFxGlitch: { value: 0 }, uFxPulse: { value: 0 },
     // retro stack (all zero/off defaults keep the clean grade if the retro pass is disabled)
     uPixelOn: { value: 0 }, uLowRes: { value: new THREE.Vector2(1, 1) }, uDitherRes: { value: new THREE.Vector2(1, 1) },
@@ -490,7 +490,7 @@ const FinalGradeShader = {
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tDiffuse;
-    uniform float uTime, uGrain, uVig, uCA, uSat, uVib, uCon, uExp, uSharp;
+    uniform float uTime, uGrain, uVig, uCA, uSat, uVib, uCon, uExp, uSharp, uSatMul;
     uniform float uFxCA, uFxZoom, uFxVig, uFxHurt, uFxFlash, uFxGlitch, uFxPulse;
     uniform float uPixelOn, uDither, uPoster, uLevels, uRetro, uLens, uRetroCA, uWobble, uRotate, uRetroVig;
     uniform vec2 uRes, uLowRes, uDitherRes, uShift;
@@ -589,6 +589,8 @@ const FinalGradeShader = {
       float sat = max(0.0, uSat * uGSat + (uVib + uGVib) * (1.0 - smoothstep(0.0, 0.55, mx - mn)));
       float l2 = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(l2), col, sat);
+      // global saturation multiplier (post-SIM world desaturation / ending effects)
+      if (uSatMul < 0.999) { float lm = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(vec3(lm), col, max(0.0, uSatMul)); }
       // filmic S-curve contrast around mid-grey
       col = clamp((col - 0.5) * (uCon * uGCon) + 0.5, 0.0, 1.0);
       col = mix(col, col * col * (3.0 - 2.0 * col), 0.20);

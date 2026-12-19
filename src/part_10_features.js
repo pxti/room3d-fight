@@ -454,7 +454,7 @@ const DOG = {
   wp: 0, wpDir: 1, pauseT: 0, happyT: 0, sitK: 0, petT: 0, petIdleT: 0, petSeq: -1,
   v: 0, phase: 0, wag: 0, t: 0, stuckT: 0, sidestep: 0, sitNear: 0,
   gait: 0, gaitAmp: 0, happyK: 0, hYaw: 0, hPitch: 0, hRoll: 0,   // segmented-GLB animation state
-  g: null, P: {}, rig: null, shadow: null, bandana: null, tongue: null, glb: false, pending: false, hearts: []
+  g: null, P: {}, rig: null, shadow: null, bandana: null, tongue: null, glb: false, pending: false, hearts: [], glitchT: 0
 };
 /* ---- Jazzy model rig ----------------------------------------------------------------
    The live dog is the approved Blender model (analysis/dog-model/jazzy_dog.glb, 22.3k tris, SEGMENTED export:
@@ -637,6 +637,7 @@ function chBuildJazzyNPC(opt) {
     eyeMats: [], anim: null
   };
   if (opt.costume) chAttachJazzyCostume(npc, opt.costume);
+  JAZZY_EYES.npcs.push(npc); attachJazzyWhiteEyes(npc);
   return npc;
 }
 function chAttachJazzyCostume(npc, kind) {
@@ -676,8 +677,8 @@ function chAttachJazzyCostume(npc, kind) {
     // thin gold chain from the monocle down toward the chest
     addHead(gCap(0.0022, 0.19, 4, 6), gold, 0.425, 0.800, 0.082, { rx: 0.25, rz: 0.55, cast: false });
     // little shopkeeper fez with gold band + tassel
-    const fezG = hatch(npc.head || npc.model, 0.405, 1.022, 0, 0.06);
-    if (npc.head) fezG.position.set(0.405 - npc.head.position.x, 1.022 - npc.head.position.y, -npc.head.position.z);
+    const fezG = hatch(npc.head || npc.model, 0.385, 0.928, 0, 0.04);
+    if (npc.head) fezG.position.set(0.385 - npc.head.position.x, 0.928 - npc.head.position.y, -npc.head.position.z);
     mesh(new THREE.CylinderGeometry(0.080, 0.096, 0.105, 16), cl(0x7d1626, 0.72), 0, 0.058, 0, { parent: fezG, cast: true, recv: false });
     mesh(new THREE.SphereGeometry(0.082, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), cl(0x7d1626, 0.72), 0, 0.108, 0, { parent: fezG, sc: [1, 0.35, 1], cast: false });
     mesh(new THREE.TorusGeometry(0.095, 0.008, 8, 22), gold, 0, 0.014, 0, { parent: fezG, rx: PI / 2, cast: false });
@@ -726,8 +727,8 @@ function chAttachJazzyCostume(npc, kind) {
     // coat tail / back slit hint
     addModel(new THREE.BoxGeometry(0.30, 0.34, 0.035), coatDk, -0.37, 0.40, 0, { rz: 0.12 });
     // fedora on the head
-    const hatG = hatch(npc.head || npc.model, 0.408, 1.022, 0, -0.12);
-    if (npc.head) hatG.position.set(0.408 - npc.head.position.x, 1.022 - npc.head.position.y, -npc.head.position.z);
+    const hatG = hatch(npc.head || npc.model, 0.388, 0.932, 0, -0.09);
+    if (npc.head) hatG.position.set(0.388 - npc.head.position.x, 0.932 - npc.head.position.y, -npc.head.position.z);
     mesh(new THREE.CylinderGeometry(0.172, 0.182, 0.022, 22), leather, 0, 0.012, 0, { parent: hatG, rx: 0.02, cast: true, recv: false });
     mesh(new THREE.CylinderGeometry(0.096, 0.116, 0.118, 20), leather, 0, 0.078, 0, { parent: hatG, cast: true, recv: false });
     mesh(new THREE.CylinderGeometry(0.106, 0.110, 0.032, 20), redBand, 0, 0.039, 0, { parent: hatG, cast: false });
@@ -753,6 +754,49 @@ function chJazzyNpcTick(npc, t) {
   if (npc.body) npc.body.position.y = npc.bodyY0 + Math.sin(t * 2.2) * 0.004;
   if (typeof npc.anim === 'function') npc.anim(t);
 }
+/* ---------- post-ending Jazzy white glowing eyes (live dog + all NPC clones) ---------- */
+const JAZZY_EYES = { on: false, npcs: [], mat: null };
+function jazzyEyeMat() {
+  if (!JAZZY_EYES.mat) { try { JAZZY_EYES.mat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true, opacity: 0.98 }); } catch (e) { JAZZY_EYES.mat = null; } }
+  return JAZZY_EYES.mat;
+}
+function attachJazzyWhiteEyes(npc) {
+  if (!npc || npc.whiteEyes) return;
+  const mat = jazzyEyeMat(); if (!mat) return;
+  try {
+    const g = new THREE.Group(); g.name = 'JazzyWhiteEyes';
+    const head = npc.head || npc.model || npc;
+    for (const sz of [-1, 1]) {
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 10), mat);
+      if (npc.head) e.position.set(0.452 - npc.head.position.x, 0.921 - npc.head.position.y, sz * 0.052 - npc.head.position.z);
+      else e.position.set(0.452, 0.921, sz * 0.052);
+      e.scale.set(1, 1.1, 0.9); e.castShadow = false; e.renderOrder = 3;
+      g.add(e);
+    }
+    head.add(g); npc.whiteEyes = g; g.visible = !!JAZZY_EYES.on;
+  } catch (e) { }
+}
+function setJazzyWhiteEyes(on) {
+  JAZZY_EYES.on = !!on;
+  // live dog
+  try {
+    if (typeof DOG !== 'undefined' && DOG && DOG.rig && DOG.rig.glb) {
+      if (!DOG.whiteEyes) {
+        const root = DOG.rig.glb; const head = root.getObjectByName ? root.getObjectByName('Jazzy_NeckHead') : null;
+        const mat = jazzyEyeMat();
+        if (mat) {
+          const g = new THREE.Group(); g.name = 'JazzyWhiteEyesLive';
+          for (const sz of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.0175, 12, 10), mat); e.position.set(0.452 - (head ? 0.19 : 0), 0.921 - (head ? 0.54 : 0), sz * 0.052); e.scale.set(1, 1.1, 0.9); e.renderOrder = 3; g.add(e); }
+          (head || root).add(g); DOG.whiteEyes = g;
+        }
+      }
+      if (DOG.whiteEyes) DOG.whiteEyes.visible = !!on;
+    }
+  } catch (e) { }
+  for (let i = 0; i < JAZZY_EYES.npcs.length; i++) { const npc = JAZZY_EYES.npcs[i]; attachJazzyWhiteEyes(npc); if (npc && npc.whiteEyes) npc.whiteEyes.visible = !!on; }
+}
+try { window.__jazzyEyeGlow = { set: setJazzyWhiteEyes, state: () => ({ on: JAZZY_EYES.on, npcs: JAZZY_EYES.npcs.length }) }; } catch (e) { }
+
 /* ---------- procedural fallback model (original primitive setter) ---------- */
 function buildDogProcedural() {
   const coat = mat({ color: 0x4c1c0b, roughness: 0.72 });
@@ -893,9 +937,64 @@ function spawnHearts(n) {
     DOG.hearts.push({ sp, m, vy: rr(0.42, 0.75), vx: rr(-0.12, 0.12), vz: rr(-0.12, 0.12), ttl: rr(0.9, 1.35), max: 1.35, s });
   }
 }
+/* post-SIM petting anomaly: a 1.5 s broken whispered murmur (layered filtered noise + formant sweeps + syllable gating) */
+function jazzyGlitchWhisper(dur) {
+  try {
+    const ctx = (typeof audioCtx === 'function') ? audioCtx() : null;
+    if (!ctx || !(typeof AUDIO !== 'undefined' && AUDIO && AUDIO.ready)) return;
+    const t0 = ctx.currentTime + 0.02, D = dur || 1.5;
+    const master = ctx.createGain(); master.gain.value = 0.0001;
+    const out = (AUDIO.master || ctx.destination); master.connect(out);
+    master.gain.setValueAtTime(0.0001, t0);
+    master.gain.exponentialRampToValueAtTime(0.85, t0 + 0.05);
+    master.gain.setValueAtTime(0.85, t0 + D - 0.18);
+    master.gain.exponentialRampToValueAtTime(0.0001, t0 + D);
+    const len = Math.floor(ctx.sampleRate * 1.6), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    let seed = 0x7a22f01, last = 0;
+    for (let i = 0; i < len; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+      const w = ((seed >>> 8) & 0xffffff) / 0x800000 - 1;
+      last = last * 0.72 + w * 0.28;
+      d[i] = last * 0.9 + w * 0.22;
+    }
+    const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+    const f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.Q.value = 6.5;
+    const f2 = ctx.createBiquadFilter(); f2.type = 'bandpass'; f2.Q.value = 8.0;
+    const g = ctx.createGain(); g.gain.value = 0.0;
+    src.connect(f1); src.connect(f2); f1.connect(g); f2.connect(g); g.connect(master);
+    // formant sweeps + choppy syllable-like envelope gates (broken whisper cadence)
+    const steps = 22, stepDur = D / steps;
+    for (let i = 0; i < steps; i++) {
+      const tt = t0 + i * stepDur;
+      const gate = (i % 5 === 3 || (i % 7 === 5 && i > 7)) ? 0.004 : (0.55 + 0.45 * Math.abs(Math.sin(i * 1.7)));
+      g.gain.setValueAtTime(0.0001, tt);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.002, 0.30 * gate), tt + stepDur * 0.3);
+      g.gain.exponentialRampToValueAtTime(0.0001, tt + stepDur * 0.92);
+      f1.frequency.setValueAtTime(520 + 360 * Math.abs(Math.sin(i * 0.83 + 0.4)), tt);
+      f2.frequency.setValueAtTime(1450 + 780 * Math.abs(Math.sin(i * 1.17)), tt);
+    }
+    const sib = ctx.createBufferSource(); sib.buffer = buf; sib.loop = true;
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 4200;
+    const sg = ctx.createGain(); sg.gain.value = 0.0001;
+    sib.connect(hp); hp.connect(sg); sg.connect(master);
+    for (let i = 0; i < steps; i += 4) { const tt = t0 + i * stepDur; sg.gain.setValueAtTime(0.0001, tt); sg.gain.exponentialRampToValueAtTime(0.07, tt + 0.015); sg.gain.exponentialRampToValueAtTime(0.0001, tt + stepDur * 1.4); }
+    src.start(t0); sib.start(t0); src.stop(t0 + D + 0.1); sib.stop(t0 + D + 0.1);
+  } catch (e) { }
+}
 function petDog() {
   if (!canPetDog()) return false;
   const R = FIGHT.round;
+  // post-SIM: 15% of pets instead trigger a glitchy whisper + "????????" with no hearts and no buff
+  let simDone = false;
+  try { const m = window.__casino && window.__casino.M && window.__casino.M.meta; simDone = !!(m && m.simDone); } catch (e) { }
+  if (simDone && Math.random() < 0.15) {
+    if (R.st === 'live') DOG.petSeq = R.seq; else DOG.petIdleT = DOG_PET.idleCd;
+    DOG.happyT = 0; DOG.v = 0; DOG.hidden = DOG.hidden; DOG.glitchT = 1.6;
+    if (DOG.g) DOG.g.rotation.z = 0.035;
+    try { jazzyGlitchWhisper(1.5); } catch (e) { }
+    try { showToast('????????', true, true); } catch (e) { }
+    return true;
+  }
   if (R.st === 'live') DOG.petSeq = R.seq; else DOG.petIdleT = DOG_PET.idleCd;
   DOG.happyT = 2.8; DOG.v = 0; spawnHearts(6);
   const pick = Math.floor(Math.random() * 4);
@@ -922,6 +1021,8 @@ function dogPrompt() {
 function dogTick(dt) {
   DOG.t += dt;
   if (DOG.petIdleT > 0) DOG.petIdleT = Math.max(0, DOG.petIdleT - dt);
+  if (DOG.glitchT > 0) { DOG.glitchT = Math.max(0, DOG.glitchT - dt); if (DOG.g) DOG.g.rotation.z = Math.sin(DOG.t * 43) * 0.018 * (DOG.glitchT / 1.6); }
+  else if (DOG.g && DOG.g.rotation.z !== 0 && DOG.glitchT === 0) DOG.g.rotation.z = 0;
   if (DOG.hidden) return;   // hidden while the dog dealer NPC is on stage
   // keep the dog inside the living room if it ever ends up outside
   if (!dogCanStand(DOG.x, DOG.z)) {
@@ -2011,7 +2112,7 @@ frameHooks.push((dt) => {
       if (regenT >= 3) {
         regenT -= 3;
         FIGHT.hp = Math.min(maxHpVal(), FIGHT.hp + maxHpVal() * 0.05);
-        healFlash = 1; if (typeof sfx === 'function') sfx('heal', 0.4);
+        healFlash = 1;
         if (P26 && P26.sparkle) P26.sparkle(player.x, player.y + 0.9, player.z, 10, 0.45, 1.0, 0x9dffb0);
         if (mpNetActive()) mpSendState();
       }

@@ -215,6 +215,11 @@ STAGES = {
     "part_37_meta.js": ("REALITY.ENGINE · TROPHIES", 1),
     "part_38_main_song.js": ("MAIN ROOM SONG · AMBIENCE", 1),
     "part_39_gladiator_story.js": ("GLADIATOR STORY · COLOSSEUM", 2),
+    "part_40_sim_corruption.js": ("REALITY CORRUPTION · POST-SIM", 2),
+    "part_41_bed_sleep.js": ("ROOM · BED · MIDNIGHT", 1),
+    "part_42_void_endgame.js": ("THE VOID · ANTIVIRUS", 1),
+    "part_43_the_one_boss.js": ("THE ONE · FINAL ENCOUNTER", 2),
+    "part_44_endings.js": ("ENDINGS · REALITY RESTORED", 1),
 }
 def step_js(label, pct):
     return ";try { if (window.__boot) await window.__boot.step('%s', %d); } catch (e) { }" % (label.replace("'", ""), pct)

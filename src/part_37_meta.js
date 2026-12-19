@@ -17,9 +17,11 @@
   function normMeta(o) {
     o = (o && typeof o === 'object') ? o : {};
     const t = (o.trophies && typeof o.trophies === 'object') ? o.trophies : {};
+    const end = (o.ending === 'unplugged' || o.ending === 'antivirus' || o.ending === 'letbe') ? o.ending : '';
     return {
       simDone: !!o.simDone, classicUI: !!o.classicUI,
-      trophies: { prophet: !!t.prophet, d4: !!t.d4, sim: !!t.sim, jazzy: !!t.jazzy, red: !!t.red }
+      trophies: { prophet: !!t.prophet, d4: !!t.d4, sim: !!t.sim, jazzy: !!t.jazzy, red: !!t.red },
+      ending: end, star: !!o.star, jazzyWhiteEyes: !!o.jazzyWhiteEyes, resetAt: Math.max(0, Math.round(+o.resetAt || 0))
     };
   }
   function getMeta() {
@@ -49,7 +51,7 @@
   function allTrophies(meta) { return !!(meta.trophies.d4 && meta.trophies.prophet && meta.trophies.sim && meta.trophies.jazzy && meta.trophies.red); }
 
   /* ---------------- ROOM desk trophies (account-tied) ---------------- */
-  const TROPHY_GROUPS = {};
+  const TROPHY_GROUPS = {}, TROPHY_MATS = {};
   function addPart(g, geo, mat, x, y, z, o) {
     const m = new THREE.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0);
     if (o) { if (o.rx) m.rotation.x = o.rx; if (o.ry) m.rotation.y = o.ry; if (o.rz) m.rotation.z = o.rz; }
@@ -73,6 +75,7 @@
         emissive: def.emissive, emissiveIntensity: id === 'sim' ? 0.50 : (id === 'red' ? 0.42 : 0.30), envMapIntensity: 1.15
       });
       // stepped plinth
+      TROPHY_MATS[id] = { mat: mat, base: mat.emissiveIntensity || 0.3 };
       addPart(g, new THREE.BoxGeometry(0.054, 0.010, 0.054), baseM, 0, 0.005, 0);
       addPart(g, new THREE.BoxGeometry(0.040, 0.008, 0.040), mat, 0, 0.014, 0);
       // stem
@@ -132,7 +135,7 @@
   let brandBusy = false, brandSched = false;
   const SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEXTAREA: 1, CANVAS: 1, OPTION: 1, INPUT: 1 };
   function applyBrandText() {
-    if (brandBusy) return;
+    if (brandBusy || TXT_GLITCH.active) return;
     const meta = getMeta();
     const reOn = isReTheme(meta);
     brandBusy = true;
@@ -342,6 +345,134 @@ body.re-theme ::selection{background:#fff;color:#000}`;
     return true;
   }
 
+  /* ---------------- trophy glow (midnight sleep scene / ending flashes) ---------------- */
+  let trophyGlowLevel = 0, trophyGlowLight = null;
+  function setTrophyGlow(level) {
+    trophyGlowLevel = Math.max(0, +level || 0);
+    for (const id of TROPHY_IDS) {
+      const e = TROPHY_MATS[id]; if (!e || !e.mat) continue;
+      try { e.mat.emissiveIntensity = e.base + trophyGlowLevel * (id === 'sim' ? 3.4 : 2.7); e.mat.needsUpdate = false; } catch (er) { }
+    }
+  }
+  function trophyGlowTick(dt, t) {
+    if (trophyGlowLevel <= 0.001) { if (trophyGlowLight) { try { trophyGlowLight.intensity = 0; } catch (e) { } } return; }
+    if (!trophyGlowLight) {
+      try {
+        const p = (typeof livingG !== 'undefined' && livingG) ? livingG : scene;
+        const L = new THREE.PointLight(0xffffff, 0, 2.4, 2); L.position.set(-0.22, 0.95, 1.16); p.add(L); trophyGlowLight = L;
+      } catch (e) { }
+    }
+    if (trophyGlowLight) { try { trophyGlowLight.intensity = trophyGlowLevel * (0.7 + 0.25 * Math.sin(t * 2.6)); } catch (e) { } }
+  }
+  W.__trophyGlow = setTrophyGlow;
+
+  /* ---------------- white star badge (beat the game via ANTIVIRUS or LET THINGS BE) ---------------- */
+  let starBadge = null, starBadgeCss = null;
+  function ensureStarBadge() {
+    if (starBadge) return starBadge;
+    try {
+      if (!starBadgeCss) {
+        starBadgeCss = document.createElement('style'); starBadgeCss.id = 'meta-star-style';
+        starBadgeCss.textContent = '#meta-star-badge{display:none;text-align:center;margin:-6px 0 10px;font-size:24px;line-height:1;color:#fff;text-shadow:0 0 10px #fff,0 0 26px rgba(255,255,255,.85),0 0 48px rgba(255,255,255,.45);letter-spacing:0}' +
+          '#meta-star-badge.on{display:block}' +
+          '#meta-star-landing{display:none;position:fixed;right:18px;top:16px;z-index:10001;font-size:22px;line-height:1;color:#fff;text-shadow:0 0 10px #fff,0 0 24px rgba(255,255,255,.8);pointer-events:none}' +
+          '#meta-star-landing.on{display:block}';
+        (document.head || document.documentElement).appendChild(starBadgeCss);
+      }
+      const menu = $d('.ui-menu'); const title = $d('.um-title');
+      starBadge = document.createElement('div'); starBadge.id = 'meta-star-badge'; starBadge.textContent = '\u2605'; starBadge.title = 'GAME COMPLETE';
+      if (menu && title && title.parentNode === menu) menu.insertBefore(starBadge, title.nextSibling); else if (menu) menu.appendChild(starBadge); else document.body.appendChild(starBadge);
+      const lb = document.createElement('div'); lb.id = 'meta-star-landing'; lb.textContent = '\u2605'; document.body.appendChild(lb);
+    } catch (e) { }
+    return starBadge;
+  }
+  function applyStarBadge(meta) {
+    ensureStarBadge();
+    try { if (starBadge) starBadge.classList.toggle('on', !!(meta && meta.star)); } catch (e) { }
+    try { const lb = document.getElementById('meta-star-landing'); if (lb) lb.classList.toggle('on', !!(meta && meta.star)); } catch (e) { }
+  }
+
+  /* ---------------- REALITY.ENGINE text corruption: every ~60 s ALL visible text turns into ????? for 0.5 s ---------------- */
+  const TXT_GLITCH = { active: false, until: 0, nextAt: 34 + Math.random() * 20, saved: [], timer: 0, seen: 0 };
+  const TXT_GLITCH_SKIP = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEXTAREA: 1, CANVAS: 1, OPTION: 1, INPUT: 1, CODE: 1 };
+  function textGlitchActive() { return TXT_GLITCH.active; }
+  function textGlitchStart() {
+    if (TXT_GLITCH.active) return false;
+    if (!isReTheme(getMeta())) return false;
+    TXT_GLITCH.active = true; TXT_GLITCH.until = performance.now() + 500; TXT_GLITCH.saved = [];
+    try {
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+        acceptNode(n) {
+          const p = n.parentNode; if (!p || TXT_GLITCH_SKIP[p.nodeName]) return NodeFilter.FILTER_REJECT;
+          if (p.closest && (p.closest('#meta-star-badge') || p.closest('#meta-star-landing') || p.closest('#dbgpanel'))) return NodeFilter.FILTER_REJECT;
+          const t = n.nodeValue || ''; if (!t.trim()) return NodeFilter.FILTER_REJECT;
+          if (p.offsetParent === null && p !== document.body) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      let node; while ((node = walker.nextNode())) { const orig = node.nodeValue; TXT_GLITCH.saved.push([node, orig]); node.nodeValue = '?????'; }
+    } catch (e) { }
+    return true;
+  }
+  function textGlitchRestore() {
+    if (!TXT_GLITCH.active) return;
+    TXT_GLITCH.active = false;
+    for (let i = 0; i < TXT_GLITCH.saved.length; i++) { try { TXT_GLITCH.saved[i][0].nodeValue = TXT_GLITCH.saved[i][1]; } catch (e) { } }
+    TXT_GLITCH.saved = [];
+  }
+  function textGlitchTick(dt) {
+    if (TXT_GLITCH.active) { if (performance.now() >= TXT_GLITCH.until) textGlitchRestore(); return; }
+    if (!isReTheme(getMeta())) { TXT_GLITCH.nextAt = Math.max(TXT_GLITCH.nextAt, 30 + Math.random() * 25); return; }
+    TXT_GLITCH.nextAt -= dt;
+    if (TXT_GLITCH.nextAt <= 0) { TXT_GLITCH.nextAt = 52 + Math.random() * 18; textGlitchStart(); }
+  }
+  W.__textGlitch = { fire: () => { TXT_GLITCH.active = false; TXT_GLITCH.nextAt = 45; return textGlitchStart(); }, active: textGlitchActive, state: () => ({ active: TXT_GLITCH.active, nextAt: +TXT_GLITCH.nextAt.toFixed(1) }) };
+
+  /* ---------------- endgame meta transitions ---------------- */
+  function endgameUnplug() {
+    const meta = metaMutable(); if (!meta) return false;
+    const m = normMeta(meta); m.ending = 'unplugged';
+    M.meta = m; saveMeta(); applyAll();
+    try { if (CS && CS.api && typeof CS.api.req === 'function') CS.api.req('POST', '/state', { meta: casNormMeta(M.meta) }).catch(() => { }); } catch (e) { }
+    return true;
+  }
+  function endgameLetBe() {
+    const meta = metaMutable(); if (!meta) return false;
+    const m = normMeta(meta); m.ending = 'letbe'; m.star = true; m.jazzyWhiteEyes = true;
+    M.meta = m; saveMeta(); applyAll();
+    try { if (typeof W.__jazzyEyeGlow === 'object' && W.__jazzyEyeGlow.set) W.__jazzyEyeGlow.set(true); } catch (e) { }
+    return true;
+  }
+  function endgameResetAntivirus() {
+    const now = Date.now();
+    const fresh = { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false, red: false }, ending: 'antivirus', star: true, jazzyWhiteEyes: false, resetAt: now };
+    if (M) {
+      M.meta = fresh;
+      M.money = 0; M.peak = 0; M.losses = []; M.owned = {}; M.up = {}; M.stats = { earned: 0, lost: 0, won: 0, spins: 0, best: 0 };
+      M.debt = 0; M.loanDue = 0; M.defaulted = false; M.penalty = ''; M.drugs = { turbo: 0, moon: 0, demon: 0 };
+    }
+    // reset level/XP but keep room3d-look (customization) and room3d-settings (settings)
+    try { if (typeof PROG !== 'undefined' && PROG) { PROG.xp = 0; PROG.level = xpInfo(0).level; saveProg(); } } catch (e) { }
+    try { localStorage.removeItem('room3d_loanStory_v1'); } catch (e) { }
+    try { if (CS && CS.casPersist) CS.casPersist(); } catch (e) { }
+    try { if (CS && CS.casApplyCosmetics) CS.casApplyCosmetics(); } catch (e) { }
+    try { if (typeof window.__loanClearPenalty === 'function') window.__loanClearPenalty(); } catch (e) { }
+    try { if (typeof loadProg === 'function') loadProg(); else if (typeof updateProgUI === 'function') updateProgUI(true); } catch (e) { }
+    try { if (typeof W.__jazzyEyeGlow === 'object' && W.__jazzyEyeGlow.set) W.__jazzyEyeGlow.set(false); } catch (e) { }
+    try { if (typeof W.__simCorruptReset === 'function') W.__simCorruptReset(); } catch (e) { }
+    applyAll();
+    // authoritative server reset for signed-in accounts (replaces wallet + progress + meta, keeps star)
+    try {
+      if (CS && CS.api && typeof CS.api.req === 'function' && CS.user) {
+        CS.api.req('POST', '/state', { metaReset: 'antivirus', meta: casNormMeta(fresh) }).then((r) => {
+          try { if (r && r.ok && r.data && r.data.wallet) CS.casSetWallet(r.data.wallet); } catch (e) { }
+        }).catch(() => { });
+      }
+    } catch (e) { }
+    saveMeta();
+    return true;
+  }
+
   /* ---------------- apply meta to trophy meshes / branding / toggles ---------------- */
   let booted = false, lastAll = false;
   function applyAll() {
@@ -350,6 +481,8 @@ body.re-theme ::selection{background:#fff;color:#000}`;
     const re = isReTheme(meta);
     try { document.body.classList.toggle('re-theme', re); } catch (e) { }
     ensureToggles(meta);
+    applyStarBadge(meta);
+    try { if (typeof W !== 'undefined' && W.__jazzyEyeGlow && W.__jazzyEyeGlow.set) W.__jazzyEyeGlow.set(!!meta.jazzyWhiteEyes); } catch (e) { }
     applyBrandText(); // transforms when re-theme is on, restores originals when it is off
     const all = allTrophies(meta);
     if (all && !lastAll) {
@@ -368,6 +501,7 @@ body.re-theme ::selection{background:#fff;color:#000}`;
     let changed = false;
     if (!m.trophies[id]) { m.trophies[id] = true; changed = true; }
     if (id === 'sim' && !m.simDone) { m.simDone = true; changed = true; }
+    if (id === 'sim' && m.ending === 'antivirus') { m.ending = ''; changed = true; }
     if (!changed) return false;
     M.meta = m;
     saveMeta();
@@ -464,6 +598,13 @@ body.re-theme ::selection{background:#fff;color:#000}`;
   // account switch / login / logout updates apply via this hook (casSetWallet, casApplyServerWallet, casApplySession)
   W.__metaChanged = function () { try { applyAll(); } catch (e) { } };
 
+  try {
+    frameHooks.push(function metaFxFrame(dt) {
+      try { if (TXT_GLITCH.active || isReTheme(getMeta())) textGlitchTick(dt > 0 ? Math.min(0.05, dt) : 0.016); } catch (e) { }
+      try { if (trophyGlowLevel > 0.001) trophyGlowTick(dt, typeof totalT === 'number' ? totalT : performance.now() / 1000); } catch (e) { }
+    });
+  } catch (e) { }
+
   /* ---------------- boot ---------------- */
   try { buildTrophies(); } catch (e) { console.warn('[meta] trophies', e); }
   try { applyAll(); } catch (e) { }
@@ -474,9 +615,11 @@ body.re-theme ::selection{background:#fff;color:#000}`;
 
   /* ---------------- debug API ---------------- */
   W.__meta = {
-    state: () => { const m = getMeta(); return { simDone: m.simDone, classicUI: m.classicUI, reTheme: isReTheme(m), trophies: Object.assign({}, m.trophies), allCollected: allTrophies(m), groups: Object.keys(TROPHY_GROUPS).length, visible: TROPHY_IDS.reduce((o, k) => { o[k] = !!(TROPHY_GROUPS[k] && TROPHY_GROUPS[k].visible); return o; }, {}) }; },
+    state: () => { const m = getMeta(); return { simDone: m.simDone, classicUI: m.classicUI, reTheme: isReTheme(m), trophies: Object.assign({}, m.trophies), allCollected: allTrophies(m), ending: m.ending, star: m.star, jazzyWhiteEyes: m.jazzyWhiteEyes, resetAt: m.resetAt, groups: Object.keys(TROPHY_GROUPS).length, visible: TROPHY_IDS.reduce((o, k) => { o[k] = !!(TROPHY_GROUPS[k] && TROPHY_GROUPS[k].visible); return o; }, {}) }; },
     unlock: unlockTrophy, toggleClassic, forceUiMode, apply: applyAll,
     setUI: (mode) => forceUiMode(mode),
+    setTrophyGlow: setTrophyGlow, textGlitch: () => { TXT_GLITCH.active = false; return textGlitchStart(); },
+    endgame: { unplug: endgameUnplug, letbe: endgameLetBe, resetAntivirus: endgameResetAntivirus },
     reset: () => { if (!M) return false; M.meta = normMeta(null); saveMeta(); applyAll(); return true; }
   };
 })();

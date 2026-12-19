@@ -769,3 +769,29 @@ body:not(.mobile).sbx-menu-open #sbx-menu{background:#fff;color:#000;border-colo
 #d4-grade{background:radial-gradient(ellipse at 50% 50%,rgba(0,0,0,0) 40%,rgba(0,0,0,.62) 100%),repeating-linear-gradient(0deg,rgba(0,0,0,.20) 0px,rgba(0,0,0,.20) 1px,rgba(0,0,0,0) 1px,rgba(0,0,0,0) 3px),linear-gradient(180deg,rgba(255,255,255,.05),rgba(0,0,0,.05)) !important}
 #sim-flash{background:radial-gradient(ellipse at 50% 50%,#fff 0%,#fff 50%,#ececec 100%) !important}
 #overlay,#landing,#loader-screen{color:#fff}
+
+
+/* ---------- default (non-REALITY.ENGINE) UI: restrained colour accents on the dark transparent base ---------- */
+body:not(.re-theme) #prog{border-color:rgba(255,214,140,.28);background:linear-gradient(180deg,rgba(20,17,12,.72),rgba(10,9,8,.66))}
+body:not(.re-theme) #prog .pg-bar{background:rgba(255,214,140,.14)}
+body:not(.re-theme) #prog .pg-bar i{background:linear-gradient(90deg,#d89b3c,#ffd980);box-shadow:0 0 10px rgba(255,201,94,.45)}
+body:not(.re-theme) #pg-lv{color:#ffd98a}
+body:not(.re-theme) #selfcard,body:not(.re-theme) #fight .hpc.me{border-color:rgba(130,205,220,.24)}
+body:not(.re-theme) #selfbar{background:linear-gradient(90deg,#e0564d,#ff8a6d);box-shadow:0 0 10px rgba(255,110,90,.35)}
+body:not(.re-theme) #selfen{background:linear-gradient(90deg,#2ea9bd,#7fe3e8);box-shadow:0 0 10px rgba(88,214,230,.35)}
+body:not(.re-theme) .hpbar i{background:linear-gradient(90deg,#d94a45,#ff7d68)}
+body:not(.re-theme) .enbar i{background:linear-gradient(90deg,#2ea9bd,#7fe3e8)}
+body:not(.re-theme) #cas-wallet .cw-money{border-color:#ffd27a;color:#fff3d6;box-shadow:0 0 14px rgba(255,196,92,.25),0 6px 18px rgba(0,0,0,.55)}
+body:not(.re-theme) .um-kicker{color:#ffd58a}
+body:not(.re-theme) .um-title{text-shadow:0 0 28px rgba(255,196,110,.25),0 3px 16px rgba(0,0,0,.75)}
+body:not(.re-theme) .um-play{border-color:rgba(255,209,130,.72);box-shadow:0 0 22px rgba(255,196,110,.18),inset 0 1px 0 rgba(255,255,255,.08)}
+body:not(.re-theme) .um-play:hover{background:rgba(255,205,125,.10);border-color:#ffd98a}
+body:not(.re-theme) .um-btn:hover{border-color:rgba(255,209,130,.65);color:#ffe9bf}
+body:not(.re-theme) .primary-btn{background:linear-gradient(180deg,#ffe2a6,#f0b65c);color:#171008}
+body:not(.re-theme) .primary-btn:hover{background:linear-gradient(180deg,#ffedc2,#ffc973)}
+body:not(.re-theme) #toast{border-color:rgba(255,214,140,.4)}
+body:not(.re-theme) #toast.crit{background:linear-gradient(180deg,#ffd98a,#f0b65c);border-color:#ffe9bf;color:#171008}
+body:not(.re-theme) #prompt{color:#ffe8be;border-color:rgba(255,214,140,.35)}
+body:not(.re-theme) #prompt.show{box-shadow:0 0 14px rgba(255,196,110,.15)}
+body:not(.re-theme) #crosshair{filter:drop-shadow(0 0 3px rgba(255,220,160,.55))}
+body:not(.re-theme) .cas-title{color:#ffe6b3}

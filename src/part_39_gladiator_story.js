@@ -3154,7 +3154,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       faceYaw = BS.airLocked ? Math.atan2(-BS.airDX, -BS.airDZ) : Math.atan2(-dirx, -dirz);
       if (!BS.airLocked && BS.actT >= 0.4) {
         BS.airLocked = true; let ax = player.x - BS.x, az = player.z - BS.z; const al = Math.hypot(ax, az) || 1; BS.airDX = ax / al; BS.airDZ = az / al;
-        floatNum('LOCKED — SIDESTEP!', 'info', 50, 42);
+        floatNum('LOCKED ON', 'info', 50, 42);
       }
       BS.chargeGlow = Math.min(1, BS.actT / 0.5);
       BS.chgEmit = (BS.chgEmit || 0) + dt;
@@ -3188,7 +3188,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       } else {
         if (d > 8.2 && BS.airCd <= 0) {
           bsSetAct('airCharge', 0.82, 0.82); BS.airLocked = false; BS.chargeGlow = 0; BS.hitDone = false;
-          gsfx('powerCharge', 0.85); floatNum('AIR-PRESSURE CUT!', 'info', 50, 28); crowdCheer(0.4, 0.9);
+          gsfx('powerCharge', 0.85); floatNum('CHARGING', 'info', 50, 28); crowdCheer(0.4, 0.9);
         } else if (d < 3.75 && BS.cd <= 0) {
           const r = Math.random(); const a = r < 0.36 ? 'axeSweep' : (r < 0.68 ? 'axeOverhead' : (d > 2.3 ? 'axeLunge' : 'axeOverhead'));
           startBossAxeAtk(a);
@@ -3232,7 +3232,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         // faint target ring under the player during the tracking part
         if (BULL.t >= 0.78) {
           BULL.locked = true; BULL.dirX = dirx; BULL.dirZ = dirz; BULL.yaw = Math.atan2(-dirx, -dirz);
-          gsfx('snort', 0.85); floatNum('LOCKED ON — MOVE!', 'info', 50, 40);
+          gsfx('snort', 0.85); floatNum('LOCKED ON', 'info', 50, 40);
         }
       } else {
         teleArrowSet(true, BULL.x, BULL.z, BULL.dirX, BULL.dirZ, 26, 0.72 + 0.28 * Math.sin(GS.t * 28));
@@ -3282,7 +3282,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     bullSet('stunned'); BULL.stunDur = BULL_STUN_DUR; BULL.locked = false; BULL.hitDone = false;
     gsfx('bullStun', 0.95); GS.shake = Math.max(GS.shake, 0.55);
     spawnDust(BULL.x - CX, BULL.z - CZ, 14, 1.8, 1.5, 0.3, 0.5); spawnRing(BULL.x - CX, BULL.z - CZ, 0.8, 4.4, 0.5, 0xffc060, 0.85);
-    floatNum('STUNNED! — ATTACK THE BULL', 'info', 50, 34); crowdCheer(0.6, 1.2);
+    floatNum('STUNNED!', 'info', 50, 34); crowdCheer(0.6, 1.2);
   }
 
   /* ---------- damage application to boss / bull ---------- */
@@ -3340,7 +3340,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
             a.hit = true; const guarded = (res === 'blocked');
             if (!guarded) applyBleed();
             gsfx('axeHit', 0.95); if (!guarded) gsfx('bleed', 0.9);
-            if (guarded) floatNum('GUARDED ? NO BLEED', 'info', 50, 48);
+            if (guarded) floatNum('GUARDED', 'info', 50, 48);
             else floatNum('BLEEDING ? ' + Math.round(BLEED_FRAC * 100) + '% OVER ' + BLEED_DUR + 's', 'hurt', 50, 48);
             spawnSparks(a.x - CX, 1.3, a.z - CZ, 12, 0xff5a4a, 6, 0.5, 7);
             a.stuck = true; a.stuckT = 0; a.y = 0.42; a.m.position.set(a.x - CX, a.y, a.z); a.m.rotation.set(0.9, Math.atan2(-kx, -kz), 0.5, 'YXZ');
@@ -4007,13 +4007,11 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (!isBoss) {
       const op = GS.op, def = op ? op.def : ROUNDS[GS.round - 1];
       k = 'ROUND ' + GS.round + ' OF 9';
-      s = '"' + def.name + ' · ' + def.title + '" stands over you. ' + def.desc;
+      s = '"' + def.name + ' - ' + def.title + '" stands over you.';
       prim = 'RETRY ROUND ' + GS.round; alt = 'RESTART GAUNTLET';
     } else {
       k = 'THE CHAMPION · PHASE ' + p + ' OF 3';
-      s = p === 1 ? 'His fists land like falling columns. Read the wind-up — roll through it — and punish the recovery.'
-        : p === 2 ? 'The bull is a runaway train. Sidestep the locked charge, then strike while it is stunned for 5 seconds.'
-          : 'When he winds up from afar, sidestep the crescent cut — or roll through it — then close in while he recovers.';
+      s = 'THE CHAMPION STANDS OVER YOU.';
       prim = 'RETRY PHASE ' + p; alt = 'RESTART BOSS · PHASE 1';
     }
     setText(UI.defeatK, k); setText(UI.defeatT, 'YOU HAVE FALLEN'); setText(UI.defeatS, s);
@@ -4064,7 +4062,6 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     try { gsfx('haki', 1.0); } catch (e) { }
     try { spawnRing(BS.x - CX, BS.z - CZ, 0.7, 17.0, 0.85, 0x9a6bff, 0.95); spawnDust(BS.x - CX, BS.z - CZ, 22, 2.6, 1.9, 0.4, 0.6); } catch (e) { }
     try { crowdCheer(0.35, 1.0); } catch (e) { }
-    try { floatNum("CONQUEROR'S HAKI", 'crit', 50, 32, 1.15); } catch (e) { }
     try { if (typeof screenFxPulse === 'function') { screenFxPulse('glitch', 0.5); screenFxPulse('flash', 0.55); } } catch (e) { }
   }
   function startBossIntro() {
@@ -4198,8 +4195,8 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     thrownTick(dt); airBoltsTick(dt);
     hudSetPlayer();
     if (GS.phase === 1) hudSetBoss('THE CHAMPION', 'THE GOLDEN SKULL', BS.hp / BS.maxHp, { round: 'ROUND 10 / 10', arrow: 'BOSS', phase: 'PHASE 1 / 3', bull: false, axe: BS.axesLeft > 0 ? ('THROWING AXES ×' + BS.axesLeft) : 'AXES DEPLETED', axeHot: BS.axesLeft > 0 && BS.act === 'aimThrow', foe: '' });
-    else if (GS.phase === 2) hudSetBoss('ARMORED BULL', 'STEED OF THE CHAMPION', BULL.hp / BULL.maxHp, { round: 'ROUND 10 / 10', arrow: 'BOSS', phase: 'PHASE 2 / 3', bull: true, axe: BULL.state === 'stunned' ? ('STUNNED ' + Math.max(0, BULL.stunDur - BULL.t).toFixed(1) + 's') : (BULL.state === 'charge' ? 'CHARGING!' : (BULL.state === 'aim' ? (BULL.locked ? 'LOCKED ON — DODGE!' : 'LOCKING ON...') : '')), axeHot: BULL.state === 'stunned' || BULL.state === 'charge', foe: '' });
-    else hudSetBoss('THE CHAMPION', 'THE GOLDEN SKULL', BS.hp / BS.maxHp, { round: 'ROUND 10 / 10', arrow: 'BOSS', phase: 'PHASE 3 / 3', bull: false, axe: BS.act === 'airCharge' ? 'AIR-PRESSURE CUT!' : (BS.airCd > 0 ? ('AXE · AIR CUT ' + BS.airCd.toFixed(1) + 's') : 'AXE · AIR CUT READY'), axeHot: BS.act === 'airCharge', foe: '' });
+    else if (GS.phase === 2) hudSetBoss('ARMORED BULL', 'STEED OF THE CHAMPION', BULL.hp / BULL.maxHp, { round: 'ROUND 10 / 10', arrow: 'BOSS', phase: 'PHASE 2 / 3', bull: true, axe: BULL.state === 'stunned' ? ('STUNNED ' + Math.max(0, BULL.stunDur - BULL.t).toFixed(1) + 's') : (BULL.state === 'charge' ? 'CHARGING!' : (BULL.state === 'aim' ? (BULL.locked ? 'LOCKED ON' : 'LOCKING ON...') : '')), axeHot: BULL.state === 'stunned' || BULL.state === 'charge', foe: '' });
+    else hudSetBoss('THE CHAMPION', 'THE GOLDEN SKULL', BS.hp / BS.maxHp, { round: 'ROUND 10 / 10', arrow: 'BOSS', phase: 'PHASE 3 / 3', bull: false, axe: BS.act === 'airCharge' ? 'CHARGING' : (BS.airCd > 0 ? ('AXE · AIR CUT ' + BS.airCd.toFixed(1) + 's') : 'AXE · AIR CUT READY'), axeHot: BS.act === 'airCharge', foe: '' });
   }
 
   /* ---------- phase transition cutscenes ---------- */

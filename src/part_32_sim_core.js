@@ -16,7 +16,7 @@
     cableUnlocked: false, plugK: 0, spaceOn: false,
     camFromX: 0, camFromY: 1.62, camFromZ: 11.2, cutCamK: 0,
     // cable memory minigame state
-    mgActive: false, mgRound: 0, mgPhase: 'idle', mgPattern: [], mgInput: [], mgTimer: 0, mgWrong: -1,
+    mgActive: false, mgRound: 0, mgSize: 5, mgPhase: 'idle', mgPattern: [], mgInput: [], mgTimer: 0, mgWrong: -1,
     mgCursorHeld: false, mgSbxPrev: false, mgModalPrev: false
   };
   // fixed cinematic view for the alien cutscene + prewarm (two colossal greys framed in the open starfield)
@@ -593,9 +593,13 @@
      clicking/tapping the exact set of cells (order-insensitive). Any wrong cell restarts all 3 rounds
      from round 1. Clearing round 3 runs the existing plug-in / reboot / exit cutscene.
      ================================================================================================ */
-  const SIM_MG_COUNTS = [4, 5, 6];
-  const SIM_MG_SHOW_BASE = 1150, SIM_MG_SHOW_PER_TILE = 140;
-  const SIM_MG_CLEAR_MS = 480, SIM_MG_FAIL_MS = 1300, SIM_MG_WIN_MS = 950;
+  const SIM_MG_ROUNDS = [
+    { n: 5, count: 5 }, { n: 5, count: 6 }, { n: 6, count: 7 }, { n: 6, count: 8 }, { n: 7, count: 9 }
+  ];
+  const SIM_MG_COUNTS = SIM_MG_ROUNDS.map(r => r.count);
+  const SIM_MG_TOTAL = SIM_MG_ROUNDS.length;
+  const SIM_MG_SHOW_BASE = 1050, SIM_MG_SHOW_PER_TILE = 130;
+  const SIM_MG_CLEAR_MS = 460, SIM_MG_FAIL_MS = 1250, SIM_MG_WIN_MS = 950;
   let mgEl = null, mgGrid = null, mgRoundEl = null, mgPhaseEl = null, mgMsgEl = null;
   const mgCells = [];
 
@@ -610,7 +614,7 @@
           '#sim-mg .sim-mg-panel{width:min(92vw,68vh,520px);max-height:96vh;box-sizing:border-box;background:#000;border:1px solid #fff;padding:clamp(9px,2.1vh,18px) clamp(10px,2.2vw,22px);display:flex;flex-direction:column;align-items:stretch;gap:clamp(5px,1.3vh,11px)}' +
           '#sim-mg .sim-mg-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:clamp(10px,1.7vh,13px);letter-spacing:.16em;font-weight:700;line-height:1.2}' +
           '#sim-mg .sim-mg-phase{color:#bdbdbd}' +
-          '#sim-mg .sim-mg-grid{display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(5,1fr);gap:clamp(4px,1vh,8px);width:100%;aspect-ratio:1/1;align-self:center;touch-action:none}' +
+          '#sim-mg .sim-mg-grid{display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(5,1fr);gap:clamp(3px,.85vh,7px);width:100%;aspect-ratio:1/1;align-self:center;touch-action:none}' +
           '#sim-mg .sim-mg-cell{position:relative;box-sizing:border-box;border:1px solid #4a4a4a;background:#000;cursor:pointer;transition:background .07s linear,border-color .07s linear}' +
           '#sim-mg .sim-mg-cell.on{background:#fff;border-color:#fff}' +
           '#sim-mg .sim-mg-cell.hit{background:#fff;border-color:#fff}' +
@@ -629,20 +633,21 @@
       mgEl = document.createElement('div'); mgEl.id = 'sim-mg'; mgEl.setAttribute('aria-hidden', 'true');
       mgEl.innerHTML =
         '<div class="sim-mg-panel" role="dialog" aria-modal="true" aria-label="REALITY.CABLE memory test">' +
-        '<div class="sim-mg-top"><span class="sim-mg-round" id="sim-mg-round">ROUND 1 / 3</span><span class="sim-mg-phase" id="sim-mg-phase">MEMORISE</span></div>' +
+        '<div class="sim-mg-top"><span class="sim-mg-round" id="sim-mg-round">ROUND 1 / 5 \u00b7 5\u00d75</span><span class="sim-mg-phase" id="sim-mg-phase">MEMORISE</span></div>' +
         '<div class="sim-mg-grid" id="sim-mg-grid" data-phase="idle"></div>' +
         '<div class="sim-mg-msg" id="sim-mg-msg"></div>' +
-        '<div class="sim-mg-foot">RECALL THE PATTERN · A MISTAKE RESTARTS ALL 3 ROUNDS</div>' +
+        '<div class="sim-mg-foot">5 ROUNDS \u00b7 5\u00d75 \u2192 5\u00d75 \u2192 6\u00d76 \u2192 6\u00d76 \u2192 7\u00d77 \u00b7 A MISTAKE RESTARTS ALL 5 ROUNDS</div>' +
         '</div>';
       document.body.appendChild(mgEl);
       mgGrid = mgEl.querySelector('#sim-mg-grid');
       mgRoundEl = mgEl.querySelector('#sim-mg-round');
       mgPhaseEl = mgEl.querySelector('#sim-mg-phase');
       mgMsgEl = mgEl.querySelector('#sim-mg-msg');
-      for (let i = 0; i < 25; i++) {
+      for (let i = 0; i < 49; i++) {
         const c = document.createElement('div');
         c.className = 'sim-mg-cell'; c.dataset.i = String(i);
         c.setAttribute('role', 'button'); c.setAttribute('aria-label', 'Tile ' + (i + 1)); c.tabIndex = -1;
+        if (i >= 25) c.style.display = 'none';
         mgGrid.appendChild(c); mgCells.push(c);
       }
       const stop = (e) => { try { e.stopPropagation(); } catch (er) { } };
@@ -662,11 +667,21 @@
   }
   function simMgPaint() {
     if (!mgGrid) return;
+    const cfg = SIM_MG_ROUNDS[Math.max(0, Math.min(SIM_MG_TOTAL - 1, S.mgRound))] || SIM_MG_ROUNDS[0];
+    const n = cfg.n; S.mgSize = n; const total = n * n;
     mgGrid.setAttribute('data-phase', S.mgPhase || 'idle');
-    if (mgRoundEl) mgRoundEl.textContent = 'ROUND ' + Math.max(1, Math.min(3, S.mgRound + 1)) + ' / 3';
+    try {
+      mgGrid.style.gridTemplateColumns = 'repeat(' + n + ',1fr)';
+      mgGrid.style.gridTemplateRows = 'repeat(' + n + ',1fr)';
+    } catch (e) { }
+    if (mgRoundEl) mgRoundEl.textContent = 'ROUND ' + Math.max(1, Math.min(SIM_MG_TOTAL, S.mgRound + 1)) + ' / ' + SIM_MG_TOTAL + ' \u00b7 ' + n + '\u00d7' + n;
     if (mgPhaseEl) mgPhaseEl.textContent = S.mgPhase === 'show' ? 'MEMORISE' : S.mgPhase === 'input' ? 'RECALL' : S.mgPhase === 'fail' ? 'RETRY ALL' : S.mgPhase === 'win' ? 'COMPLETE' : S.mgPhase === 'clear' ? 'NEXT' : 'STANDBY';
     for (let i = 0; i < mgCells.length; i++) {
       const cell = mgCells[i]; cell.className = 'sim-mg-cell';
+      const active = i < total;
+      const vis = active ? '' : 'none';
+      if (cell.style.display !== vis) cell.style.display = vis;
+      if (!active) continue;
       if (S.mgPhase === 'show') { if (S.mgPattern.indexOf(i) >= 0) cell.classList.add('on'); }
       else if (S.mgPhase === 'input') { if (S.mgInput.indexOf(i) >= 0) cell.classList.add('hit'); }
       else if (S.mgPhase === 'fail') {
@@ -683,9 +698,10 @@
     mgMsgEl.textContent = txt || '';
     mgMsgEl.className = 'sim-mg-msg' + (cls ? ' ' + cls : '');
   }
-  function simMgPickPattern(count) {
+  function simMgPickPattern(count, total) {
     const pool = [];
-    for (let i = 0; i < 25; i++) pool.push(i);
+    const lim = Math.max(1, Math.min(49, total || 25));
+    for (let i = 0; i < lim; i++) pool.push(i);
     for (let i = pool.length - 1; i > 0; i--) {
       const j = (Math.random() * (i + 1)) | 0;
       const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
@@ -693,29 +709,31 @@
     return pool.slice(0, count).sort(function (a, b) { return a - b; });
   }
   function simMgBeginRound() {
-    const count = SIM_MG_COUNTS[Math.max(0, Math.min(SIM_MG_COUNTS.length - 1, S.mgRound))];
-    S.mgPattern = simMgPickPattern(count);
+    const cfg = SIM_MG_ROUNDS[Math.max(0, Math.min(SIM_MG_TOTAL - 1, S.mgRound))];
+    S.mgSize = cfg.n;
+    S.mgPattern = simMgPickPattern(cfg.count, cfg.n * cfg.n);
     S.mgInput = []; S.mgWrong = -1; S.mgPhase = 'show'; S.mgTimer = 0;
     simMgPaint();
-    simMgSetMsg('MEMORISE THE PATTERN', 'show');
+    simMgSetMsg('MEMORISE THE PATTERN \u00b7 ' + cfg.n + '\u00d7' + cfg.n + ' \u00b7 ' + cfg.count + ' TILES', 'show');
   }
   function simMgClickCell(i) {
     if (!S.mgActive || S.mgPhase !== 'input') return false;
-    i = i | 0; if (i < 0 || i > 24) return false;
+    i = i | 0; const maxCells = (S.mgSize || 5) * (S.mgSize || 5); if (i < 0 || i >= maxCells) return false;
     if (S.mgInput.indexOf(i) >= 0) return false;
     if (S.mgPattern.indexOf(i) >= 0) {
       S.mgInput.push(i);
       if (S.mgInput.length >= S.mgPattern.length) {
-        if (S.mgRound >= SIM_MG_COUNTS.length - 1) {
+        if (S.mgRound >= SIM_MG_TOTAL - 1) {
           S.mgPhase = 'win'; S.mgTimer = 0;
           simMgPaint();
-          simMgSetMsg('ALL 3 ROUNDS CLEARED — CABLE SIGNAL LOCKED', 'ok');
+          simMgSetMsg('ALL 5 ROUNDS CLEARED \u2014 CABLE SIGNAL LOCKED', 'ok');
           try { simReadyChime(); } catch (e) { }
           try { if (typeof haptic === 'function') haptic('medium'); } catch (e) { }
         } else {
           S.mgPhase = 'clear'; S.mgTimer = 0;
           simMgPaint();
-          simMgSetMsg('ROUND ' + (S.mgRound + 1) + ' CLEAR', 'show');
+          const nxt = SIM_MG_ROUNDS[Math.min(SIM_MG_TOTAL - 1, S.mgRound + 1)];
+          simMgSetMsg('ROUND ' + (S.mgRound + 1) + ' CLEAR \u00b7 NEXT ' + nxt.n + '\u00d7' + nxt.n, 'show');
           try { simReadyChime(); } catch (e) { }
         }
       } else {
@@ -727,7 +745,7 @@
     /* wrong tile: restart the whole 3-round sequence from round 1 */
     S.mgWrong = i; S.mgPhase = 'fail'; S.mgTimer = 0;
     simMgPaint();
-    simMgSetMsg('WRONG — RESTARTING FROM ROUND 1', 'fail');
+    simMgSetMsg('WRONG \u2014 RESTARTING FROM ROUND 1 (5 ROUNDS)', 'fail');
     try { if (typeof haptic === 'function') haptic('light'); } catch (e) { }
     return true;
   }
@@ -785,7 +803,7 @@
       return false;
     }
     simMgEnsureDom();
-    S.mgActive = true; S.mgRound = 0; S.mgPhase = 'show'; S.mgPattern = []; S.mgInput = []; S.mgTimer = 0; S.mgWrong = -1;
+    S.mgActive = true; S.mgRound = 0; S.mgSize = 5; S.mgPhase = 'show'; S.mgPattern = []; S.mgInput = []; S.mgTimer = 0; S.mgWrong = -1;
     S.locked = true;
     simClearPrompt();
     simMgReleaseCursor();
@@ -1393,7 +1411,7 @@
   W.__sim.minigame = {
     start: simStartMinigame,
     state: () => ({
-      active: S.mgActive, round: S.mgRound + 1, rounds: SIM_MG_COUNTS.length, counts: SIM_MG_COUNTS.slice(),
+      active: S.mgActive, round: S.mgRound + 1, rounds: SIM_MG_TOTAL, counts: SIM_MG_COUNTS.slice(), grid: S.mgSize, gridSizes: SIM_MG_ROUNDS.map(r => r.n),
       phase: S.mgPhase, pattern: S.mgPattern.slice(), input: S.mgInput.slice(), timer: S.mgTimer, wrong: S.mgWrong
     }),
     pattern: () => S.mgPattern.slice(),
@@ -1438,7 +1456,7 @@
     lidLift: S.lidLift, hits: S.hits, spaceOn: !!(R.spaceG && R.spaceG.visible), alienCount: R.aliens.length,
     alienScale: R.aliens.length ? R.aliens[0].scale.x : 0, dogFloatingY: R.simDogG ? R.simDogG.position.y : 0,
     dogNPC: !!R.simDogNPC, camFar: camera.far, shadows: !!(renderer && renderer.shadowMap && renderer.shadowMap.enabled),
-    mgActive: S.mgActive, mgRound: S.mgRound + 1, mgPhase: S.mgPhase, mgTimer: Math.round(S.mgTimer),
+    mgActive: S.mgActive, mgRound: S.mgRound + 1, mgRounds: SIM_MG_TOTAL, mgGrid: S.mgSize + 'x' + S.mgSize, mgPattern: S.mgPattern.slice(), mgPhase: S.mgPhase, mgTimer: Math.round(S.mgTimer),
     player: { x: +player.x.toFixed(2), y: +player.y.toFixed(2), z: +player.z.toFixed(2), pitch: +player.pitch.toFixed(2) },
     room: { w: S.bx2 - S.bx1, d: S.bz2 - S.bz1, h: S.bh }, plugs: S.plugK
   });
