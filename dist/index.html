@@ -56661,91 +56661,380 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   function flash(white, peak, ms) { try { if (!O.flashEl) return; const f = O.flashEl; f.style.background = white || '#fff'; f.style.transition = 'none'; f.style.opacity = String(peak == null ? 1 : peak); requestAnimationFrame(() => { try { f.style.transition = 'opacity ' + (ms || 450) + 'ms ease'; f.style.opacity = '0'; } catch (e) { } }); } catch (e) { } }
   function dmgNum(txt, cls) { try { if (!O.dmgEl) return; O.dmgEl.textContent = txt; O.dmgEl.style.color = cls === 'hurt' ? '#ff6a6a' : cls === 'heal' ? '#8affb0' : '#fff'; O.dmgEl.classList.add('on'); clearTimeout(O._dt); O._dt = setTimeout(() => { try { O.dmgEl.classList.remove('on'); } catch (e) { } }, 480); } catch (e) { } }
 
-  /* ---------- procedural audio (boss music + sfx) ---------- */
-  const AU = { ctx: null, out: null, timer: 0, step: 0, kind: '', nextT: 0 };
+  /* ---------- procedural audio: layered boss scores, ambience and a full SFX kit ---------- */
+  const AU = { ctx: null, out: null, timer: 0, step: 0, kind: '', nextT: 0, amb: null };
   function actx() { try { const c = (typeof audioCtx === 'function') ? audioCtx() : null; if (c && typeof AUDIO !== 'undefined' && AUDIO && AUDIO.ready) { AU.ctx = c; AU.out = AUDIO.master || c.destination; return c; } } catch (e) { } return null; }
-  function tone(type, f0, f1, dur, peak, delay, out) {
+  function tone(type, f0, f1, dur, peak, delay, out, filterHz, q) {
     try {
       const c = AU.ctx || actx(); if (!c) return; const t = c.currentTime + (delay || 0);
       const o = c.createOscillator(), g = c.createGain(); o.type = type || 'sine'; o.frequency.setValueAtTime(Math.max(20, f0), t);
       if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0003, peak), t + Math.min(0.04, dur * 0.2)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      o.connect(g); g.connect(out || AU.out); o.start(t); o.stop(t + dur + 0.05);
+      if (filterHz) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(filterHz, t); f.Q.value = q || 0.8; o.connect(f); f.connect(g); } else o.connect(g);
+      g.connect(out || AU.out); o.start(t); o.stop(t + dur + 0.06);
     } catch (e) { }
   }
-  function noise(dur, peak, ftype, f0, f1, delay, q) {
+  function noise(dur, peak, ftype, f0, f1, delay, q, out) {
     try {
       const c = AU.ctx || actx(); if (!c) return; const t = c.currentTime + (delay || 0);
       if (!AU.nbuf) { const len = Math.floor(c.sampleRate * 1.5), b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; AU.nbuf = b; }
       const s = c.createBufferSource(); s.buffer = AU.nbuf; s.loop = true; const f = c.createBiquadFilter(); f.type = ftype || 'bandpass'; f.frequency.setValueAtTime(f0 || 1000, t); if (f1 && f1 !== f0) f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); f.Q.value = q || 1;
       const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0003, peak), t + Math.min(0.03, dur * 0.2)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      s.connect(f); f.connect(g); g.connect(AU.out); s.start(t); s.stop(t + dur + 0.05);
+      s.connect(f); f.connect(g); g.connect(out || AU.out); s.start(t); s.stop(t + dur + 0.06);
     } catch (e) { }
   }
-  function sfx2(kind) {
-    if (!actx()) return;
+  // formant growl: detuned saws through band-pass sweeps with LFO wobble (roars / howls / boss vocalisations)
+  function growl(f0, f1, dur, peak, delay, formant, vol2) {
     try {
-      if (kind === 'beam') { tone('sawtooth', 1250, 240, 0.16, 0.11); tone('sine', 1900, 520, 0.12, 0.08); noise(0.1, 0.1, 'highpass', 3000, 5000); }
-      else if (kind === 'hit') { noise(0.08, 0.3, 'lowpass', 1100, 300); tone('sine', 170, 60, 0.12, 0.25); }
-      else if (kind === 'bossHit') { tone('triangle', 900, 1500, 0.09, 0.12); noise(0.08, 0.22, 'bandpass', 2600, 1400, 0, 2); }
-      else if (kind === 'hurt') { noise(0.18, 0.4, 'lowpass', 900, 160); tone('sawtooth', 140, 60, 0.22, 0.25); }
-      else if (kind === 'boom') { tone('sine', 130, 26, 1.4, 0.85); noise(1.3, 0.7, 'lowpass', 900, 60); tone('sawtooth', 70, 28, 1.0, 0.3); }
-      else if (kind === 'hugeBoom') { tone('sine', 110, 18, 2.8, 1.0); noise(2.6, 0.95, 'lowpass', 1200, 40); tone('sawtooth', 60, 20, 1.8, 0.5); noise(0.8, 0.5, 'highpass', 2400, 6000, 0.05); }
-      else if (kind === 'charge') { tone('sawtooth', 110, 880, 1.5, 0.22); tone('sine', 220, 1320, 1.5, 0.16); noise(1.5, 0.22, 'bandpass', 500, 4200, 0, 3); }
-      else if (kind === 'cannonFire') { noise(0.6, 0.8, 'bandpass', 4200, 280, 0, 1.4); tone('sine', 220, 30, 0.9, 0.9); tone('sawtooth', 1200, 120, 0.45, 0.3); }
-      else if (kind === 'stun') { tone('triangle', 1500, 420, 0.5, 0.24); tone('sine', 900, 180, 0.7, 0.2); noise(0.5, 0.25, 'bandpass', 2400, 900, 0, 2); }
-      else if (kind === 'alienMissile') { noise(0.7, 0.35, 'bandpass', 600, 3000, 0, 2); tone('triangle', 660, 1320, 0.5, 0.16); }
-      else if (kind === 'tele') { tone('sine', 320, 680, 0.18, 0.12); noise(0.16, 0.14, 'bandpass', 1600, 700, 0, 2); }
-      else if (kind === 'fail') { tone('sawtooth', 220, 55, 1.1, 0.34); tone('sine', 90, 35, 1.2, 0.4); }
-      else if (kind === 'poof') { tone('sine', 180, 40, 0.5, 0.4); noise(0.4, 0.25, 'highpass', 2000, 500); }
-      else if (kind === 'rewind') { for (let i = 0; i < 8; i++) tone('triangle', 400 + i * 60, 900 + i * 120, 0.25, 0.1, i * 0.12); }
-      else if (kind === 'crtOff') { tone('sine', 800, 40, 0.3, 0.4); noise(0.25, 0.3, 'highpass', 3000, 800); }
+      const c = AU.ctx || actx(); if (!c) return; const t = c.currentTime + (delay || 0);
+      for (let i = 0; i < 3; i++) {
+        const o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter(), lfo = c.createOscillator(), lg = c.createGain();
+        o.type = i === 2 ? 'square' : 'sawtooth'; o.frequency.setValueAtTime(f0 * (1 - i * 0.13), t); o.frequency.exponentialRampToValueAtTime(Math.max(24, f1 * (1 - i * 0.09)), t + dur);
+        lfo.frequency.value = 16 + i * 6; lg.gain.value = f0 * 0.07; lfo.connect(lg); lg.connect(o.frequency);
+        f.type = 'bandpass'; f.frequency.setValueAtTime((formant || 420) + i * 170, t); f.frequency.linearRampToValueAtTime((formant || 420) * 0.62 + i * 110, t + dur); f.Q.value = 1.2;
+        const p = Math.max(0.001, (vol2 == null ? peak : vol2) * (i === 2 ? 0.55 : 1));
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(p, t + 0.05); g.gain.setValueAtTime(p * 0.9, t + Math.max(0.06, dur * 0.7)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(f); f.connect(g); g.connect(AU.out); o.start(t); o.stop(t + dur + 0.06); lfo.start(t); lfo.stop(t + dur + 0.06);
+      }
     } catch (e) { }
   }
+  function sfx2(kind, vol) {
+    if (!actx()) return; const v = vol == null ? 1 : vol;
+    try {
+      if (kind === 'beam') { tone('sawtooth', 1250, 240, 0.16, 0.11 * v); tone('sine', 1900, 520, 0.12, 0.08 * v); noise(0.1, 0.1 * v, 'highpass', 3000, 5000); }
+      else if (kind === 'beamHeavy') { tone('sawtooth', 900, 160, 0.32, 0.2 * v); tone('square', 1500, 300, 0.28, 0.12 * v); noise(0.3, 0.24 * v, 'bandpass', 2400, 700, 0, 2); }
+      else if (kind === 'hit') { noise(0.08, 0.3 * v, 'lowpass', 1100, 300); tone('sine', 170, 60, 0.12, 0.25 * v); }
+      else if (kind === 'bossHit') { tone('triangle', 900, 1500, 0.09, 0.12 * v); noise(0.08, 0.22 * v, 'bandpass', 2600, 1400, 0, 2); }
+      else if (kind === 'crit') { tone('triangle', 1900, 2500, 0.12, 0.2 * v); tone('sine', 2600, 3300, 0.18, 0.13 * v); noise(0.1, 0.24 * v, 'bandpass', 3200, 1600, 0, 2); }
+      else if (kind === 'hurt') { noise(0.2, 0.45 * v, 'lowpass', 950, 150); tone('sawtooth', 150, 58, 0.26, 0.28 * v); noise(0.12, 0.2 * v, 'bandpass', 1700, 600, 0.02, 2); }
+      else if (kind === 'boom') { tone('sine', 130, 26, 1.4, 0.85 * v); noise(1.3, 0.7 * v, 'lowpass', 900, 60); tone('sawtooth', 70, 28, 1.0, 0.3 * v); }
+      else if (kind === 'hugeBoom') { tone('sine', 110, 18, 2.8, 1.0 * v); noise(2.6, 0.95 * v, 'lowpass', 1200, 40); tone('sawtooth', 60, 20, 1.8, 0.5 * v); noise(0.8, 0.5 * v, 'highpass', 2400, 6000, 0.05); }
+      else if (kind === 'slam') { tone('sine', 105, 24, 0.8, 0.95 * v); noise(0.6, 0.7 * v, 'lowpass', 700, 70); tone('triangle', 260, 60, 0.22, 0.3 * v); for (let i = 0; i < 5; i++) noise(0.08, 0.18 * v, 'bandpass', 800 + Math.random() * 1500, 420, 0.04 + i * 0.05, 1.4); }
+      else if (kind === 'stomp') { tone('sine', 96, 34, 0.42, 0.8 * v); noise(0.24, 0.5 * v, 'lowpass', 380, 90); }
+      else if (kind === 'whoosh') { noise(0.24, 0.5 * v, 'bandpass', 460, 2300, 0, 1.3); }
+      else if (kind === 'slash') { noise(0.26, 0.72 * v, 'bandpass', 5200, 360, 0, 1.0); tone('sine', 240, 60, 0.34, 0.42 * v); tone('sawtooth', 1300, 220, 0.22, 0.14 * v, 0, 2600); }
+      else if (kind === 'roar') { growl(140, 64, 1.15, 0.34 * v, 0, 420); noise(1.0, 0.32 * v, 'bandpass', 700, 320, 0, 1); tone('sine', 70, 38, 1.1, 0.55 * v); }
+      else if (kind === 'growl') { growl(96, 70, 0.5, 0.22 * v, 0, 300); }
+      else if (kind === 'howl') { growl(220, 380, 0.5, 0.22 * v, 0, 780); growl(380, 240, 1.1, 0.22 * v, 0.45, 700); tone('sine', 60, 34, 1.6, 0.6 * v, 0.5); noise(1.4, 0.4 * v, 'lowpass', 220, 60, 0.4); }
+      else if (kind === 'charge') { tone('sawtooth', 110, 880, 1.5, 0.22 * v); tone('sine', 220, 1320, 1.5, 0.16 * v); noise(1.5, 0.22 * v, 'bandpass', 500, 4200, 0, 3); }
+      else if (kind === 'chargeLaser') { tone('sawtooth', 180, 1400, 0.7, 0.2 * v); tone('square', 360, 2200, 0.7, 0.08 * v, 0, 2400); noise(0.7, 0.2 * v, 'bandpass', 800, 5200, 0, 3); }
+      else if (kind === 'cannonFire') { noise(0.6, 0.8 * v, 'bandpass', 4200, 280, 0, 1.4); tone('sine', 220, 30, 0.9, 0.9 * v); tone('sawtooth', 1200, 120, 0.45, 0.3 * v, 0, 2600); noise(0.9, 0.4 * v, 'highpass', 2500, 6000, 0.08); }
+      else if (kind === 'stun') { tone('triangle', 1500, 420, 0.5, 0.24 * v); tone('sine', 900, 180, 0.7, 0.2 * v); noise(0.5, 0.25 * v, 'bandpass', 2400, 900, 0, 2); }
+      else if (kind === 'alienMissile') { noise(0.7, 0.35 * v, 'bandpass', 600, 3000, 0, 2); tone('triangle', 660, 1320, 0.5, 0.16 * v); }
+      else if (kind === 'orb') { tone('triangle', 700, 1500, 0.16, 0.13 * v); noise(0.1, 0.12 * v, 'highpass', 2200, 4200); }
+      else if (kind === 'orbHit') { tone('sine', 420, 90, 0.22, 0.35 * v); noise(0.18, 0.3 * v, 'bandpass', 1800, 500, 0, 2); }
+      else if (kind === 'tele') { tone('sine', 320, 680, 0.18, 0.12 * v); noise(0.16, 0.14 * v, 'bandpass', 1600, 700, 0, 2); tone('triangle', 660, 990, 0.2, 0.06 * v, 0.07); }
+      else if (kind === 'gong') { tone('sine', 74, 58, 2.2, 0.6 * v); tone('triangle', 146, 136, 2.0, 0.22 * v); noise(1.8, 0.24 * v, 'bandpass', 1100, 420, 0, 3); tone('sine', 293, 280, 1.7, 0.08 * v); }
+      else if (kind === 'bell') { tone('sine', 880, 870, 1.2, 0.22 * v); tone('sine', 1320, 1310, 0.9, 0.12 * v); tone('triangle', 1760, 1750, 0.7, 0.06 * v); }
+      else if (kind === 'glitch') { for (let i = 0; i < 5; i++) { noise(0.04, 0.2 * v, 'bandpass', 1200 + Math.random() * 3600, 600 + Math.random() * 1800, i * 0.035 + Math.random() * 0.02, 3); tone('square', 200 + Math.random() * 1400, 120 + Math.random() * 400, 0.05, 0.07 * v, i * 0.04); } }
+      else if (kind === 'crack') { noise(0.3, 0.8 * v, 'highpass', 3000, 7000, 0, 1.2); tone('sawtooth', 1400, 180, 0.3, 0.28 * v, 0, 2800); tone('sine', 150, 40, 0.4, 0.7 * v); }
+      else if (kind === 'pickup') { tone('triangle', 660, 990, 0.14, 0.24 * v); tone('sine', 1320, 1760, 0.2, 0.18 * v, 0.07); tone('sine', 1980, 1980, 0.3, 0.1 * v, 0.14); noise(0.25, 0.14 * v, 'bandpass', 3200, 5200, 0, 2); }
+      else if (kind === 'heart') { tone('sine', 64, 40, 0.16, 0.6 * v); tone('sine', 58, 34, 0.2, 0.42 * v, 0.17); }
+      else if (kind === 'stagger') { tone('sawtooth', 320, 70, 0.5, 0.32 * v, 0, 900); tone('sine', 120, 36, 0.6, 0.8 * v); noise(0.5, 0.4 * v, 'lowpass', 900, 120, 0, 1); growl(120, 70, 0.7, 0.2 * v, 0.05, 360); }
+      else if (kind === 'shield') { tone('triangle', 520, 780, 0.2, 0.2 * v); noise(0.22, 0.16 * v, 'bandpass', 2400, 1400, 0, 2); }
+      else if (kind === 'fail') { tone('sawtooth', 220, 55, 1.1, 0.34 * v); tone('sine', 90, 35, 1.2, 0.4 * v); }
+      else if (kind === 'poof') { tone('sine', 180, 40, 0.5, 0.4 * v); noise(0.4, 0.25 * v, 'highpass', 2000, 500); }
+      else if (kind === 'rewind') { for (let i = 0; i < 8; i++) tone('triangle', 400 + i * 60, 900 + i * 120, 0.25, 0.1 * v, i * 0.12); }
+      else if (kind === 'crtOff') { tone('sine', 800, 40, 0.3, 0.4 * v); noise(0.25, 0.3 * v, 'highpass', 3000, 800); }
+    } catch (e) { }
+  }
+  // low void drone ambience under the whole boss (two detuned sub sines + filtered rumble)
+  function ambStart(level) {
+    try {
+      const c = actx(); if (!c || AU.amb) return;
+      const g = c.createGain(); g.gain.value = 0.0001; g.connect(AU.out || c.destination);
+      const o1 = c.createOscillator(), g1 = c.createGain(); o1.type = 'sine'; o1.frequency.value = 46; g1.gain.value = 0.5; o1.connect(g1); g1.connect(g);
+      const o2 = c.createOscillator(), g2 = c.createGain(); o2.type = 'sawtooth'; o2.frequency.value = 46.9; g2.gain.value = 0.14; const f2 = c.createBiquadFilter(); f2.type = 'lowpass'; f2.frequency.value = 150; o2.connect(f2); f2.connect(g2); g2.connect(g);
+      const s = c.createBufferSource(); if (!AU.nbuf) { const len = Math.floor(c.sampleRate * 1.5), b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; AU.nbuf = b; } s.buffer = AU.nbuf; s.loop = true; const nf = c.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.value = 130; nf.Q.value = 1.2; const ng = c.createGain(); ng.gain.value = 0.55; s.connect(nf); nf.connect(ng); ng.connect(g);
+      const lfo = c.createOscillator(), lg = c.createGain(); lfo.type = 'sine'; lfo.frequency.value = 0.13; lg.gain.value = 0.028; lfo.connect(lg); lg.connect(g.gain);
+      o1.start(); o2.start(); s.start(); lfo.start();
+      g.gain.exponentialRampToValueAtTime(level == null ? 0.085 : level, c.currentTime + 1.2);
+      AU.amb = { g, nodes: [o1, o2, s, lfo] };
+    } catch (e) { }
+  }
+  function ambSet(level) { try { if (AU.amb && AU.ctx) AU.amb.g.gain.setTargetAtTime(level, AU.ctx.currentTime, 0.4); } catch (e) { } }
+  function ambStop() { try { if (!AU.amb) return; const A = AU.amb; AU.amb = null; const c = AU.ctx; if (c) A.g.gain.setTargetAtTime(0.0001, c.currentTime, 0.25); setTimeout(() => { try { for (const n of A.nodes) n.stop(); } catch (e) { } try { A.g.disconnect(); } catch (e) { } }, 900); } catch (e) { } }
+  const MUS_BPM = { omen: 126, duel: 146, one: 168, sad: 80, gentle: 92, credits: 122, choice: 82 };
   function musicStart(kind) {
     try {
       const c = actx(); if (!c) return;
       musicStop();
-      O.music = { kind: kind, bpm: kind === 'one' ? 152 : kind === 'duel' ? 138 : 124 };
-      O.musicTimer = setInterval(() => { try { musicTick(); } catch (e) { } }, 60);
-      O.beatT = 0; O.musicStep = 0;
+      O.music = { kind: kind, bpm: MUS_BPM[kind] || 124 };
+      O.musicTimer = setInterval(() => { try { musicTick(); } catch (e) { } }, 55);
+      O.beatT = 0; O.musicStep = 0; O._mNext = 0;
     } catch (e) { }
   }
   function musicStop() { if (O.musicTimer) { clearInterval(O.musicTimer); O.musicTimer = 0; } O.music = null; }
   function musicTick() {
     if (!O.music) return; const c = actx(); if (!c) return;
-    const bpm = O.music.bpm, stepDur = 60 / bpm / 4, now = c.currentTime;
-    if (!O._mNext || O._mNext < now - 0.2) O._mNext = now + 0.05;
+    const stepDur = 60 / O.music.bpm / 4, now = c.currentTime;
+    if (!O._mNext || O._mNext < now - 0.25) O._mNext = now + 0.06;
     let guard = 0;
-    while (O._mNext < now + 0.2 && guard++ < 8) {
-      const t = O._mNext - now, s = (O.musicStep || 0) & 15, bar = ((O.musicStep || 0) >> 4) & 3, kind = O.music.kind;
-      // four-on-floor + driving bass + minor/heroic stab
-      if (kind === 'gentle') {
-        if (s % 8 === 0) { tone('triangle', 220, 220, 1.4, 0.07, t); tone('triangle', 261.6, 261.6, 1.4, 0.05, t); tone('triangle', 329.6, 329.6, 1.4, 0.05, t); }
-        if (s % 4 === 2) tone('sine', 880, 660, 0.5, 0.05, t);
-        O._mNext += stepDur; O.musicStep = (O.musicStep || 0) + 1; continue;
+    while (O._mNext < now + 0.2 && guard++ < 10) {
+      const t = Math.max(0, O._mNext - now), st = (O.musicStep || 0), s = st & 15, bar = (st >> 4) & 7, kind = O.music.kind, inten = O.musicIntensity == null ? 0.5 : O.musicIntensity;
+      if (kind === 'gentle' || kind === 'choice') {
+        const ch = [[220, 261.6, 329.6], [196, 246.9, 293.7], [174.6, 220, 261.6], [164.8, 207.7, 246.9]][bar & 3];
+        if (s === 0) { for (const f of ch) tone('triangle', f, f, 3.0, 0.06, t); tone('sine', ch[0] * 0.5, ch[0] * 0.5, 3.2, 0.06, t); }
+        if ((s === 4 || s === 10 || (kind === 'gentle' && s === 13)) && O.musicStep % 2 === 0) tone('sine', ch[2] * 2, ch[2] * 1.5, 0.7, 0.045, t);
+        O._mNext += stepDur; O.musicStep = st + 1; continue;
       }
       if (kind === 'sad') {
-        const ch = [[196, 233.1, 293.7], [174.6, 220, 261.6], [146.8, 196, 246.9], [164.8, 207.7, 261.6]][bar];
-        if (s === 0) { for (const f of ch) tone('sine', f, f, 2.4, 0.075, t); }
-        if (s === 4 || s === 10) tone('triangle', ch[2] * 2, ch[2] * 1.5, 0.8, 0.055, t);
-        O._mNext += stepDur; O.musicStep = (O.musicStep || 0) + 1; continue;
+        const ch = [[196, 233.1, 293.7], [174.6, 220, 261.6], [146.8, 196, 246.9], [164.8, 207.7, 261.6]][bar & 3];
+        if (s === 0) { for (const f of ch) tone('sine', f, f, 2.6, 0.075, t); tone('triangle', ch[0] * 0.5, ch[0] * 0.5, 2.8, 0.06, t); }
+        const ml = [293.7, 329.6, 392, 440, 392, 329.6, 293.7, 261.6];
+        if (s % 2 === 0) tone('triangle', ml[(st >> 1) % 8] * 1.0, ml[(st >> 1) % 8], 0.42, 0.04, t);
+        O._mNext += stepDur; O.musicStep = st + 1; continue;
       }
       if (kind === 'credits') {
         const mel = [523.3, 659.3, 784, 659.3, 587.3, 698.5, 880, 698.5, 523.3, 587.3, 659.3, 784, 698.5, 659.3, 587.3, 523.3];
-        tone('square', mel[(O.musicStep || 0) % mel.length], mel[(O.musicStep || 0) % mel.length], 0.11, 0.035, t);
+        tone('square', mel[st % mel.length], mel[st % mel.length], 0.11, 0.035, t);
         if (s % 4 === 0) tone('sine', 110, 110, 0.2, 0.12, t);
-        O._mNext += stepDur; O.musicStep = (O.musicStep || 0) + 1; continue;
+        if (s % 4 === 2) noise(0.04, 0.05, 'highpass', 6000, 7000, t);
+        O._mNext += stepDur; O.musicStep = st + 1; continue;
       }
-      if (s % 4 === 0) { tone('sine', kind === 'one' ? 80 : 90, 36, 0.3, 0.32, t); noise(0.1, 0.22, 'lowpass', 340, 120, t); }
-      if (s % 4 === 2) noise(0.06, 0.12, 'bandpass', 1900, 1200, t, 1.5);
-      const roots = [55, 55, 65.4, 73.4], root = roots[bar];
-      if (s % 2 === 0) tone('sawtooth', root * 2, root * 2, 0.16, 0.13, t);
-      if (kind === 'one' && (s === 0 || s === 8)) { tone('sawtooth', 220, 220, 0.6, 0.05, t); tone('sawtooth', 261.6, 261.6, 0.6, 0.045, t); tone('sawtooth', 329.6, 329.6, 0.6, 0.045, t); }
-      if (kind === 'duel' && (s === 3 || s === 11)) tone('triangle', 880, 660, 0.12, 0.05, t);
-      O._mNext += stepDur; O.musicStep = (O.musicStep || 0) + 1;
+      // ---- shared drum/bass engine for omen / duel / one ----
+      const roots = kind === 'one' ? [55, 55, 49, 58.3] : kind === 'duel' ? [55, 55, 65.4, 73.4] : [41.2, 41.2, 36.7, 43.7];
+      const root = roots[bar & 3], r2 = root * 2;
+      // KICK
+      if (kind === 'one') { if (s % 4 === 0 || (inten > 0.55 && (s === 7 || s === 14)) || s === 10) { tone('sine', 96, 34, 0.22, 0.42, t); noise(0.06, 0.14, 'lowpass', 320, 110, t); } }
+      else if (kind === 'duel') { if (s % 4 === 0) { tone('sine', 98, 36, 0.24, 0.4, t); noise(0.07, 0.16, 'lowpass', 340, 120, t); } if (s === 10 && (bar & 1)) tone('sine', 90, 36, 0.18, 0.28, t); }
+      else { if (s === 0 || s === 8 || s === 11) { tone('sine', 78, 28, 0.34, 0.46, t); noise(0.12, 0.2, 'lowpass', 260, 90, t); } }
+      // SNARE / CLAP
+      if (kind === 'one' && (s === 4 || s === 12 || (inten > 0.7 && s === 15))) noise(0.12, 0.24, 'bandpass', 1900, 900, t, 1.6);
+      else if (kind === 'duel' && (s === 4 || s === 12)) noise(0.1, 0.2, 'bandpass', 2100, 1100, t, 1.5);
+      else if (kind === 'omen' && (s === 6 || s === 14)) noise(0.14, 0.2, 'bandpass', 900, 420, t, 1.2);
+      // HATS
+      if (s % 2 === 1) noise(0.035, kind === 'one' ? 0.09 : 0.06, 'highpass', 6200, 8200, t);
+      if (kind === 'one' && inten > 0.45 && s % 4 === 2) noise(0.03, 0.06, 'highpass', 7000, 9000, t);
+      // BASS
+      if (kind === 'one') { if (s % 2 === 0) tone('sawtooth', r2 * (s % 8 === 6 ? 1.5 : 1), r2, 0.12, 0.16, t, 520, 1.6); }
+      else if (kind === 'duel') { if (s % 2 === 0) tone('sawtooth', r2 * (s === 8 ? 1.335 : 1), r2, 0.16, 0.15, t, 460, 1.4); }
+      else { if (s === 0 || s === 8) { tone('sawtooth', root, root, 0.9, 0.2, t, 260, 1.2); tone('sine', root, root, 0.9, 0.22, t); } }
+      // ARP / LEAD
+      if (kind === 'one') {
+        const scale = [0, 3, 5, 7, 10, 12, 15, 12, 10, 7, 5, 3];
+        if (s % 2 === 0) { const n = scale[(st >> 1) % 12]; tone('sawtooth', 440 * Math.pow(2, n / 12) * 0.5, 440 * Math.pow(2, n / 12) * 0.5, 0.13, inten > 0.35 ? 0.07 : 0.0, t, 2600, 2); }
+        if (inten > 0.75 && s % 4 === 3) tone('square', 880 * Math.pow(2, scale[st % 12] / 12), 880 * Math.pow(2, scale[st % 12] / 12), 0.1, 0.035, t, 3200, 2);
+        if (s === 0) { tone('sawtooth', 110, 110, 1.0, 0.08, t, 700, 1.2); tone('sawtooth', 164.8, 164.8, 1.0, 0.055, t, 700, 1.2); tone('sine', 329.6, 329.6, 1.0, 0.04, t); }
+        if ((st & 63) === 62 || (st & 63) === 63) noise(0.07, 0.24, 'bandpass', 1500, 800, t, 1.5);
+      } else if (kind === 'duel') {
+        const arp = [0, 7, 12, 15, 12, 7, 3, 7];
+        if (s % 2 === 0) tone('triangle', 330 * Math.pow(2, arp[(st >> 1) % 8] / 12) * 0.5, 330 * Math.pow(2, arp[(st >> 1) % 8] / 12) * 0.5, 0.15, 0.07, t);
+        if (s === 0) { tone('sawtooth', 146.8, 146.8, 0.8, 0.06, t, 900, 1.2); tone('sawtooth', 220, 220, 0.8, 0.05, t, 900, 1.2); }
+        if (s === 3 || s === 11) tone('triangle', 1320, 990, 0.12, 0.06, t);
+      } else {
+        // omen: dissonant choir pad + distant tolls + glitch ticks
+        if (s === 0) { const ch = [[73.4, 110, 146.8, 155.6], [69.3, 103.8, 138.6, 146.8], [61.7, 92.5, 123.5, 130.8], [65.4, 98, 130.8, 138.6]][bar & 3]; for (let i = 0; i < ch.length; i++) tone(i < 2 ? 'sawtooth' : 'triangle', ch[i], ch[i], 2.4, i < 2 ? 0.075 : 0.055, t, i < 2 ? 500 : 0, 1.1); }
+        if (s === 10 && (bar & 1) === 0) tone('sine', 880, 660, 0.8, 0.035, t);
+        if (s === 5 || s === 13) noise(0.05, 0.10, 'bandpass', 1500 + Math.random() * 2400, 700, t, 3);
+        if (s === 8 && inten > 0.6) tone('sine', 146.8, 146.8, 0.5, 0.05, t);
+      }
+      O._mNext += stepDur; O.musicStep = st + 1;
     }
   }
+
+  /* ---------- boss rig: real part-based animation on the GLB dog (legs / head / tail / body / procedural maw) ---------- */
+  function attachMaw(head, hx, hy, hz, toothCount, boneCol, fangBig) {
+    try {
+      const bone = new THREE.MeshStandardMaterial({ color: boneCol || 0xd9e2ef, roughness: 0.36, metalness: 0.06, emissive: 0x6a7fa8, emissiveIntensity: 0.36 });
+      const dark = new THREE.MeshStandardMaterial({ color: 0x9eacc4, roughness: 0.44, metalness: 0.05, emissive: 0x3a4b68, emissiveIntensity: 0.3 });
+      const mawM = new THREE.MeshBasicMaterial({ color: 0x070203, toneMapped: false });
+      const P = (mx, my, mz) => new THREE.Vector3(mx - hx, my - hy, mz - hz);
+      const aim = (mesh, dx, dy, dz) => { mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, dy, dz).normalize()); };
+      const gum = (mat, sx, sy, sz, px, py, pz, rz) => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), mat); m.scale.set(sx, sy, sz); m.position.copy(P(px, py, pz)); m.rotation.z = rz || 0; head.add(m); return m; };
+      const upGum = gum(bone, 0.108, 0.016, 0.050, 0.506, 0.853, 0, -0.11);
+      const mawIn = gum(mawM, 0.088, 0.034, 0.044, 0.492, 0.828, 0, -0.14);
+      const hinge = P(0.378, 0.820, 0); const jawG = new THREE.Group(); jawG.position.copy(hinge); head.add(jawG);
+      const lo = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), bone); lo.scale.set(0.098, 0.019, 0.050); lo.position.set(0.108, -0.022, 0); lo.rotation.z = -0.10; jawG.add(lo);
+      const toothG = new THREE.ConeGeometry(1, 1, 5);
+      const n = toothCount || 4;
+      for (const sz of [-1, 1]) {
+        for (let i = 0; i < n; i++) {
+          const t = i / (n - 1), x = 0.405 + t * 0.185, y = 0.851 - 0.018 * t, z = sz * (0.063 - 0.018 * t);
+          const h = (0.042 + 0.052 * t * t) * (fangBig || 1) * (i === n - 1 ? 1.45 : 1), r = 0.011 + 0.006 * t * t;
+          const tu = new THREE.Mesh(toothG, i === n - 1 ? bone : dark); tu.scale.set(r, h, r * 0.8);
+          const dir = new THREE.Vector3(0.10 + 0.12 * t, -1, sz * 0.10); aim(tu, dir.x, dir.y, dir.z);
+          tu.position.copy(P(x, y, z)).addScaledVector(dir.normalize(), h * 0.42); head.add(tu);
+        }
+        for (let i = 0; i < n; i++) {
+          const t = i / (n - 1), x = 0.432 + t * 0.172, y = 0.797 - 0.010 * t, z = sz * (0.048 - 0.012 * t);
+          const h = (0.036 + 0.046 * t * t) * (fangBig || 1) * (i === n - 1 ? 1.4 : 1), r = 0.010 + 0.005 * t * t;
+          const tu = new THREE.Mesh(toothG, i === n - 1 ? bone : dark); tu.scale.set(r, h, r * 0.8);
+          const dir = new THREE.Vector3(0.08 + 0.10 * t, 1, sz * 0.10); aim(tu, dir.x, dir.y, dir.z);
+          tu.position.set(x - 0.378, y - 0.820, z).addScaledVector(dir.normalize(), h * 0.42); jawG.add(tu);
+        }
+      }
+      jawG.rotation.z = -0.08; // closed-ish by default
+      return { jawG, mats: [bone, dark] };
+    } catch (e) { return null; }
+  }
+  function makeBossRig(npc, opt) {
+    opt = opt || {};
+    const R = { npc: npc, ok: false, legs: [], head: null, tail: null, body: null, clone: npc && npc.clone, jaw: null, teeth: [], walkPh: 0 };
+    try {
+      if (!npc || !npc.clone) return R;
+      const g = (n) => npc.clone.getObjectByName(n);
+      R.legs = [g('Jazzy_LegFL'), g('Jazzy_LegFR'), g('Jazzy_LegBL'), g('Jazzy_LegBR')].filter(Boolean);
+      R.legBase = R.legs.map(l => ({ x: l.rotation.x, y: l.rotation.y, z: l.rotation.z, py: l.position.y }));
+      R.head = npc.head || null; R.tail = npc.tail || null; R.body = npc.body || null;
+      R.headBase = R.head ? { x: R.head.rotation.x, y: R.head.rotation.y, z: R.head.rotation.z } : null;
+      R.tailBase = R.tail ? { x: R.tail.rotation.x, y: R.tail.rotation.y, z: R.tail.rotation.z } : null;
+      R.bodyBase = R.body ? { y: R.body.position.y } : null;
+      if (R.head && opt.maw !== false) {
+        const hx = R.head.position.x, hy = R.head.position.y, hz = R.head.position.z;
+        const m = attachMaw(R.head, hx, hy, hz, opt.teeth || 4, opt.boneCol, opt.fang);
+        if (m) { R.jaw = m.jawG; R.teeth = m.mats; }
+      }
+      R.ok = true;
+    } catch (e) { }
+    return R;
+  }
+  // Poses the rig: speed = movement speed (0..1), act = {kind,t,tele,total,open,...}, look = extra head pitch
+  function poseBossRig(R, dt, speed, act, look, feetOnGround) {
+    if (!R || !R.ok) return;
+    try {
+      const t = totalT, sp = Math.max(0, Math.min(1.4, speed || 0));
+      R.walkPh += dt * (2.2 + sp * 9.5);
+      const gait = Math.min(1, sp * 1.5);
+      const legAmp = 0.10 + 0.58 * gait;
+      let lf = Math.sin(R.walkPh) * legAmp * gait, lfr = Math.sin(R.walkPh + 0.35) * legAmp * gait, lb = Math.sin(R.walkPh + Math.PI) * legAmp * gait, lbr = Math.sin(R.walkPh + Math.PI + 0.35) * legAmp * gait;
+      let lx = 0, bodyBob = Math.sin(R.walkPh * 2) * 0.012 * gait, headPitch = Math.sin(t * 1.3) * 0.045, headYaw = Math.sin(t * 0.7) * 0.10 * (1 - gait * 0.6), headRoll = Math.sin(t * 1.1) * 0.03;
+      let rootPitch = 0, rootRoll = 0, rootY = 0, bodyPitch = 0, bodyScaleY = 1, tailUp = Math.sin(t * 2.6) * 0.22 + 0.12, jawOpen = 0.02 + 0.03 * Math.sin(t * 1.7), bodyZ = 0;
+      // idle breathing: chest swells
+      const breathe = 0.5 + 0.5 * Math.sin(t * 2.0);
+      bodyScaleY = 1 + 0.018 * breathe;
+      if (act) {
+        const a = act; const u = Math.max(0, Math.min(1.4, a.t / Math.max(0.05, a.total || 1)));
+        const wind = Math.max(0, Math.min(1, a.t / Math.max(0.05, a.tele || 0.7)));        // 0..1 charge-up
+        const strike = a.t <= (a.tele || 0.7) ? 0 : Math.max(0, 1 - (a.t - (a.tele || 0.7)) / Math.max(0.18, (a.total || 1) - (a.tele || 0.7))); // 1 at hit -> 0
+        const pop = a.t <= (a.tele || 0.7) ? 0 : Math.sin(Math.min(1, (a.t - (a.tele || 0.7)) / Math.max(0.16, (a.total || 1) - (a.tele || 0.7)) * 1.6) * Math.PI);
+        const k = a.kind;
+        if (k === 'stomp') {
+          // rear up on hind legs, front paws tucked, then slam down
+          const up = a.t < (a.tele || 0.8) ? wind : Math.max(0, 1 - (a.t - (a.tele || 0.8)) / 0.22);
+          rootPitch = -0.42 * up; rootY = 0.55 * up; lf += -0.95 * up; lfr += -0.95 * up; lb += 0.35 * up; lbr += 0.35 * up; headPitch += 0.3 * up - 0.35 * strike; lx = 0.14 * up; tailUp = 0.55 * up;
+          if (a.t >= (a.tele || 0.8)) { lf += 0.5 * strike; lfr += 0.5 * strike; }
+        } else if (k === 'sweep') {
+          rootY = 0.15 * wind; rootRoll = Math.sin(a.t * 7) * 0.08; headYaw += Math.sin(a.t * 5.2) * 0.5 * (0.4 + 0.6 * wind); headPitch -= 0.16 * wind; jawOpen = 0.16 + 0.14 * wind; tailUp = 0.45;
+        } else if (k === 'spin') {
+          const u2 = Math.max(0, Math.min(1, (a.t - ((a.tele || 0.8) - 0.32)) / 0.46)); if (a.t > (a.tele || 0.8) - 0.32) lx += u2 * Math.PI * 2;
+          rootY = 0.15 * Math.sin(u2 * Math.PI); tailUp = 0.55; lf += 0.3 * Math.sin(u2 * Math.PI); lfr += 0.3 * Math.sin(u2 * Math.PI);
+        } else if (k === 'paw') {
+          rootY = 0.28 * Math.abs(Math.sin(a.t * 6.2)) * Math.max(0.15, strike + wind * 0.5); rootPitch = -0.12 * wind;
+          lf += -1.0 * Math.sin(a.t * 9.0) * Math.max(0.2, wind); lfr += -1.0 * Math.sin(a.t * 9.0 + 2.6) * Math.max(0.2, wind);
+          headPitch -= 0.18 * wind; jawOpen = 0.2 + 0.12 * wind; tailUp = 0.5;
+        } else if (k === 'rear') {
+          const up = Math.max(wind, strike * 0.7); rootPitch = -0.48 * up; rootY = 0.45 * up; lf += -0.8 * up; lfr += -0.8 * up; lb += 0.3 * up; lbr += 0.3 * up;
+          headPitch += 0.55 * wind - 0.65 * strike; jawOpen = 0.18 + 0.42 * wind + 0.2 * strike; headRoll = Math.sin(a.t * 9) * 0.08 * wind; tailUp = 0.6;
+        } else if (k === 'charge') {
+          const p = 1 - 0.14 * wind + 0.10 * strike; bodyScaleY *= p; rootY = Math.sin(a.t * 26) * 0.02; headPitch -= 0.2 * wind; lx += Math.sin(a.t * 30) * 0.025 * wind; jawOpen = 0.12 + 0.1 * wind; tailUp = 0.5 + 0.2 * wind;
+        } else if (k === 'suck') {
+          rootPitch = 0.16 * wind; rootY = -0.18 * wind; headPitch += 0.40 * wind; jawOpen = 0.12 + 0.3 * wind; lx += Math.sin(a.t * 24) * 0.06 * wind; tailUp = 0.55 + 0.2 * Math.sin(a.t * 12);
+        } else if (k === 'leap') {
+          const jump = Math.max(0, Math.min(1, (a.t - ((a.tele || 0.8) - 0.26)) / 0.64)); const arc = Math.sin(jump * Math.PI);
+          rootPitch = -0.5 * jump * (1 - jump) * 2.0; rootY = 0.9 * arc; lf += 0.9 * arc; lfr += 0.9 * arc; lb += -1.0 * arc; lbr += -1.0 * arc; headPitch -= 0.25 * arc; jawOpen = 0.25 * arc + 0.06; tailUp = 0.7 * arc;
+        } else if (k === 'roar') {
+          const up = Math.max(wind, strike * 0.8); rootPitch = -0.30 * up; rootY = 0.22 * up; headPitch += 0.72 * wind - 0.3 * strike; jawOpen = 0.12 + 0.5 * wind; lx += Math.sin(a.t * 34) * 0.02 * wind; lf += -0.3 * up; lfr += -0.3 * up; tailUp = 0.65;
+        } else if (k === 'dash') {
+          const u2 = Math.max(0, Math.min(1, a.t / Math.max(0.2, a.total || 1))); rootPitch = 0.24 * Math.sin(u2 * Math.PI); lx += Math.sin(a.t * 20) * 0.16 * Math.sin(u2 * Math.PI); rootY = 0.25 * Math.abs(Math.sin(a.t * 16)) * Math.sin(u2 * Math.PI);
+          lf += Math.sin(a.t * 26) * 0.9; lfr += Math.sin(a.t * 26 + 0.4) * 0.9; lb += Math.sin(a.t * 26 + Math.PI) * 0.9; lbr += Math.sin(a.t * 26 + Math.PI + 0.4) * 0.9; headPitch -= 0.15; jawOpen = 0.2; tailUp = 0.8;
+        }
+      }
+      rootY += Math.abs(Math.sin(R.walkPh)) * 0.02 * gait;
+      R.rootPitch = rootPitch; R.rootRoll = rootRoll; R.rootY = rootY; R.lx = lx || 0;
+      // apply legs
+      const ls = [lf, lfr, lb, lbr];
+      for (let i = 0; i < R.legs.length; i++) {
+        const l = R.legs[i], b = R.legBase[i];
+        l.rotation.x = b.x + (i < 2 ? -headRoll * 0.2 : 0);
+        l.rotation.z = b.z + (ls[i] || 0);
+        l.position.y = b.py + (i < 2 ? -0.01 * bodyScaleY * breathe : 0);
+      }
+      if (R.head) { R.head.rotation.x = R.headBase.x + headRoll; R.head.rotation.y = R.headBase.y + headYaw; R.head.rotation.z = R.headBase.z + headPitch + (look || 0); }
+      if (R.tail) { R.tail.rotation.y = R.tailBase.y + Math.sin(t * (2.2 + sp * 5)) * (0.28 + 0.22 * gait); R.tail.rotation.z = R.tailBase.z + tailUp; }
+      if (R.body) { R.body.position.y = R.bodyBase.y + bodyBob; R.body.rotation.z = bodyPitch + rootPitch * 0.25; R.body.scale.y = R.bodyBase.sy != null ? R.bodyBase.sy * bodyScaleY : R.body.scale.y; if (R.bodyBase.sy == null) R.bodyBase.sy = R.body.scale.y / bodyScaleY; R.body.scale.y = R.bodyBase.sy * bodyScaleY; }
+      if (R.jaw) R.jaw.rotation.z = 0.02 - jawOpen;
+      if (R.teeth && R.teeth.length) { const glow = 0.35 + 0.25 * Math.sin(t * 3.1) + (act ? 0.4 * Math.min(1, act.t / Math.max(0.2, act.tele)) : 0); R.teeth[0].emissiveIntensity = glow; }
+      if (R.bodyBase) R._bodyScaleY = bodyScaleY;
+    } catch (e) { }
+  }
+
+  /* ---------- 3D particle FX (sparks, dust, bolts, shock rings) ---------- */
+  function fxGroup() { return (O.phase === 3 && O.space && O.mode !== 'cannon' && O.mode !== 'p3cut' && O.mode !== 'p4') ? O.space : O.arena; }
+  function fxOrigin() { const G = fxGroup(); return (G && G.position) ? G.position.clone() : new THREE.Vector3(); }
+  function spawnSparks3D(x, y, z, n, color, speed, life, grav) {
+    try {
+      const G = fxGroup(); if (!G) return; const off = fxOrigin();
+      const mat = new THREE.MeshBasicMaterial({ color: color || 0xffffff, toneMapped: false, transparent: true, opacity: 1 });
+      const geo = new THREE.BoxGeometry(0.055, 0.055, 0.055);
+      for (let i = 0; i < (n || 8); i++) {
+        const m = new THREE.Mesh(geo, mat.clone());
+        const a = Math.random() * Math.PI * 2, b = Math.random() * Math.PI - Math.PI / 2, sp = (speed || 5) * (0.4 + Math.random() * 0.8);
+        m.position.set(x + (Math.random() - 0.5) * 0.3, y + (Math.random() - 0.5) * 0.3, z + (Math.random() - 0.5) * 0.3);
+        if (off) m.position.sub(off);
+        G.add(m);
+        (O.sparks = O.sparks || []).push({ m, vx: Math.cos(a) * Math.cos(b) * sp, vy: Math.sin(b) * sp + 2.2, vz: Math.sin(a) * Math.cos(b) * sp, ttl: (life || 0.6) * (0.5 + Math.random() * 0.8), max: life || 0.6, g: grav == null ? 9 : grav });
+      }
+    } catch (e) { }
+  }
+  function spawnDustRing(x, z, r, n, color) {
+    try {
+      const G = fxGroup(); if (!G) return; const off = fxOrigin();
+      const geo = new THREE.RingGeometry(0.8, 1.0, 28);
+      for (let i = 0; i < (n || 5); i++) {
+        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: color || 0xb8c8e8, transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }));
+        const a = Math.random() * Math.PI * 2, rr = r * (0.5 + Math.random() * 0.5);
+        m.rotation.x = -Math.PI / 2; m.scale.setScalar(0.25);
+        m.position.set(x + Math.cos(a) * rr, 0.06 + i * 0.004, z + Math.sin(a) * rr);
+        if (off) m.position.sub(off); G.add(m);
+        (O.dustPuffs = O.dustPuffs || []).push({ m, t: 0, dur: 0.45 + Math.random() * 0.3, r0: 0.3, r1: 1.1 + Math.random() * 1.2 });
+      }
+    } catch (e) { }
+  }
+  function spawnBolt(x1, y1, z1, x2, y2, z2, color, width, segs) {
+    try {
+      const G = fxGroup(); if (!G) return; const off = fxOrigin();
+      const n = segs || 7, col = color || 0xdff0ff;
+      const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false });
+      let prev = new THREE.Vector3(x1, y1, z1);
+      for (let i = 1; i <= n; i++) {
+        const k = i / n; const p = new THREE.Vector3(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k, z1 + (z2 - z1) * k);
+        if (i < n) { p.x += (Math.random() - 0.5) * 1.3; p.y += (Math.random() - 0.5) * 1.0; p.z += (Math.random() - 0.5) * 1.3; }
+        const dir = p.clone().sub(prev), len = dir.length() || 0.01;
+        const m = new THREE.Mesh(new THREE.BoxGeometry(width || 0.10, width || 0.10, len), mat.clone());
+        m.position.copy(prev).add(p).multiplyScalar(0.5); m.lookAt(p); if (off) m.position.sub(off);
+        G.add(m); (O.bolts = O.bolts || []).push({ m, ttl: 0.22, max: 0.22 });
+        prev = p;
+      }
+    } catch (e) { }
+  }
+  function tickSparks(dt) {
+    try {
+      if (O.sparks && O.sparks.length) {
+        for (let i = O.sparks.length - 1; i >= 0; i--) {
+          const p = O.sparks[i]; p.ttl -= dt;
+          if (p.ttl <= 0) { try { (p.m.parent || O.arena).remove(p.m); p.m.material.dispose(); } catch (e) { } O.sparks.splice(i, 1); continue; }
+          p.vy -= p.g * dt; p.m.position.x += p.vx * dt; p.m.position.y = Math.max(0.03, p.m.position.y + p.vy * dt); p.m.position.z += p.vz * dt;
+          const k = Math.max(0, p.ttl / p.max); p.m.material.opacity = k; p.m.scale.setScalar(0.5 + k);
+        }
+      }
+      if (O.dustPuffs && O.dustPuffs.length) {
+        for (let i = O.dustPuffs.length - 1; i >= 0; i--) {
+          const d = O.dustPuffs[i]; d.t += dt; const k = Math.min(1, d.t / d.dur);
+          try { d.m.scale.setScalar(d.r0 + (d.r1 - d.r0) * k); d.m.material.opacity = 0.42 * (1 - k); } catch (e) { }
+          if (k >= 1) { try { (d.m.parent || O.arena).remove(d.m); d.m.geometry.dispose(); d.m.material.dispose(); } catch (e) { } O.dustPuffs.splice(i, 1); }
+        }
+      }
+      if (O.bolts && O.bolts.length) {
+        for (let i = O.bolts.length - 1; i >= 0; i--) {
+          const b = O.bolts[i]; b.ttl -= dt;
+          try { b.m.material.opacity = Math.max(0, 0.9 * (b.ttl / b.max)); } catch (e) { }
+          if (b.ttl <= 0) { try { (b.m.parent || O.arena).remove(b.m); b.m.geometry.dispose(); b.m.material.dispose(); } catch (e) { } O.bolts.splice(i, 1); }
+        }
+      }
+    } catch (e) { }
+  }
+  function clearSparks() { try { for (const p of O.sparks || []) { (p.m.parent || O.arena).remove(p.m); } O.sparks = []; } catch (e) { } try { for (const d of O.dustPuffs || []) { (d.m.parent || O.arena).remove(d.m); } O.dustPuffs = []; } catch (e) { } try { for (const b of O.bolts || []) { (b.m.parent || O.arena).remove(b.m); } O.bolts = []; } catch (e) { } }
 
   /* ---------- 3D build ---------- */
   function setupArena() {
@@ -56811,6 +57100,32 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         const ring2 = new THREE.Mesh(new THREE.TorusGeometry(3.85, 0.018, 8, 96), ringMat(0.22)); ring2.position.set(0, 3.2, -11.2); G.add(ring2); O.eclipseRing2 = ring2;
       }
     } catch (e) { }
+    // --- sky dome, overhead reality-engine grid, textured obsidian floor ---
+    try {
+      const skyCv = document.createElement('canvas'); skyCv.width = 1024; skyCv.height = 512; const sx = skyCv.getContext('2d');
+      const grd = sx.createLinearGradient(0, 0, 0, 512); grd.addColorStop(0, '#02030a'); grd.addColorStop(0.55, '#050818'); grd.addColorStop(0.8, '#0a1430'); grd.addColorStop(1, '#02030a'); sx.fillStyle = grd; sx.fillRect(0, 0, 1024, 512);
+      for (let i = 0; i < 26; i++) { const x = Math.random() * 1024, y = 80 + Math.random() * 300, r = 60 + Math.random() * 180; const g = sx.createRadialGradient(x, y, 0, x, y, r); const col = i % 3 === 0 ? '90,60,200' : (i % 3 === 1 ? '40,90,180' : '140,60,120'); g.addColorStop(0, 'rgba(' + col + ',' + (0.10 + Math.random() * 0.12) + ')'); g.addColorStop(1, 'rgba(0,0,0,0)'); sx.fillStyle = g; sx.fillRect(x - r, y - r, r * 2, r * 2); }
+      for (let i = 0; i < 900; i++) { const x = Math.random() * 1024, y = Math.random() * 512, r = Math.random() < 0.08 ? 1.6 : 0.8; sx.fillStyle = 'rgba(220,235,255,' + (0.35 + Math.random() * 0.65) + ')'; sx.beginPath(); sx.arc(x, y, r, 0, 6.3); sx.fill(); }
+      sx.font = '700 11px Consolas,monospace'; for (let i = 0; i < 40; i++) { sx.fillStyle = 'rgba(110,170,255,' + (0.10 + Math.random() * 0.16) + ')'; for (let j = 0; j < 9; j++) { sx.fillText(Math.random() < 0.5 ? '0' : '1', i * 26 + Math.random() * 4, 320 + j * 18 + Math.random() * 6); } }
+      const skyTex = new THREE.CanvasTexture(skyCv); skyTex.colorSpace = THREE.SRGBColorSpace;
+      const sky = new THREE.Mesh(new THREE.SphereGeometry(120, 32, 20), new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false, toneMapped: false })); sky.rotation.y = 0.9; sky.position.y = 10; G.add(sky); O.arenaSky = sky;
+      const grid = new THREE.Group(); G.add(grid); O.skyGrid = grid;
+      const gridMat = new THREE.MeshBasicMaterial({ color: 0x5f8fd8, wireframe: true, transparent: true, opacity: 0.14, depthWrite: false, toneMapped: false });
+      const dome = new THREE.Mesh(new THREE.IcosahedronGeometry(19, 2), gridMat); dome.position.y = 16.5; dome.scale.set(1.4, 0.42, 1.4); grid.add(dome);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(16.5, 0.06, 6, 96), new THREE.MeshBasicMaterial({ color: 0x9fc8ff, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); ring.rotation.x = Math.PI / 2; ring.position.y = 11.5; grid.add(ring);
+      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(11.5, 0.04, 6, 80), new THREE.MeshBasicMaterial({ color: 0x7fb0ff, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); ring2.rotation.x = Math.PI / 2; ring2.position.y = 14.5; grid.add(ring2);
+      // textured floor overlay (obsidian tiles + glowing seams)
+      const fcv = document.createElement('canvas'); fcv.width = fcv.height = 512; const fx2 = fcv.getContext('2d');
+      fx2.fillStyle = '#0a0d16'; fx2.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 3200; i++) { const x = Math.random() * 512, y = Math.random() * 512, q = Math.random(); fx2.fillStyle = q < 0.5 ? 'rgba(4,5,10,0.5)' : 'rgba(56,70,104,' + (0.05 + Math.random() * 0.12) + ')'; fx2.fillRect(x, y, 1 + Math.random() * 2, 1 + Math.random() * 2); }
+      fx2.strokeStyle = 'rgba(120,165,255,0.26)'; fx2.lineWidth = 2; for (let i = 0; i <= 8; i++) { fx2.beginPath(); fx2.moveTo(i * 64, 0); fx2.lineTo(i * 64, 512); fx2.stroke(); fx2.beginPath(); fx2.moveTo(0, i * 64); fx2.lineTo(512, i * 64); fx2.stroke(); }
+      fx2.strokeStyle = 'rgba(180,210,255,0.14)'; fx2.lineWidth = 1; for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { if ((i + j) % 2 === 0) fx2.strokeRect(i * 64 + 9, j * 64 + 9, 46, 46); }
+      try {
+        const ft = new THREE.CanvasTexture(fcv); ft.colorSpace = THREE.SRGBColorSpace; ft.wrapS = ft.wrapT = THREE.RepeatWrapping; ft.repeat.set(3, 3); ft.anisotropy = 4;
+        const topMat = platM.clone(); topMat.map = ft; topMat.color = new THREE.Color(0xa8b8d8); topMat.roughness = 0.6; topMat.metalness = 0.34; topMat.needsUpdate = true;
+        const discTop = new THREE.Mesh(new THREE.CircleGeometry(13.42, 56), topMat); discTop.rotation.x = -Math.PI / 2; discTop.position.y = 0.012; G.add(discTop);
+      } catch (e) { }
+    } catch (e) { }
     // blaster pickup mesh (hidden until phase 2)
     try {
       const bg = new THREE.Group(); bg.position.set(0, 0.55, -2.6); bg.visible = false; G.add(bg); O.blasterPickup = bg;
@@ -56839,6 +57154,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         for (const sz of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 10), em); if (npc.head) e.position.set(0.452 - npc.head.position.x, 0.921 - npc.head.position.y, sz * 0.052 - npc.head.position.z); else e.position.set(0.452, 0.921, sz * 0.052); e.scale.set(1, 1.12, 0.9); head.add(e); }
       } catch (e) { }
       O.bossHead = npc.head || null; O.bossNpc = npc;
+      O.bossRig = makeBossRig(npc, { teeth: 4, fang: 1.12 });
       // dedicated cold key light that follows the boss so he always reads as a lit threat while hovering (P2)
       try { const bl = new THREE.PointLight(0xd8e4ff, 9, 8.5, 1.25); bl.position.set(0.5, 3.4, 2.8); root.add(bl); const bl2 = new THREE.PointLight(0xff5a2a, 4, 9, 1.3); bl2.position.set(-1.2, 2.0, -2.2); root.add(bl2); } catch (e) { }
     } else {
@@ -57006,6 +57322,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         for (const sz of [-1, 1]) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: gt, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); sp.position.copy(hPos(0.455, 0.923, sz * 0.052)); sp.scale.set(0.26, 0.26, 1); head.add(sp); }
       } catch (e) { }
       O.oneHead = head; O.oneNpc = npc; O.oneBody = npc.body || model; O.oneScale = scale;
+      O.oneRig = makeBossRig(npc, { maw: false });
     } else {
       const fur = new THREE.MeshStandardMaterial({ color: 0x4a1b0a, roughness: 0.9 });
       const h = new THREE.Mesh(new THREE.SphereGeometry(1.3, 20, 16), fur); h.position.y = 1.5; root.add(h);
@@ -57184,9 +57501,14 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   }
   function hitBoss(dmg) {
     if (O.mode !== 'fight') return;
-    if (O.phase === 2) { O.bossHp = Math.max(0, O.bossHp - dmg); if (O.bossHp <= 0) endPhase2(); }
+    if (O.phase === 2) {
+      O.bossHp = Math.max(0, O.bossHp - dmg);
+      if (O.bossHp > 0) { for (const th of [0.66, 0.33]) { if (!O._stTh[th] && O.bossHp / O.bossMax <= th) { O._stTh[th] = true; if (O.bossStaggerT <= 0 && O.bossHowlT <= 0) { bossStagger(2.2); } } } }
+      if (O.bossHp <= 0) endPhase2();
+    }
     else if (O.phase === 3) {
       if (dmg > 0) O.bossHp = Math.max(0, O.bossHp - dmg);
+      if (!O.oneEnraged && O.bossHp > 0 && O.bossHp / O.bossMax <= 0.5) { O.oneEnraged = true; O.p3AtkCd = 0.25; banner('THE ONE', 'ENRAGED', 1500); sfx2('roar'); flash('#fff', 0.3, 300); try { const bx = O.bossOne ? O.bossOne.position.x : 0, by = (O.bossOne ? O.bossOne.position.y : 0) + 8, bz = O.bossOne ? O.bossOne.position.z : 0; explodeAt(bx, by, bz, 5); } catch (e) { } }
       if (O.bossHp / O.bossMax <= 0.05 && !O.cannon) unlockCannon();
       if (O.bossHp <= 0 && !O.cannon) O.bossHp = O.bossMax * 0.05;
     }
@@ -57200,7 +57522,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     const c = actx(); if (c) { AU.ctx = c; AU.out = AUDIO.master || c.destination; }
     if (O.atk) clearAtkMeshes(O.atk.data);
     O.atk = { def, t: 0, hit: false, data: {}, endAt: def.tele + def.dur + 0.1 }; O.atkId++;
-    sfx2('tele');
+    sfx2('tele'); atkHint('\u26A1 ' + def.name);
     O.bossAnim = { kind: ATK_ANIM[def.id] || 'charge', t: 0, tele: def.tele, total: def.tele + def.dur };
     const p = playerLocal(), bx = O.bossPos.x, bz = O.bossPos.z;
     const d = def.id, dd = O.atk.data;
@@ -57263,7 +57585,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       for (let i = 0; i < 4; i++) {
         const off = (i - 1.5) * 6.2, sx = bx + Math.cos(a) * off, sz = bz - Math.sin(a) * off, tx = Math.sin(a) * 15 + Math.cos(a) * off, tz = Math.cos(a) * 15 - Math.sin(a) * off;
         const dx = tx - sx, dz = tz - sz, len = Math.hypot(dx, dz) || 1, ang = Math.atan2(dx, dz);
-        const m = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.02, len), new THREE.MeshBasicMaterial({ color: 0x9fc8ff, transparent: true, opacity: 0.30, depthWrite: false, toneMapped: false }));
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.02, len), new THREE.MeshBasicMaterial({ color: 0x6f9fe0, transparent: true, opacity: 0.22, depthWrite: false, toneMapped: false }));
         m.rotation.y = ang; m.position.set((sx + tx) / 2, 0.065, (sz + tz) / 2); atkMesh(dd, m);
         dd.clones.push({ sx, sz, tx, tz, m });
       }
@@ -57280,10 +57602,11 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (d === 'shockwave') {
       for (const r of dd.rings) {
         const tt = pt - def.tele - r.delay;
+        if (tt >= 0 && !r.sfx) { r.sfx = true; sfx2('slam', 0.8); spawnDustRing(bx, bz, r.delay < 0.01 ? 1.2 : 3.5, 6, 0xdfe8ff); try { camShake = Math.max(camShake || 0, 0.45); } catch (e) { } }
         if (tt < 0) { if (r.m) r.m.visible = false; continue; }
         r.r = tt * 10.5; if (r.r > 21) { if (r.m) r.m.visible = false; continue; }
         if (r.m) { r.m.visible = true; r.m.position.set(bx, 0.14, bz); r.m.scale.setScalar(Math.max(0.05, r.r)); r.m.material.opacity = Math.max(0, 0.92 * (1 - r.r / 21)); }
-        if (!r.hit) { const dist = Math.hypot(p.x - bx, p.z - bz); if (Math.abs(dist - r.r) < 0.82) { r.hit = true; if (p.y < 0.55) { hurt(Math.round(18 + O.phase * 3)); addPillarFx(p.x, p.z, 0xffd0a0, 0.3, 0.35); } } }
+        if (!r.hit) { const dist = Math.hypot(p.x - bx, p.z - bz); if (Math.abs(dist - r.r) < 0.86) { r.hit = true; if (p.y < 0.55) { hurt(Math.round(20 + O.phase * 3)); addPillarFx(p.x, p.z, 0xffd0a0, 0.3, 0.35); } } }
       }
     } else if (d === 'eyeSweep') {
       let targetA;
@@ -57298,6 +57621,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         dd.beam.scale.x = dd.beam.scale.z = on ? 1 : 0.35; dd.core.scale.x = dd.core.scale.z = on ? 1 : 0.3;
       } catch (e) { }
       if (pt >= def.tele) {
+        if (!dd.sfx) { dd.sfx = true; sfx2('beamHeavy', 0.85); }
         const ang = Math.atan2(p.x - bx, p.z - bz); let diff = ang - dd.a; while (diff > Math.PI) diff -= 2 * Math.PI; while (diff < -Math.PI) diff += 2 * Math.PI;
         const dist = Math.hypot(p.x - bx, p.z - bz);
         if (dist < 18 && Math.abs(diff) < 0.17) { if (!dd.hitT || pt - dd.hitT > 0.42) { dd.hitT = pt; hurt(Math.round(17 + O.phase * 2)); } }
@@ -57306,30 +57630,30 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       if (dd.tel) dd.tel.material.opacity = pt < def.tele ? 0.10 + 0.22 * Math.abs(Math.sin(pt * 16)) : 0;
       if (pt >= def.tele && !A.hit) {
         A.hit = true; const dist = Math.hypot(p.x - bx, p.z - bz), ang = Math.atan2(p.x - bx, p.z - bz); let diff = ang - dd.ang; while (diff > Math.PI) diff -= 2 * Math.PI; while (diff < -Math.PI) diff += 2 * Math.PI;
-        addSlashFx(bx, bz, dd.ang, 2.2, 8.4, 0.45, 0xffe2c0); addRingFx(bx, bz, 1.5, 8.8, 0.5, 0xffc890); sfx2('boom');
+        addSlashFx(bx, bz, dd.ang, 2.2, 8.4, 0.45, 0xffe2c0); addRingFx(bx, bz, 1.5, 8.8, 0.5, 0xffc890); sfx2('slash'); sfx2('boom', 0.6); spawnSparks3D(bx, 2.0, bz, 16, 0xffe2c0, 9, 0.6, 8);
         try { camShake = Math.max(camShake || 0, 0.5); } catch (e) { }
         if (dist < 8.4 && Math.abs(diff) < 1.15 && p.y < 0.5) hurt(Math.round(24 + O.phase * 2));
       }
     } else if (d === 'paws') {
       for (const s of dd.spots) {
         if (!s.spawn && pt >= s.tel) { s.spawn = true; addMark(s.x, s.z, 1.15, 0.6, 0xff6a5a); }
-        if (!s.hit && pt >= s.tel + 0.6) { s.hit = true; addPillarFx(s.x, s.z, 0xffb090, 0.3, 0.55); addRingFx(s.x, s.z, 0.4, 2.1, 0.35, 0xff9a7a); if (Math.hypot(p.x - s.x, p.z - s.z) < 1.4) { hurt(Math.round(20 + O.phase * 2)); flash('#fff', 0.07, 70); } }
+        if (!s.hit && pt >= s.tel + 0.6) { s.hit = true; sfx2('stomp', 0.8); spawnDustRing(s.x, s.z, 1.0, 5, 0xffc8a8); spawnSparks3D(s.x, 0.5, s.z, 8, 0xffb090, 6, 0.45, 9); addPillarFx(s.x, s.z, 0xffb090, 0.3, 0.55); addRingFx(s.x, s.z, 0.4, 2.1, 0.35, 0xff9a7a); if (Math.hypot(p.x - s.x, p.z - s.z) < 1.4) { hurt(Math.round(20 + O.phase * 2)); flash('#fff', 0.07, 70); } }
       }
     } else if (d === 'beamBreath') {
       try { for (const m of dd.telLines) m.material.opacity = pt < def.tele ? 0.08 + 0.20 * (pt / def.tele) : 0; } catch (e) { }
       if (pt >= def.tele && !A.hit) {
         A.hit = true; const dist = Math.hypot(p.x - bx, p.z - bz), ang = Math.atan2(p.x - bx, p.z - bz); let diff = ang - dd.ang; while (diff > Math.PI) diff -= 2 * Math.PI; while (diff < -Math.PI) diff += 2 * Math.PI;
         for (const o of [-0.3, -0.15, 0, 0.15, 0.3]) addBeamLine(bx, bz, bx + Math.sin(dd.ang + o) * 17, bz + Math.cos(dd.ang + o) * 17, 0.62, 0.7, o === 0 ? 0xffffff : 0xbfe8ff);
-        addPillarFx(p.x, p.z, 0xcfe8ff, 0.4, 0.8); sfx2('boom');
+        addPillarFx(p.x, p.z, 0xcfe8ff, 0.4, 0.8); sfx2('beamHeavy', 0.9); try { camShake = Math.max(camShake || 0, 0.5); } catch (e) { }
         if (dist < 17.5 && Math.abs(diff) < 0.40) hurt(Math.round(24 + O.phase * 3));
       }
     } else if (d === 'orbs') {
       if (pt >= def.tele && dd.n < dd.total && (!dd.lastN || pt - dd.lastN > 0.13)) {
-        dd.lastN = pt; dd.n++; const a = dd.a0 + dd.n * 1.9; spawnOrb(bx + Math.cos(a) * 1.3, bz + Math.sin(a) * 1.3, 5.2 + O.phase * 0.7, 4.6, 11 + O.phase * 2, 0xbfe8ff);
+        dd.lastN = pt; dd.n++; sfx2('orb', 0.5); const a = dd.a0 + dd.n * 1.9; spawnOrb(bx + Math.cos(a) * 1.3, bz + Math.sin(a) * 1.3, 5.2 + O.phase * 0.7, 4.6, 11 + O.phase * 2, 0xbfe8ff);
       }
     } else if (d === 'gravity') {
       if (pt >= def.tele && pt < def.tele + 1.3) {
-        dd.ringT -= dt; if (dd.ringT <= 0) { dd.ringT = 0.22; addRingFx(0, 0, 3.4, 0.2, 0.34, 0x9fd8ff); }
+        dd.ringT -= dt; if (dd.ringT <= 0) { dd.ringT = 0.22; addRingFx(0, 0, 3.4, 0.2, 0.34, 0x9fd8ff); sfx2('whoosh', 0.45); }
         const dist = Math.hypot(p.x, p.z) || 0.01; const pull = 5.4 * dt;
         try { player.vx -= (p.x / dist) * pull * 9; player.vz -= (p.z / dist) * pull * 9; } catch (e) { }
         if (!dd.hit && pt > def.tele + 1.0) { dd.hit = true; addRingFx(0, 0, 0.3, 3.6, 0.45, 0xbfe8ff); addPillarFx(0, 0, 0xbfe8ff, 0.4, 0.9); if (dist < 3.0) hurt(Math.round(25 + O.phase * 2)); }
@@ -57339,14 +57663,14 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         dd.slam = true; const k = Math.min(1, (pt - def.tele) / 0.32); O.bossPos.x = dd.sx + (dd.tx - dd.sx) * k; O.bossPos.z = dd.sz + (dd.tz - dd.sz) * k;
       }
       if (pt >= def.tele + 0.34 && !A.hit) {
-        A.hit = true; addMark(dd.tx, dd.tz, 2.8, 0.35, 0xff5a5a); addRingFx(dd.tx, dd.tz, 0.5, 4.2, 0.5, 0xffb090); addPillarFx(dd.tx, dd.tz, 0xffd0b0, 0.45, 0.9); sfx2('boom'); flash('#fff', 0.22, 120);
+        A.hit = true; addMark(dd.tx, dd.tz, 2.8, 0.35, 0xff5a5a); addRingFx(dd.tx, dd.tz, 0.5, 4.2, 0.5, 0xffb090); addPillarFx(dd.tx, dd.tz, 0xffd0b0, 0.45, 0.9); sfx2('slam'); spawnDustRing(dd.tx, dd.tz, 1.6, 7, 0xffd0b0); spawnSparks3D(dd.tx, 0.6, dd.tz, 14, 0xffd0b0, 8, 0.6, 9); flash('#fff', 0.22, 120);
         try { camShake = Math.max(camShake || 0, 0.6); } catch (e) { }
         if (Math.hypot(p.x - dd.tx, p.z - dd.tz) < 2.9) hurt(Math.round(26 + O.phase * 3));
       }
     } else if (d === 'crossLaser') {
       try { for (const L of dd.lanes) { if (pt < def.tele) L.m.material.opacity = 0.16 + 0.20 * Math.abs(Math.sin(pt * 14)); else L.m.material.opacity = Math.max(0, 0.7 * (1 - (pt - def.tele) / 0.55)); } } catch (e) { }
       if (pt >= def.tele && !A.hit) {
-        A.hit = true; sfx2('beam');
+        A.hit = true; sfx2('beamHeavy', 0.9);
         for (const L of dd.lanes) addBeamLine(-13.5, L.z, 13.5, L.z, 1.05, 0.6, 0xffc8dc);
         let near = false, md = 9; for (const L of dd.lanes) { const dzz = Math.abs(p.z - L.z); if (dzz < md) md = dzz; if (dzz < 0.86) near = true; }
         if (near) hurt(Math.round(21 + O.phase * 2));
@@ -57354,12 +57678,12 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     } else if (d === 'starRain') {
       for (const s of dd.spots) {
         if (!s.mark && pt >= def.tele - 0.45) { s.mark = true; addMark(s.x, s.z, 1.55, 0.8, 0xffe08a); }
-        if (!s.hit && pt >= def.tele + 0.35) { s.hit = true; addPillarFx(s.x, s.z, 0xffe08a, 0.32, 0.5); addRingFx(s.x, s.z, 0.3, 2.3, 0.32, 0xffe08a); if (Math.hypot(p.x - s.x, p.z - s.z) < 1.85) hurt(Math.round(19 + O.phase * 2)); }
+        if (!s.hit && pt >= def.tele + 0.35) { s.hit = true; sfx2('orbHit', 0.6); spawnDustRing(s.x, s.z, 0.9, 4, 0xffe8b0); addPillarFx(s.x, s.z, 0xffe08a, 0.32, 0.5); addRingFx(s.x, s.z, 0.3, 2.3, 0.32, 0xffe08a); if (Math.hypot(p.x - s.x, p.z - s.z) < 1.85) hurt(Math.round(19 + O.phase * 2)); }
       }
     } else if (d === 'mirrors') {
-      try { for (const c of dd.clones) if (c.m) c.m.material.opacity = pt < def.tele ? 0.14 + 0.20 * (pt / def.tele) : 0; } catch (e) { }
+      try { for (const c of dd.clones) if (c.m) c.m.material.opacity = pt < def.tele ? 0.10 + 0.16 * (pt / def.tele) : 0; } catch (e) { }
       if (pt >= def.tele && !A.hit) {
-        A.hit = true; sfx2('beam');
+        A.hit = true; sfx2('beamHeavy', 0.8); sfx2('slash', 0.6);
         for (const c of dd.clones) {
           addBeamLine(c.sx, c.sz, c.tx, c.tz, 0.78, 0.42, 0xcfe4ff); addPillarFx(c.tx, c.tz, 0xcfe4ff, 0.3, 0.45);
           const dx = c.tx - c.sx, dz = c.tz - c.sz, L2 = dx * dx + dz * dz || 1, u = ((p.x - c.sx) * dx + (p.z - c.sz) * dz) / L2;
@@ -57369,12 +57693,13 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     } else if (d === 'corruptWave') {
       for (const s of dd.tiles) {
         if (!s.mark && pt >= def.tele + s.at - 0.5) { s.mark = true; addMark(s.x, s.z, s.r, 0.5, 0x8fe0ff); }
-        if (!s.hit && pt >= def.tele + s.at) { s.hit = true; addRingFx(s.x, s.z, 0.3, s.r + 0.3, 0.3, 0x8fe0ff); addPillarFx(s.x, s.z, 0x8fe0ff, 0.28, 0.55); if (Math.hypot(p.x - s.x, p.z - s.z) < s.r) hurt(Math.round(19 + O.phase * 2)); }
+        if (!s.hit && pt >= def.tele + s.at) { s.hit = true; sfx2('orbHit', 0.45); addRingFx(s.x, s.z, 0.3, s.r + 0.3, 0.3, 0x8fe0ff); addPillarFx(s.x, s.z, 0x8fe0ff, 0.28, 0.55); if (Math.hypot(p.x - s.x, p.z - s.z) < s.r) hurt(Math.round(19 + O.phase * 2)); }
       }
     }
-    if (pt >= A.endAt) { clearAtkMeshes(dd); O.atk = null; O.bossAnim = null; O.atkCd = O.phase === 2 ? 0.20 + Math.random() * 0.16 : 0.12 + Math.random() * 0.14; clearAtkFx(); O.atk = null; }
+    if (pt >= A.endAt) { clearAtkMeshes(dd); O.atk = null; O.bossAnim = null; clearAtkFx(); O.atk = null; const fast = O.phase === 2 || O.p1Rage; O.atkCd = fast ? 0.08 + Math.random() * 0.13 : 0.14 + Math.random() * 0.15; const chain = O.phase === 1 ? ({ pounce: 'shockwave', paws: 'corruptWave', eyeSweep: 'starRain', beamBreath: 'paws', mirrors: 'crossLaser', gravity: 'orbs', starRain: 'paws' })[d] : ({ pounce: 'shockwave', eyeSweep: 'orbs', beamBreath: 'starRain', windup: null })[d]; if (chain && O.atkId - (O._chainFrom || -9) > 1) { O._comboNext = chain; O.atkCd = 0.02; } }
   }
   function nextAttack() {
+    if (O._comboNext) { const def2 = ATTACK_DEFS.find(x => x.id === O._comboNext); O._comboNext = null; if (def2) { O._lastAtk = def2.id; beginAttack(def2); return; } }
     if (!O.atkDeck || !O.atkDeck.length) {
       O.atkDeck = ATTACK_DEFS.slice();
       for (let i = O.atkDeck.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = O.atkDeck[i]; O.atkDeck[i] = O.atkDeck[j]; O.atkDeck[j] = t; }
@@ -57408,58 +57733,98 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       if (o.dead) continue; o.ttl -= dt;
       const p = playerLocal(); const dx = p.x - o.x, dz = p.z - o.z, L = Math.hypot(dx, dz) || 0.01;
       o.x += dx / L * o.speed * dt; o.z += dz / L * o.speed * dt; o.m.position.set(o.x, 1.05 + Math.sin(o.ttl * 6) * 0.12, o.z);
-      if (L < 0.9) { o.dead = true; hurt(o.dmg); addPillarFx(o.x, o.z, 0xbfe8ff, 0.25, 0.4); }
+      if (L < 0.9) { o.dead = true; sfx2('orbHit', 0.7); hurt(o.dmg); addPillarFx(o.x, o.z, 0xbfe8ff, 0.25, 0.4); }
       if (o.ttl <= 0) o.dead = true;
     }
     disposeDeadFx();
   }
 
-  function tickBossAnim(dt) {
+  function tickBossAnim(dt, movingSpd) {
     if (!O.boss) return;
     const ba = O.bossAnim;
-    let dy = 0, dz = 0, dx = 0, ry = 0, rx = 0, rz = 0, sy = 1, sxz = 1;
-    const idleY = 0.10 + Math.sin(O.phaseT * 1.8) * 0.10;
-    if (ba) {
-      ba.t += dt; const t = ba.t, tele = ba.tele, total = ba.total;
-      const lung = Math.max(0, Math.min(1, t / Math.max(0.2, tele)));
-      const back = t < tele ? 0 : Math.max(0, 1 - (t - tele) / Math.max(0.25, total - tele));
-      if (ba.kind === 'stomp') {
-        const up = t < tele ? Math.sin(Math.min(1, t / tele) * Math.PI) : 0; dy += up * 1.6;
-        if (t >= tele && t < tele + 0.22) { sy = 0.84; sxz = 1.14; }
-      } else if (ba.kind === 'sweep') { dy += Math.sin(t * 6) * 0.05; ry += Math.sin(t * 3.4) * 0.38 * back; rx += 0.12 * back; }
-      else if (ba.kind === 'spin') {
-        if (t > tele - 0.32) { const u = Math.max(0, Math.min(1, (t - (tele - 0.32)) / 0.46)); const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; ry += e * Math.PI * 2; dy += Math.sin(u * Math.PI) * 0.35; }
-      } else if (ba.kind === 'paw') { dy += Math.abs(Math.sin(t * 7)) * 0.22 * Math.max(0.15, back); rz += Math.sin(t * 7) * 0.08; }
-      else if (ba.kind === 'rear') { dy += lung * 0.55 * back; rx += -0.50 * lung * back; rz += Math.sin(t * 5) * 0.04 * back; }
-      else if (ba.kind === 'charge') { const p = 0.84 + 0.26 * lung * Math.max(0.25, back); sy *= p; sxz *= p; dy += Math.sin(t * 22) * 0.03 * lung; }
-      else if (ba.kind === 'suck') { const sw = Math.sin(t * 5) * 0.12; dx += sw; rz += sw * 0.65; const p2 = 1 + 0.06 * Math.sin(t * 12); sy *= p2; sxz *= p2; }
-      else if (ba.kind === 'leap') { const u = Math.max(0, Math.min(1, (t - (tele - 0.28)) / 0.62)); const arc = Math.sin(u * Math.PI); dy += arc * 2.5; rx += 0.35 * arc; if (t < tele - 0.28) sy *= 0.90; }
-      else if (ba.kind === 'roar') { dy += lung * 0.42 * Math.max(0.3, back); rx += -0.32 * Math.max(0.3, back); sy *= 1 + 0.08 * Math.max(0.3, back); }
-      else if (ba.kind === 'dash') { ry += Math.sin(t * 26) * 0.28 * Math.max(0, 1 - t / total); }
-    } else { ry += Math.sin(totalT * 0.8) * 0.14; rz += Math.sin(totalT * 1.3) * 0.03; }
-    try {
-      O.boss.position.set(O.bossPos.x + dx, idleY + dy, O.bossPos.z + dz);
-      O.boss.rotation.set(rx, Math.PI + ry, rz);   // base yaw PI = facing the player
+    const R = O.bossRig;
+    const sp = movingSpd == null ? (O.bossMoveSpd || 0) : movingSpd;
+    let dx = 0, dz = 0, dy = 0, ry = 0, rx = 0, rz = 0, sy = 1, sxz = 1;
+    if (R && R.ok) {
+      poseBossRig(R, dt, sp, ba, 0);
+      dy += R.rootY || 0; rx += R.rootPitch || 0; rz += R.rootRoll || 0; ry += R.lx || 0;
+      dx += Math.sin(ry) * 0; // (lunge handled in root rotation / position below)
+    } else {
+      let ry2 = Math.sin(totalT * 0.8) * 0.14;
+      O.boss.position.set(O.bossPos.x, 0.06 + Math.sin(O.phaseT * 1.8) * 0.05, O.bossPos.z);
+      O.boss.rotation.set(0, Math.PI + ry2, 0); O.boss.scale.set(1, 1, 1);
+    }
+    const idleY = 0.02 + Math.sin(O.phaseT * 1.8) * 0.03;
+    if (O.bossRig && O.bossRig.ok) {
+      // lunge offset along facing (toward player) for pounce / attack surging
+      let lunge = 0;
+      if (ba) {
+        const tele = ba.tele || 0.8, total = ba.total || 1.2;
+        if (ba.kind === 'leap') { const u = Math.max(0, Math.min(1, (ba.t - (tele - 0.26)) / 0.64)); lunge = u * 1.0; }
+        else if (ba.kind === 'paw') lunge = 0.25 * Math.max(0, Math.min(1, ba.t / tele));
+        else if (ba.kind === 'rear') lunge = 0.15 * Math.max(0, Math.min(1, ba.t / tele));
+      }
+      O.boss.position.set(O.bossPos.x + dx, idleY + dy, O.bossPos.z + dz + lunge);
+      O.boss.rotation.set(rx, Math.PI + ry, rz);
       O.boss.scale.set(sxz, sy, sxz);
-      if (O.bossHead) { O.bossHead.rotation.z = Math.sin(totalT * 2.1) * 0.05 + (ba ? -0.10 * Math.max(0, Math.min(1, ba.t / ba.tele)) : 0); O.bossHead.rotation.x = ba ? Math.sin(ba.t * 4) * 0.05 : 0; }
-      if (O.bossNpc && O.bossNpc.tail) O.bossNpc.tail.rotation.y = O.bossNpc.tailY0 + Math.sin(totalT * (ba ? 9 : 3.2)) * (ba ? 0.5 : 0.22);
+    }
+    try {
       if (O.eclipseHalo) O.eclipseHalo.material.opacity = 0.085 + 0.03 * Math.sin(totalT * 1.4);
       if (O.eclipseRing) O.eclipseRing.rotation.z = totalT * 0.25;
       if (O.eclipseRing2) O.eclipseRing2.rotation.z = -totalT * 0.18;
       if (O.embers) O.embers.rotation.y = totalT * 0.03;
-      if (O.floorRunes) O.floorRunes.children.forEach((m, i) => { if (m.material && m.material.opacity != null) m.material.opacity = (m.material.userData ? m.material.userData.o : (m.material.userData.o = m.material.opacity)) * (0.82 + 0.18 * Math.sin(totalT * 2.2 + i * 0.7)); });
+      if (O.floorRunes) O.floorRunes.children.forEach((m, i) => { if (m.material && m.material.opacity != null) m.material.opacity = (m.material.userData ? m.material.userData.o : (m.material.userData.o = m.material.opacity)) * ((O.p1Rage || O.phase >= 2 ? 1.05 : 0.82) + 0.18 * Math.sin(totalT * (O.p1Rage ? 4.4 : 2.2) + i * 0.7)); });
+      if (O.skyGrid) { O.skyGrid.rotation.z = totalT * 0.014; O.skyGrid.position.y = 15 + Math.sin(totalT * 0.5) * 0.3; }
     } catch (e) { }
   }
+  // P1 / P2 boss movement AI: prowls around the player like a predator (orbiting at melee-ish range, facing them), never static
+  function bossProwlAI(dt, mode) {
+    const p = playerLocal();
+    const a = O.atk, d = a ? a.def.id : '';
+    let pinned = false;
+    if (a && ((d === 'pounce' && a.t >= a.def.tele - 0.34) || d === 'shockwave' && a.t >= a.def.tele - 0.2)) pinned = true;
+    if (O.bossStaggerT > 0 || O.bossHowlT > 0) pinned = true;
+    if (pinned) { O.bossMoveSpd = Math.max(0, (O.bossMoveSpd || 0) - dt * 6); return; }
+    const t = O.phaseT;
+    const dir = mode === 1 ? 1 : -1;
+    const ang = t * (mode === 1 ? 0.48 : 0.62) * dir + (mode === 1 ? 0.9 : 2.2);
+    const rad = mode === 1 ? (O.p1Rage ? 6.0 : 6.8) + Math.sin(t * 0.63) * 1.7 : 8.2 + Math.sin(t * 0.7) * 2.2;
+    let tx = p.x + Math.sin(ang) * rad, tz = p.z + Math.cos(ang) * rad;
+    const tr = Math.hypot(tx, tz); if (tr > 10.4) { tx *= 10.4 / tr; tz *= 10.4 / tr; }
+    let ddx = tx - p.x, ddz = tz - p.z, dd = Math.hypot(ddx, ddz) || 1; if (dd < 4.4) { tx = p.x + ddx / dd * 4.4; tz = p.z + ddz / dd * 4.4; }
+    const spd = mode === 1 ? (O.p1Rage ? 4.2 : 3.6) : 4.6;
+    const ox = O.bossPos.x, oz = O.bossPos.z, ddx2 = tx - ox, ddz2 = tz - oz, L = Math.hypot(ddx2, ddz2) || 0.001;
+    const mul = a ? 0.55 : 1;
+    const step = Math.min(L, spd * dt * mul);
+    O.bossPos.x += ddx2 / L * step; O.bossPos.z += ddz2 / L * step;
+    const want = (step / Math.max(0.0001, dt)) / spd;
+    O.bossMoveSpd = (O.bossMoveSpd || 0) + (Math.min(1, want) - (O.bossMoveSpd || 0)) * Math.min(1, dt * 10);
+  }
+  function atkHint(txt) {
+    try { if (!O.hintEl) return; O.hintEl.textContent = txt; O.hintEl.classList.add('on'); clearTimeout(O._ht); O._ht = setTimeout(() => { try { O.hintEl.classList.remove('on'); } catch (e) { } }, 1000); } catch (e) { }
+  }
+  function bossHowl(dur) {
+    O.bossHowlT = dur || 1.9; O.bossHowlDur = dur || 1.9; O._howlSfx = false;
+    if (O.atk) { clearAtkMeshes(O.atk.data); O.atk = null; }
+    clearAtkFx(); O.bossAnim = null; O.p1Rage = true;
+  }
+  function bossStagger(dur) {
+    O.bossStaggerT = dur || 2.4; O.bossStaggerDur = dur || 2.4; O.bossStaggerHit = false;
+    sfx2('stagger'); flash('#fff', 0.45, 380); banner('STAGGERED', 'LIGHT HIM UP', 1300);
+    try { camShake = Math.max(camShake || 0, 0.75); } catch (e) { }
+    spawnDustRing(O.bossPos.x, O.bossPos.z, 2.2, 6, 0xcfe4ff); spawnSparks3D(O.bossPos.x, 2.2, O.bossPos.z, 26, 0xdff0ff, 8, 0.8, 8);
+    addRingFx(O.bossPos.x, O.bossPos.z, 0.5, 5.5, 0.55, 0xcfe4ff);
+  }
 
-  /* ---------- phases ---------- */
+  /* ---------- phases ---------- */  /* ---------- phases ---------- */
   function hideHud() { try { O.hud.classList.remove('on'); } catch (e) { } }
   function showPhp(on) { try { const ph = document.getElementById('one-php'); if (ph) ph.style.display = on ? '' : 'none'; } catch (e) { } }
   function showHud() { try { O.hud.classList.add('on'); } catch (e) { } }
   function resetArenaState() {
     clearAtkFx(); disposeDeadFx();
     O.atk = null; O.atkCd = 0.6; O.atkDeck = []; O.orbs.length = 0; O.beams.length = 0; O.markers.length = 0;
-    O.hp = O.maxHp || 300; O.fail = false; O.cannonCharge = 0; O.cannonFired = false; O.stunT = 0; O.shipT = 0; O.shipBusy = 0; O.shipMissile = 0; O.p1OrbT = 2.4; O.bossAnim = null; O.vmKick = 0; O.muzzleT = 0; O.oneDead = false; O.oneBoomDone = false; O.p4Ready = false; O.p3AtkCd = 1.2; O.p3Swipe = null; O.p3Beams = null; O.p3Breath = null; O.p3Nova = null; O.oneAtkAnim = null; O.projectiles.length = 0; O.missiles.length = 0; O.canP4 = false;
-    try { if (O.reticle) O.reticle.classList.remove('hot'); } catch (e) { }
+    O.hp = O.maxHp || 300; O.fail = false; O.cannonCharge = 0; O.cannonFired = false; O.stunT = 0; O.shipT = 0; O.shipBusy = 0; O.shipMissile = 0; O.p1OrbT = 2.4; O.bossAnim = null; O.vmKick = 0; O.muzzleT = 0; O.oneDead = false; O.oneBoomDone = false; O.p4Ready = false; O.p3AtkCd = 1.2; O.p3Swipe = null; O.p3Beams = null; O.p3Breath = null; O.p3Nova = null; O.oneAtkAnim = null; O.projectiles.length = 0; O.missiles.length = 0; O.canP4 = false; O.p1Rage = false; O.p1Howled = false; O.bossHowlT = 0; O.bossStaggerT = 0; O._stTh = {}; O._comboNext = null; O.bossMoveSpd = 0; O.p2OrbT = 3.0;
+    try { clearSparks(); if (O.hintEl) O.hintEl.classList.remove('on'); if (O.reticle) O.reticle.classList.remove('hot'); } catch (e) { }
     try { O.failEl.classList.remove('on'); } catch (e) { }
     try { O.colorTextEl.classList.remove('on'); } catch (e) { }
     try { O.cannonBtn.classList.remove('on'); } catch (e) { }
@@ -57488,7 +57853,8 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       if (typeof viewG !== 'undefined' && viewG) viewG.visible = false;
       if (O.blasterVm) O.blasterVm.visible = false; if (O.fist) O.fist.visible = false;
     } catch (e) { }
-    hideHud(); setCap('', ''); musicStart('tense');
+    hideHud(); setCap('', ''); musicStart('omen'); try { ambStart(0.085); } catch (e) { } try { sfx2('gong'); } catch (e) { }
+    try { banner('???', 'ROUND 10 / 10  ·  FINAL PROTOCOL', 1900); } catch (e) { }
     try { if (O.failEl) O.failEl.classList.remove('on'); } catch (e) { }
     try { if (W.__cutscene) W.__cutscene.active = true; } catch (e) { }
     try { document.body.classList.add('theone-active'); } catch (e) { }
@@ -57504,7 +57870,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     try { if (O.blasterVm) O.blasterVm.visible = false; if (O.fist) O.fist.visible = false; } catch (e) { }
     if (O.blasterPickup) O.blasterPickup.visible = false; if (O.spawnCrack) O.spawnCrack.scale.setScalar(0.01);
     if (O.blackEl) { O.blackEl.style.transition = 'opacity .9s ease'; O.blackEl.classList.remove('on'); }
-    showHud(); showPhp(true); musicStart('tense'); setHud();
+    showHud(); showPhp(true); musicStart('omen'); setHud(); O.musicIntensity = 0.4; try { ambSet(0.085); } catch (e) { }
     banner('???', 'PHASE 1 · SURVIVE', 1600);
     return true;
   }
@@ -57520,13 +57886,13 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     showHud(); showPhp(true); setHud();
   }
   function startPhase2() {
-    O.phase = 2; O.mode = 'fight'; O.phaseT = 0; O.bossMax = 880; O.bossHp = 880; O.maxHp = 300; O.hp = 300; O.blaster = true; O.cannon = false; O.cannonPressing = false;
+    O.phase = 2; O.mode = 'fight'; O.phaseT = 0; O.bossMax = 1000; O.bossHp = 1000; O.maxHp = 300; O.hp = 300; O.blaster = true; O.cannon = false; O.cannonPressing = false;
     resetArenaState(); O.fail = false; O.hp = 300;
     O.arena.visible = true; if (O.space) O.space.visible = false; O.boss.visible = true;
     O.bossPos = { x: 0, z: -7 }; O.boss.position.set(0, 0, -7);
     try { if (O.spawnCrack) O.spawnCrack.scale.setScalar(1); if (O.blasterPickup) O.blasterPickup.visible = false; if (typeof viewG !== 'undefined' && viewG) viewG.visible = false; } catch (e) { }
     try { const bv = ensureBlasterViewModel(); if (bv) bv.visible = true; if (O.fist) O.fist.visible = false; } catch (e) { }
-    showHud(); showPhp(true); musicStart('duel'); setHud(); banner('A-TECH BLASTER', 'PHASE 2 · BREAK HIM', 1300);
+    showHud(); showPhp(true); musicStart('duel'); setHud(); O.musicIntensity = 0.6; try { ambSet(0.075); } catch (e) { } banner('A-TECH BLASTER', 'PHASE 2 · BREAK HIM', 1300);
     return true;
   }
   function endPhase2() {
@@ -57560,9 +57926,9 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   }
   function startPhase3() {
     resetArenaState();
-    O.phase = 3; O.mode = 'fight'; O.phaseT = 0; O.bossMax = 5200; O.bossHp = 5200; O.maxHp = 260; O.hp = 260; O.blaster = true; O.cannon = false; O.cannonPressing = false; O.cannonCharge = 0; O.cannonFired = false; O.stunT = 0;
-    O.shipT = 8 + Math.random() * 5; O.shipBusy = 0; O.shipMissile = 0; O.p3AtkCd = 1.6; O.oneDead = false; O.oneBoomDone = false; O.oneBoom1 = false; O.oneBoom2 = false; O.p4Ready = false;
-    O.p3Swipe = null; O.p3Beams = null; O.p3Breath = null; O.p3Nova = null; O.oneAtkAnim = null; O.oneFallDelay = 0.5;
+    O.phase = 3; O.mode = 'fight'; O.phaseT = 0; O.bossMax = 6000; O.bossHp = 6000; O.maxHp = 280; O.hp = 280; O.blaster = true; O.cannon = false; O.cannonPressing = false; O.cannonCharge = 0; O.cannonFired = false; O.stunT = 0;
+    O.shipT = 8 + Math.random() * 5; O.shipBusy = 0; O.shipMissile = 0; O.p3AtkCd = 1.5; O.oneDead = false; O.oneBoomDone = false; O.oneBoom1 = false; O.oneBoom2 = false; O.p4Ready = false; O.oneEnraged = false;
+    O.p3Swipe = null; O.p3Beams = null; O.p3Breath = null; O.p3Nova = null; O.oneAtkAnim = null; O.oneFallDelay = 0.5; O._meteorSpots = null; O._meteorT = 0;
     try { if (O.fighter) O.fighter.visible = false; if (O.shipMissileObj) { try { O.space.remove(O.shipMissileObj.m); } catch (e) { } O.shipMissileObj = null; } } catch (e) { }
     try { if (O.p3CutFx) { try { O.space.remove(O.p3CutFx.pillar); for (const r of O.p3CutFx.rings) O.space.remove(r); } catch (e) { } O.p3CutFx = null; } } catch (e) { }
     try { if (O.cannonObj) { O.space.remove(O.cannonObj); O.cannonObj = null; } p3ClearExtras(); } catch (e) { }
@@ -57582,7 +57948,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       if (typeof viewG !== 'undefined' && viewG) viewG.visible = false;
       O.p3Extra = [];
     } catch (e) { }
-    showHud(); showPhp(true); musicStart('one'); setHud();
+    showHud(); showPhp(true); musicStart('one'); setHud(); O.musicIntensity = 0.45; try { ambSet(0.06); } catch (e) { }
     banner('THE ONE', 'PHASE 3 ? THE REAL BATTLE BEGINS NOW', 2200);
     setTimeout(() => { try { if (O.mode === 'fight' && O.phase === 3) banner('WARNING', 'REALITY.ENGINE ANNOUNCEMENT: WATCH OUT, THE REAL BATTLE BEGINS NOW!!!', 3000); } catch (e) { } }, 1400);
     return true;
@@ -57709,9 +58075,9 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       const A = blasterAimInfo();
       addTracer(A.origin, A.point, A.hit ? (A.crit ? 0xffe6a0 : 0xffffff) : 0xbfe8ff);
       if (A.hit && O.mode === 'fight') {
-        const dmg = A.crit ? 56 : 30;
-        hitBoss(dmg); sfx2('bossHit'); dmgNum(String(dmg) + (A.crit ? '!' : ''), '');
-        addHitBurst(A.point, A.crit);
+        const stag = O.bossStaggerT > 0; let dmg = A.crit ? 56 : 30; if (stag) dmg = Math.round(dmg * 1.5);
+        hitBoss(dmg); sfx2(A.crit ? 'crit' : 'bossHit'); dmgNum(String(dmg) + (A.crit || stag ? '!' : ''), '');
+        addHitBurst(A.point, A.crit || stag); spawnSparks3D(A.point.x, A.point.y, A.point.z, A.crit ? 10 : 6, A.crit ? 0xffe2a6 : 0xbfe8ff, 6, 0.45, 7);
         try { camShake = Math.max(camShake || 0, 0.10); } catch (e) { }
       }
     } catch (e) { }
@@ -57724,8 +58090,8 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       addTracer(A.origin, A.point, A.hit ? (A.crit ? 0xffe6a0 : 0xaee4ff) : 0xaee4ff);
       if (A.hit && O.mode === 'fight') {
         const crit = O.stunT > 0; let dmg = A.crit ? 48 : 24; if (crit) dmg *= 2;
-        hitBoss(dmg); sfx2('bossHit'); dmgNum(String(dmg) + (A.crit || crit ? '!' : ''), '');
-        addHitBurst(A.point, A.crit || crit);
+        hitBoss(dmg); sfx2((A.crit || crit) ? 'crit' : 'bossHit'); dmgNum(String(dmg) + (A.crit || crit ? '!' : ''), '');
+        addHitBurst(A.point, A.crit || crit); try { spawnSparks3D(A.point.x, A.point.y, A.point.z, (A.crit || crit) ? 12 : 7, (A.crit || crit) ? 0xffe2a6 : 0xbfe8ff, 8, 0.5, 5); } catch (e) { }
       }
     } catch (e) { }
   }
@@ -57780,7 +58146,11 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
           const bx = O.bossOne ? O.bossOne.position.x : O.bossPos3.x, by = (O.bossOne ? O.bossOne.position.y : O.bossPos3.y) + 8, bz = O.bossOne ? O.bossOne.position.z : O.bossPos3.z;
           camera.lookAt(SX + bx, by, SZ + bz); camera.rotation.z += Math.sin(totalT * 22) * 0.012;
         }
-        if (camera.fov !== 82) { camera.fov = 82; camera.updateProjectionMatrix(); }
+        let wantFov = 82;
+        if (O.mode === 'fight' && O.cannon) wantFov = 82 - 11 * Math.min(1, O.cannonCharge / 1.4);
+        else if (O.mode === 'cannon') wantFov = 73;
+        else if (O.mode === 'p3cut') wantFov = 77;
+        if (Math.abs(camera.fov - wantFov) > 0.15) { camera.fov += (wantFov - camera.fov) * Math.min(1, dt * 4.5); camera.updateProjectionMatrix(); }
       } catch (e) { }
       if (O.blasterVm) { try { O.blasterVm.visible = (O.mode === 'fight' && !O.cannon); } catch (e) { } }
     } catch (e) { }
@@ -57792,6 +58162,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         O.bossOne.position.set(O.bossPos3.x + Math.sin(totalT * 42) * 0.18, O.bossPos3.y - 1.6 + Math.sin(totalT * 9) * 0.4, O.bossPos3.z);
         O.bossOne.rotation.z = Math.sin(totalT * 30) * 0.05; O.bossOne.rotation.x = 0.16;
         if (O.oneJaw) O.oneJaw.rotation.z = -0.62 + Math.sin(totalT * 24) * 0.06;
+        if (O.oneRig) poseBossRig(O.oneRig, dt, 0.0, { kind: 'suck', t: 0.5, tele: 0.5, total: 1.2 }, 0);
       } else {
         const ang = Math.sin(t * 0.55) * 0.62 + 0.10, rad = 32 + Math.sin(t * 0.4) * 5, tx = f.x + Math.sin(ang) * rad, ty = -8.5 + Math.sin(t * 0.8) * 3.0, tz = f.z - Math.cos(ang) * rad;
         O.bossPos3.x += (tx - O.bossPos3.x) * Math.min(1, dt * 1.5); O.bossPos3.y += (ty - O.bossPos3.y) * Math.min(1, dt * 1.5); O.bossPos3.z += (tz - O.bossPos3.z) * Math.min(1, dt * 1.5);
@@ -57810,6 +58181,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         O.bossOne.position.set(O.bossPos3.x + lx, O.bossPos3.y + ly + Math.sin(t * 2.4) * 0.6, O.bossPos3.z + lz);
         try { O.bossOne.lookAt(SX + f.x, f.y + 1.0, SZ + f.z); O.bossOne.rotateY(Math.PI); O.bossOne.rotateZ(ez + Math.sin(t * 3) * 0.025); O.bossOne.rotateX(ex); } catch (e) { }
         if (O.oneJaw) O.oneJaw.rotation.z = -0.14 - 0.12 * (0.5 + 0.5 * Math.sin(t * 2.3)) - ((aa && (aa.kind === 'breath' || aa.kind === 'roar' || aa.kind === 'paw')) ? 0.34 * sw : 0);
+        if (O.oneRig) poseBossRig(O.oneRig, dt, 0.48 + (O.oneEnraged ? 0.3 : 0), aa ? { kind: aa.kind === 'paw' ? 'paw' : (aa.kind === 'breath' ? 'rear' : 'roar'), t: aa.t, tele: (aa.dur || 1.1) * 0.45, total: aa.dur || 1.1 } : null, 0);
       }
       try {
         if (O.oneHalo) { O.oneHalo.rotation.z = totalT * 0.4; O.oneHalo.material.opacity = 0.42 + 0.16 * Math.sin(t * 3.1); }
@@ -57819,7 +58191,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       // aggressive attack director
       if (O.mode === 'fight' && O.stunT <= 0) {
         O.p3AtkCd = (O.p3AtkCd == null ? 1.2 : O.p3AtkCd) - dt;
-        if (O.p3AtkCd <= 0) { O.p3AtkCd = Math.max(0.72, 1.42 - O.phaseT * 0.004) + Math.random() * 0.36; p3Attack(); }
+        if (O.p3AtkCd <= 0) { O.p3AtkCd = (O.oneEnraged ? Math.max(0.52, 0.95 - O.phaseT * 0.003) : Math.max(0.78, 1.32 - O.phaseT * 0.004)) + Math.random() * 0.32; p3Attack(); }
       }
       // alien mothership flyby every 15-20s -> homing stun missile
       if (O.mode === 'fight') {
@@ -57864,6 +58236,21 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       if (tt > 1.15 && !O.oneBoom2) { O.oneBoom2 = true; explodeAt(O.bossOne.position.x - 5, O.bossOne.position.y + 4, O.bossOne.position.z, 10); sfx2('boom'); flash('#fff', 0.5, 300); }
       if (tt > 2.05 && !O.oneBoomDone) { O.oneBoomDone = true; explodeAt(O.bossOne.position.x, O.bossOne.position.y, O.bossOne.position.z, 17); sfx2('hugeBoom'); flash('#fff', 1, 900); O.bossOne.visible = false; }
       if (tt > 3.0 && !O.p4Ready) { O.p4Ready = true; startChoiceStage(); }
+    }
+    // enraged meteor storm: spawns falling meteors on a stagger
+    if (O._meteorSpots && O._meteorSpots.length && O.mode === 'fight') {
+      O._meteorT = (O._meteorT || 0) + dt;
+      for (let i = 0; i < O._meteorSpots.length; i++) {
+        const s = O._meteorSpots[i]; if (s.done || O._meteorT < s.at) continue; s.done = true;
+        try {
+          const mm = new THREE.Mesh(new THREE.SphereGeometry(0.8, 14, 10), new THREE.MeshStandardMaterial({ color: 0x3a1a10, roughness: 0.7, emissive: 0xff6a2a, emissiveIntensity: 0.9 }));
+          const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xff8a3a, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); gl.scale.set(6.5, 6.5, 1); mm.add(gl);
+          const sz2 = 34; mm.position.set(s.x + (Math.random() - 0.5) * 6, s.y + sz2, s.z - 16); O.space.add(mm);
+          const dx = s.x - mm.position.x, dy = s.y - mm.position.y, dz = s.z - mm.position.z, L = Math.hypot(dx, dy, dz) || 1, sp = 34;
+          O.missiles.push({ m: mm, x: mm.position.x, y: mm.position.y, z: mm.position.z, vx: dx / L * sp, vy: dy / L * sp, vz: dz / L * sp, speed: sp, turn: 0.0, dmg: 20, ttl: 5, age: 0, meteor: true, radius: 2.6 });
+        } catch (e) { }
+      }
+      if (O._meteorT > 2.2) { O._meteorSpots = null; O._meteorT = 0; }
     }
     // cosmic cannon charge (fight mode, boss at/below 5% -> unlocked)
     if (O.cannon && O.mode === 'fight') {
@@ -57930,11 +58317,25 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (!O.bossOne || O.oneDead) return;
     sfx2('tele');
     const f = O.flight, b = O.bossPos3;
-    const kinds = ['paw', 'eyeBeams', 'breath', 'missiles', 'planet', 'paw', 'nova', 'eyeBeams', 'breath'];
+    const kinds = O.oneEnraged ? ['paw', 'eyeBeams', 'breath', 'missiles', 'planet', 'paw', 'nova', 'meteor', 'sweep', 'breath', 'eyeBeams', 'meteor'] : ['paw', 'eyeBeams', 'breath', 'missiles', 'planet', 'paw', 'nova', 'eyeBeams', 'breath'];
     const kind = kinds[Math.floor(Math.random() * kinds.length)];
-    O.oneAtkAnim = { kind: kind === 'paw' ? 'paw' : (kind === 'breath' || kind === 'nova') ? 'breath' : kind === 'eyeBeams' ? 'roar' : 'paw', t: 0, dur: 1.2 };
+    O.oneAtkAnim = { kind: kind === 'paw' ? 'paw' : (kind === 'breath' || kind === 'nova') ? 'breath' : kind === 'eyeBeams' ? 'roar' : (kind === 'meteor' || kind === 'sweep') ? 'roar' : 'paw', t: 0, dur: 1.2 };
     try {
-      if (kind === 'planet') {
+      if (kind === 'meteor') {
+        // enraged: a storm of burning meteors rains around the player
+        O._meteorN = 0; O._meteorSpots = [];
+        const f2 = O.flight;
+        for (let i = 0; i < 11; i++) { const a = i / 11 * Math.PI * 2 + Math.random() * 0.4, rr = 3 + Math.random() * 13; O._meteorSpots.push({ x: f2.x + f2.vx * 0.7 + Math.cos(a) * rr, y: f2.y + f2.vy * 0.7 + (Math.random() - 0.5) * 6, z: f2.z + f2.vz * 0.7 + Math.sin(a) * rr, at: 0.35 + i * 0.14 }); }
+        sfx2('chargeLaser', 0.7);
+      } else if (kind === 'sweep') {
+        const ex = b.x, ey = b.y + 8, ez = b.z; const dx = f.x - ex, dy = f.y - ey, dz = f.z - ez, L = Math.hypot(dx, dy, dz) || 1;
+        const beams = [], cores = [];
+        for (let i = 0; i < 2; i++) {
+          const bm = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.7, 100, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd0c8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); O.space.add(bm); beams.push(bm);
+          const cm = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 100, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); O.space.add(cm); cores.push(cm);
+        }
+        O.p3Beams = { t: 0, charge: 0.62, dur: 1.35, ox: ex, oy: ey, oz: ez, dx: dx / L, dy: dy / L, dz: dz / L, hitT: -1, beams, cores, sweep: (Math.random() < 0.5 ? 1 : -1) * 0.75 };
+      } else if (kind === 'planet') {
         const n = 3;
         for (let i = 0; i < n; i++) {
           const big = i === 0, rad = big ? 2.3 : 1.05, pcol = big ? 0x8f7a5a : (i === 1 ? 0x6a86c9 : 0xb06a4a);
@@ -58015,10 +58416,14 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       try {
         const hot = bm.t >= bm.charge;
         if (hot) {
-          // slowly track the player
-          let dx = f.x - bm.ox, dy = f.y - bm.oy, dz = f.z - bm.oz; const L = Math.hypot(dx, dy, dz) || 1; dx /= L; dy /= L; dz /= L;
-          let ang = Math.acos(Math.max(-1, Math.min(1, dx * bm.dx + dy * bm.dy + dz * bm.dz))) || 0; const maxTurn = 0.62 * dt;
-          if (ang > 1e-4) { const k = Math.min(1, maxTurn / ang); bm.dx += (dx - bm.dx) * k; bm.dy += (dy - bm.dy) * k; bm.dz += (dz - bm.dz) * k; const nl = Math.hypot(bm.dx, bm.dy, bm.dz) || 1; bm.dx /= nl; bm.dy /= nl; bm.dz /= nl; }
+          if (bm.sweep) {
+            const a = bm.sweep * dt, cs = Math.cos(a), sn = Math.sin(a); const nx = bm.dx * cs - bm.dz * sn, nz = bm.dx * sn + bm.dz * cs; bm.dx = nx; bm.dz = nz;
+          } else {
+            // slowly track the player
+            let dx = f.x - bm.ox, dy = f.y - bm.oy, dz = f.z - bm.oz; const L = Math.hypot(dx, dy, dz) || 1; dx /= L; dy /= L; dz /= L;
+            let ang = Math.acos(Math.max(-1, Math.min(1, dx * bm.dx + dy * bm.dy + dz * bm.dz))) || 0; const maxTurn = (O.oneEnraged ? 0.85 : 0.62) * dt;
+            if (ang > 1e-4) { const k = Math.min(1, maxTurn / ang); bm.dx += (dx - bm.dx) * k; bm.dy += (dy - bm.dy) * k; bm.dz += (dz - bm.dz) * k; const nl = Math.hypot(bm.dx, bm.dy, bm.dz) || 1; bm.dx /= nl; bm.dy /= nl; bm.dz /= nl; }
+          }
         }
         const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(bm.dx, bm.dy, bm.dz));
         for (let i = 0; i < 2; i++) {
@@ -58103,7 +58508,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       const ns = Math.hypot(m.vx, m.vy, m.vz) || 1; const want = Math.min(21, 9 + m.age * 9); m.vx = m.vx / ns * want; m.vy = m.vy / ns * want; m.vz = m.vz / ns * want;
       m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt;
       try { m.m.position.set(m.x, m.y, m.z); } catch (e) { }
-      if (L < 2.0) { m.dead = true; hurt(m.dmg); try { O.space.remove(m.m); } catch (e) { } }
+      if (L < (m.radius || 2.0)) { m.dead = true; hurt(m.dmg); try { O.space.remove(m.m); } catch (e) { } if (m.meteor) { try { explodeAt(m.x, m.y, m.z, 3.2); sfx2('boom', 0.5); } catch (e) { } } }
       else if (m.ttl <= 0) { m.dead = true; try { O.space.remove(m.m); } catch (e) { } }
       if (m.dead) O.missiles.splice(i, 1);
     }
@@ -58191,7 +58596,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         [27.2, 'JAZZY', 'You were my favorite part of being real. Whatever you choose... I\'m glad it was you.'],
         [34.8, '', '']
       ];
-      showHud(); setHud(); setCap('', '');
+      showHud(); setHud(); setCap('', ''); try { musicStart('choice'); ambSet(0.045); } catch (e) { }
     } catch (e) { console.warn('[p4]', e); }
   }
   function tickP4(dt) {
@@ -58295,6 +58700,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
           O.bossOne.visible = true; O.bossOne.position.set(bx + Math.sin(totalT * 0.9) * 0.5, by + Math.sin(totalT * 1.7) * 0.35, bz);
           O.bossOne.lookAt(SX + f.x, f.y + 0.5, SZ + f.z); O.bossOne.rotateY(Math.PI); O.bossOne.rotateZ(Math.sin(totalT * 1.3) * 0.02);
           if (O.oneJaw) O.oneJaw.rotation.z = -0.20 - 0.08 * Math.sin(totalT * 2.1);
+          if (O.oneRig) poseBossRig(O.oneRig, dt, 0.22, null, 0);
           if (O.oneHalo) { O.oneHalo.rotation.z = totalT * 0.5; O.oneHalo.material.opacity = 0.42 + 0.14 * Math.sin(totalT * 2.6); }
           if (O.oneHalo2) O.oneHalo2.rotation.z = -totalT * 0.62;
           if (O.oneAura) O.oneAura.material.opacity = 0.035 + 0.02 * Math.sin(totalT * 2);
@@ -58310,32 +58716,56 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       if (O.introT >= 1.7) startPhase1();
       return;
     }
-    tickBlasterVm(dt); tickBursts(dt);
+    tickBlasterVm(dt); tickBursts(dt); tickSparks(dt);
     if (O.mode === 'fight') {
       O.surviveT += dt;
       O.fireCd = Math.max(0, O.fireCd - dt);
-      if (O.phase === 1) {
-        if (!(O.atk && O.atk.def.id === 'pounce' && O.atk.t >= O.atk.def.tele - 0.34)) { const bx0 = Math.sin(O.phaseT * 0.42) * 2.2, bz0 = -5.0 + Math.cos(O.phaseT * 0.35) * 1.1; O.bossPos.x += (bx0 - O.bossPos.x) * Math.min(1, dt * 2.5); O.bossPos.z += (bz0 - O.bossPos.z) * Math.min(1, dt * 2.5); }
-        setHud(); updateAttack(dt); tickAttackFx(dt);
-        // constant pressure: stray light orbs every few seconds even between attacks
-        O.p1OrbT = (O.p1OrbT == null ? 2.4 : O.p1OrbT) - dt;
-        if (O.p1OrbT <= 0) { O.p1OrbT = 2.6 + Math.random() * 0.8; for (let i = 0; i < 2; i++) spawnOrb(O.bossPos.x + (Math.random() - 0.5) * 2.4, O.bossPos.z + 1.4 + i * 0.7, 5.4, 4.6, 9, 0xbfe8ff); }
-        try { const lx = player.x - AX, lz = player.z - AZ; const r = Math.hypot(lx, lz); if (r > 12.6) { player.x = AX + lx * 12.6 / r; player.z = AZ + lz * 12.6 / r; } } catch (e) { }
-        if (O.surviveT >= 35) transitionToPhase2();
-      } else if (O.phase === 2) {
-        if (!(O.atk && O.atk.def.id === 'pounce' && O.atk.t >= O.atk.def.tele - 0.34)) {
-          const tgtX = Math.sin(O.phaseT * 0.7) * 7.2 + Math.sin(O.phaseT * 1.9) * 2.4, tgtZ = -7.5 + Math.cos(O.phaseT * 0.9) * 2.6;
-          O.bossPos.x += (tgtX - O.bossPos.x) * Math.min(1, dt * 2.6); O.bossPos.z += (tgtZ - O.bossPos.z) * Math.min(1, dt * 2.6);
+      if (O.hp / O.maxHp < 0.3 && O.mode === 'fight') { O._hbT = (O._hbT == null ? 0.4 : O._hbT) - dt; if (O._hbT <= 0) { O._hbT = 0.82; sfx2('heart', 0.55); } }
+      if (O.phase === 1 || O.phase === 2) {
+        if (O.bossHowlT > 0) {
+          O.bossHowlT -= dt; const el = (O.bossHowlDur || 1.9) - O.bossHowlT;
+          O.bossAnim = { kind: 'roar', t: el, tele: 0.55, total: O.bossHowlDur || 1.9 };
+          O.bossMoveSpd = 0;
+          if (el > 0.5 && !O._howlSfx) { O._howlSfx = true; sfx2('howl'); try { screenFxPulse('glitch', 0.8); } catch (e) { } spawnDustRing(O.bossPos.x, O.bossPos.z, 3.2, 8, 0xcfe4ff); try { camShake = Math.max(camShake || 0, 0.7); } catch (e) { } }
+          if (el > 0.55 && el < 1.0 && !O._howlBoom) { O._howlBoom = true; addRingFx(O.bossPos.x, O.bossPos.z, 0.6, 11, 0.9, 0xbfe0ff); spawnSparks3D(O.bossPos.x, 3.0, O.bossPos.z, 30, 0xdfeeff, 9, 1.0, 6); for (let i = 0; i < 3; i++) spawnBolt(O.bossPos.x, 2.6, O.bossPos.z, O.bossPos.x + (Math.random() - 0.5) * 9, 6.5, O.bossPos.z + (Math.random() - 0.5) * 5, 0xdfeeff, 0.14, 8); }
+          if (O.bossHowlT <= 0) { O._howlBoom = false; O.bossHowlT = 0; O.bossAnim = null; O.atkCd = 0.22; }
+          tickAttackFx(dt); tickBossAnim(dt, 0);
+        } else if (O.bossStaggerT > 0) {
+          O.bossStaggerT -= dt; O.bossMoveSpd = 0;
+          O.bossAnim = { kind: 'suck', t: 0.42, tele: 0.42, total: 1.2 };
+          tickAttackFx(dt); tickBossAnim(dt, 0);
+          if (O.phase === 2 && O.blaster) { if (O.fireHold) shootBlaster(); try { O.reticle.classList.toggle('hot', blasterAimInfo().hit); } catch (e) { } }
+          if (O.bossStaggerT <= 0) { O.bossStaggerT = 0; O.bossAnim = null; O.atkCd = 0.3; }
+        } else {
+          if (O.phase === 1 && O.surviveT >= 17 && !O.p1Howled) { O.p1Howled = true; bossHowl(2.0); banner('THE VOID HOWLS', 'IT GETS WORSE', 1600); tickAttackFx(dt); tickBossAnim(dt, 0); }
+          else {
+            bossProwlAI(dt, O.phase);
+            setHud(); updateAttack(dt); tickAttackFx(dt);
+            tickBossAnim(dt, O.bossMoveSpd || 0);
+          }
         }
-        setHud(); updateAttack(dt); tickAttackFx(dt);
-        try { const lx = player.x - AX, lz = player.z - AZ; const r = Math.hypot(lx, lz); if (r > 12.6) { player.x = AX + lx * 12.6 / r; player.z = AZ + lz * 12.6 / r; } } catch (e) { }
-        if (O.blaster) { if (O.fireHold) shootBlaster(); try { O.reticle.classList.toggle('hot', blasterAimInfo().hit); } catch (e) { } }
+        if (O.phase === 1) {
+          if (!O.bossHowlT && !O.bossStaggerT) {
+            O.p1OrbT = (O.p1OrbT == null ? 2.4 : O.p1OrbT) - dt;
+            if (O.p1OrbT <= 0) { O.p1OrbT = (O.p1Rage ? 1.9 : 2.6) + Math.random() * 0.8; const n = O.p1Rage ? 3 : 2; for (let i = 0; i < n; i++) spawnOrb(O.bossPos.x + (Math.random() - 0.5) * 2.4, O.bossPos.z + 1.4 + i * 0.7, 5.8, 4.6, 9, 0xbfe8ff); sfx2('orb', 0.6); }
+          }
+          try { const lx = player.x - AX, lz = player.z - AZ; const r = Math.hypot(lx, lz); if (r > 12.6) { player.x = AX + lx * 12.6 / r; player.z = AZ + lz * 12.6 / r; } } catch (e) { }
+          if (O.surviveT >= 35) transitionToPhase2();
+        } else {
+          O.musicIntensity = 0.45 + 0.55 * Math.max(0, 1 - O.bossHp / Math.max(1, O.bossMax));
+          if (!O.bossHowlT && !O.bossStaggerT) {
+            if (O.blaster) { if (O.fireHold) shootBlaster(); try { O.reticle.classList.toggle('hot', blasterAimInfo().hit); } catch (e) { } }
+            O.p2OrbT = (O.p2OrbT == null ? 3.0 : O.p2OrbT) - dt;
+            if (O.p2OrbT <= 0) { O.p2OrbT = 2.4 + Math.random() * 0.8; for (let i = 0; i < 2; i++) spawnOrb(O.bossPos.x + (Math.random() - 0.5) * 2, O.bossPos.z + 1.2, 5.8, 4.4, 9, 0xbfe8ff); sfx2('orb', 0.5); }
+          }
+          try { const lx = player.x - AX, lz = player.z - AZ; const r = Math.hypot(lx, lz); if (r > 12.6) { player.x = AX + lx * 12.6 / r; player.z = AZ + lz * 12.6 / r; } } catch (e) { }
+        }
       } else if (O.phase === 3) {
+        O.musicIntensity = 0.4 + 0.6 * Math.max(0, 1 - O.bossHp / Math.max(1, O.bossMax));
         tickPhase3(dt); tickP3Fx(dt); setHud();
         if (O.fireHold) shootSpaceBlaster();
         try { O.reticle.classList.toggle('hot', blasterAimInfo().hit); } catch (e) { }
       }
-      tickBossAnim(dt);
       return;
     }
     if (O.mode === 'trans') {
@@ -58487,8 +58917,8 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   }
   function stopAll() {
     O.active = false; O.mode = 'idle'; O.phase = 0; O.fireHold = false; O.cannonHeld = false; O.cannonPressing = false;
-    hideHud(); setCap(''); banner('', '', 10); musicStop();
-    try { clearAtkFx(); disposeDeadFx(); } catch (e) { }
+    hideHud(); setCap(''); banner('', '', 10); musicStop(); try { ambStop(); } catch (e) { }
+    try { clearAtkFx(); disposeDeadFx(); clearSparks(); } catch (e) { }
     try { for (const e of EXPLOSIONS) { try { (O.space || scene).remove(e.g); } catch (er) { } } EXPLOSIONS.length = 0; } catch (e) { }
     try { if (O.arena) O.arena.visible = false; if (O.space) O.space.visible = false; } catch (e) { }
     try { if (O.blasterVm) O.blasterVm.visible = false; if (O.fist) O.fist.visible = false; } catch (e) { }
@@ -58524,7 +58954,9 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       aimBoss: () => { try { let bp; if (O.phase === 2) bp = new THREE.Vector3(O.bossPos.x + AX, 2.6, O.bossPos.z + AZ); else if (O.phase === 3 && O.oneHead) { O.bossOne.updateWorldMatrix(true, true); bp = new THREE.Vector3(); O.oneHead.getWorldPosition(bp); } else if (O.phase === 3) bp = new THREE.Vector3(O.bossPos3.x + SX, O.bossPos3.y + 8 + SZ, O.bossPos3.z); if (!bp) return false; const dx = bp.x - camera.position.x, dy = bp.y - camera.position.y, dz = bp.z - camera.position.z, h = Math.hypot(dx, dz) || 1; player.yaw = Math.atan2(-dx, -dz); player.pitch = Math.atan2(dy, h); return true; } catch (e) { return false; } },
       setFire: (on) => { O.fireHold = !!on; return O.fireHold; },
       hitAim: () => { try { const A = blasterAimInfo(); return { hit: A.hit, crit: A.crit, t: +A.t.toFixed(2) }; } catch (e) { return null; } },
-      pickup: () => { O.pickupUse = true; return true; }
+      pickup: () => { O.pickupUse = true; return true; },
+      skipTo: (t) => { O.surviveT = Math.max(O.surviveT, +t || 0); return O.surviveT; },
+      info: () => ({ bossPos: [O.bossPos.x, O.bossPos.z], rig: !!(O.bossRig && O.bossRig.ok), howl: O.bossHowlT || 0, stagger: O.bossStaggerT || 0, rage: !!O.p1Rage, oneRig: !!(O.oneRig && O.oneRig.ok), enraged: !!O.oneEnraged, music: O.music ? O.music.kind : '' }),
     }
   };
 })();
