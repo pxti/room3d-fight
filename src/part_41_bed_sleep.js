@@ -103,7 +103,8 @@
             o.intensity *= (o.isHemisphereLight || o.isAmbientLight) ? 0.22 : 0.16;
           }
         });
-        const moon = new THREE.DirectionalLight(0x7f9cff, 0.55); moon.position.set(-2.2, 3.2, -3.6); scene.add(moon); SLEEP.moon = moon;
+        if (!SLEEP.moon) { SLEEP.moon = new THREE.DirectionalLight(0x7f9cff, 0); SLEEP.moon.position.set(-2.2, 3.2, -3.6); scene.add(SLEEP.moon); }
+        SLEEP.moon.intensity = 0.55;
         try { if (typeof redOn !== 'undefined') { /* keep LEDs but dim via lights already saved */ } } catch (e) { }
         try { setLamp(false); } catch (e) { }
       } catch (e) { }
@@ -115,7 +116,7 @@
       try {
         for (const [o, v] of SLEEP.nightSaved.lights) { try { o.intensity = v; } catch (e) { } }
         scene.background = SLEEP.nightSaved.bg; scene.fog = SLEEP.nightSaved.fog; try { camera.far = SLEEP.nightSaved.far || camera.far; camera.fov = SLEEP.nightSaved.fov || 72; camera.updateProjectionMatrix(); } catch (e) { }
-        if (SLEEP.moon) { scene.remove(SLEEP.moon); SLEEP.moon = null; }
+        if (SLEEP.moon) { SLEEP.moon.intensity = 0; }
       } catch (e) { }
       SLEEP.nightSaved = null;
       try { if (W.__trophyGlow) W.__trophyGlow(0); } catch (e) { }
@@ -193,7 +194,7 @@
     try { if (typeof FIGHT !== 'undefined' && FIGHT) { FIGHT.hp = (typeof maxHpVal === 'function') ? maxHpVal() : 300; FIGHT.en = 100; FIGHT.dead = false; FIGHT.downed = false; } } catch (e) { }
     try { if (typeof W.__trophyGlow === 'function') W.__trophyGlow(0); } catch (e) { }
   }
-  function clearMidnight() { SLEEP.midnightActive = false; SLEEP.busy = false; SLEEP.mode = 'awake'; applyMidnight(false); }
+  function clearMidnight() { SLEEP.midnightActive = false; SLEEP.busy = false; SLEEP.mode = 'awake'; SLEEP.special = false; try { document.body.classList.remove('bed-night'); } catch (e) { } applyMidnight(false); }
 
   /* bed proximity helpers */
   function nearBed() {
@@ -307,11 +308,20 @@
     state: () => ({ mode: SLEEP.mode, busy: SLEEP.busy, special: SLEEP.special, midnight: SLEEP.midnightActive, discTaken: SLEEP.discTaken, nearBed: nearBed(), allFive: allFive() }),
     start: startSleep, takeDisc, wakeMorning, clearMidnight,
     makeMidnight: () => { SLEEP.midnightActive = true; applyMidnight(true); return true; },
-    restore: () => { applyMidnight(false); SLEEP.midnightActive = false; SLEEP.busy = false; SLEEP.mode = 'awake'; try { setLine(''); setCard(''); setFade(0, 10); } catch (e) { } },
+    restore: () => { applyMidnight(false); SLEEP.midnightActive = false; SLEEP.busy = false; SLEEP.mode = 'awake'; SLEEP.special = false; SLEEP._woke = false; SLEEP._woke2 = false; SLEEP._fade1 = false; SLEEP._toMid = false; try { document.body.classList.remove('bed-night'); setLine(''); setCard(''); setFade(0, 10); } catch (e) { } },
     bed: BED, discPos: DISC_POS,
     debug: {
-      skipToMidnight: () => { if (SLEEP.mode !== 'lying') startSleep(); SLEEP.t = 3.95; return SLEEP.mode; },
+      skipToMidnight: () => {
+        if (SLEEP.mode !== 'lying') { ensureDom(); if (!startSleep()) { SLEEP.busy = true; SLEEP.mode = 'lying'; SLEEP.special = true; SLEEP.t = 0; } }
+        if (SLEEP.mode === 'normal' || (SLEEP.mode === 'lying' && !SLEEP.special)) {
+          SLEEP.special = true; SLEEP.mode = 'lying'; SLEEP._woke = false; SLEEP._woke2 = false; SLEEP._fade1 = false; SLEEP._toMid = false;
+          try { document.body.classList.add('bed-night'); setCard(''); setLine(''); setFade(0, 10); } catch (e) { }
+        }
+        SLEEP.t = 3.95; return SLEEP.mode;
+      },
       finishMidnight: () => { SLEEP.mode = 'awake'; SLEEP.busy = false; SLEEP.midnightActive = true; applyMidnight(true); try { setLine(''); setCard(''); setFade(0, 10); } catch (e) { } return true; }
     }
   };
+  // pre-create the moon light at boot with 0 intensity so entering the midnight scene never changes the light count
+  try { SLEEP.moon = new THREE.DirectionalLight(0x7f9cff, 0); SLEEP.moon.position.set(-2.2, 3.2, -3.6); scene.add(SLEEP.moon); } catch (e) { }
 })();

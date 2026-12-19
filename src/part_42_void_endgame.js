@@ -667,6 +667,7 @@
     nextLine: () => { if (V.mode === 'dialogue') { if (V.dlgIdx >= DLG.length - 1) endDialogue(); else showLine(V.dlgIdx + 1); return true; } return false; },
     finishDialogue: endDialogue, grab: grabCable, skipDark: () => { V.darkT = 10; reveal(); return true; },
     turnToJazzy: () => { try { player.yaw = Math.PI; } catch (e) { } return true; }, turnToTerminal: () => { try { player.yaw = 0; } catch (e) { } return true; },
+    jazzyNow: () => { try { if (!V.active) return false; if (V.mode === 'poof' || V.mode === 'walk' || V.mode === 'dark') { V.mode = 'awe'; V.phaseT = 0; } if (!V.jazzy) buildColossalJazzy(); player.yaw = Math.PI; V.sawJazzy = true; V.silenceT = 0; return true; } catch (e) { return false; } },
     setPos: (lx, lz) => { try { player.x = VX + lx; player.z = VZ + lz; player.vx = 0; player.vz = 0; } catch (e) { } return true; },
     freezeJazzy: () => { V.mode = 'awe'; V.sawJazzy = true; V.silenceT = -1e9; V.poofed = true; V.dlgDone = false; V.grabbed = false; if (V.jazzy) V.jazzy.visible = true; try { setCap('', ''); if (V.hintEl) V.hintEl.classList.remove('on'); if (V.grabBtn) V.grabBtn.classList.remove('on'); if (typeof viewG !== 'undefined' && viewG) viewG.visible = true; } catch (e) { } return true; }
   };

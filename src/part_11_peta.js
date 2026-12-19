@@ -944,6 +944,11 @@
       }
       try { return petaBegin('test'); } catch (e) { return false; }
     },
+    abort() {
+      if (!P.active) return false;
+      try { P.killDone = false; petaFinish(); } catch (e) { }
+      return !P.active;
+    },
     state() {
       let vis = 0;
       for (let i = 0; i < PETA_OFF.length; i++) if (PETA_OFF[i].g && PETA_OFF[i].g.visible) vis++;

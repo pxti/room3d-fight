@@ -413,14 +413,14 @@
     const done = [];
     try { if (W.__theOne && W.__theOne.active && W.__theOne.active()) { W.__theOne.restoreWorld(); done.push('finale'); } } catch (e) { }
     try { if (W.__void && W.__void.state && W.__void.state().active && W.__voidCleanup) { W.__voidCleanup(true); done.push('void'); } } catch (e) { }
-    try { if (W.__ending && W.__ending.state && W.__ending.state().active) { try { W.__ending.debug.finishAntivirus(); } catch (e) { } done.push('ending'); } } catch (e) { }
+    try { if (W.__ending && W.__ending.state && W.__ending.state().active) { try { if (W.__ending.abort) W.__ending.abort(); else W.__ending.debug.finishAntivirus(); } catch (e) { } done.push('ending'); } } catch (e) { }
     try { if (W.__bedSleep && W.__bedSleep.state) { const bs = W.__bedSleep.state(); if (bs && (bs.busy || bs.midnight)) { W.__bedSleep.restore(); done.push('bed'); } } } catch (e) { }
     try { if (W.__gladiatorStory && W.__gladiatorStory.state().active) { W.__gladiatorStory.end(); done.push('colosseum'); } } catch (e) { }
-    try { if (W.__d4Stage && W.__d4Stage.active) { W.__d4Stage.stop(); done.push('d4'); } } catch (e) { }
+    try { const d4 = W.__d4Stage; if (d4 && (d4.active || (d4.cutActive && d4.cutActive()))) { try { d4.stop(); } catch (e) { } done.push('d4'); } } catch (e) { }
     try { if (W.__bossStage && W.__bossStage.active) { W.__bossStage.stop(); done.push('prophet'); } } catch (e) { }
-    try { if (W.__jazzyBoss && W.__jazzyBoss.state && W.__jazzyBoss.state().active) { const st = W.__jazzyBoss; if (st.debug && st.debug.abort) st.debug.abort(); else if (st.stop) st.stop(); done.push('jazzy'); } } catch (e) { }
-    try { if (W.__peta && W.__peta.abort) { W.__peta.abort(); done.push('peta'); } } catch (e) { }
-    try { const S = W.__sim && W.__sim.S; if (S && S.phase && S.phase !== 'off' && S.phase !== 'idle') { W.__sim.exit(); done.push('sim'); } } catch (e) { }
+    try { { const jb = W.__jazzyBoss; if (jb && jb.state && jb.state().active) { if (jb.stop) jb.stop(); else if (jb.debug && jb.debug.abort) jb.debug.abort(); done.push('jazzy'); } } } catch (e) { }
+    try { if (W.__peta && W.__peta.state && W.__peta.state().active) { if (W.__peta.abort) W.__peta.abort(); done.push('peta'); } } catch (e) { }
+    try { const Sm = W.__sim, S = Sm && Sm.S; if (S && S.phase && S.phase !== 'off') { if (Sm.abort) Sm.abort(); else if (S.phase === 'idle') Sm.exit(); done.push('sim'); for (let i = 0; i < 30 && S.phase !== 'off'; i++) { await sleep(150); if (S.phase !== 'off') { try { if (S.phase === 'exit') { S.t = Math.max(S.t, 0.96); } else Sm.abort(); } catch (e) { } } } } } catch (e) { }
     try { const CS = W.__casino && W.__casino.CS; if (CS && (CS.inCasino || CS.inMine)) { W.__casino.exit(); done.push('casino'); } } catch (e) { }
     setStatus(done.length ? 'ABORTED: ' + done.join(', ').toUpperCase() : 'NOTHING TO ABORT', true);
     refreshStatusLine();
@@ -453,13 +453,13 @@
         case 'jazzy_boss': ok = sOK(W.__jazzyBoss && W.__jazzyBoss.start()); break;
         case 'peta': ok = sOK(W.__peta && W.__peta.trigger()); break;
         case 'sim_enter': ok = sOK(W.__sim && W.__sim.enter(0)); break;
-        case 'sim_cutscene': ok = sOK(W.__sim && W.__sim.cutscene()); break;
-        case 'sim_cable': ok = sOK(W.__sim && W.__sim.cable()); break;
-        case 'sim_exit': ok = sOK(W.__sim && W.__sim.exit()); break;
+        case 'sim_cutscene': if (W.__sim) { const S = W.__sim.S; if (S.phase === 'off') W.__sim.enter(0); if (S.phase === 'enter') S.t = 2.06; await sleep(450); ok = sOK(W.__sim.cutscene()); } break;
+        case 'sim_cable': if (W.__sim) { const S = W.__sim.S; if (S.phase === 'off') W.__sim.enter(0); if (S.phase === 'enter') S.t = 2.06; await sleep(450); S.cableUnlocked = true; S.cutDone = true; ok = sOK(W.__sim.cable()); } break;
+        case 'sim_exit': if (W.__sim) { const S = W.__sim.S; if (S.phase === 'off') W.__sim.enter(0); if (S.phase === 'enter') S.t = 2.06; await sleep(450); S.cableUnlocked = true; S.cutDone = true; ok = sOK(W.__sim.exit()); } break;
         case 'bed_midnight': ok = sOK(W.__bedSleep && W.__bedSleep.debug && W.__bedSleep.debug.skipToMidnight()); break;
         case 'bed_wake': ok = sOK(W.__bedSleep && W.__bedSleep.wakeMorning()); break;
         case 'void_start': if (W.__voidBegin) { W.__voidBegin(); await sleep(400); if (W.__void && W.__void.skipDark) W.__void.skipDark(); ok = true; } break;
-        case 'void_jazzy': if (W.__voidBegin) { W.__voidBegin(); await sleep(250); if (W.__void) { W.__void.skipDark(); W.__void.setPos(0, 2.6); W.__void.poof(); await sleep(1500); W.__void.turnToJazzy(); } ok = true; } break;
+        case 'void_jazzy': if (W.__voidBegin) { W.__voidBegin(); await sleep(250); if (W.__void) { W.__void.skipDark(); W.__void.setPos(0, 2.6); W.__void.poof(); await sleep(300); W.__void.turnToJazzy(); if (W.__void.jazzyNow) W.__void.jazzyNow(); } ok = true; } break;
         case 'one_p1': if (W.__theOne) { try { if (W.__theOne.active && W.__theOne.active()) W.__theOne.restoreWorld(); } catch (e) { } await sleep(220); ok = sOK(W.__theOne.begin()); } break;
         case 'one_p2': if (W.__theOne) { try { if (W.__theOne.active && W.__theOne.active()) W.__theOne.restoreWorld(); } catch (e) { } await sleep(220); W.__theOne.begin(); await sleep(350); W.__theOne.debug.skipIntro(); await sleep(350); ok = sOK(W.__theOne.debug.startPhase2()); } break;
         case 'one_p3': if (W.__theOne) { try { if (W.__theOne.active && W.__theOne.active()) W.__theOne.restoreWorld(); } catch (e) { } await sleep(220); W.__theOne.begin(); await sleep(350); W.__theOne.debug.skipIntro(); await sleep(350); ok = sOK(W.__theOne.debug.startPhase3()); } break;

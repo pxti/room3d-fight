@@ -69,6 +69,11 @@
     if (locked) {
       try { const c = document.querySelector('canvas'); if (c) { try { c.getContext('webgl2') || c.getContext('webgl'); } catch (e) { } } } catch (e) { }
       try { if (typeof W.__bedSleep === 'object' && W.__bedSleep) { } } catch (e) { }
+    } else {
+      // lifting the lock (admin unban / reset): undo the CRT collapse animations and blank title so the game is usable again
+      try { const c = document.querySelector('canvas'); if (c) { if (c.getAnimations) c.getAnimations().forEach(a => { try { a.cancel(); } catch (e) { } }); c.style.transform = ''; c.style.filter = ''; c.style.opacity = ''; } } catch (e) { }
+      try { const ui = document.getElementById('ui'); if (ui) { if (ui.getAnimations) ui.getAnimations().forEach(a => { try { a.cancel(); } catch (e) { } }); ui.style.opacity = ''; } } catch (e) { }
+      try { if (!document.title) document.title = 'THE ROOM'; } catch (e) { }
     }
     return locked;
   }
@@ -126,7 +131,7 @@
       const ui = document.getElementById('ui'); if (ui && ui.animate) { try { ui.animate([{ opacity: 1 }, { opacity: 0.2, offset: 0.55 }, { opacity: 0 }], { duration: 900, easing: 'ease-in', fill: 'forwards' }); } catch (e) { } }
       if (E.crtEl) { E.crtEl.classList.remove('on'); void E.crtEl.offsetWidth; E.crtEl.classList.add('on'); }
     } catch (e) { }
-    setTimeout(() => {
+    E._unplugTimer = setTimeout(() => {
       try { if (typeof W.__meta !== 'undefined' && W.__meta.endgame && W.__meta.endgame.unplug) W.__meta.endgame.unplug(); } catch (e) { }
       try { cleanupBossDom(); } catch (e) { }
       try { if (E.crtEl) E.crtEl.classList.remove('on'); } catch (e) { }
@@ -137,6 +142,23 @@
       try { for (const a of document.querySelectorAll('audio,video')) { try { a.pause(); a.removeAttribute('src'); } catch (e) { } } } catch (e) { }
       try { if (W.speechSynthesis) W.speechSynthesis.cancel(); } catch (e) { }
     }, 1050);
+    return true;
+  }
+
+  function abortEnding() {
+    try { clearTimeout(E._unplugTimer); clearInterval(E._rwTimer); } catch (e) { }
+    try { if (E.rwEl) E.rwEl.classList.remove('on'); } catch (e) { }
+    try { if (E.lbEl) E.lbEl.classList.remove('on'); } catch (e) { }
+    try { if (E.crtEl) E.crtEl.classList.remove('on'); } catch (e) { }
+    try { if (E.moEl) E.moEl.classList.remove('on'); } catch (e) { }
+    try { document.body.classList.remove('ending-cine'); } catch (e) { }
+    try { whiteFlash(false, 10); } catch (e) { }
+    try { const cv = document.querySelector('canvas'); if (cv) { if (cv.getAnimations) cv.getAnimations().forEach(a => { try { a.cancel(); } catch (e) { } }); cv.style.transform = ''; cv.style.filter = ''; cv.style.opacity = ''; } } catch (e) { }
+    try { const ui = document.getElementById('ui'); if (ui) { if (ui.getAnimations) ui.getAnimations().forEach(a => { try { a.cancel(); } catch (e) { } }); ui.style.opacity = ''; } } catch (e) { }
+    try { cleanupBossDom(); } catch (e) { }
+    try { if (W.__theOne && W.__theOne.restoreWorld) W.__theOne.restoreWorld(); } catch (e) { }
+    try { if (!document.title) document.title = 'THE ROOM'; } catch (e) { }
+    E.active = false; E.busy = false; E.done = false; E.kind = ''; E.t = 0;
     return true;
   }
 
@@ -245,7 +267,7 @@
     }
   } catch (e) { }
   W.__ending = {
-    choose: W.__theOneChoice, unplug: endingUnplug, antivirus: endingAntivirus, letbe: endingLetBe,
+    choose: W.__theOneChoice, unplug: endingUnplug, antivirus: endingAntivirus, letbe: endingLetBe, abort: abortEnding,
     state: () => ({ active: E.active, kind: E.kind, t: +E.t.toFixed(2), busy: E.busy, done: E.done, locked: !!(meta() && meta().ending === 'unplugged') }),
     applyLock: applyUnplugLock,
     debug: { finishAntivirus, finishLetBe: () => { E.t = 12.5; } }

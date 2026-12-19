@@ -1422,6 +1422,15 @@
   W.__sim.enter = simEnter; W.__sim.exit = () => simStartExit(true); W.__sim.hit = () => simDoorHit('light'); W.__sim.door = simNearDoor;
   W.__sim.cutscene = simStartCutscene;
   W.__sim.cable = simStartMinigame;
+  W.__sim.abort = () => {
+    if (S.phase === 'off') return false;
+    try { if (S.mgActive || S.mgPhase !== 'idle') { simMgCancel(); simMgRestoreCursor(); } } catch (e) { }
+    if (S.phase === 'exit') { S.t = Math.max(S.t, 0.96); return true; }
+    try { if (S.cutActive) simEndCutscene(); } catch (e) { }
+    if (S.phase === 'enter') { S.phase = 'idle'; S.t = 0; S.locked = false; }
+    if (S.phase === 'idle') return simStartExit(false);
+    return false;
+  };
   W.__sim.prereqMet = simPrereqMet;
   W.__sim.layoutAliens = layoutAliens;
   W.__sim.minigame = {

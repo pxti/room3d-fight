@@ -3312,7 +3312,8 @@
   }
 
   function stop(keepFade) {
-    const wasActive = D.active;
+    const wasSuck = D.state === 'suck';
+    const wasActive = D.active || wasSuck;
     D.active = false; API.active = false; D.state = 'idle'; D.sub = ''; D.phase = 1; D.dying = false;
     for (let i = 0; i < stageCols.length; i++) { const idx = colliders.indexOf(stageCols[i]); if (idx >= 0) colliders.splice(idx, 1); }
     cleanupStageState();
@@ -3328,6 +3329,7 @@
       clearFightWeapon();
       const s = D.saved; D.saved = null;
       if (s) { player.x = s.x; player.y = s.y || 0; player.z = s.z; player.yaw = s.yaw; player.pitch = s.pitch; player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = true; yVis = 0; }
+      else if (wasSuck) { try { const hs = (typeof START !== 'undefined' && START) ? START : { x: -0.58 * WORLD_SCALE, z: 0.46 * WORLD_SCALE, yaw: -0.24, pitch: -0.04 }; player.x = hs.x; player.y = 0; player.z = hs.z; player.yaw = hs.yaw; player.pitch = hs.pitch; player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = true; yVis = 0; } catch (e) { } }
       MOVE.invuln = 0; MOVE.rollT = 0; MOVE.blocking = false;
       D.respawnT = 0; D.sword.spawned = false; D.sword.held = false; D.prt.repair = false; D.prt.hp = PRINTER_HP;
       try { if (typeof applyPose === 'function') applyPose(); } catch (e) { }

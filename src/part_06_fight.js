@@ -1360,7 +1360,7 @@ function fpHeroArmApplyLook() {
   if (FP_HERO.skinMat) FP_HERO.skinMat.color.copy(new THREE.Color(skinHex).convertSRGBToLinear()).multiplyScalar(1.38);
   if (FP_HERO.sleeveMat) FP_HERO.sleeveMat.color.setHex((L.shirt != null) ? L.shirt : 0x3b6ea8);
   const topName = (typeof HERO_TOP_NODE !== 'undefined' && HERO_TOP_NODE[L.top]) || 'top_tshirt';
-  const bare = !(L && (L.top === 'hoodie' || L.top === 'jacket'));
+  const bare = !(L && L.top === 'hoodie');   // hoodie is the only long-sleeve top on the hero model; tee/jacket are bare-arm
   FP_HERO.top = topName; FP_HERO.bare = bare;
   for (let i = 0; i < FP_HERO.list.length; i++) {
     const sl = FP_HERO.list[i].sleeves;

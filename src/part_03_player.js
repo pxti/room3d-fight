@@ -91,6 +91,15 @@ function tpScore(dist, side, raise) {
   const rd = raise > TP_BASE_RAISE ? (raise - TP_BASE_RAISE) * 0.24 : (TP_BASE_RAISE - raise) * 0.06;
   return dist - sd - rd;
 }
+/* mesh-only recursive raycast for the third-person camera: THREE.Sprite.raycast crashes when Raycaster.camera is null
+   and billboards / lines / points should never block the camera anyway. */
+const tpRayHits = [];
+function tpRayWalk(o) {
+  if (!o || o.visible === false) return;
+  if (o.isMesh) { try { o.raycast(tpRay, tpRayHits); } catch (e) { } }
+  const ch = o.children;
+  for (let i = 0; i < ch.length; i++) tpRayWalk(ch[i]);
+}
 /* first obstacle distance along target->want: solid world meshes + analytic collider sweep + room/ceiling bounds */
 function tpObstacleDistance(target, want) {
   tpDir.copy(want).sub(target);
@@ -103,10 +112,13 @@ function tpObstacleDistance(target, want) {
   // 1) solid static world meshes (walls, fittings, merged furniture)
   if (typeof worldRoot !== 'undefined' && worldRoot && worldRoot.visible !== false) {
     tpRay.set(target, tpDir); tpRay.near = 0.015; tpRay.far = total;
-    const hits = tpRay.intersectObjects(worldRoot.children, true);
-    for (let i = 0; i < hits.length; i++) {
-      const hit = hits[i], o = hit.object;
+    tpRayHits.length = 0;
+    tpRayWalk(worldRoot);
+    let bestWorld = limit;
+    for (let i = 0; i < tpRayHits.length; i++) {
+      const hit = tpRayHits[i], o = hit.object;
       if (!o || !o.isMesh || o.visible === false) continue;
+      if (hit.distance >= bestWorld + 0.16) continue;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       let solid = false;
       for (let j = 0; j < mats.length; j++) {
@@ -116,9 +128,10 @@ function tpObstacleDistance(target, want) {
       }
       if (!solid) continue;
       const d = hit.distance - 0.16;
-      if (d < limit) limit = d > 0.01 ? d : 0.01;
-      break;
+      const dd = d > 0.01 ? d : 0.01;
+      if (dd < bestWorld) bestWorld = dd;
     }
+    limit = bestWorld;
   }
   // 2) analytic camera-radius sweep against every active collider (furniture / tall props)
   if (typeof colliders !== 'undefined' && colliders && limit > 0.01) {

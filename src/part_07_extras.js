@@ -31,9 +31,9 @@ custWrap.id = 'customizer'; custWrap.className = 'modal-root hidden';
 const CUST_LABELS = {
   body: { slim: 'Slim', average: 'Average', athletic: 'Athletic', heavy: 'Heavy', buff: 'Buff' },
   hairStyle: { short: 'Short', buzz: 'Buzz', long: 'Long', bun: 'Bun', mohawk: 'Mohawk', quiff: 'Quiff', afro: 'Afro', ponytail: 'Ponytail', spiky: 'Spiky', braids: 'Braids', bald: 'Bald' },
-  top: { tee: 'T-Shirt', hoodie: 'Hoodie', jacket: 'Jacket', tank: 'Tank Top', polo: 'Polo', flannel: 'Flannel' },
-  bottom: { jeans: 'Jeans', shorts: 'Shorts', cargo: 'Cargo Pants', joggers: 'Joggers' },
-  shoeStyle: { sneakers: 'Sneakers', canvas: 'Canvas', boots: 'Boots', sandals: 'Sandals' },
+  top: { tee: 'T-Shirt', hoodie: 'Hoodie', jacket: 'Jacket' },
+  bottom: { jeans: 'Jeans', shorts: 'Shorts' },
+  shoeStyle: { sneakers: 'Sneakers', canvas: 'Canvas' },
   pattern: { solid: 'Solid', stripes: 'Stripes', hoops: 'Hoops', plaid: 'Plaid', camo: 'Camo', graphic: 'Graphic' },
   faceShape: { oval: 'Oval', round: 'Round', square: 'Square', long: 'Long', heart: 'Heart' },
   eyeShape: { round: 'Round', almond: 'Almond', narrow: 'Narrow', wide: 'Wide' },
@@ -48,12 +48,12 @@ const CUST_SKIN_SWATCHES = ['#f6d6bd', '#e8b894', '#d49a6a', '#c48a61', '#b97a4f
 const CUST_HAIR_SWATCHES = ['#0e0c0b', '#2a1c14', '#4a3020', '#6d4b2c', '#9a6b3a', '#c89a55', '#d9c08a', '#8a8a8a', '#b03030', '#3a4fa0', '#6a3a9a', '#e8e6e0'];
 const CUST_EYE_SWATCHES = ['#4a3221', '#2c5a8a', '#3a7a52', '#5a6670', '#7a5a2a', '#1d1f24', '#6b8f9c', '#8a6a3a'];
 const CUST_PRESETS = {
-  street: { hairStyle: 'short', top: 'hoodie', bottom: 'cargo', shoeStyle: 'sneakers', pattern: 'graphic', faceShape: 'oval', eyeShape: 'almond', browStyle: 'natural', expression: 'smile', facialHair: 'stubble', hatStyle: 'cap', chain: true, earrings: false, watch: false, bandana: false, mask: false, headphones: false, glasses: false, belt: true, body: 'average', height: 1.0, build: 1.0, skin: 0xc48a61, shirt: 0x2d3038, pants: 0x3d4656, shoes: 0xe8e6e0, hair: 0x1a1310, eye: 0x4a3221 },
-  athlete: { hairStyle: 'buzz', top: 'tank', bottom: 'shorts', shoeStyle: 'sneakers', pattern: 'solid', faceShape: 'square', eyeShape: 'wide', browStyle: 'thick', expression: 'grin', facialHair: 'none', hatStyle: 'none', chain: true, earrings: false, watch: true, bandana: true, mask: false, headphones: true, glasses: false, belt: false, body: 'athletic', height: 1.03, build: 1.08, skin: 0x8a5a3a, shirt: 0xd9b23a, pants: 0x23252e, shoes: 0x14151a, hair: 0x161310, eye: 0x3a7a52 },
-  goth: { hairStyle: 'long', top: 'jacket', bottom: 'jeans', shoeStyle: 'boots', pattern: 'solid', faceShape: 'long', eyeShape: 'narrow', browStyle: 'thin', expression: 'serious', facialHair: 'none', hatStyle: 'none', chain: true, earrings: true, watch: false, bandana: false, mask: false, headphones: false, glasses: true, glassesStyle: 'shades', belt: true, body: 'slim', height: 1.0, build: 0.9, skin: 0xe8c8b0, shirt: 0x16161c, pants: 0x14151a, shoes: 0x111216, hair: 0x0e0c0b, eye: 0x6b8f9c },
-  neon: { hairStyle: 'spiky', top: 'tee', bottom: 'joggers', shoeStyle: 'canvas', pattern: 'stripes', faceShape: 'heart', eyeShape: 'round', browStyle: 'arched', expression: 'grin', facialHair: 'none', hatStyle: 'bucket', chain: true, earrings: true, watch: true, bandana: false, mask: false, headphones: true, glasses: true, glassesStyle: 'square', belt: false, body: 'slim', height: 0.98, build: 0.95, skin: 0xb97a4f, shirt: 0x2a8a8a, pants: 0x2f2a38, shoes: 0xf2efe9, hair: 0xb03030, eye: 0x2c5a8a },
-  cowboy: { hairStyle: 'quiff', top: 'flannel', bottom: 'jeans', shoeStyle: 'boots', pattern: 'plaid', faceShape: 'square', eyeShape: 'almond', browStyle: 'thick', expression: 'smile', facialHair: 'full', hatStyle: 'cowboy', chain: false, earrings: false, watch: true, bandana: true, mask: false, headphones: false, glasses: false, belt: true, body: 'average', height: 1.02, build: 1.04, skin: 0xd49a6a, shirt: 0xc0504d, pants: 0x3d4656, shoes: 0x3e2b20, hair: 0x6d4b2c, eye: 0x4a3221 },
-  cyber: { hairStyle: 'braids', top: 'jacket', bottom: 'cargo', shoeStyle: 'boots', pattern: 'camo', faceShape: 'oval', eyeShape: 'wide', browStyle: 'angry', expression: 'serious', facialHair: 'goatee', hatStyle: 'beanie', chain: true, earrings: true, watch: true, bandana: false, mask: true, headphones: true, glasses: true, glassesStyle: 'aviator', belt: true, body: 'buff', height: 1.05, build: 1.12, skin: 0x6b4429, shirt: 0x1f8a9e, pants: 0x1f2a3a, shoes: 0x111216, hair: 0xd9c08a, eye: 0x8a6a3a }
+  street: { hairStyle: 'short', top: 'hoodie', bottom: 'jeans', shoeStyle: 'sneakers', pattern: 'graphic', faceShape: 'oval', eyeShape: 'almond', browStyle: 'natural', expression: 'smile', facialHair: 'stubble', hatStyle: 'cap', chain: true, earrings: false, watch: false, bandana: false, mask: false, headphones: false, glasses: false, belt: true, body: 'average', height: 1.0, build: 1.0, skin: 0xc48a61, shirt: 0x2d3038, pants: 0x3d4656, shoes: 0xe8e6e0, hair: 0x1a1310, eye: 0x4a3221 },
+  athlete: { hairStyle: 'buzz', top: 'tee', bottom: 'shorts', shoeStyle: 'sneakers', pattern: 'solid', faceShape: 'square', eyeShape: 'wide', browStyle: 'thick', expression: 'grin', facialHair: 'none', hatStyle: 'none', chain: true, earrings: false, watch: true, bandana: true, mask: false, headphones: true, glasses: false, belt: false, body: 'athletic', height: 1.03, build: 1.08, skin: 0x8a5a3a, shirt: 0xd9b23a, pants: 0x23252e, shoes: 0x14151a, hair: 0x161310, eye: 0x3a7a52 },
+  goth: { hairStyle: 'long', top: 'jacket', bottom: 'jeans', shoeStyle: 'canvas', pattern: 'solid', faceShape: 'long', eyeShape: 'narrow', browStyle: 'thin', expression: 'serious', facialHair: 'none', hatStyle: 'none', chain: true, earrings: true, watch: false, bandana: false, mask: false, headphones: false, glasses: true, glassesStyle: 'shades', belt: true, body: 'slim', height: 1.0, build: 0.9, skin: 0xe8c8b0, shirt: 0x16161c, pants: 0x14151a, shoes: 0x111216, hair: 0x0e0c0b, eye: 0x6b8f9c },
+  neon: { hairStyle: 'spiky', top: 'tee', bottom: 'jeans', shoeStyle: 'canvas', pattern: 'stripes', faceShape: 'heart', eyeShape: 'round', browStyle: 'arched', expression: 'grin', facialHair: 'none', hatStyle: 'bucket', chain: true, earrings: true, watch: true, bandana: false, mask: false, headphones: true, glasses: true, glassesStyle: 'square', belt: false, body: 'slim', height: 0.98, build: 0.95, skin: 0xb97a4f, shirt: 0x2a8a8a, pants: 0x2f2a38, shoes: 0xf2efe9, hair: 0xb03030, eye: 0x2c5a8a },
+  cowboy: { hairStyle: 'quiff', top: 'jacket', bottom: 'jeans', shoeStyle: 'canvas', pattern: 'plaid', faceShape: 'square', eyeShape: 'almond', browStyle: 'thick', expression: 'smile', facialHair: 'full', hatStyle: 'cowboy', chain: false, earrings: false, watch: true, bandana: true, mask: false, headphones: false, glasses: false, belt: true, body: 'average', height: 1.02, build: 1.04, skin: 0xd49a6a, shirt: 0xc0504d, pants: 0x3d4656, shoes: 0x3e2b20, hair: 0x6d4b2c, eye: 0x4a3221 },
+  cyber: { hairStyle: 'braids', top: 'jacket', bottom: 'jeans', shoeStyle: 'canvas', pattern: 'camo', faceShape: 'oval', eyeShape: 'wide', browStyle: 'angry', expression: 'serious', facialHair: 'goatee', hatStyle: 'beanie', chain: true, earrings: true, watch: true, bandana: false, mask: true, headphones: true, glasses: true, glassesStyle: 'aviator', belt: true, body: 'buff', height: 1.05, build: 1.12, skin: 0x6b4429, shirt: 0x1f8a9e, pants: 0x1f2a3a, shoes: 0x111216, hair: 0xd9c08a, eye: 0x8a6a3a }
 };
 custWrap.innerHTML = `
   <style>
@@ -144,6 +144,7 @@ document.body.appendChild(custWrap);
 
 let custOpen = false, custPreviewReady = false, custPreviewFailed = false;
 let custRenderer = null, custScene = null, custCam = null, custChar = null, custRAF = 0;
+const custPoseState = { v: 0, phase: 0, grounded: true, block: false, combat: false, time: 0, seed: 2 };
 let custSendTimer = 0;
 const custColorInputs = { shirt: $('#cust-shirt'), pants: $('#cust-pants'), shoes: $('#cust-shoes'), hair: $('#cust-hair'), skin: $('#cust-skin'), eye: $('#cust-eye') };
 const custChecks = { headphones: $('#cust-headphones'), glasses: $('#cust-glasses'), belt: $('#cust-belt'), chain: $('#cust-chain'), earrings: $('#cust-earrings'), watch: $('#cust-watch'), bandana: $('#cust-bandana'), mask: $('#cust-mask') };
@@ -265,8 +266,12 @@ function custLoop(now) {
   if (!custOpen) { custRAF = 0; return; }
   const t = now / 1000;
   if (custChar) {
-    custChar.rotation.y = Math.PI + Math.sin(t * 0.58) * 0.52;
-    custChar.position.y = 0.037 + Math.sin(t * 1.08) * 0.004;
+    custChar.rotation.y = Math.PI + Math.sin(t * 0.46) * 0.42;
+    custChar.position.y = 0.037 + Math.sin(t * 1.08) * 0.003;
+    if (typeof poseCharacter === 'function') {
+      custPoseState.time = t;
+      poseCharacter(custChar, custPoseState);
+    }
   }
   if (custRenderer && custScene && custCam) custRenderer.render(custScene, custCam);
   custRAF = requestAnimationFrame(custLoop);

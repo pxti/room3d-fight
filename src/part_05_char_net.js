@@ -202,7 +202,7 @@ function segAt(bag, role, r, p1, p2, capR) {
 /* ---------- module-level caches: geometry kit (built once) + shared materials per look colours ---------- */
 const CH_GEO = { kit: null };
 const CH_MAT = new Map();
-const CH_ROLES = ['skin', 'skinDk', 'skinHi', 'shirt', 'shirtDk', 'cuff', 'pants', 'pantsDk', 'shoes', 'sole', 'sock', 'hair', 'hairHi', 'dark', 'white', 'iris', 'lip', 'lipDk', 'frame', 'lens', 'buckle', 'hpBand', 'hpTrim', 'stubble', 'shade', 'bandana'];
+const CH_ROLES = ['skin', 'skinDk', 'skinHi', 'shirt', 'shirtDk', 'cuff', 'pants', 'pantsDk', 'shoes', 'sole', 'sock', 'hair', 'hairHi', 'dark', 'white', 'iris', 'lip', 'lipDk', 'frame', 'lens', 'buckle', 'hpBand', 'hpTrim', 'stubble', 'shade', 'bandana', 'hat'];
 const CH_MKEYS = CH_ROLES.map(r => 'm' + r[0].toUpperCase() + r.slice(1));
 
 function chPhysMat(o) {
@@ -335,7 +335,7 @@ function chPatternMap(pattern) {
     g.fillStyle = 'rgba(35,36,48,.55)'; g.fillRect(0, 96, 128, 7);
   }
   const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 1);
   t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
   CH_PAT_MAPS[pattern] = t;
@@ -485,7 +485,10 @@ function chBuildFaceGeo(F) {
   const beardBag = (style) => {
     const b = gbag();
     if (style === 'none') return b.build();
-    const addPatch = (role, x, y, sc, dz, rz) => fp(b, role, gSph(1, 8, 6), x * S, y, dz, { sc: [sc[0] * S, sc[1] * S, sc[2] * S * 1.5], rz: rz || 0 });
+    const addPatch = (role, x, y, sc, dz, rz) => {
+      const zr = sc[2] * S * 1.5;
+      return fp(b, role, gSph(1, 8, 6), x * S, y, dz - zr * 0.80, { sc: [sc[0] * S, sc[1] * S, zr], rz: rz || 0 });
+    };
     if (style === 'stubble') {
       for (const sx of [-1, 1]) {
         for (let k = 0; k < 4; k++) {
@@ -559,39 +562,41 @@ function chBuildFaceGeo(F) {
     out.glasses[style] = b.build();
   }
 
-  /* ----- headwear: cap / beanie / bucket / cowboy (fitted to the head ellipsoid) ----- */
+  /* ----- headwear: cap / beanie / bucket / cowboy (sized to sit over the CC0 hair volume) ----- */
   for (const style of HAT_STYLES) {
     const b = gbag();
     if (style === 'none') { out.hats[style] = b.build(); continue; }
-    const cx = 0, cy = F.cy, cz = F.cz, rx = F.rx, ry = F.ry, rz = F.rz;
+    const cx = 0, cy = F.cy, cz = F.cz, rx = F.rx, ry = F.ry, rz = F.rz, ZR = rz / rx;
     if (style === 'cap') {
-      b.at('shirtDk', new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), cx, cy + ry * 0.30, cz + 0.004, { sc: [rx * 1.13, ry * 0.82, rz * 1.13] });
-      b.at('cuff', gTor(rx * 1.11, 0.0065 * S, 5, 20), cx, cy + ry * 0.25, cz + 0.004, { rx: Math.PI / 2, sc: [1, 1, rz / rx] });
-      const vg = new THREE.BoxGeometry(rx * 2.02, 0.008 * S, rz * 1.25, 8, 1, 4);
+      b.at('hat', new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.58), cx, cy + ry * 0.36, cz + 0.002, { sc: [rx * 1.22, ry * 0.96, rz * 1.22] });
+      const vg = new THREE.BoxGeometry(rx * 2.02, 0.010 * S, rz * 1.50, 10, 1, 4);
       const vp = vg.attributes.position;
       for (let i = 0; i < vp.count; i++) {
         const vx = vp.getX(i), vy = vp.getY(i), vz = vp.getZ(i);
-        const nx = vx / (rx * 1.01), nz = (rz * 0.62 - vz) / (rz * 1.25);
-        const arch = -(nx * nx) * 0.022 * S, slope = -nz * 0.018 * S - (nz * nz) * 0.006 * S, pull = (nx * nx) * nz * 0.024 * S;
-        vp.setXYZ(i, vx * (1 - nz * 0.08), vy + arch + slope, vz + pull);
+        const nx = vx / (rx * 1.02), nz = (vz + rz * 0.72) / (rz * 1.50);
+        vp.setXYZ(i, vx * (1 - 0.06 * Math.max(0, nz)), vy - nx * nx * 0.014 * S - Math.max(0, nz) * 0.022 * S, vz);
       }
       vg.computeVertexNormals();
-      b.at('shirtDk', vg, cx, cy + ry * 0.44, cz - rz * 1.34);
-      b.at('cuff', gSph(0.011 * S, 6, 4), cx, cy + ry * 1.10, cz + 0.004);
+      b.at('hat', vg, cx, cy + ry * 0.30, cz - rz * 1.42);
+      b.at('shirt', gTor(rx * 1.21, 0.0075 * S, 6, 24), cx, cy + ry * 0.55, cz + 0.002, { rx: Math.PI / 2, sc: [1, 1, ZR] });
+      b.at('shirt', gSph(0.010 * S, 8, 6), cx, cy + ry * 1.31, cz + 0.002);
     } else if (style === 'beanie') {
-      b.at('cuff', new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), cx, cy + ry * 0.36, cz + 0.002, { sc: [rx * 1.12, ry * 0.86, rz * 1.12] });
-      b.at('shirtDk', gTor(rx * 1.10, 0.014 * S, 6, 20), cx, cy + ry * 0.40, cz + 0.002, { rx: Math.PI / 2, sc: [1, 1, rz / rx] });
-      b.at('cuff', gSph(0.017 * S, 8, 6), cx, cy + ry * 1.16, cz + 0.004);
+      b.at('hat', new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), cx, cy + ry * 0.38, cz + 0.002, { sc: [rx * 1.20, ry * 0.98, rz * 1.20] });
+      b.at('shirt', gTor(rx * 1.15, 0.019 * S, 8, 26), cx, cy + ry * 0.30, cz + 0.002, { rx: Math.PI / 2, sc: [1, 1, ZR] });
+      b.at('shirt', gTor(rx * 1.14, 0.010 * S, 6, 26), cx, cy + ry * 0.40, cz + 0.002, { rx: Math.PI / 2, sc: [1, 1, ZR] });
+      b.at('shirt', gSph(0.030 * S, 12, 9), cx, cy + ry * 1.42, cz + 0.002, { sc: [1, 0.92, 1] });
     } else if (style === 'bucket') {
-      b.at('shirtDk', new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.42), cx, cy + ry * 0.36, cz + 0.002, { sc: [rx * 1.10, ry * 0.62, rz * 1.10] });
-      b.at('cuff', gTor(rx * 1.10, 0.009 * S, 5, 20), cx, cy + ry * 0.34, cz + 0.002, { rx: Math.PI / 2, sc: [1, 1, rz / rx] });
-      b.at('shirtDk', new THREE.CylinderGeometry(rx * 1.08, rx * 1.46, 0.010 * S, 20, 1, true), cx, cy + ry * 0.255, cz + 0.002, { sc: [1, 1, (rz / rx)] });
-      b.at('shirtDk', gTor(rx * 1.44, 0.007 * S, 4, 20), cx, cy + ry * 0.235, cz + 0.002, { rx: Math.PI / 2, sc: [1, 1, rz / rx] });
+      b.at('hat', new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.50), cx, cy + ry * 0.48, cz + 0.002, { sc: [rx * 1.20, ry * 0.82, rz * 1.20] });
+      b.at('hat', new THREE.CylinderGeometry(rx * 1.22, rx * 1.92, 0.020 * S, 26, 1, true), cx, cy + ry * 0.64, cz + 0.002, { sc: [1, 1, ZR] });
+      b.at('hat', gTor(rx * 1.91, 0.010 * S, 6, 26), cx, cy + ry * 0.64 - 0.010 * S, cz + 0.002, { rx: Math.PI / 2, sc: [1, 1, ZR] });
+      b.at('shirt', gTor(rx * 1.19, 0.011 * S, 6, 24), cx, cy + ry * 0.49, cz + 0.002, { rx: Math.PI / 2, sc: [1, 1, ZR] });
     } else if (style === 'cowboy') {
-      b.at('shirtDk', gLathe([[rx * 0.92, -0.005], [rx * 1.04, 0.02], [rx * 1.10, 0.075 * S], [rx * 1.02, 0.115 * S], [rx * 0.86, 0.135 * S], [rx * 0.80, 0.138 * S]], 18), cx, cy + ry * 0.62, cz + 0.002, { sc: [1, 1, rz / rx] });
-      b.at('cuff', gTor(rx * 1.06, 0.009 * S, 5, 20), cx, cy + ry * 0.66, cz + 0.002, { rx: Math.PI / 2, sc: [1, 1, rz / rx] });
-      b.at('shirtDk', new THREE.CylinderGeometry(rx * 1.10, rx * 1.75, 0.008 * S, 22, 1, false), cx, cy + ry * 0.615, cz + 0.002, { sc: [1, 1, (rz / rx) * 0.95] });
-      for (const sx of [-1, 1]) b.at('shirtDk', gSph(1, 10, 6), cx + sx * rx * 1.32, cy + ry * 0.66, cz + 0.002, { sc: [rx * 0.42, 0.012 * S, rz * 1.45], rz: -sx * 0.32 });
+      const crown = gLathe([[rx * 1.00, 0], [rx * 1.14, ry * 0.16], [rx * 1.16, ry * 0.50], [rx * 1.10, ry * 0.74], [rx * 0.88, ry * 0.92], [rx * 0.52, ry * 1.03], [rx * 0.22, ry * 1.065], [0.002, ry * 1.075]], 22);
+      b.at('hat', crown, cx, cy + ry * 0.40, cz + 0.002, { sc: [1, 1, ZR] });
+      b.at('hat', new THREE.CylinderGeometry(rx * 2.02, rx * 2.02, 0.013 * S, 26, 1, false), cx, cy + ry * 0.40, cz + 0.002, { sc: [1, 1, ZR] });
+      b.at('hat', gTor(rx * 2.01, 0.011 * S, 6, 26), cx, cy + ry * 0.40, cz + 0.002, { rx: Math.PI / 2, sc: [1, 1, ZR] });
+      for (const sx of [-1, 1]) b.at('hat', gSph(1, 10, 6), cx + sx * rx * 1.72, cy + ry * 0.40 + 0.028 * S, cz + 0.002, { sc: [rx * 0.36, 0.013 * S, rz * 1.05], rz: -sx * 0.42 });
+      b.at('shirt', gTor(rx * 1.15, 0.011 * S, 6, 22), cx, cy + ry * 0.49, cz + 0.002, { rx: Math.PI / 2, sc: [1, 1, ZR] });
     }
     out.hats[style] = b.build();
   }
@@ -684,8 +689,9 @@ function charMatKit(skin, shirt, pants, shoes, hair, eye, pattern) {
     mHpBand: mat(Object.assign({ color: 0x17181d, roughness: 0.60, metalness: 0 }, fabric(0.005))),
     mHpTrim: mat({ color: 0x4a5162, roughness: 0.24, metalness: 0.90 }),
     mStubble: mat(Object.assign({ color: new THREE.Color(hair).lerp(new THREE.Color(skin), 0.42).getHex(), roughness: 0.86, metalness: 0 }, hairF(0.004))),
-    mShade: chPhysMat({ color: 0x0c0d12, roughness: 0.08, metalness: 0.25, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.3 }),
-    mBandana: mat(Object.assign({ color: 0xb83232, roughness: 0.88, metalness: 0 }, fabric(0.005)))
+    mShade: chPhysMat({ color: 0x0c0d12, roughness: 0.08, metalness: 0.25, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.2 }),
+    mBandana: mat(Object.assign({ color: 0xb83232, roughness: 0.88, metalness: 0 }, fabric(0.005))),
+    mHat: mat(Object.assign({ color: 0x23262f, roughness: 0.88, metalness: 0, side: THREE.DoubleSide }, fabric(0.005)))
   };
   for (const k of CH_MKEYS) if (K[k] && K[k].userData) K[k].userData.sharedMat = true;
   CH_MAT.set(key, K);
@@ -1323,11 +1329,12 @@ function chHeroMatKit(skin, shirt, pants, shoes, hair, eye, pattern) {
     pupil: chHeroMat({ color: 0x0b0908, roughness: 0.10, metalness: 0 }),
     lips: chHeroMat({ color: mix(skin, 0x9a4a44, 0.55), roughness: 0.56, metalness: 0 }),
     soles: chHeroMat({ color: 0xe8e6e0, roughness: 0.72, metalness: 0 }),
-    stubble: chHeroMat({ color: slin(mix(skin, hair, 0.42)), roughness: 0.86, metalness: 0 }),
+    stubble: chHeroMat({ color: slin(mix(skin, hair, 0.32)), roughness: 0.90, metalness: 0 }),
     frame: chHeroMat({ color: 0x17181f, roughness: 0.22, metalness: 0.85 }),
     lens: chHeroMat({ color: 0x9ec0de, roughness: 0.06, metalness: 0.05, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 1.1 }),
     shade: chHeroMat({ color: 0x0c0d12, roughness: 0.08, metalness: 0.35, envMapIntensity: 1.3 }),
-    bandana: chHeroMat(Object.assign({ color: 0xb83232, roughness: 0.88, metalness: 0 }, clothOpts2))
+    bandana: chHeroMat(Object.assign({ color: 0xb83232, roughness: 0.88, metalness: 0 }, clothOpts2)),
+    hat: chHeroMat(Object.assign({ color: 0x23262f, roughness: 0.88, metalness: 0, side: THREE.DoubleSide }, clothOpts2))
   };
   HERO_MAT_KIT.set(key, K);
   return K;
@@ -1335,7 +1342,7 @@ function chHeroMatKit(skin, shirt, pants, shoes, hair, eye, pattern) {
 const HERO_ROLE_SLOT = {
   skin: 'skin', skinDk: 'skin_shade', skinHi: 'skin_light', hair: 'hair', hairHi: 'hair', iris: 'eyes', white: 'eye_white',
   dark: 'pupil', lip: 'lips', lipDk: 'lips', stubble: 'stubble', frame: 'frame', lens: 'lens', shade: 'shade', buckle: 'accent',
-  bandana: 'bandana', shirt: 'outfit_primary', shirtDk: 'outfit_secondary', cuff: 'outfit_secondary'
+  bandana: 'bandana', shirt: 'outfit_primary', shirtDk: 'outfit_secondary', cuff: 'outfit_secondary', hat: 'hat'
 };
 /* ---------- closed-fist mitten covers for the CC0 open hands ----------
    The CC0 hand is a flat open mitten (thumb, no finger bones) so it cannot be curled in the rig. Instead the hand
@@ -1519,7 +1526,7 @@ function chHeroFistsAttach(H, MK) {
     cov.traverse(o => {
       if (!o.isMesh) return;
       o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
-      H.meshes.push({ mesh: o, part: '', slot: o.userData.fistSlot || 'skin' });
+      H.meshes.push({ mesh: o, part: '', slot: o.userData.fistSlot || 'skin', fist: true });
     });
     H.fists.push(cov);
   }
@@ -1613,7 +1620,7 @@ function chHeroBuildOverlay(H, K, MK) {
   addVar('earrings', F.acc.earrings, false);
   addVar('bandana', F.acc.bandana, false);
   addVar('mask', F.acc.mask, false);
-  if (B.torso) { addVar('chain', A.chain, false, B.torso); if (o.chain) { o.chain.position.set(0, 0.012, 0.042); o.chain.scale.setScalar(1.04); } }
+  if (B.torso) { addVar('chain', A.chain, false, B.torso); if (o.chain) { o.chain.position.set(0, 0.004, -0.036); o.chain.scale.setScalar(1.0); } }
   if (B.forearmL) { addVar('watch', A.watch, false, B.forearmL); if (o.watch) { o.watch.position.set(0, 0.006, 0.006); o.watch.scale.setScalar(1.04); } }
   return o;
 }
@@ -1632,6 +1639,7 @@ function chHeroApplyLook(g, look) {
   const hsRaw = String(L.hairStyle || 'short');
   const hsKey = HERO_HAIR_NODE[hsRaw] ? hsRaw : 'short';
   const overlayHair = !HERO_CLASSIC_HAIR[hsKey] && hsKey !== 'bald';
+  const longSleeve = false;
   const hairNode = overlayHair || hsKey === 'bald' ? 'hair_short' : HERO_HAIR_NODE[hsKey];
   const topNode = HERO_TOP_NODE[L.top] || HERO_TOP_NODE.tee;
   const bottomNode = HERO_BOTTOM_NODE[L.bottom] || HERO_BOTTOM_NODE.jeans;
@@ -1647,11 +1655,19 @@ function chHeroApplyLook(g, look) {
     else v = nm === topNode || nm === bottomNode || nm === shoeNode;
     H.parts[nm].visible = v;
   }
-  /* GLB baked face cards are replaced by the layered overlay; new hair styles / bald hide the GLB hair shell */
+  /* GLB baked face cards are replaced by the layered overlay; new hair styles / bald hide the GLB hair shell.
+     Part nodes that are themselves a SkinnedMesh (bottom_jeans, glasses) must stay hidden when their part is off,
+     so this pass never re-enables a mesh whose part node is hidden. */
   for (let i = 0; i < H.meshes.length; i++) {
-    const it = H.meshes[i]; if (!it.part) continue;
+    const it = H.meshes[i];
+    if (!it.part) {
+      if (it.fist && it.slot === 'outfit_primary') it.mesh.visible = longSleeve;
+      continue;
+    }
+    const pn = H.parts[it.part];
+    if (pn && pn.visible === false) { it.mesh.visible = false; continue; }
     if (it.slot === 'eyes' || it.slot === 'eye_white' || it.slot === 'pupil' || it.slot === 'lips') it.mesh.visible = false;
-    else if (it.slot === 'hair' && it.part === hairNode) it.mesh.visible = HERO_CLASSIC_HAIR[hsKey] && !overlayHair;
+    else if (it.slot === 'hair') it.mesh.visible = it.part === hairNode && hsRaw !== 'bald';
     else it.mesh.visible = true;
   }
   if (H.hpAnchor) H.hpAnchor.visible = !!L.headphones && hv;
@@ -1679,7 +1695,14 @@ function chHeroApplyLook(g, look) {
   /* body type (+ build slider) widens the skinned model in x/z; height stays on the character group scale */
   const bt = BODY_TYPES[L.body] || BODY_TYPES.average;
   const bd = Math.max(0.85, Math.min(1.2, Number(L.build) || 1));
-  H.model.scale.set(bt.w * bd, 1, bt.d * bd);
+  const bw = bt.w * bd, bdp = bt.d * bd;
+  H.model.scale.set(bw, 1, bdp);
+  /* face shape subtly reshapes the CC0 head; the head bone also cancels the x/z body widening so the head keeps
+     its own proportions instead of stretching with buff/heavy builds */
+  if (H.bones.head && H.headBaseScale) {
+    const fc = FACE_SHAPE_CFG[L.faceShape] || FACE_SHAPE_CFG.oval;
+    H.bones.head.scale.set(H.headBaseScale.x * fc.sx / bw, H.headBaseScale.y * fc.sy, H.headBaseScale.z * fc.sx / bdp);
+  }
   H.look = L;
 }
 function chHeroSetHeadVisible(g, v) {
@@ -1714,6 +1737,7 @@ function chHeroAttach(g) {
     H.meshes.push({ mesh: o, part: pname, slot: (o.material && o.material.name) || '' });
     o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
   });
+  H.headBaseScale = H.bones.head ? H.bones.head.scale.clone() : null;
   if (H.bones.head) {
     const a = new THREE.Object3D(); a.name = 'HeroHpAnchor';
     a.position.set(HERO_HP.ax, HERO_HP.ay, HERO_HP.az);
@@ -1782,9 +1806,9 @@ const BODY_TYPES = {
   buff:     { w: 1.14, d: 1.08, arm: 1.34, leg: 1.12, sh: 1.04 }
 };
 const HAIR_STYLES = ['short', 'buzz', 'long', 'bun', 'mohawk', 'quiff', 'afro', 'ponytail', 'spiky', 'braids', 'bald'];
-const TOP_STYLES = ['tee', 'hoodie', 'jacket', 'tank', 'polo', 'flannel'];
-const BOTTOM_STYLES = ['jeans', 'shorts', 'cargo', 'joggers'];
-const SHOE_STYLES = ['sneakers', 'canvas', 'boots', 'sandals'];
+const TOP_STYLES = ['tee', 'hoodie', 'jacket'];
+const BOTTOM_STYLES = ['jeans', 'shorts'];
+const SHOE_STYLES = ['sneakers', 'canvas'];
 const BEARD_STYLES = ['none', 'stubble', 'goatee', 'moustache', 'full'];
 const EYE_SHAPES = ['round', 'almond', 'narrow', 'wide'];
 const FACE_SHAPES = ['oval', 'round', 'square', 'long', 'heart'];
@@ -1888,60 +1912,63 @@ function makeCharacter(opt = {}) {
 function applyCharacterLook(g, look) {
   const K = g.userData.lookKit; if (!K) return;
   const L = sanitizeLook(look || {});
-  const NK = charMatKit(L.skin, L.shirt, L.pants, L.shoes, L.hair, L.eye, L.pattern);
-  if (K._matKey !== NK._key) {
-    const map = new Map();
-    for (const k of CH_MKEYS) if (K[k] && NK[k] && K[k] !== NK[k]) map.set(K[k], NK[k]);
-    if (map.size) g.traverse(o => { if (o.isMesh && map.has(o.material)) o.material = map.get(o.material); });
-    for (const k of CH_MKEYS) K[k] = NK[k];
-    K._matKey = NK._key;
-  }
-  if (K.headphones) K.headphones.visible = !!L.headphones;
-  if (K.belt) K.belt.visible = L.belt !== false;
-  if (K.chain) K.chain.visible = !!L.chain;
-  if (K.watch) K.watch.visible = !!L.watch;
-  if (K.bandana) K.bandana.visible = !!L.bandana;
-  if (K.mask) K.mask.visible = !!L.mask;
-  if (K.earrings) K.earrings.visible = !!L.earrings;
-  const hs = K.hairStyles || {};
-  for (const k in hs) hs[k].visible = (k === L.hairStyle);
-  const FC = K.face;
-  if (FC) {
-    if (FC.base) FC.base.set(L.faceShape);
-    if (FC.eyes) FC.eyes.set(L.eyeShape);
-    if (FC.brows) FC.brows.set(L.browStyle);
-    if (FC.mouth) FC.mouth.set(L.expression);
-    if (FC.beards) FC.beards.set(L.facialHair);
-    if (FC.glasses) FC.glasses.set(L.glasses ? L.glassesStyle : '');
-    if (FC.hats) FC.hats.set(L.hatStyle);
-  }
-  const TP = K.tops;
-  if (TP) {
-    TP.torso.set(L.top); TP.armL.set(L.top); TP.armR.set(L.top); TP.elbowL.set(L.top); TP.elbowR.set(L.top);
-  }
-  const BT = K.bottoms;
-  if (BT) {
-    BT.thighL.set(L.bottom); BT.thighR.set(L.bottom); BT.legLowerL.set(L.bottom); BT.legLowerR.set(L.bottom);
-    BT.shoeL.set(L.shoeStyle); BT.shoeR.set(L.shoeStyle);
-  }
-  /* body type + build slider + height: torso/pelvis widen, limbs thicken, head keeps proportions */
-  const bt = BODY_TYPES[L.body] || BODY_TYPES.average;
-  const bd = Math.max(0.85, Math.min(1.2, Number(L.build) || 1));
-  const w = bt.w * bd, d = bt.d * bd, armS = bt.arm * (0.90 + 0.10 * bd), legS = bt.leg * (0.92 + 0.08 * bd);
-  const B = K.body;
-  if (B) {
-    B.torso.scale.set(w, 1, d);
-    B.pelvis.scale.set(w, 1, d);
-    B.armL.scale.set(armS / w, 1, armS / d); B.armR.scale.set(armS / w, 1, armS / d);
-    B.legL.scale.set(legS, 1, legS); B.legR.scale.set(legS, 1, legS);
-    B.legL.position.x = 0.098 * w; B.legR.position.x = -0.098 * w;
-    B.head.scale.set(bt.sh / bt.w, bt.sh, bt.sh / bt.d);
+  if (!g.userData.hero) {
+    const NK = charMatKit(L.skin, L.shirt, L.pants, L.shoes, L.hair, L.eye, L.pattern);
+    if (K._matKey !== NK._key) {
+      const map = new Map();
+      for (const k of CH_MKEYS) if (K[k] && NK[k] && K[k] !== NK[k]) map.set(K[k], NK[k]);
+      if (map.size) g.traverse(o => { if (o.isMesh && map.has(o.material)) o.material = map.get(o.material); });
+      for (const k of CH_MKEYS) K[k] = NK[k];
+      K._matKey = NK._key;
+    }
+    if (K.headphones) K.headphones.visible = !!L.headphones;
+    if (K.belt) K.belt.visible = L.belt !== false;
+    if (K.chain) K.chain.visible = !!L.chain;
+    if (K.watch) K.watch.visible = !!L.watch;
+    if (K.bandana) K.bandana.visible = !!L.bandana;
+    if (K.mask) K.mask.visible = !!L.mask;
+    if (K.earrings) K.earrings.visible = !!L.earrings;
+    const hs = K.hairStyles || {};
+    for (const k in hs) hs[k].visible = (k === L.hairStyle);
+    const FC = K.face;
+    if (FC) {
+      if (FC.base) FC.base.set(L.faceShape);
+      if (FC.eyes) FC.eyes.set(L.eyeShape);
+      if (FC.brows) FC.brows.set(L.browStyle);
+      if (FC.mouth) FC.mouth.set(L.expression);
+      if (FC.beards) FC.beards.set(L.facialHair);
+      if (FC.glasses) FC.glasses.set(L.glasses ? L.glassesStyle : '');
+      if (FC.hats) FC.hats.set(L.hatStyle);
+    }
+    const TP = K.tops;
+    if (TP) {
+      TP.torso.set(L.top); TP.armL.set(L.top); TP.armR.set(L.top); TP.elbowL.set(L.top); TP.elbowR.set(L.top);
+    }
+    const BT = K.bottoms;
+    if (BT) {
+      BT.thighL.set(L.bottom); BT.thighR.set(L.bottom); BT.legLowerL.set(L.bottom); BT.legLowerR.set(L.bottom);
+      BT.shoeL.set(L.shoeStyle); BT.shoeR.set(L.shoeStyle);
+    }
+    /* body type + build slider + height: torso/pelvis widen, limbs thicken, head keeps proportions */
+    const bt = BODY_TYPES[L.body] || BODY_TYPES.average;
+    const bd = Math.max(0.85, Math.min(1.2, Number(L.build) || 1));
+    const w = bt.w * bd, d = bt.d * bd, armS = bt.arm * (0.90 + 0.10 * bd), legS = bt.leg * (0.92 + 0.08 * bd);
+    const B = K.body;
+    if (B) {
+      B.torso.scale.set(w, 1, d);
+      B.pelvis.scale.set(w, 1, d);
+      B.armL.scale.set(armS / w, 1, armS / d); B.armR.scale.set(armS / w, 1, armS / d);
+      B.legL.scale.set(legS, 1, legS); B.legR.scale.set(legS, 1, legS);
+      B.legL.position.x = 0.098 * w; B.legR.position.x = -0.098 * w;
+      B.head.scale.set(bt.sh / bt.w, bt.sh, bt.sh / bt.d);
+    }
   }
   g.scale.set(1, L.height, 1);
   g.userData._look = L;
   if (g.userData.hero) chHeroApplyLook(g, L);
-  chHeadphonesModel(g);          // swaps the procedural headphone kit for the FiiO FT1 GLB once loaded (part_22)
+  else chHeadphonesModel(g);     // swaps the procedural headphone kit for the FiiO FT1 GLB once loaded (part_22)
 }
+
 
 /* ================= UNIFIED PROCEDURAL POSE / ANIMATION EVALUATOR =================
    Shared by the local player body and every remote avatar. Locomotion (idle breathe, combat guard,
@@ -2691,17 +2718,18 @@ function sanitizeLook(l) {
   }
   if (typeof l.top === 'string') {
     if (TOP_STYLES.includes(l.top)) out.top = l.top;
-    else if (l.top === 'tshirt' || l.top === 't-shirt') out.top = 'tee';
-    else if (l.top === 'sweatshirt') out.top = 'hoodie';
+    else if (l.top === 'tshirt' || l.top === 't-shirt' || l.top === 'tank' || l.top === 'polo') out.top = 'tee';
+    else if (l.top === 'sweatshirt' || l.top === 'hoodie') out.top = 'hoodie';
+    else if (l.top === 'flannel' || l.top === 'jacket') out.top = 'jacket';
   }
   if (typeof l.bottom === 'string') {
     if (BOTTOM_STYLES.includes(l.bottom)) out.bottom = l.bottom;
-    else if (l.bottom === 'pants' || l.bottom === 'trousers') out.bottom = 'jeans';
-    else if (l.bottom === 'cargos') out.bottom = 'cargo';
+    else if (l.bottom === 'pants' || l.bottom === 'trousers' || l.bottom === 'cargo' || l.bottom === 'cargos' || l.bottom === 'joggers') out.bottom = 'jeans';
   }
   if (typeof l.shoeStyle === 'string') {
     if (SHOE_STYLES.includes(l.shoeStyle)) out.shoeStyle = l.shoeStyle;
-    else if (l.shoeStyle === 'trainers') out.shoeStyle = 'sneakers';
+    else if (l.shoeStyle === 'trainers' || l.shoeStyle === 'sneakers') out.shoeStyle = 'sneakers';
+    else if (l.shoeStyle === 'boots' || l.shoeStyle === 'sandals' || l.shoeStyle === 'canvas') out.shoeStyle = 'canvas';
   }
   out.pattern = lookEnum(l.pattern, PATTERNS, out.pattern);
   out.faceShape = lookEnum(l.faceShape, FACE_SHAPES, out.faceShape);
@@ -3862,6 +3890,7 @@ window.__mp = {
   window.__hero = {
     state: () => ({ ready: HERO.ready, failed: HERO.failed, meshes: HERO.meshCount, chars: HERO_CHARS.size, kits: HERO_MAT_KIT.size }),
     load: chHeroLoad, applyAll: chHeroApplyAll, attach: chHeroAttach, look: chHeroApplyLook,
-    syncAll: () => HERO_CHARS.forEach(g => chHeroSync(g)), HERO, CHARS: HERO_CHARS
+    syncAll: () => HERO_CHARS.forEach(g => chHeroSync(g)), HERO, CHARS: HERO_CHARS,
+    self: () => (typeof selfBody !== 'undefined') ? selfBody : null
   };
 })();

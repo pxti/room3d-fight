@@ -1750,6 +1750,8 @@
     laser: function () { if (J.active && J.sub === 'fight') { startLaser(); return true; } return false; },
     kill: function (src) { if (J.active && J.sub === 'fight') { startLose(src || 'laser'); return true; } return false; },
     win: function () { return startWin(); },
+    stop: function () { if (!J.active) return false; finishEncounter(false); return true; },
+    abort: function () { if (!J.active) return false; finishEncounter(false); return true; },
     music: function () { return JZ_M.on; },
     clear: function () { J.hitTimes = []; J.scared = false; jzScaredBadge(false); return true; }
   };

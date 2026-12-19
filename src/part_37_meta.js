@@ -354,17 +354,21 @@ body.re-theme ::selection{background:#fff;color:#000}`;
       try { e.mat.emissiveIntensity = e.base + trophyGlowLevel * (id === 'sim' ? 3.4 : 2.7); e.mat.needsUpdate = false; } catch (er) { }
     }
   }
+  function ensureTrophyGlowLight() {
+    if (trophyGlowLight) return trophyGlowLight;
+    try {
+      const p = (typeof livingG !== 'undefined' && livingG) ? livingG : scene;
+      const L = new THREE.PointLight(0xffffff, 0, 2.4, 2); L.position.set(-0.22, 0.95, 1.16); p.add(L); trophyGlowLight = L;
+    } catch (e) { }
+    return trophyGlowLight;
+  }
   function trophyGlowTick(dt, t) {
     if (trophyGlowLevel <= 0.001) { if (trophyGlowLight) { try { trophyGlowLight.intensity = 0; } catch (e) { } } return; }
-    if (!trophyGlowLight) {
-      try {
-        const p = (typeof livingG !== 'undefined' && livingG) ? livingG : scene;
-        const L = new THREE.PointLight(0xffffff, 0, 2.4, 2); L.position.set(-0.22, 0.95, 1.16); p.add(L); trophyGlowLight = L;
-      } catch (e) { }
-    }
+    ensureTrophyGlowLight();
     if (trophyGlowLight) { try { trophyGlowLight.intensity = trophyGlowLevel * (0.7 + 0.25 * Math.sin(t * 2.6)); } catch (e) { } }
   }
   W.__trophyGlow = setTrophyGlow;
+  try { ensureTrophyGlowLight(); } catch (e) { }
 
   /* ---------------- white star badge (beat the game via ANTIVIRUS or LET THINGS BE) ---------------- */
   let starBadge = null, starBadgeCss = null;

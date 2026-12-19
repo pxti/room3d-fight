@@ -26,14 +26,14 @@
   function otherStagesBusy() {
     try { const CS = W.__casino && W.__casino.CS; if (CS && (CS.inCasino || CS.inMine || CS.modal || CS.stationMode)) return true; } catch (e) { }
     try { if (W.__bossStage && W.__bossStage.active) return true; } catch (e) { }
-    try { if (W.__d4Stage && W.__d4Stage.active) return true; } catch (e) { }
+    try { const d4 = W.__d4Stage; if (d4 && (d4.active || (d4.cutActive && d4.cutActive()))) return true; } catch (e) { }
     try { if (W.__cutscene && W.__cutscene.active) return true; } catch (e) { }
     try { const st = W.__gladiatorStory && W.__gladiatorStory.state && W.__gladiatorStory.state(); if (st && st.active) return true; } catch (e) { }
     try { const jb = W.__jazzyBoss; if (jb && jb.state && jb.state().active) return true; } catch (e) { }
-    try { const ss = W.__sim && W.__sim.S; if (ss && ss.phase && ss.phase !== 'off' && ss.phase !== 'idle') return true; } catch (e) { }
+    try { const ss = W.__sim && W.__sim.S; if (ss && ss.phase && ss.phase !== 'off') return true; } catch (e) { }
     try { const vt = W.__void; if (vt && vt.state) { const v = vt.state(); if (v && v.active) return true; } } catch (e) { }
     try { if (W.__theOne && W.__theOne.active && W.__theOne.active()) return true; } catch (e) { }
-    try { if (W.__bedSleep && W.__bedSleep.state && W.__bedSleep.state().night) return true; } catch (e) { }
+    try { const bs = W.__bedSleep && W.__bedSleep.state && W.__bedSleep.state(); if (bs && (bs.busy || bs.midnight || bs.mode !== 'awake')) return true; } catch (e) { }
     try { if (W.__ending && W.__ending.state && W.__ending.state().active) return true; } catch (e) { }
     try { if (typeof document !== 'undefined' && document.body.classList.contains('ending-cine')) return true; } catch (e) { }
     return false;
