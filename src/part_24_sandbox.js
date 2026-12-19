@@ -25,7 +25,7 @@
     handle.type = 'button';
     handle.title = 'Open the room menu (hold Alt for cursor, or press Tab)';
     handle.textContent = '☰ MENU';
-    handle.addEventListener('click', (e) => { e.stopPropagation(); toggleMenu(); });
+    handle.addEventListener('click', (e) => { e.stopPropagation(); try { if (window.__theOne && window.__theOne.locked && window.__theOne.locked()) return; } catch (er) { } toggleMenu(); });
     handle.addEventListener('mousedown', (e) => e.stopPropagation());
     document.body.appendChild(handle);
   }
@@ -76,6 +76,13 @@
 
   /* ---- keyboard: Alt = cursor (hold), Tab = toggle menu ---- */
   window.addEventListener('keydown', (e) => {
+    // the final boss locks the player in: no room menu, no cursor release, no pause/options shortcuts until he is beaten
+    try {
+      if (window.__theOne && window.__theOne.locked && window.__theOne.locked()) {
+        if (e.key === 'Alt' || e.code === 'Tab' || e.code === 'Escape' || e.code === 'KeyP' || e.code === 'KeyO' || e.code === 'KeyM' || e.code === 'AltLeft' || e.code === 'AltRight') { e.preventDefault(); e.stopImmediatePropagation(); }
+        return;
+      }
+    } catch (er) { }
     const tgt = e.target;
     const typing = tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable);
     if (e.key === 'Alt' && !e.repeat && !IS_MOBILE) {
@@ -93,6 +100,7 @@
     }
   }, true);
   window.addEventListener('keyup', (e) => {
+    try { if (window.__theOne && window.__theOne.locked && window.__theOne.locked()) { e.preventDefault(); e.stopImmediatePropagation(); return; } } catch (er) { }
     if (e.key === 'Alt' && !Sbx.open && !IS_MOBILE) {
       const tgt = e.target;
       const typing = tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable);

@@ -98,12 +98,18 @@
         '@keyframes oneRainbow{0%{color:#ff5a6a}20%{color:#ffd35a}40%{color:#7cff8a}60%{color:#5ad8ff}80%{color:#b98aff}100%{color:#ff5a6a}}' +
         '#one-cannon-btn{position:fixed;left:50%;bottom:12%;transform:translateX(-50%);z-index:87;pointer-events:auto;display:none;padding:13px 26px;border-radius:6px;border:2px solid #fff;background:rgba(6,6,10,.85);color:#fff;font:900 13px/1.1 "Segoe UI",Arial,sans-serif;letter-spacing:.24em;cursor:pointer;box-shadow:0 0 32px rgba(255,255,255,.55),0 8px 26px rgba(0,0,0,.7);animation:oneRainbow 1.2s linear infinite}' +
         '#one-cannon-btn.on{display:block}' +
-        '#one-fail{position:fixed;inset:0;z-index:95;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.72);pointer-events:auto}' +
+        '#one-fail{position:fixed;inset:0;z-index:95;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.78);pointer-events:none}' +
+        '#one-fail .ofr{margin-top:12px;font:800 11px/1.3 "Segoe UI",Arial,sans-serif;letter-spacing:.34em;color:#ff6a6a;text-transform:uppercase;animation:ofrPulse 0.8s ease-in-out infinite}' +
+        '@keyframes ofrPulse{0%,100%{opacity:.45}50%{opacity:1}}' +
+        '#one-refocus{position:fixed;inset:0;z-index:99;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(0,0,0,.62);color:#fff;font:900 clamp(18px,2.4vw,30px)/1.2 Georgia,"Times New Roman",serif;letter-spacing:.24em;cursor:pointer;text-align:center}' +
+        '#one-refocus.on{display:flex}' +
+        '#one-refocus span{margin-top:12px;font:800 11px/1 "Segoe UI",Arial,sans-serif;letter-spacing:.36em;color:#cfe0ff}' +
+        'body.theone-active #sbx-menu,body.theone-active #mp,body.theone-active #overlay,body.theone-active #m-lobby-btn,body.theone-active #mp-handle{display:none!important}' +
         '#one-fail.on{display:flex}' +
         '#one-fail .ofc{text-align:center;padding:26px 38px;border:1px solid rgba(255,255,255,.55);background:rgba(4,4,8,.92);box-shadow:0 20px 60px rgba(0,0,0,.8)}' +
         '#one-fail .oft{font:900 clamp(26px,4vw,48px)/1 Georgia,"Times New Roman",serif;letter-spacing:.14em;color:#fff;margin-bottom:8px}' +
         '#one-fail .ofs{font:700 12px/1.4 "Segoe UI",Arial,sans-serif;letter-spacing:.2em;color:#cfd9e8;margin-bottom:18px;text-transform:uppercase}' +
-        '#one-fail button{padding:11px 22px;margin:0 6px;border:1px solid #fff;background:#fff;color:#000;font:900 12px/1 "Segoe UI",Arial,sans-serif;letter-spacing:.18em;cursor:pointer}' +
+        '#one-fail button{display:none!important}' +
         '#one-credits{position:fixed;inset:0;z-index:96;display:none;background:#000;overflow:hidden;pointer-events:none;font-family:Consolas,"Courier New",monospace;color:#fff}' +
         '#one-credits.on{display:block}' +
         '#one-credits .cr-inner{position:absolute;left:0;right:0;top:0;bottom:0}' +
@@ -156,9 +162,11 @@
         '</svg>';
       document.body.appendChild(cc); O.creditCracks = cc;
       const fail = document.createElement('div'); fail.id = 'one-fail';
-      fail.innerHTML = '<div class="ofc"><div class="oft">YOU HAVE FALLEN</div><div class="ofs" id="one-fail-s">THE VOID CLAIMS YOU</div><button type="button" id="one-fail-retry">RETRY PHASE</button></div>';
-      document.body.appendChild(fail); O.failEl = fail; O.failBtn = fail.querySelector('#one-fail-retry');
-      O.failBtn.addEventListener('click', (e) => { try { e.preventDefault(); e.stopPropagation(); } catch (er) { } retryPhase(); });
+      fail.innerHTML = '<div class="ofc"><div class="oft">YOU HAVE FALLEN</div><div class="ofs" id="one-fail-s">THE VOID CLAIMS YOU</div><div class="ofr">RETURNING TO PHASE 1 — THERE IS NO WAY OUT</div></div>';
+      document.body.appendChild(fail); O.failEl = fail; O.failBtn = null;
+      const rf = document.createElement('div'); rf.id = 'one-refocus'; rf.innerHTML = 'CLICK TO REFOCUS<span>THERE IS NO WAY OUT</span>';
+      rf.addEventListener('mousedown', (e) => { try { e.preventDefault(); e.stopPropagation(); } catch (er) { } try { if (typeof requestPlay === 'function') requestPlay(); } catch (er) { } });
+      document.body.appendChild(rf); O.refocusEl = rf;
       O.cannonBtn.addEventListener('pointerdown', (e) => { try { e.preventDefault(); e.stopPropagation(); } catch (er) { } O.cannonPressing = true; });
       O.cannonBtn.addEventListener('pointerup', () => { O.cannonPressing = false; });
       O.cannonBtn.addEventListener('click', (e) => { try { e.preventDefault(); e.stopPropagation(); } catch (er) { } });
@@ -999,14 +1007,42 @@
   }
   function failPhase() {
     if (O.fail) return;
-    O.fail = true; O.mode = 'fail'; setCap('', ''); sfx2('fail');
-    try { O.failEl.querySelector('#one-fail-s').textContent = O.phase === 3 ? 'THE ONE STANDS UNRIVALED' : 'THE VOID CLAIMS YOU'; O.failEl.classList.add('on'); } catch (e) { }
+    O.fail = true; O.mode = 'fail'; O.failT = 0; O.failFrom = O.phase; setCap('', '');
+    try { if (O.atk) clearAtkMeshes(O.atk.data); } catch (e) { }
+    try { clearAtkFx(); O.atk = null; O.bossAnim = null; O.bossHowlT = 0; O.bossStaggerT = 0; } catch (e) { }
+    try { if (O.blasterVm) O.blasterVm.visible = false; if (O.fist) O.fist.visible = false; if (O.reticle) O.reticle.classList.remove('on', 'hot'); if (O.cannonBtn) O.cannonBtn.classList.remove('on'); if (O.colorTextEl) O.colorTextEl.classList.remove('on'); if (O.bannerEl) O.bannerEl.classList.remove('on'); } catch (e) { }
+    try { musicStop(); ambSet(0.04); } catch (e) { }
+    sfx2('fail'); flash('#3a0000', 0.55, 600);
+    try { O.failEl.querySelector('#one-fail-s').textContent = O.failFrom === 3 ? 'THE ONE STANDS UNRIVALED' : (O.failFrom === 2 ? 'BROKEN BY THE BLASTER' : 'THE VOID CLAIMS YOU'); O.failEl.classList.add('on'); } catch (e) { }
+    try { spawnDustRing(playerLocal().x, playerLocal().z, 2.0, 8, 0xff8a8a); spawnSparks3D(playerLocal().x, 1.2, playerLocal().z, 20, 0xff6a6a, 7, 0.8, 9); } catch (e) { }
+    try { screenFxPulse('glitch', 0.9); } catch (e) { }
   }
-  function retryPhase() {
+  // failure = automatic return to the very beginning of the encounter (Phase 1), no prompt, no exit
+  function restartFromFail() {
     try { O.failEl.classList.remove('on'); } catch (e) { }
-    O.fail = false; O.hp = O.maxHp;
-    if (O.phase === 1) startPhase1(); else if (O.phase === 2) startPhase2(); else if (O.phase === 3) startPhase3();
+    O.fail = false; O.failT = 0;
+    try { if (O.creditsEl) { O.creditsEl.classList.remove('on', 'glitch', 'crack'); O.creditsEl.style.marginLeft = '0px'; O.creditsEl.style.marginTop = '0px'; } if (O.creditCracks) O.creditCracks.classList.remove('on'); if (O.creditExplode) { O.creditExplode.style.transition = 'none'; O.creditExplode.style.opacity = '0'; } } catch (e) { }
+    try { if (O.p4) { if (O.p4.term) O.space.remove(O.p4.term); if (O.p4.tiny) O.space.remove(O.p4.tiny); if (O.p4.tinyLight) O.space.remove(O.p4.tinyLight); if (O.p4.tinyHalo) O.space.remove(O.p4.tinyHalo); if (O.p4.choices && O.p4.choices.parentNode) O.p4.choices.parentNode.removeChild(O.p4.choices); } O.p4 = null; } catch (e) { }
+    try { p3ClearExtras(); O.p3Swipe = null; O.p3Beams = null; O.p3Breath = null; O.p3Nova = null; O.oneAtkAnim = null; O._meteorSpots = null; O._meteorT = 0; } catch (e) { }
+    try { if (O.p3CutFx) { if (O.p3CutFx.pillar) O.space.remove(O.p3CutFx.pillar); for (const r of O.p3CutFx.rings) O.space.remove(r); O.p3CutFx = null; } } catch (e) { }
+    try { if (O.cannonObj) { O.space.remove(O.cannonObj); O.cannonObj = null; } for (const r of O._cannonRings || []) { O.space.remove(r.m); } O._cannonRings = []; } catch (e) { }
+    try { if (O.shipMissileObj) { O.space.remove(O.shipMissileObj.m); O.shipMissileObj = null; } if (O.fighter) O.fighter.visible = false; } catch (e) { }
+    try { for (const e of EXPLOSIONS) { try { (O.space || scene).remove(e.g); } catch (er) { } } EXPLOSIONS.length = 0; } catch (e) { }
+    try { for (const p of O.planets) { if (p.base) p.g.position.copy(p.base); p.alive = true; p.g.visible = true; } if (O.mothership) O.mothership.visible = true; } catch (e) { }
+    try { if (O.bossOne) { O.bossOne.visible = false; O.bossOne.scale.setScalar(1); O.bossOne.rotation.set(0, 0, 0); } } catch (e) { }
+    try { if (O.space) O.space.visible = false; if (O.arena) O.arena.visible = true; } catch (e) { }
+    try { if (O.fist) O.fist.visible = false; if (O.blasterVm) O.blasterVm.visible = false; if (O.pickupBeacon) O.pickupBeacon.visible = false; if (O.blasterPickup) O.blasterPickup.visible = false; if (O.spawnCrack) O.spawnCrack.scale.setScalar(0.01); } catch (e) { }
+    try { clearSparks(); } catch (e) { }
+    try { enterArenaEnv(); } catch (e) { }
+    try { camera.fov = 72; camera.updateProjectionMatrix(); } catch (e) { }
+    // full reset back to Phase 1: fresh hp, boss at full prowl, all timers cleared
+    O.phase = 1; O.p1Howled = false; O.p1Rage = false; O.bossHowlT = 0; O.bossStaggerT = 0; O._stTh = {}; O._comboNext = null; O.oneEnraged = false; O.oneDead = false; O.p4Ready = false; O.choiceMade = false; O.choice = '';
+    O.blaster = false; O.cannon = false; O.cannonCharge = 0; O.cannonFired = false; O.cannonPressing = false; O.cannonHeld = false; O.fireHold = false; O.oneBoomDone = false; O.oneBoom1 = false; O.oneBoom2 = false;
+    try { startPhase1(); } catch (e) { }
+    flash('#000000', 0.85, 700);
+    try { banner('???', 'PHASE 1 · BACK TO THE START', 1700); } catch (e) { }
   }
+  function retryPhase() { restartFromFail(); }
   function hitBoss(dmg) {
     if (O.mode !== 'fight') return;
     if (O.phase === 2) {
@@ -1352,6 +1388,7 @@
   }
   function beginIntro() {
     ensureDom(); setupArena(); buildBossJazzy();
+    try { if (window.__sbxApi) { window.__sbxApi.setMenu(false); window.__sbxApi.cursorOff(); } } catch (e) { }
     O.active = true; O.phase = 1; O.mode = 'intro'; O.phaseT = 0; O.introT = 0; O.maxHp = 300; O.hp = 300; O.bossHp = 0; O.blaster = false; O.cannon = false; O.cannon = false; O.cannonPressing = false;
     enterArenaEnv();
     try {
@@ -1373,7 +1410,7 @@
     O.phase = 1; O.mode = 'fight'; O.phaseT = 0; O.surviveT = 0; O.maxHp = 300; O.hp = 300; O.blaster = false; O.cannon = false; O.cannonPressing = false;
     resetArenaState();
     O.arena.visible = true; if (O.space) O.space.visible = false;
-    O.boss.visible = true; O.boss.position.set(0, 0, -5); O.bossPos = { x: 0, z: -5 };
+    O.boss.visible = true; O.boss.position.set(0, 0, -5); O.bossPos = { x: 0, z: -5 }; try { if (O.bossOne) O.bossOne.visible = false; } catch (e) { }
     try { player.x = AX; player.z = AZ + 8; player.y = 0; player.yaw = 0; player.pitch = -0.02; player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = true; yVis = 0; if (typeof viewG !== 'undefined' && viewG) viewG.visible = false; } catch (e) { }
     try { if (O.blasterVm) O.blasterVm.visible = false; if (O.fist) O.fist.visible = false; } catch (e) { }
     if (O.blasterPickup) O.blasterPickup.visible = false; if (O.spawnCrack) O.spawnCrack.scale.setScalar(0.01);
@@ -2121,7 +2158,7 @@
       let cur = null;
       for (const s of seq) { if (p.t >= s[0]) cur = s; }
       if (cur) { if (p.curLine !== cur) { p.curLine = cur; if (cur[1]) { setCap(cur[1], cur[2]); if (typeof voiceBlip === 'function') { } } else setCap('', ''); } }
-      if (p.t >= (seq[seq.length - 1] || [34.8])[0] + 0.6) { p.doneSeq = true; setCap('', ''); try { if (p.choices) p.choices.classList.add('on'); } catch (e) { } try { if (O.objEl) O.objEl.textContent = 'CHOOSE'; } catch (e) { } }
+      if (p.t >= (seq[seq.length - 1] || [34.8])[0] + 0.6) { p.doneSeq = true; setCap('', ''); try { if (p.choices) p.choices.classList.add('on'); } catch (e) { } try { if (O.objEl) O.objEl.textContent = 'CHOOSE'; } catch (e) { } try { if (window.__sbxApi) window.__sbxApi.cursorOn(); } catch (e) { } }
     }
     try {
       if (p.tiny) {
@@ -2137,6 +2174,7 @@
     O.choiceMade = true; O.choice = choice;
     try { if (O.p4 && O.p4.choices) O.p4.choices.classList.remove('on'); } catch (e) { }
     if (typeof W.__theOneChoice === 'function') { try { W.__theOneChoice(choice); } catch (e) { console.warn('[choice]', e); } }
+    try { if (window.__sbxApi) window.__sbxApi.cursorOff(); } catch (e) { }
   }
 
   /* ---------- input hooks ---------- */
@@ -2180,6 +2218,11 @@
   } catch (e) { }
   // pointer hold for auto fire, F key for cosmic cannon
   try {
+    W.addEventListener('keydown', (e) => {
+      if (!O.active || O.mode !== 'p4' || !O.p4 || !O.p4.doneSeq || O.choiceMade) return;
+      const c = e.code === 'Digit1' || e.code === 'Numpad1' ? 'unplug' : (e.code === 'Digit2' || e.code === 'Numpad2' ? 'antivirus' : (e.code === 'Digit3' || e.code === 'Numpad3' ? 'letbe' : ''));
+      if (c) { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } makeChoice(c); }
+    }, true);
     W.addEventListener('mousedown', (e) => {
       if (!O.active || O.mode !== 'fight') return;
       if (O.phase === 2 || (O.phase === 3 && !(O.cannon && (e.button === 2 || O.cannonHeld)))) { if (e.button === 0) O.fireHold = true; if (O.phase === 3 && O.cannon && e.button === 2) O.cannonHeld = true; }
@@ -2199,6 +2242,18 @@
     if (!(dt > 0)) dt = 0.016; if (dt > 0.05) dt = 0.05;
     if (!O.active) { if (O.flashEl && O.flashEl.style.opacity !== '0' && O.mode === 'idle') { } return; }
     O.phaseT += dt;
+    // ---- lock-in: no menus, no cursor release, no leaving until he is beaten ----
+    try {
+      const cursorOk = (O.mode === 'p4' || O.mode === 'choice' || O.mode === 'letbe');
+      if (!cursorOk) {
+        if (window.__sbx && (window.__sbx.open || window.__sbx.cursor)) { try { window.__sbxApi.setMenu(false); window.__sbxApi.cursorOff(); } catch (e) { } }
+        if (typeof playing !== 'undefined' && !playing) { try { setPlaying(true); } catch (e) { } }
+      }
+      const nolock = (typeof QS !== 'undefined' && QS.get && QS.get('nolock') === '1');
+      const mob = (typeof IS_MOBILE !== 'undefined' && IS_MOBILE);
+      const wantRefocus = !nolock && !mob && !cursorOk && O.mode !== 'idle' && !document.pointerLockElement;
+      if (O.refocusEl && O.refocusEl.classList.contains('on') !== wantRefocus) O.refocusEl.classList.toggle('on', wantRefocus);
+    } catch (e) { }
     if (O.mode === 'letbe') {
       try {
         const f = O.flight; camera.position.set(SX + f.x, f.y, SZ + f.z);
@@ -2397,10 +2452,13 @@
       tickP4(dt);
       return;
     }
-    if (O.mode === 'choice' || O.mode === 'fail') {
-      if (O.mode === 'fail') { try { for (const k in keys) keys[k] = false; } catch (e) { } }
+    if (O.mode === 'fail') {
+      try { for (const k in keys) keys[k] = false; } catch (e) { }
+      O.failT = (O.failT || 0) + dt;
+      if (O.failT >= 2.6) { try { restartFromFail(); } catch (e) { console.warn('[respawn]', e); } }
       return;
     }
+    if (O.mode === 'choice') return;
   }
   try { frameHooks.push(tick); } catch (e) { }
 
@@ -2434,6 +2492,8 @@
     try { if (O.blackEl) { O.blackEl.style.transition = 'none'; O.blackEl.classList.remove('on'); } } catch (e) { }
     try { document.body.classList.remove('theone-active'); } catch (e) { }
     try { if (O.failEl) O.failEl.classList.remove('on'); } catch (e) { }
+    try { if (O.refocusEl) O.refocusEl.classList.remove('on'); } catch (e) { }
+    try { if (O.creditsEl) O.creditsEl.classList.remove('on', 'glitch', 'crack'); if (O.creditCracks) O.creditCracks.classList.remove('on'); if (O.creditExplode) O.creditExplode.style.opacity = '0'; } catch (e) { }
     try { if (W.__cutscene) W.__cutscene.active = false; } catch (e) { }
   }
   function restoreWorldAfterBoss() {
@@ -2448,6 +2508,7 @@
 
   W.__theOneBegin = function () { try { return beginIntro(); } catch (e) { console.warn('[theOneBegin]', e); return false; } };
   W.__theOne = {
+    locked: () => !!(O.active && O.mode !== 'idle'),
     begin: beginIntro, stop: stopAll, letBeScene, restoreWorld: restoreWorldAfterBoss, makeChoice, startChoiceStage,
     active: () => O.active,
     state: () => ({ err: O._crdErr || '', active: O.active, phase: O.phase, mode: O.mode, t: +O.phaseT.toFixed(2), introT: +O.introT.toFixed(2), hp: Math.round(O.hp), maxHp: O.maxHp, bossHp: Math.round(O.bossHp), bossMax: O.bossMax, survive: +O.surviveT.toFixed(2), blaster: O.blaster, cannon: O.cannon, cannonCharge: +O.cannonCharge.toFixed(2), cannonFired: O.cannonFired, stunT: +O.stunT.toFixed(2), flight: { x: +O.flight.x.toFixed(2), y: +O.flight.y.toFixed(2), z: +O.flight.z.toFixed(2) }, choice: O.choice || '', attacks: O.atk ? O.atk.def.id : '' }),
@@ -2464,6 +2525,8 @@
       hitAim: () => { try { const A = blasterAimInfo(); return { hit: A.hit, crit: A.crit, t: +A.t.toFixed(2) }; } catch (e) { return null; } },
       pickup: () => { O.pickupUse = true; return true; },
       skipTo: (t) => { O.surviveT = Math.max(O.surviveT, +t || 0); return O.surviveT; },
+      kill: () => { try { O.mode = 'fight'; O.fail = false; hurt(9999, true); return O.mode; } catch (e) { return 'err'; } },
+      respawn: restartFromFail,
       info: () => ({ bossPos: [O.bossPos.x, O.bossPos.z], rig: !!(O.bossRig && O.bossRig.ok), howl: O.bossHowlT || 0, stagger: O.bossStaggerT || 0, rage: !!O.p1Rage, oneRig: !!(O.oneRig && O.oneRig.ok), enraged: !!O.oneEnraged, music: O.music ? O.music.kind : '' }),
     }
   };
