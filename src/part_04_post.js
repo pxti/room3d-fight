@@ -713,9 +713,10 @@ const MSAA = { samples: 0, max: 0, cap: 4 };
 })();
 function qlevelSamples(level) {
   if (!POST.available || MSAA.max <= 0) return 0;
-  const on = level >= (IS_MOBILE ? 7 : 5);
+  const on = level >= (IS_MOBILE ? 6 : 5);
   if (!on) return 0;
-  return Math.min(IS_MOBILE ? 2 : (level >= 7 ? 4 : 2), MSAA.max);
+  const want = IS_MOBILE ? 2 : (level >= 8 ? 4 : 2);
+  return Math.min(want, MSAA.max);
 }
 /* selective bloom tiers: the bright-pass is upgraded (installSelectiveBloom) to extract HDR highlights (luma > threshold),
    saturated neon colors (chroma / max-channel key) with a soft knee, so LED strip, lamps, casino neon signs, energy/muzzle FX
@@ -776,8 +777,8 @@ function applyPostPlan(level, on, forceNoSSAO) {
   const ssaoOn = !!ao;
   if (ssaoPass) ssaoPass.enabled = ssaoOn;
   if (beautyPass) beautyPass.enabled = on && !ssaoOn;
-  if (bloomPass) bloomPass.enabled = on;
-  if (godPass) godPass.enabled = on && level >= 7 && !IS_MOBILE;
+  if (bloomPass) bloomPass.enabled = on && level >= 4;
+  if (godPass) godPass.enabled = on && level >= 8 && !IS_MOBILE;
   // FXAA only when the scene target has NO MSAA samples AND the image is not being downsampled to the retro pixel grid
   const msaaWant = on ? qlevelSamples(level) : 0;
   fxaaBase = on && msaaWant === 0;
@@ -789,34 +790,35 @@ function applyPostPlan(level, on, forceNoSSAO) {
 }
 
 /* ================= 10-STEP QUALITY LEVELS (1..10): hardware-estimated default, user-overridable via the Settings slider ================= */
-const QLEVEL = { level: 7, auto: 7, cap: 1.75 };
-const QLEVEL_CAP_D = [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.65, 1.85, 2.0];
-const QLEVEL_CAP_M = [0.55, 0.62, 0.7, 0.8, 0.9, 1.0, 1.1, 1.18, 1.25, 1.25];
+const QLEVEL = { level: 6, auto: 6, cap: 1.1 };
+const QLEVEL_CAP_D = [0.6, 0.7, 0.8, 0.9, 1.0, 1.05, 1.15, 1.3, 1.5, 1.75];
+const QLEVEL_CAP_M = [0.55, 0.62, 0.7, 0.8, 0.9, 0.95, 1.0, 1.1, 1.2, 1.25];
 function qlevelCaps() { return IS_MOBILE ? QLEVEL_CAP_M : QLEVEL_CAP_D; }
 function qlevelEstimate() {
-  // conservative auto default: strong desktop ~8 (SSAO full-res + MSAA 4x), normal desktop ~7 (half-res SSAO + MSAA 4x), mobile <= 6
-  let score = 6, gpu = '';
+  // conservative smooth-first auto default: strong desktop 7 (half-res SSAO + 2x MSAA + 1.15x DPR),
+  // mid 6, older 5, integrated 3-4, mobile <= 5. Higher levels + ULTRA+ remain opt-in in Settings.
+  let score = 5, gpu = '';
   try {
     const gl = renderer.getContext(), dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
     if (dbg) gpu = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
   } catch (e) { }
   const g = gpu.toLowerCase();
-  if (/swiftshader|llvmpipe|software|basic render/.test(g)) score = 1;
-  else if (/rtx\s?[345]\d{3}|rx\s?(9\d{3}|[78]\d{3})|apple m[2-9]|arc a[5-7]|radeon\s?pro/.test(g)) score = 9;
-  else if (/rtx\s?20|rx\s?5[67]|gtx\s?16[56]|apple m1|arc a3|adreno\s?7[3456]|apple a1[5-9]|mali-g7/.test(g)) score = 7;
-  else if (/gtx\s?1[07]|gtx\s?9\d\d|rx\s?5[0-4]|iris xe|iris|vega|uhd\s?7[356]|apple a1[2-4]|adreno\s?6\d\d|mali-g[67]/.test(g)) score = 6;
+  if (/swiftshader|llvmpipe|software|basic render|warp/.test(g)) score = 1;
+  else if (/rtx\s?[45]\d{3}|rx\s?(9\d{3}|[78]\d{3})|apple m[3-9]|arc a[5-7]/.test(g)) score = 7;
+  else if (/rtx\s?[23]\d{3}|rx\s?[67]\d{3}|apple m[12]|arc a3|adreno\s?7[3456]|mali-g7|apple a1[5-9]/.test(g)) score = 6;
+  else if (/gtx\s?1[067]|gtx\s?9\d\d|rx\s?5\d{2,3}|iris xe|iris|vega|uhd\s?7[356]|apple a1[2-4]|adreno\s?6\d\d|mali-g[67]/.test(g)) score = 5;
   else if (/uhd\s?6|hd graphics|adreno\s?5|mali-g[345]|powervr/.test(g)) score = 3;
   else if (/adreno|mali|powervr|apple a\d|apple gpu/.test(g)) score = 4;
   const cores = navigator.hardwareConcurrency || 4;
   if (cores <= 2) score -= 2; else if (cores <= 4) score -= 1;
   if (navigator.deviceMemory && navigator.deviceMemory <= 2) score -= 1;
-  if (IS_MOBILE) return Math.max(1, Math.min(6, score));
-  return Math.max(1, Math.min(8, score));
+  if (IS_MOBILE) return Math.max(1, Math.min(5, score));
+  return Math.max(1, Math.min(7, score));
 }
 function applyQualityLevel(level, quiet) {
   level = Math.max(1, Math.min(10, Math.round(+level || 7)));
   QLEVEL.level = level;
-  const high = level >= (IS_MOBILE ? 7 : 5);
+  const high = level >= (IS_MOBILE ? 6 : 5);
   QUALITY.high = high;
   if (POST.available) POST.on = high;
   const cap = qlevelCaps()[level - 1]; QLEVEL.cap = cap;
@@ -834,8 +836,8 @@ function applyQualityLevel(level, quiet) {
   // 2 shadow maps max: sun key (size by level) + desk lamp spot on mid/high desktop levels
   const sunSize = IS_MOBILE ? (level >= 4 ? 1024 : 512) : (level >= 9 ? 2048 : level >= 4 ? 1024 : 512);
   setShadowCaster(sun, true, sunSize);
-  setShadowCaster(typeof lampSpot !== 'undefined' ? lampSpot : null, level >= 6 && !IS_MOBILE, 1024);
-  const fx = level >= (IS_MOBILE ? 8 : 6);
+  setShadowCaster(typeof lampSpot !== 'undefined' ? lampSpot : null, level >= 8 && !IS_MOBILE, 1024);
+  const fx = level >= (IS_MOBILE ? 8 : 7);
   if (typeof dustPts !== 'undefined') dustPts.visible = fx && on;
   if (typeof winBeam !== 'undefined') winBeam.visible = fx && on;
   if (typeof livingBeams !== 'undefined') livingBeams.visible = fx && on;
@@ -852,6 +854,8 @@ function applyQualityLevel(level, quiet) {
     FPSG.steps = [appliedPR, appliedPR * 0.86, appliedPR * 0.72, appliedPR * 0.58];
     FPSG.step = 0;
     FPSG.shadowLow = false;
+    FPSG.postLevel = -1;
+    FPSG.slowT = 0; FPSG.coolT = 0;
   }
   if (typeof window !== 'undefined' && typeof window.__settingsRefresh === 'function') { try { window.__settingsRefresh(); } catch (e) { } }
   if (!quiet && typeof showToast === 'function') showToast('QUALITY ' + level + '/10', false);
@@ -883,6 +887,85 @@ globalThis.__qlevel = {
 
 /* --- image-based lighting: capture the finished room into a cube map once, PMREM it for PBR reflections + soft bounce --- */
 let envRT = null;
+/* ---------- material program normalization ----------
+   Three.js compiles a separate uber-shader for every distinct combination of map/bump/roughness/metalness/ao/emissive
+   defines. The room contains dozens of those combinations, which made first-load shader compilation take tens of seconds.
+   Filling missing slots with neutral 1x1 textures (white / flat bump) collapses nearly all opaque Standard/Physical
+   materials onto one program without changing their appearance. (UV transforms of the source maps are preserved.) */
+(function () {
+  let whiteCanvas = null, flatCanvas = null;
+  const texCache = new Map();
+  function canvasTex(kind, tr) {
+    const key = kind + '|' + tr;
+    let t = texCache.get(key);
+    if (t) return t;
+    if (!whiteCanvas) {
+      whiteCanvas = document.createElement('canvas'); whiteCanvas.width = whiteCanvas.height = 2;
+      const g = whiteCanvas.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, 2, 2);
+      flatCanvas = document.createElement('canvas'); flatCanvas.width = flatCanvas.height = 2;
+      const f = flatCanvas.getContext('2d'); f.fillStyle = 'rgb(128,128,255)'; f.fillRect(0, 0, 2, 2);
+    }
+    t = new THREE.CanvasTexture(kind === 'flat' ? flatCanvas : whiteCanvas);
+    t.encoding = THREE.LinearEncoding;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = false;
+    const p = String(tr).split(',');
+    if (p.length >= 9) {
+      t.repeat.set(+p[0] || 1, +p[1] || 1);
+      t.offset.set(+p[2] || 0, +p[3] || 0);
+      t.rotation = +p[4] || 0;
+      t.center.set(+p[5] || 0.5, +p[6] || 0.5);
+      if (+p[7] === 1000 || +p[7] === 1001) { try { t.wrapS = +p[7] === 1001 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; } catch (e) { } }
+      if (+p[8] === 1000 || +p[8] === 1001) { try { t.wrapT = +p[8] === 1001 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; } catch (e) { } }
+    }
+    texCache.set(key, t);
+    return t;
+  }
+  function leave(tex) {
+    return tex ? [tex.repeat ? tex.repeat.x : 1, tex.repeat ? tex.repeat.y : 1, tex.offset ? tex.offset.x : 0, tex.offset ? tex.offset.y : 0,
+      tex.rotation || 0, tex.center ? tex.center.x : 0.5, tex.center ? tex.center.y : 0.5,
+      tex.wrapS === THREE.ClampToEdgeWrapping ? 1001 : 1000, tex.wrapT === THREE.ClampToEdgeWrapping ? 1001 : 1000].join(',') : '1,1,0,0,0,0.5,0.5,1000,1000';
+  }
+  function normMat(m) {
+    if (!m || !m.isMeshStandardMaterial || !m.userData || m.userData.__warmNorm) return;
+    m.userData.__warmNorm = 1;
+    const src = m.map || m.bumpMap || m.roughnessMap || m.metalnessMap || m.aoMap || m.emissiveMap || m.normalMap || m.alphaMap || m.displacementMap || m.lightMap;
+    const tr = leave(src);
+    const white = () => canvasTex('white', tr), flat = () => canvasTex('flat', tr);
+    if (!m.map) m.map = white();
+    if (!m.bumpMap) { m.bumpMap = flat(); m.bumpScale = 0; }
+    if (!m.roughnessMap) m.roughnessMap = white();
+    if (!m.metalnessMap) m.metalnessMap = white();
+    if (!m.aoMap) m.aoMap = white();
+    if (!m.emissiveMap) m.emissiveMap = white();
+    m.needsUpdate = true;
+  }
+  function normGeo(g, mesh) {
+    if (!g || !g.attributes || !g.attributes.uv) return false;
+    if (!g.attributes.uv2) { try { g.setAttribute('uv2', g.attributes.uv); } catch (e) { return false; } }
+    return true;
+  }
+  window.__warmNormalizeMats = function (roots) {
+    const seenGeo = new Set();
+    const process = (root) => {
+      if (!root || !root.traverse) return;
+      try {
+        root.traverse((o) => {
+          if (!o.isMesh && !o.isSkinnedMesh) return;
+          const ms = Array.isArray(o.material) ? o.material : [o.material];
+          let any = false;
+          for (let i = 0; i < ms.length; i++) { const m = ms[i]; if (m && m.isMeshStandardMaterial) { normMat(m); any = true; } }
+          if (!any || !o.geometry) return;
+          if (!seenGeo.has(o.geometry)) { seenGeo.add(o.geometry); normGeo(o.geometry, o); }
+        });
+      } catch (e) { }
+    };
+    if (roots === undefined) { process(scene); if (vmReady) process(vmScene); }
+    else if (Array.isArray(roots)) { for (let i = 0; i < roots.length; i++) process(roots[i]); }
+    else process(roots);
+  };
+})();
 function buildIBL() {
   try {
     const prevTM = renderer.toneMapping, prevTarget = renderer.getRenderTarget();
@@ -899,7 +982,7 @@ function buildIBL() {
       pm0.dispose();
       scene.environment = placeholderRT.texture;
     } catch (e) { placeholderRT = null; }
-    const cs = IS_MOBILE ? 64 : 128;                             // small cube: PMREM blurs it anyway, and it keeps the 6-face capture + compile cost down
+    const cs = IS_MOBILE ? 48 : 64;                              // small cube: PMREM blurs it anyway, and it keeps the 6-face capture + compile cost down
     const cubeRT = new THREE.WebGLCubeRenderTarget(cs, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     const cubeCam = new THREE.CubeCamera(0.05, 24, cubeRT);
     cubeCam.position.set(0.10, 1.42, 0.22);                      // eye level near the middle of the bedroom
@@ -928,6 +1011,7 @@ function buildIBL() {
   } catch (err) { console.warn('IBL setup failed', err); }
 }
 if (typeof window !== 'undefined' && window.__boot && typeof window.__boot.step === 'function') { try { await window.__boot.step('CAPTURING IMAGE-BASED LIGHTING', 42); } catch (e) { } }
+try { window.__warmNormalizeMats(); } catch (e) { }
 buildIBL();
 
 if (typeof window !== 'undefined' && window.__boot && typeof window.__boot.step === 'function') { try { await window.__boot.step('BUILDING POST-PROCESSING CHAIN', 45); } catch (e) { } }
@@ -1484,7 +1568,7 @@ renderFn = () => {
   }
 };
 /* ---------- warm-up core: linear-context targets, texture upload, synthetic FX material kit, no-cull frames ---------- */
-window.__warmReport = { runs: 0, textures: 0, programsBefore: 0, programsAfter: 0, lastMs: 0, ms: 0 };
+window.__warmReport = { runs: 0, textures: 0, programsBefore: 0, programsAfter: 0, lastMs: 0, ms: 0, compileMs: 0, overrideMs: 0, fullMs: 0, uploadMs: 0 };
 let __warmKit = null;
 const __warmSeenTex = (typeof WeakSet === 'function') ? new WeakSet() : null;
 function warmCompileTarget() {
@@ -1664,7 +1748,7 @@ window.__warmCompile = () => {
     window.__warmUploadTextures();
     const after = (renderer.info && renderer.info.programs) ? renderer.info.programs.length : 0;
     const rep = window.__warmReport;
-    rep.runs++; rep.programsBefore = before; rep.programsAfter = after; rep.lastMs = ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - t0; rep.ms += rep.lastMs;
+    rep.runs++; rep.programsBefore = before; rep.programsAfter = after; rep.lastMs = ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - t0; rep.ms += rep.lastMs; rep.compileMs = (rep.compileMs || 0) + rep.lastMs;
   } catch (e) { }
 };
 /* full base warm frame: renders through the real post chain (renderFn) once with frustum culling disabled so every
@@ -1678,12 +1762,16 @@ window.__warmFull = () => {
   const savedRetro = warmRetro ? retroPass.enabled : false;
   if (warmRetro) retroPass.enabled = true;
   try {
+    const __wf0 = performance.now();
     if (typeof renderFn === 'function' && renderFn) renderFn(); else renderer.render(scene, camera);
+    try { window.__warmReport.fullMs += performance.now() - __wf0; } catch (eR3) { }
   } finally {
     if (warmRetro) retroPass.enabled = savedRetro;
     warmNoCullToggle(false, savedCull);
   }
+  const __wu0 = performance.now();
   try { window.__warmUploadTextures(); } catch (e) { }
+  try { window.__warmReport.uploadMs += performance.now() - __wu0; } catch (eR4) { }
 };
 /* Warm the SSAO normal/depth override pass: SSAOPass renders the whole scene with scene.overrideMaterial =
    MeshNormalMaterial, whose per-geometry variants (skinning/instancing/morph/fog/...) are NOT touched by
@@ -1691,6 +1779,7 @@ window.__warmFull = () => {
    visible mesh non-culled compiles every MeshNormalMaterial variant up front instead of stalling on the first
    camera turn / stage start. */
 window.__warmOverridePass = () => {
+  const __wo0 = performance.now();
   try {
     if (!ssaoPass || !ssaoPass.normalMaterial || !renderer || !scene || !camera) return;
     if (!POST.on) return;   // SSAO normal pass is not used when post processing is off
@@ -1717,6 +1806,7 @@ window.__warmOverridePass = () => {
     try { if (prevClear) { renderer.setClearColor(prevClear, prevAlpha); } } catch (e) { }
     for (let i = 0; i < savedFrustum.length; i++) savedFrustum[i].frustumCulled = true;
   } catch (e) { }
+  try { window.__warmReport.overrideMs += performance.now() - __wo0; } catch (eR5) { }
 };
 window.__warmForceAll = () => {
   const saved = [];

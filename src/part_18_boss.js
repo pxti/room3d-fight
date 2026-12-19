@@ -2988,6 +2988,7 @@
   if (W && typeof camera !== 'undefined' && typeof scene !== 'undefined') {
     const PW = { snapped: false, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 0 };
     (W.__prewarm = W.__prewarm || []).push({
+      lazy: true, lazyPrio: 5,
       run: async function () {
         try { buildHud(); } catch (e) { }
         try { buildStage(); } catch (e) { }

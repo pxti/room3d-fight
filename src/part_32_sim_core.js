@@ -1492,6 +1492,7 @@
     if (W.__prewarm) {
       const PW32 = { snapped: false, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 0, worldVis: true, bg: null, fog: null, far: 700, env: null, shadow: true, lights: [] };
       W.__prewarm.push({
+        lazy: true, lazyPrio: 10,
         run: async () => {
           try { if (typeof chWaitForDog === 'function') await chWaitForDog(3500); } catch (e) { }
           try { buildSim(); buildLights(); buildDoorCracks(); simUpgradeDog(); } catch (e) { }

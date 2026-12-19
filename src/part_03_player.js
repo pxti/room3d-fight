@@ -74,7 +74,6 @@ function cameraBlockedAt(x, y, z) {
   return false;
 }
 const tpFwd = new THREE.Vector3(), tpRight = new THREE.Vector3(), tpTarget = new THREE.Vector3(), tpWant = new THREE.Vector3(), tpSample = new THREE.Vector3(), tpDir = new THREE.Vector3();
-const tpRay = new THREE.Raycaster();
 const TP_MAX_DIST = 2.85, TP_BASE_SIDE = 0.30, TP_BASE_RAISE = 0.92;
 const TP_SIDES = [0.30, 0.0, 0.65, -0.35, -0.85, 1.0, -1.25];
 const TP_RAISES = [0.92, 1.30, 1.68];
@@ -91,16 +90,9 @@ function tpScore(dist, side, raise) {
   const rd = raise > TP_BASE_RAISE ? (raise - TP_BASE_RAISE) * 0.24 : (TP_BASE_RAISE - raise) * 0.06;
   return dist - sd - rd;
 }
-/* mesh-only recursive raycast for the third-person camera: THREE.Sprite.raycast crashes when Raycaster.camera is null
-   and billboards / lines / points should never block the camera anyway. */
-const tpRayHits = [];
-function tpRayWalk(o) {
-  if (!o || o.visible === false) return;
-  if (o.isMesh) { try { o.raycast(tpRay, tpRayHits); } catch (e) { } }
-  const ch = o.children;
-  for (let i = 0; i < ch.length; i++) tpRayWalk(ch[i]);
-}
-/* first obstacle distance along target->want: solid world meshes + analytic collider sweep + room/ceiling bounds */
+/* first obstacle distance along target->want: analytic collider sweep + room/ceiling bounds.
+   (No per-frame mesh raycast here: merged world meshes have tens of thousands of triangles and ray-testing them every
+   frame was a major CPU/GC stutter source. Colliders cover furniture/props and the inWorld sweep below clamps walls.) */
 function tpObstacleDistance(target, want) {
   tpDir.copy(want).sub(target);
   const total = tpDir.length();
@@ -109,31 +101,7 @@ function tpObstacleDistance(target, want) {
   const ox = target.x, oy = target.y, oz = target.z;
   const dx = tpDir.x, dy = tpDir.y, dz = tpDir.z;
   let limit = total;
-  // 1) solid static world meshes (walls, fittings, merged furniture)
-  if (typeof worldRoot !== 'undefined' && worldRoot && worldRoot.visible !== false) {
-    tpRay.set(target, tpDir); tpRay.near = 0.015; tpRay.far = total;
-    tpRayHits.length = 0;
-    tpRayWalk(worldRoot);
-    let bestWorld = limit;
-    for (let i = 0; i < tpRayHits.length; i++) {
-      const hit = tpRayHits[i], o = hit.object;
-      if (!o || !o.isMesh || o.visible === false) continue;
-      if (hit.distance >= bestWorld + 0.16) continue;
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      let solid = false;
-      for (let j = 0; j < mats.length; j++) {
-        const m = mats[j]; if (!m) continue;
-        const op = m.opacity !== undefined ? m.opacity : 1;
-        if (!m.transparent || op >= 0.8) { solid = true; break; }
-      }
-      if (!solid) continue;
-      const d = hit.distance - 0.16;
-      const dd = d > 0.01 ? d : 0.01;
-      if (dd < bestWorld) bestWorld = dd;
-    }
-    limit = bestWorld;
-  }
-  // 2) analytic camera-radius sweep against every active collider (furniture / tall props)
+  // 1) analytic camera-radius sweep against every active collider (furniture / tall props)
   if (typeof colliders !== 'undefined' && colliders && limit > 0.01) {
     const CR = 0.14, PAD = 0.04;
     for (let i = 0; i < colliders.length; i++) {
@@ -152,7 +120,7 @@ function tpObstacleDistance(target, want) {
       }
     }
   }
-  // 3) room bounds / wall openings / ceiling / floor: stop tightly before leaving walkable space
+  // 2) room bounds / wall openings / ceiling / floor: stop tightly before leaving walkable space
   const bcb = (typeof bossCamBounds === 'function') ? bossCamBounds() : null;
   if (limit > 0.05) {
     const STEP_S = 0.09;
@@ -548,7 +516,7 @@ function toggleLockOn(v) {
 })();
 
 /* ---------- dynamic resolution / FPS guard (auto step-down of pixel ratio + shadows) ---------- */
-const FPSG = { ema: 1 / 60, slowT: 0, fastT: 0, coolT: 0, step: 0, basePR: 1, shadowLow: false, auto: true, warm: 0, steps: [1, 1, 1, 1] };
+const FPSG = { ema: 1 / 60, slowT: 0, fastT: 0, coolT: 0, step: 0, basePR: 1, shadowLow: false, auto: true, warm: 0, steps: [1, 1, 1, 1], postLevel: -1 };
 (function initFpsGuard() {
   try {
     // base pixel ratio = what is actually drawn (renderer pixel ratio), never the raw quality cap
@@ -570,9 +538,17 @@ function fpsGuardSetAuto(v) {
 }
 function fpsGuardApply() {
   try {
+    // On stepped-down quality also shed expensive post features (SSAO -> MSAA -> bloom/god) instead of only lowering DPR
+    try {
+      if (typeof applyPostPlan === 'function' && typeof POST !== 'undefined' && POST && POST.on && typeof QLEVEL !== 'undefined') {
+        const eff = FPSG.step > 0 ? Math.max(3, QLEVEL.level - Math.min(3, FPSG.step)) : QLEVEL.level;
+        if (FPSG.postLevel !== eff) { FPSG.postLevel = eff; applyPostPlan(eff, true); }
+      }
+    } catch (ePost) { }
     const pr = Math.min(FPSG.basePR || 1, FPSG.steps[FPSG.step] || FPSG.basePR || 1);
     if (renderer && renderer.setPixelRatio) renderer.setPixelRatio(pr);
-    // resize the post chain to the DRAWING BUFFER (not CSS px): __post.resize() → sizePost() reads getDrawingBufferSize()
+    if (renderer && renderer.setSize) renderer.setSize(innerWidth, innerHeight, false);
+    // resize the post chain to the DRAWING BUFFER (not CSS px): __post.resize() calls sizePost() -> getDrawingBufferSize()
     if (typeof window !== 'undefined' && window.__post && typeof window.__post.resize === 'function') window.__post.resize();
     else if (typeof composer !== 'undefined' && composer && composer.setSize) composer.setSize(innerWidth, innerHeight);
   } catch (e) { }
@@ -591,17 +567,15 @@ function fpsGuardApply() {
 }
 function fpsGuardTick(rawDt) {
   if (!(rawDt > 0) || rawDt > 0.25) return;            // hidden tab / tab-switch spikes
-  if (FPSG.warm < 2.5) { FPSG.warm += rawDt; return; } // don't judge while shaders still compile
+  if (FPSG.warm < 1.4) { FPSG.warm += rawDt; return; } // don't judge while shaders still compile
   FPSG.ema += (rawDt - FPSG.ema) * 0.06;
   if (FPSG.coolT > 0) { FPSG.coolT -= rawDt; return; }
   if (!FPSG.auto) return;
-  if (FPSG.ema > 0.0255) { FPSG.slowT += rawDt; FPSG.fastT = 0; }        // sustained under ~39 fps
-  else if (FPSG.ema < 0.0185) { FPSG.fastT += rawDt; FPSG.slowT = 0; }   // comfortably over ~54 fps
-  else { FPSG.slowT = 0; FPSG.fastT = 0; }
-  if (FPSG.slowT > 1.6 && FPSG.step < FPSG.steps.length - 1) {
-    FPSG.step++; FPSG.slowT = 0; FPSG.coolT = 2.5; FPSG.fastT = 0; fpsGuardApply();
-  } else if (FPSG.fastT > 7 && FPSG.step > 0) {
-    FPSG.step--; FPSG.fastT = 0; FPSG.coolT = 2.5; fpsGuardApply();
+  if (FPSG.ema > 0.024) FPSG.slowT += rawDt;           // sustained under ~42 fps
+  else FPSG.slowT = Math.max(0, FPSG.slowT - rawDt * 1.5);
+  // step down only (no automatic up-scaling -> avoids the periodic down/up resolution stutter loop)
+  if (FPSG.slowT > 1.0 && FPSG.step < FPSG.steps.length - 1) {
+    FPSG.step++; FPSG.slowT = 0; FPSG.coolT = 1.8; FPSG.fastT = 0; fpsGuardApply();
   }
 }
 

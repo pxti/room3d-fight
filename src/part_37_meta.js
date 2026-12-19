@@ -571,9 +571,12 @@ body.re-theme ::selection{background:#fff;color:#000}`;
   } catch (e) { }
 
   // Jazzy boss + Prophet: poll the encounter states; award trophies when the fights finish
-  let jzPrevActive = false, jzPrevSub = '', prophetAwarded = false;
+  let jzPrevActive = false, jzPrevSub = '', prophetAwarded = false, metaPollT = 0;
   try {
     frameHooks.push(function metaFrame(dt) {
+      if (dt > 0) metaPollT -= dt;
+      if (metaPollT > 0) return;
+      metaPollT = 0.35;
       try {
         const bs = W.__bossStage;
         if (bs && typeof bs.state === 'function') {

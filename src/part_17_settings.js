@@ -127,7 +127,7 @@ function set17BuildModal() {
           <button id="set-ultra" class="ghost-btn" style="border-color:rgba(255,255,255,.75)">⚠ ULTRA+ · OFF</button>
           <button id="set-lockkeys" class="ghost-btn">TAB-KEY LOCK · OFF</button>
         </div>
-        <div class="set-note">Sensitivity and FOV apply instantly. Volume / mute (also F8) controls all game audio. Vibration: light haptics on mobile for hits, crits, parries and button taps. Smart Lock: soft camera assist that keeps the opponent framed (also V). Auto Quality: steps pixel ratio / shadows down automatically if frame times drop. Quality 1-10 scales pixel ratio, MSAA anti-aliasing (2x at 5-6, 4x at 7+), shadows, bloom and SSAO ambient occlusion (half-res AO at 6-7, full-res at 8-9, 10 = ULTRA+). Retro FX = low-res pixelation + ordered dither + posterize + lens/wobble (default 0.3, dither on). Color Grade cycles 10 film-grade presets live. O opens this panel.</div>
+        <div class="set-note">Sensitivity and FOV apply instantly. Volume / mute (also F8) controls all game audio. Vibration: light haptics on mobile for hits, crits, parries and button taps. Smart Lock: soft camera assist that keeps the opponent framed (also V). Auto Quality: automatically steps resolution, shadows, MSAA, SSAO and bloom down if frame times drop. Quality 1-10 scales pixel ratio, MSAA anti-aliasing (2x at 5-7, 4x at 8+), shadows, bloom, light rays and SSAO ambient occlusion (half-res AO at 6-7, full-res at 8-9, 10 = max raster). Retro FX = low-res pixelation + ordered dither + posterize + lens/wobble (default 0.3, dither on). Color Grade cycles 10 film-grade presets live. O opens this panel.</div>
       </div>
       <div class="modal-foot"><span></span><button class="primary-btn" id="set-done">DONE</button></div>
     </div>`;
@@ -401,23 +401,15 @@ function set17UltraBoot() {
   try {
     const U = (typeof window !== 'undefined') ? window.__ultra : null;
     if (!U) return false;
-    if (SET.v.ultraManual) {
-      if (SET.v.ultra) { U.set(true, true, false); return !!U.on; }
+    // ULTRA+ is a heavy showcase mode: only ever enabled by an explicit user choice in Settings.
+    // Older builds auto-enabled it on strong GPUs (3 extra IBL bakes at boot + full-res SSAO/MSAA 4x/god rays),
+    // which made loading very long and caused frame stutter; clear any stale auto-enabled save.
+    if (!SET.v.ultraManual) {
+      if (SET.v.ultra) { SET.v.ultra = false; set17Save(); }
       return false;
     }
-    let probeOk = false;
-    try { const pr = U.probe ? U.probe() : null; probeOk = !!(pr && pr.ok); } catch (e) { probeOk = false; }
-    const eligible = !!(U.autoEligible && probeOk);
-    if (eligible) {
-      SET.v.ultra = true;
-      set17Save();
-      U.set(true, true, true);
-      try { if (typeof showToast === 'function') showToast('ULTRA+ AUTO-ENABLED · STRONG GPU', true); } catch (e) { }
-      if (SET.open && SET.sync) SET.sync();
-      return !!U.on;
-    }
-    // no explicit user choice and not a strong desktop: stay off (clear a stale auto-enabled save)
-    if (SET.v.ultra) { SET.v.ultra = false; set17Save(); }
+    if (SET.v.ultra) { U.set(true, true, false); return !!U.on; }
+    return false;
   } catch (e) { }
   return false;
 }

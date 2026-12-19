@@ -1671,6 +1671,7 @@
     if (W.__prewarm) {
       const PW29 = { snapped: false, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 0, worldVis: true, bg: null, fog: null, far: 120 };
       W.__prewarm.push({
+        lazy: true, lazyPrio: 3,
         run: async () => {
           try { if (typeof chWaitForDog === 'function') await chWaitForDog(3500); } catch (e) { }
           try { casBuildRoom(); ensureNpcJazzyModel(); } catch (e) { }

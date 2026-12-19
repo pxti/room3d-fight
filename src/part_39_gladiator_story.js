@@ -3697,6 +3697,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (!W.__prewarm) W.__prewarm = [];
     const PW = { snapped: false, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 72, bg: null, fog: null, far: 60, worldVis: true, gv: false, bv: false };
     W.__prewarm.push({
+      lazy: true, lazyPrio: 4,
       run: async () => {
         try { await new Promise((res) => { let n = 0; const t0 = Date.now(); const iv = setInterval(() => { if ((typeof chJazzyReady === 'function' && chJazzyReady()) || Date.now() - t0 > 2200) { clearInterval(iv); res(); } else if (++n > 40) { clearInterval(iv); res(); } }, 90); }); } catch (e) { }
         try { ensureArena(); } catch (e) { }

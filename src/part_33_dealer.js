@@ -825,6 +825,7 @@
   try {
     if (!W.__prewarm) W.__prewarm = [];
     W.__prewarm.push({
+      lazy: true, lazyPrio: 9,
       run: async () => { try { if (typeof chWaitForDog === 'function') await chWaitForDog(4000); } catch (e) { } try { buildDealer(); dealerEnsureModel(); } catch (e) { } },
       show: () => { if (DEALER.g) { DEALER.g.visible = true; } },
       hide: () => { if (DEALER.g) { DEALER.g.visible = false; } }

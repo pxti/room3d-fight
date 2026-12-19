@@ -59,7 +59,7 @@
   /* =========================================================================================
      A. THE LETTER ON THE SPAWN-ROOM DOOR
      ========================================================================================= */
-  const LETTER = { started: false, t: 0, spawned: false, open: false, variant: '', t0: (typeof performance !== 'undefined' ? performance.now() : Date.now()) };
+  const LETTER = { started: false, t: 0, spawned: false, open: false, variant: '', t0: (typeof performance !== 'undefined' ? performance.now() : Date.now()), trophyT: 0, trophies: null };
   const DELAY_SEC = 30;
   const NOTE = {
     mom: { body: 'you should totally inspect the tv! i just saw a crazy program earlier! oh dont forget to give jazzy a truck load of food!', sig: '- mom', cls: '' },
@@ -503,7 +503,9 @@
           if (gameLive() && document.body.classList.contains('playing')) { LETTER.started = true; LETTER.t = 0; }
         }
         if (LETTER.started) LETTER.t += dt;
-        const t = trophiesNow();
+        LETTER.trophyT = (LETTER.trophyT || 0) - dt;
+        if (!LETTER.trophies || LETTER.trophyT <= 0) { LETTER.trophies = trophiesNow(); LETTER.trophyT = 0.35; }
+        const t = LETTER.trophies;
         const want = LETTER.t >= DELAY_SEC && !t.jazzy;
         const v = letterVariant(t);
         if (want !== LETTER.spawned || (want && v !== LETTER.variant)) {

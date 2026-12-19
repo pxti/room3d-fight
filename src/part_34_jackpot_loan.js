@@ -691,7 +691,7 @@
   /* ---------------- prewarm ---------------- */
   try {
     if (!W.__prewarm) W.__prewarm = [];
-    W.__prewarm.push({ run: async () => { try { if (typeof chWaitForDog === 'function') await chWaitForDog(3500); } catch (e) { } try { buildJpPool(); if (CS.stage) ensureLoanNpc(); } catch (e) { } }, show: () => { }, hide: () => { } });
+    W.__prewarm.push({ lazy: true, lazyPrio: 9, run: async () => { try { if (typeof chWaitForDog === 'function') await chWaitForDog(3500); } catch (e) { } try { buildJpPool(); if (CS.stage) ensureLoanNpc(); } catch (e) { } }, show: () => { }, hide: () => { } });
   } catch (e) { }
 
   /* ---------------- story debug / persistence hooks ---------------- */

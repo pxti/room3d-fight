@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Assemble the single-file room game: template + css + three.min.js + postprocessing shaders + textures + game js."""
-import base64, os, glob, json
+import base64, os, glob, json, shutil
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(ROOT, "src")
@@ -85,9 +85,8 @@ else:
     print("fp hands: vendor/fp_hands_psx.glb missing -> procedural fallback stays")
 glbjs += '\nwindow.__FP_HANDS_GLB_B64="' + _fp_hands_b64 + '";'
 
-# Audio slots are emitted as sibling scripts in dist/assets/ instead of inline in the HTML. Cloudflare Pages rejects
-# files over 25 MiB and the base64 audio alone is ~22 MiB; classic <script src="assets/..."> works on Pages, GitHub
-# Pages and file:// alike. Each track gets its own small file so no single asset approaches the limit.
+# Audio tracks are copied to dist/assets/*.mp3 and referenced by URL. Previously each track was emitted as a sibling
+# base64 <script> (~22 MiB total) which had to be downloaded and parsed on every page load before the game could start.
 AUDIO_ASSET_DIR = os.path.join(DIST, "assets")
 os.makedirs(AUDIO_ASSET_DIR, exist_ok=True)
 for _old in glob.glob(os.path.join(AUDIO_ASSET_DIR, "audio_*.js")):
@@ -95,63 +94,69 @@ for _old in glob.glob(os.path.join(AUDIO_ASSET_DIR, "audio_*.js")):
         os.remove(_old)
     except OSError:
         pass
+for _old in glob.glob(os.path.join(AUDIO_ASSET_DIR, "audio_*.mp3")):
+    try:
+        os.remove(_old)
+    except OSError:
+        pass
 media_scripts = []
 
 
-def emit_audio_asset(fname, js):
-    p = os.path.join(AUDIO_ASSET_DIR, fname)
-    open(p, "w", encoding="utf-8").write(js.replace("</script", "<\\/script"))
-    media_scripts.append("assets/" + fname)
+def copy_audio_file(src_path, dst_name):
+    try:
+        shutil.copyfile(src_path, os.path.join(AUDIO_ASSET_DIR, dst_name))
+        return "assets/" + dst_name
+    except Exception as _e:
+        print("audio copy failed:", src_path, _e)
+        return ""
 
 
-# D4N1GX fight music (cust_audio/d4_audio/PHASE{1,2,3}_MUSIC.mp3) -> per-track base64 asset scripts.
-# Missing file => key omitted => part_23 keeps its synth fallback.
+# D4N1GX fight music (cust_audio/d4_audio/PHASE{1,2,3}_MUSIC.mp3)
 _D4_AUDIO = [("d4_p1", "cust_audio/d4_audio/PHASE1_MUSIC.mp3"), ("d4_p2", "cust_audio/d4_audio/PHASE2_MUSIC.mp3"),
              ("d4_p3", "cust_audio/d4_audio/PHASE3_MUSIC.mp3")]
-glbjs += '\nwindow.__D4_AUDIO_B64=window.__D4_AUDIO_B64||{};'
+_d4_map = {}
 for _ak, _ap in _D4_AUDIO:
     _full = os.path.join(ROOT, _ap)
     if os.path.exists(_full):
-        _url = "data:audio/mpeg;base64," + base64.b64encode(open(_full, "rb").read()).decode("ascii")
-        emit_audio_asset("audio_%s.js" % _ak,
-                         'window.__D4_AUDIO_B64=window.__D4_AUDIO_B64||{};window.__D4_AUDIO_B64[%s]=%s;' % (json.dumps(_ak), json.dumps(_url)))
+        _u = copy_audio_file(_full, "d4_%s.mp3" % _ak.split("_")[1])
+        if _u:
+            _d4_map[_ak] = _u
     else:
         print("d4 audio: %s missing -> key '%s' skipped (synth fallback stays)" % (_ap, _ak))
+glbjs += '\nwindow.__D4_AUDIO_B64=' + json.dumps(_d4_map) + ';'
 
-# THE PROPHET boss audio (cust_audio/ostr_ost.mp3 + ostr_voice.mp3) -> base64 asset script.
+# THE PROPHET boss audio (cust_audio/ostr_ost.mp3 + ostr_voice.mp3)
 _OSTR_AUDIO = [("ostr_music", "cust_audio/ostr_ost.mp3"), ("ostr_voice", "cust_audio/ostr_voice.mp3")]
-glbjs += '\nwindow.__OSTR_AUDIO_B64=window.__OSTR_AUDIO_B64||{};'
-_ostr_js = 'window.__OSTR_AUDIO_B64=window.__OSTR_AUDIO_B64||{};'
-_ostr_any = False
+_ostr_map = {}
 for _ak, _ap in _OSTR_AUDIO:
     _full = os.path.join(ROOT, _ap)
     if os.path.exists(_full):
-        _url = "data:audio/mpeg;base64," + base64.b64encode(open(_full, "rb").read()).decode("ascii")
-        _ostr_js += 'window.__OSTR_AUDIO_B64[%s]=%s;' % (json.dumps(_ak), json.dumps(_url))
-        _ostr_any = True
+        _u = copy_audio_file(_full, _ap.split("/")[-1])
+        if _u:
+            _ostr_map[_ak] = _u
     else:
         print("prophet audio: %s missing -> key '%s' skipped (synth fallback stays)" % (_ap, _ak))
-if _ostr_any:
-    emit_audio_asset("audio_ostr.js", _ostr_js)
+glbjs += '\nwindow.__OSTR_AUDIO_B64=' + json.dumps(_ostr_map) + ';'
 
-# round-10 gladiator boss entrance OST (cust_audio/glad_boss_ost.mp3) -> base64 asset script read by part_39.
+# round-10 gladiator boss entrance OST (cust_audio/glad_boss_ost.mp3)
 glbjs += '\nwindow.__GLAD_BOSS_OST="";'
 _glad_boss_p = os.path.join(ROOT, "cust_audio", "glad_boss_ost.mp3")
 if os.path.exists(_glad_boss_p):
-    _glad_boss_url = "data:audio/mpeg;base64," + base64.b64encode(open(_glad_boss_p, "rb").read()).decode("ascii")
-    emit_audio_asset("audio_glad_boss.js", 'window.__GLAD_BOSS_OST=' + json.dumps(_glad_boss_url) + ';')
+    _u = copy_audio_file(_glad_boss_p, "glad_boss_ost.mp3")
+    if _u:
+        glbjs += 'window.__GLAD_BOSS_OST=' + json.dumps(_u) + ';'
 else:
     print("glad boss ost: cust_audio/glad_boss_ost.mp3 missing -> procedural boss music stays")
 
-# main-room song loop (cust_audio/ost_main_1.mp3) -> base64 asset script read by part_38_main_song.js.
-# Missing file => empty string => part_38 stays silent (no errors).
+# main-room song loop (cust_audio/ost_main_1.mp3)
 _main_song_p = os.path.join(ROOT, "cust_audio", "ost_main_1.mp3")
 if os.path.exists(_main_song_p):
-    _main_song_url = "data:audio/mpeg;base64," + base64.b64encode(open(_main_song_p, "rb").read()).decode("ascii")
-    emit_audio_asset("audio_main_song.js", 'window.__MAIN_SONG_B64=' + json.dumps(_main_song_url) + ';')
+    _u = copy_audio_file(_main_song_p, "ost_main_1.mp3")
+    glbjs += '\nwindow.__MAIN_SONG_B64=' + json.dumps(_u) + ';'
 else:
     print("main song: cust_audio/ost_main_1.mp3 missing -> key '__MAIN_SONG_B64' left empty (silent)")
-glbjs += '\nwindow.__MAIN_SONG_B64="";'
+    glbjs += '\nwindow.__MAIN_SONG_B64="";'
+
 
 # Accounts/casino/levels backend URL (Cloudflare Worker + D1 in server/).
 # Priority: ROOM_API_BASE env var -> server/api_base.txt -> api_base.txt (first non-comment line)
@@ -242,7 +247,9 @@ for p in parts:
     cum = min(88, cum + weight)
     # show the stage label + % BEFORE the part's synchronous build runs, so the loader bar/label repaint for the true current stage
     step_code.append(step_js(label, cum))
+    step_code.append(";try{window.__bootPerf=window.__bootPerf||{parts:[],prewarm:[],renders:[],t0:performance.now(),renderStart:0};window.__bootPerf.renderStart=window.__bootPerf.renderStart||performance.now();var __bootPartT0=performance.now();}catch(e){}")
     step_code.append(open(p, encoding="utf-8").read())
+    step_code.append(";try{window.__bootPerf.parts.push(['%s',Math.round(performance.now()-__bootPartT0)]);}catch(e){}" % label.replace("'", ""))
 # warm-up after everything is built: build the lazily-created extras, then compile the materials (characters/weapons/post
 # passes + alternate render states) and upload textures via warm frames
 PREWARM = "".join([
@@ -250,21 +257,28 @@ PREWARM = "".join([
     step_js("PREPARING ARENA · EFFECTS · WEAPON MODELS", 92),
     """;try {
       var __pl = window.__prewarm || (window.__prewarm = []);
+      window.__prewarmLazy = window.__prewarmLazy || [];
       for (var __pi = 0; __pi < __pl.length; __pi++) {
         var __pt = __pl[__pi];
+        if (__pt && __pt.lazy) { window.__prewarmLazy.push(__pt); continue; }
+        var __prT0 = performance.now();
         if (__pt && typeof __pt.run === 'function') { try { await __pt.run(); } catch (e) { console.warn('[boot] prewarm', e); } }
+        try { window.__bootPerf.prewarm.push({ i: __pi, label: (__pt && __pt.label) || '', run: Math.round(performance.now() - __prT0), show: typeof (__pt && __pt.show) === 'function' }); } catch (eP) { }
       }
+      try { window.__prewarmLazy.sort(function (a, b) { return (b.lazyPrio || 0) - (a.lazyPrio || 0); }); } catch (eS) { }
+      try { if (window.__warmNormalizeMats) window.__warmNormalizeMats(); } catch (eN) { }
     } catch (e) { console.warn('[boot] prewarm list', e); }""",
     step_js("WARMING UP RENDER PIPELINE", 97),
     """;try {
       if (typeof adoptViewmodel === 'function') adoptViewmodel();
-      var __fwBase = (typeof window.__warmForceAll === 'function') ? window.__warmForceAll() : null;
+      var __fwBase = null;   // keep authored visibility: only the main room is warmed at boot; heavy side stages are deferred
+      var __wrT0 = performance.now();
       try {
-        if (window.__warmCompile) window.__warmCompile();
         if (window.__warmOverridePass) window.__warmOverridePass();
         if (typeof window.__warmFull === 'function') window.__warmFull();
         else if (typeof renderFn === 'function' && renderFn) renderFn(); else if (typeof renderer !== 'undefined') renderer.render(scene, camera);
       } finally {
+        try { window.__bootPerf.renders.push({ label: 'base', ms: Math.round(performance.now() - __wrT0) }); } catch (eR) { }
         if (typeof window.__warmRestoreAll === 'function') window.__warmRestoreAll(__fwBase);
       }
     } catch (e) { console.warn('[boot] warm render', e); }
@@ -273,24 +287,76 @@ PREWARM = "".join([
       var __pl2 = window.__prewarm || [];
       for (var __pj = 0; __pj < __pl2.length; __pj++) {
         var __ps = __pl2[__pj];
+        if (__ps && __ps.lazy) continue;
         if (!__ps || typeof __ps.show !== 'function') { if (window.__boot && window.__boot.warm) { try { await window.__boot.warm(__pj + 2, __pl2.length + 1); } catch (eW) { } } continue; }
+        var __shT0 = performance.now();
         try { __ps.show(); } catch (e) { console.warn('[boot] prewarm show', e); continue; }
+        try { if (window.__warmNormalizeMats) window.__warmNormalizeMats(); } catch (eN3) { }
         try {
-          if (window.__warmCompile) window.__warmCompile();
           if (window.__warmOverridePass) window.__warmOverridePass();
           if (typeof window.__warmLite === 'function') window.__warmLite(); else if (typeof renderFn === 'function' && renderFn) renderFn(); else renderer.render(scene, camera);
         } catch (e2) { console.warn('[boot] prewarm render', e2); }
+        try { window.__bootPerf.renders.push({ label: (__ps && __ps.label) || ('task' + __pj), ms: Math.round(performance.now() - __shT0) }); } catch (eR2) { }
         try { if (typeof __ps.hide === 'function') __ps.hide(); } catch (e3) { console.warn('[boot] prewarm hide', e3); }
         if (window.__boot && window.__boot.warm) { try { await window.__boot.warm(__pj + 2, __pl2.length + 1); } catch (eW) { } }
       }
     } catch (e) { console.warn('[boot] prewarm variants', e); }""",
     step_js("READY", 100),
+    """;try {
+      window.__lazyChip = null;
+      window.__lazyChipShow = function (txt) {
+        try {
+          if (!window.__lazyChip) {
+            var el = document.createElement('div'); el.id = 'extra-warm-chip';
+            el.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:2147480000;padding:7px 12px;border:1px solid rgba(255,255,255,.35);background:rgba(0,0,0,.8);color:#fff;font:700 10px Consolas,monospace;letter-spacing:.14em;pointer-events:none;border-radius:4px';
+            document.body.appendChild(el); window.__lazyChip = el;
+          }
+          window.__lazyChip.textContent = txt || '';
+          window.__lazyChip.style.display = txt ? 'block' : 'none';
+        } catch (e) { }
+      };
+      window.__warmLazyTick = async function () {
+        if (window.__lazyWarming) return;
+        if (typeof location !== 'undefined' && /[?&]nolazy=1/.test(location.search || '')) return;
+        if (window.__lazyStoppedForPlay) return;
+        if (document.body.classList.contains('playing')) { window.__lazyStoppedForPlay = true; window.__lazyChipShow(''); return; }
+        var q = window.__prewarmLazy || [];
+        if (!q.length) { window.__lazyChipShow(''); return; }
+        window.__lazyWarming = true;
+        try {
+          while (q.length) {
+            if (document.body.classList.contains('playing')) { window.__lazyStoppedForPlay = true; break; }
+            if (document.hidden) { await new Promise(function (r) { setTimeout(r, 400); }); continue; }
+            var ov = document.getElementById('overlay');
+            if (!ov || ov.classList.contains('hidden')) break;
+            var pt = q[0];
+            window.__lazyChipShow('PREPARING EXTRA SCENE ' + q.length + ' \u2026');
+            await new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); });
+            q.shift();
+            try {
+              if (pt && typeof pt.run === 'function') await pt.run();
+              try { if (window.__warmNormalizeMats) window.__warmNormalizeMats(); } catch (eN2) { }
+              if (pt && typeof pt.show === 'function') {
+                try { pt.show(); } catch (eS) { }
+                try {
+                  if (window.__warmOverridePass) window.__warmOverridePass();
+                  if (typeof window.__warmLite === 'function') window.__warmLite();
+                } catch (eW) { }
+                try { if (typeof pt.hide === 'function') pt.hide(); } catch (eH) { }
+              }
+            } catch (eL) { }
+            await new Promise(function (r) { setTimeout(r, 40); });
+          }
+        } finally { window.__lazyWarming = false; window.__lazyChipShow(''); }
+        if (q.length && !window.__lazyStoppedForPlay && !document.body.classList.contains('playing')) setTimeout(function () { try { window.__warmLazyTick(); } catch (e) { } }, 450);
+      };
+    } catch (e) { }""",
     "} catch (e) { }\n",
 ])
 game = ("window.__startRoomGame = function () { return (async function () {\n"
         + "\n;\n".join(step_code)
         + PREWARM
-        + "\n;\n})().then(function () { try { if (window.__boot) window.__boot.finish(); } catch (e) { } })"
+        + "\n;\n})().then(function () { try { if (window.__bootPerf) window.__bootPerf.done = Math.round(performance.now() - window.__bootPerf.t0); if (window.__boot) window.__boot.finish(); } catch (e) { } try { setTimeout(function () { if (window.__warmLazyTick) window.__warmLazyTick(); }, 260); } catch (e) { } })"
         + ".catch(function (e) { console.error(e); try { if (window.__boot) window.__boot.fail(e); } catch (_) { } }); };\n")
 game = game.replace("</script", "<\\/script")
 
