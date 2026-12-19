@@ -46881,6 +46881,19 @@ window.__models22Apply = applyModels22;
     try { const jb = W.__jazzyBoss; if (jb && jb.state && jb.state().active) return true; } catch (e) { }
     return false;
   }
+  // The SIM event is the finale of the trophy hunt: the glass only cracks once the other four trophies
+  // (Prophet, D4N1GX-48, green Jazzy, red Gladiator) are unlocked on this account.
+  function simPrereqMet() {
+    try {
+      const m = W.__casino && W.__casino.M && W.__casino.M.meta;
+      const t = (m && m.trophies) || {};
+      return !!(t.prophet && t.d4 && t.jazzy && t.red);
+    } catch (e) { return false; }
+  }
+  function simPrereqDenied() {
+    try { if (typeof showToast === 'function') showToast('THE GLASS IS SEALED ? COLLECT THE OTHER 4 TROPHIES FIRST', true); } catch (e) { }
+    try { if (typeof sfx === 'function') sfx('err', 0.5); } catch (e) { }
+  }
   function simNearDoor(aim) {
     const ws = (typeof WORLD_SCALE !== 'undefined') ? WORLD_SCALE : 1.25;
     const wx = 0.85 * ws, wy = 1.07 * ws, wz = 7.14 * ws;
@@ -46894,6 +46907,7 @@ window.__models22Apply = applyModels22;
     if (S.phase !== 'off' || S.crackCd > 0) return false;
     if (simInOtherStage()) return false;
     if (!simNearDoor(true)) return false;
+    if (!simPrereqMet()) { simPrereqDenied(); return false; }
     buildDoorCracks();
     S.hits = Math.min(5, S.hits + 1); S.crackPulse = 1;
     drawDoorCracks(); if (R.crackMat) R.crackMat.opacity = 1;
@@ -47116,6 +47130,7 @@ window.__models22Apply = applyModels22;
   /* ---------------- enter / idle / exit phase ticks ---------------- */
   function simEnter(role) {
     if (S.phase !== 'off') return false;
+    if ((role == null || role === 1) && !simPrereqMet()) { simPrereqDenied(); return false; }
     buildSim(); buildLights(); buildDoorCracks(); simUpgradeDog();
     simMgCancel(); simMgRestoreCursor();
     S.phase = 'enter'; S.t = 0; S.phaseT = 0; S.locked = true; S.role = role || 1; S.switched = false;
@@ -47395,6 +47410,7 @@ window.__models22Apply = applyModels22;
   W.__sim.enter = simEnter; W.__sim.exit = () => simStartExit(true); W.__sim.hit = () => simDoorHit('light'); W.__sim.door = simNearDoor;
   W.__sim.cutscene = simStartCutscene;
   W.__sim.cable = simStartMinigame;
+  W.__sim.prereqMet = simPrereqMet;
   W.__sim.layoutAliens = layoutAliens;
   W.__sim.minigame = {
     start: simStartMinigame,
@@ -47445,6 +47461,7 @@ window.__models22Apply = applyModels22;
     alienScale: R.aliens.length ? R.aliens[0].scale.x : 0, dogFloatingY: R.simDogG ? R.simDogG.position.y : 0,
     dogNPC: !!R.simDogNPC, camFar: camera.far, shadows: !!(renderer && renderer.shadowMap && renderer.shadowMap.enabled),
     mgActive: S.mgActive, mgRound: S.mgRound + 1, mgRounds: SIM_MG_TOTAL, mgGrid: S.mgSize + 'x' + S.mgSize, mgPattern: S.mgPattern.slice(), mgPhase: S.mgPhase, mgTimer: Math.round(S.mgTimer),
+    simPrereqMet: simPrereqMet(),
     player: { x: +player.x.toFixed(2), y: +player.y.toFixed(2), z: +player.z.toFixed(2), pitch: +player.pitch.toFixed(2) },
     room: { w: S.bx2 - S.bx1, d: S.bz2 - S.bz1, h: S.bh }, plugs: S.plugK
   });
