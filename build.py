@@ -55,7 +55,8 @@ glbjs = 'window.__JAZZY_GLB_B64="' + glb_b64 + '";'
 # high-detail roommodels GLBs (vendor/models/*.glb, converted from G:/Apps/ccProjects/roommodels) -> second base64 block.
 # Missing file => key omitted => part_22 keeps the procedural visual for that item (the build never breaks).
 _MODELS = [("revolver", "revolver.glb"), ("headphones", "headphones.glb"), ("mouse", "mouse.glb"),
-           ("crane", "crane_bottle.glb"), ("crane_empty", "crane_bottle_empty.glb")]
+           ("crane", "crane_bottle.glb"), ("crane_empty", "crane_bottle_empty.glb"),
+           ("koteltancos", "koteltancos.glb")]
 _model_items = []
 for _mk, _mfn in _MODELS:
     _mp = os.path.join(ROOT, "vendor", "models", _mfn)

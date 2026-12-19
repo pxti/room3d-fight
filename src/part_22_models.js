@@ -17,7 +17,7 @@
      - part_13 energy drinks: Crane full bottle replaces the cans; after drinking the empty bottle stays until the round resets.
      - part_14 bottle props: every kind === 'bottle' prop swaps its visual for the Crane bottle (height-normalised to cfg.h). */
 const MODELS22 = (() => {
-  const NAMES = ['revolver', 'headphones', 'mouse', 'crane', 'crane_empty'];
+  const NAMES = ['revolver', 'headphones', 'mouse', 'crane', 'crane_empty', 'koteltancos'];
   const S = {};                    // name -> { proto, size, center, tris, meshes, nodes, clips }
   const waiters = [];
   let loaded = false, loading = null;
@@ -318,7 +318,7 @@ window.__models22Apply = applyModels22;
       const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
       const bx = camera.position.x + fwd.x * 1.25, by = camera.position.y - 0.15, bz = camera.position.z + fwd.z * 1.25;
       const g = new THREE.Group(); g.name = '__prewarmModels22';
-      const layout = [['revolver', 0.55, -1.15, 0.00], ['headphones', 0.62, -0.40, 0.02], ['mouse', 1.5, 0.30, 0.04], ['crane', 0.55, 0.95, 0.00], ['crane_empty', 0.55, 1.55, 0.00]];
+      const layout = [['revolver', 0.55, -1.15, 0.00], ['headphones', 0.62, -0.40, 0.02], ['mouse', 1.5, 0.30, 0.04], ['crane', 0.55, 0.95, 0.00], ['crane_empty', 0.55, 1.55, 0.00], ['koteltancos', 0.32, 2.20, 0.00]];
       for (let i = 0; i < layout.length; i++) {
         const [n, s, off, dy] = layout[i];
         const m = MODELS22.clone(n); if (!m) continue;

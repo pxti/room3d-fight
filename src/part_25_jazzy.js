@@ -101,7 +101,7 @@
     }
     el.style.opacity = '0.9'; setTimeout(() => { try { el.style.opacity = '0'; } catch (e) { } }, dur || 300);
   }
-  function jzHud(on) { if (JD.hud) JD.hud.classList.toggle('show', !!on); }
+  function jzHud(on) { if (JD.hud) JD.hud.classList.toggle('show', !!on); try { document.body.classList.toggle('jz-active', !!on); } catch (e) { } }
   function jzToast(t, rare) { try { if (typeof showToast === 'function') showToast(t, rare); } catch (e) { } }
   /* ================================================================================================
      AUDIO — procedural boss music loop + bespoke Jazzy SFX (all routed through AUDIO buses)

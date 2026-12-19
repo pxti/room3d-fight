@@ -1831,6 +1831,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     try {
       if (on) { setText(UI.cardK, k); setText(UI.cardN, n); setText(UI.cardT, t); setText(UI.cardS, s); UI.card.classList.add('on'); }
       else UI.card.classList.remove('on');
+      try { document.body.classList.toggle('glad-card-on', !!on); } catch (e2) { }
     } catch (e) { }
   }
   function countShow(txt, go) {
@@ -1855,8 +1856,17 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   let floatIdx = 0;
   function floatNum(text, cls, nx, ny, sc) {
     const f = FLOATS[floatIdx = (floatIdx + 1) % FLOATS.length];
-    f.on = true; f.t = 0; f.dur = cls === 'info' ? 1.05 : 0.95; f.x = nx == null ? 50 + (Math.random() - 0.5) * 10 : nx; f.y = ny == null ? 42 + (Math.random() - 0.5) * 8 : ny;
-    f.vx = (Math.random() - 0.5) * 26; f.vy = cls === 'info' ? -46 : -86; f.sc = sc || 1;
+    let bx = nx == null ? 50 + (Math.random() - 0.5) * 10 : nx;
+    let by = ny == null ? 42 + (Math.random() - 0.5) * 8 : ny;
+    // de-overlap: stagger fresh floaters that would spawn on top of each other
+    let lane = 0;
+    for (let i = 0; i < FLOATS.length; i++) {
+      const o = FLOATS[i]; if (!o.on || o.t > 0.42) continue;
+      if (Math.abs(o.x - bx) < 14 && Math.abs(o.y - by) < 7) lane++;
+    }
+    if (lane > 0) { by -= Math.min(lane, 4) * 3.6; bx += (lane % 2 ? 1 : -1) * Math.min(lane, 3) * 1.8; }
+    f.on = true; f.t = 0; f.dur = cls === 'info' ? 1.05 : 0.95; f.x = bx; f.y = Math.max(14, by);
+    f.vx = (Math.random() - 0.5) * 22; f.vy = cls === 'info' ? -46 : -86; f.sc = sc || 1;
     f.el.className = 'gdn' + (cls ? (' ' + cls) : ''); f.el.textContent = text; f.el.style.opacity = '0';
   }
   function clearFloats() { for (let i = 0; i < FLOATS.length; i++) { const f = FLOATS[i]; f.on = false; try { f.el.style.opacity = '0'; } catch (e) { } } }
@@ -3830,6 +3840,72 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     return { root: root };
   }
 
+  /* ---------- Blender-authored Koteltancos GLB (rigid named parts attached to the makeCharacter pivots) ---------- */
+  const KT_BLENDER_PARTS = {
+    K_pelvis: 'pelvis', K_torso: 'torso', K_neck: 'neck', K_head: 'head',
+    K_armL: 'armL', K_armR: 'armR', K_forearmL: 'forearmL', K_forearmR: 'forearmR',
+    K_handL: 'handL', K_handR: 'handR', K_thighL: 'legL', K_thighR: 'legR',
+    K_kneeL: 'kneeL', K_kneeR: 'kneeR'
+  };
+  function ktKeepAncestor(o) {
+    for (let p = o; p; p = p.parent) {
+      if (p.userData && p.userData.koteltancosKeep) return true;
+      if (p === MINI.root) break;
+    }
+    return false;
+  }
+  function hideKtProcedural() {
+    if (!MINI.root) return;
+    MINI.root.traverse(o => { if (o.isMesh && !ktKeepAncestor(o)) o.visible = false; });
+  }
+  function attachKoteltancosBlender(char, P) {
+    if (!char || !P) return false;
+    if (MINI.blenderModel) return true;
+    let src = null;
+    try {
+      if (typeof MODELS22 !== 'undefined' && MODELS22 && MODELS22.isReady && MODELS22.isReady('koteltancos')) src = MODELS22.clone('koteltancos');
+      else if (typeof MODELS22 !== 'undefined' && MODELS22 && MODELS22.onReady) {
+        MODELS22.onReady('koteltancos', () => { try { attachKoteltancosBlender(char, P); } catch (e) { console.warn('[glad] koteltancos attach', e); } });
+        if (MODELS22.loadAll) MODELS22.loadAll();
+      }
+    } catch (e) { }
+    if (!src) return false;
+    const found = {};
+    src.traverse(o => { if (o.name && KT_BLENDER_PARTS[o.name] && !found[o.name]) found[o.name] = o; });
+    if (!Object.keys(found).length) { console.warn('[glad] koteltancos GLB has no expected K_* parts'); return false; }
+    hideKtProcedural();
+    // neutralize makeCharacter body-shape group scales: the Blender parts carry their own stocky dad proportions
+    try {
+      P.torso.scale.set(1, 1, 1); P.armL.scale.set(1, 1, 1); P.armR.scale.set(1, 1, 1);
+      P.legL.scale.set(1, 1, 1); P.legR.scale.set(1, 1, 1); P.head.scale.set(1, 1, 1);
+      const B = char.userData.lookKit && char.userData.lookKit.body;
+      if (B && B.pelvis) B.pelvis.scale.set(1, 1, 1);
+    } catch (e) { }
+    const maxAniso = (typeof renderer !== 'undefined' && renderer.capabilities) ? Math.min(4, renderer.capabilities.getMaxAnisotropy()) : 1;
+    for (const k in found) {
+      const node = found[k], target = P[KT_BLENDER_PARTS[k]];
+      if (!target) continue;
+      node.position.set(0, 0, 0); node.rotation.set(0, 0, 0); node.scale.set(1, 1, 1);
+      node.traverse(o => {
+        if (!o.isMesh) return;
+        o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+        const m = o.material;
+        if (m) {
+          if (/GlassesLens/i.test(m.name || '')) {
+            o.material = m.clone();
+            const lm = o.material;
+            lm.transparent = true; lm.opacity = 0.4; lm.depthWrite = false; lm.side = THREE.DoubleSide;
+            lm.roughness = 0.08; lm.metalness = 0; lm.envMapIntensity = 0.8;
+            o.castShadow = false;
+          } else { m.envMapIntensity = 0.62; if (m.map) m.map.anisotropy = maxAniso; }
+        }
+      });
+      target.add(node);
+    }
+    MINI.blenderModel = true;
+    try { gladNoCull(char); } catch (e) { }
+    return true;
+  }
   function buildMiniRig() {
     if (MINI.root) return MINI.root;
     let char = null;
@@ -3847,9 +3923,10 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     }
     char.name = 'koteltancos'; char.visible = false; char.rotation.order = 'YXZ'; AR.group.add(char);
     const P = char.userData.parts;
-    MINI.char = char; MINI.root = char; MINI.P = P;
-    // ----- extra custom dad details: long red sleeves, thick black square glasses, fuller moustache + goatee -----
-    try {
+    MINI.char = char; MINI.root = char; MINI.P = P; MINI.blenderModel = false;
+    try { attachKoteltancosBlender(char, P); } catch (e) { console.warn('[glad] koteltancos blender model', e); }
+    // ----- procedural fallback dad details (hidden automatically when the Blender model is attached) -----
+    if (!MINI.blenderModel) try {
       const redM = new THREE.MeshStandardMaterial({ color: 0xb22a24, roughness: 0.86 });
       const redDk = new THREE.MeshStandardMaterial({ color: 0x8f1f1c, roughness: 0.88 });
       const blackM = new THREE.MeshStandardMaterial({ color: 0x0b0b0e, roughness: 0.34, metalness: 0.22, envMapIntensity: 0.8 });
@@ -3890,11 +3967,13 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     try {
       const gripR = new THREE.Group(); gripR.position.set(0, -0.06, -0.012); gripR.rotation.x = PI; P.handR.add(gripR); MINI.saberGrip = gripR;
       const sab = buildLightsaber(); gripR.add(sab.root); MINI.saber = sab;
+      try { sab.root.userData.koteltancosKeep = true; gripR.userData.koteltancosKeep = true; } catch (e) { }
     } catch (e) { MINI.saber = null; }
     // turtle-shell shield strapped to left forearm
     try {
       const sh = buildTurtleShellShield(); P.forearmL.add(sh.root);
       sh.root.position.set(0.015, -0.15, -0.075); sh.root.rotation.set(-PI / 2, 0, 0);
+      try { sh.root.userData.koteltancosKeep = true; } catch (e) { }
       MINI.shield = sh.root;
     } catch (e) { MINI.shield = null; }
     gladNoCull(char);

@@ -214,7 +214,7 @@
     } catch (e) { }
   }
   function setCap(who, txt) { try { if (!O.capEl) return; if (!txt) { O.capEl.classList.remove('on'); return; } O.capWho.textContent = who || ''; O.capTxt.textContent = txt; O.capWho.style.display = who ? 'block' : 'none'; O.capEl.classList.add('on'); } catch (e) { } }
-  function banner(a, b, dur) { try { if (!O.bannerEl) return; O.bannerEl.querySelector('.ob1').textContent = a || ''; O.bannerEl.querySelector('.ob2').textContent = b || ''; O.bannerEl.classList.add('on'); clearTimeout(O._bt); O._bt = setTimeout(() => { try { O.bannerEl.classList.remove('on'); } catch (e) { } }, dur || 1500); } catch (e) { } }
+  function banner(a, b, dur) { try { if (!O.bannerEl) return; const show = !!(a || b); clearTimeout(O._bt); O.bannerEl.querySelector('.ob1').textContent = a || ''; O.bannerEl.querySelector('.ob2').textContent = b || ''; O.bannerEl.classList.toggle('on', show); if (O.hud) O.hud.classList.toggle('one-banner-on', show); if (!show) return; O._bt = setTimeout(() => { try { O.bannerEl.classList.remove('on'); if (O.hud) O.hud.classList.remove('one-banner-on'); } catch (e) { } }, dur || 1500); } catch (e) { } }
   function flash(white, peak, ms) { try { if (!O.flashEl) return; const f = O.flashEl; f.style.background = white || '#fff'; f.style.transition = 'none'; f.style.opacity = String(peak == null ? 1 : peak); requestAnimationFrame(() => { try { f.style.transition = 'opacity ' + (ms || 450) + 'ms ease'; f.style.opacity = '0'; } catch (e) { } }); } catch (e) { } }
   function dmgNum(txt, cls) { try { if (!O.dmgEl) return; O.dmgEl.textContent = txt; O.dmgEl.style.color = cls === 'hurt' ? '#ff6a6a' : cls === 'heal' ? '#8affb0' : '#fff'; O.dmgEl.classList.add('on'); clearTimeout(O._dt); O._dt = setTimeout(() => { try { O.dmgEl.classList.remove('on'); } catch (e) { } }, 480); } catch (e) { } }
 
@@ -1271,7 +1271,7 @@
     O.fail = true; O.mode = 'fail'; O.failT = 0; O.failFrom = O.phase; setCap('', '');
     try { if (O.atk) clearAtkMeshes(O.atk.data); } catch (e) { }
     try { clearAtkFx(); O.atk = null; O.bossAnim = null; O.bossHowlT = 0; O.bossStaggerT = 0; } catch (e) { }
-    try { if (O.blasterVm) O.blasterVm.visible = false; if (O.fist) O.fist.visible = false; if (O.reticle) O.reticle.classList.remove('on', 'hot'); if (O.cannonBtn) O.cannonBtn.classList.remove('on'); if (O.colorTextEl) O.colorTextEl.classList.remove('on'); if (O.bannerEl) O.bannerEl.classList.remove('on'); } catch (e) { }
+    try { if (O.blasterVm) O.blasterVm.visible = false; if (O.fist) O.fist.visible = false; if (O.reticle) O.reticle.classList.remove('on', 'hot'); if (O.cannonBtn) O.cannonBtn.classList.remove('on'); if (O.colorTextEl) O.colorTextEl.classList.remove('on'); if (O.bannerEl) O.bannerEl.classList.remove('on'); if (O.hud) O.hud.classList.remove('one-banner-on'); } catch (e) { }
     try { musicStop(); ambSet(0.04); } catch (e) { }
     try { clearPlayerLocks(); if (typeof player !== 'undefined' && player) { player.vx = 0; player.vz = 0; } } catch (e) { }
     setOneDither(0);
@@ -1690,7 +1690,7 @@
     try { if (O.p4) { if (O.p4.term && O.space) O.space.remove(O.p4.term); if (O.p4.tiny && O.space) O.space.remove(O.p4.tiny); if (O.p4.tinyLight && O.space) O.space.remove(O.p4.tinyLight); if (O.p4.tinyHalo && O.space) O.space.remove(O.p4.tinyHalo); if (O.p4.choices && O.p4.choices.parentNode) O.p4.choices.parentNode.removeChild(O.p4.choices); } O.p4 = null; } catch (e) { }
     try { clearSparks(); if (O.hintEl) O.hintEl.classList.remove('on'); if (O.reticle) O.reticle.classList.remove('on', 'hot'); } catch (e) { }
     try { O.failEl.classList.remove('on'); } catch (e) { }
-    try { if (O.bannerEl) O.bannerEl.classList.remove('on'); O.colorTextEl.classList.remove('on'); } catch (e) { }
+    try { if (O.bannerEl) O.bannerEl.classList.remove('on'); if (O.hud) O.hud.classList.remove('one-banner-on'); O.colorTextEl.classList.remove('on'); } catch (e) { }
     try { O.cannonBtn.classList.remove('on'); } catch (e) { }
     try { if (O.pickupBeacon) O.pickupBeacon.visible = false; if (O.blasterPickup) O.blasterPickup.visible = false; } catch (e) { }
     try { if (O.blackEl) { O.blackEl.style.transition = 'none'; O.blackEl.classList.remove('on'); } } catch (e) { }
@@ -2418,7 +2418,7 @@
 
   /* ---------- phase 4: terminal/cable + tiny pleading Jazzy + 3 choices ---------- */
   function startChoiceStage() {
-    O.mode = 'p4'; O.phase = 4; O.phaseT = 0; O.choiceIdx = -1; O.choiceMade = false; O.bossHp = 0; O.fail = false; try { O.failEl.classList.remove('on'); } catch (e) { } O.oneDead = false; O.bossAnim = null; try { O.bannerEl.classList.remove('on'); } catch (e) { } setHud();
+    O.mode = 'p4'; O.phase = 4; O.phaseT = 0; O.choiceIdx = -1; O.choiceMade = false; O.bossHp = 0; O.fail = false; try { O.failEl.classList.remove('on'); } catch (e) { } O.oneDead = false; O.bossAnim = null; try { O.bannerEl.classList.remove('on'); if (O.hud) O.hud.classList.remove('one-banner-on'); } catch (e) { } setHud();
     try {
       if (O.space) { try { for (const p of O.planets) { p.g.visible = false; } } catch (e) { } }
       try { if (O.mothership) O.mothership.visible = false; if (O.fighter) O.fighter.visible = false; if (O.bossOne) O.bossOne.visible = false; if (O.oneHalo) O.oneHalo.visible = false; if (O.oneHalo2) O.oneHalo2.visible = false; if (O.oneAura) O.oneAura.visible = false; if (O.shipMissileObj) { O.space.remove(O.shipMissileObj.m); O.shipMissileObj = null; } if (O.stars) O.stars.visible = true; } catch (e) { }
@@ -2609,7 +2609,7 @@
         pos: { x: player.x, y: player.y || 0, z: player.z, yaw: player.yaw, pitch: player.pitch },
         cut: !!(W.__cutscene && W.__cutscene.active)
       };
-      hideHud(); setCap('', ''); try { O.bannerEl.classList.remove('on'); } catch (e) { }
+      hideHud(); setCap('', ''); try { O.bannerEl.classList.remove('on'); if (O.hud) O.hud.classList.remove('one-banner-on'); } catch (e) { }
       resetCreditsDom(); if (O.p4 && O.p4.choices) O.p4.choices.classList.remove('on');
       if (O.arena) O.arena.visible = false;
       if (O.space) O.space.visible = true;
@@ -3071,7 +3071,7 @@
     try { document.body.classList.remove('theone-active', 'one-letbe-space'); } catch (e) { }
     try { if (O.failEl) O.failEl.classList.remove('on'); } catch (e) { }
     try { if (O.refocusEl) O.refocusEl.classList.remove('on'); } catch (e) { }
-    try { if (O.bannerEl) O.bannerEl.classList.remove('on'); if (O.colorTextEl) O.colorTextEl.classList.remove('on'); } catch (e) { }
+    try { if (O.bannerEl) O.bannerEl.classList.remove('on'); if (O.hud) O.hud.classList.remove('one-banner-on'); if (O.colorTextEl) O.colorTextEl.classList.remove('on'); } catch (e) { }
     try { resetCreditsDom(); } catch (e) { }
     try { restoreBossVisuals(); } catch (e) { }
     try { resetBossFlags(); } catch (e) { }
