@@ -220,6 +220,7 @@ STAGES = {
     "part_42_void_endgame.js": ("THE VOID · ANTIVIRUS", 1),
     "part_43_the_one_boss.js": ("THE ONE · FINAL ENCOUNTER", 2),
     "part_44_endings.js": ("ENDINGS · REALITY RESTORED", 1),
+    "part_45_letters.js": ("THE LETTER · SKETCHING JAZZY · GLASS HUM", 1),
 }
 def step_js(label, pct):
     return ";try { if (window.__boot) await window.__boot.step('%s', %d); } catch (e) { }" % (label.replace("'", ""), pct)

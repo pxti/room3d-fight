@@ -589,6 +589,9 @@
   /* ---------------- dealer spawn tick ---------------- */
   function dealerStageOk() {
     if (typeof playing !== 'undefined' && !playing) return false;
+    // the shady dealer only shows up once you own at least one trophy
+    try { const m = W.__meta && typeof W.__meta.state === 'function' ? W.__meta.state() : null; const t = (m && m.trophies) || {}; if (!(t.d4 || t.prophet || t.sim || t.jazzy || t.red)) return false; } catch (e) { return false; }
+    try { const skp = W.__letters && W.__letters.skState ? W.__letters.skState().phase : 'idle'; if (skp !== 'idle' && skp !== 'done') return false; } catch (e) { }
     if (CS && (CS.inCasino || CS.inMine)) return false;
     try { if (window.__bossStage && window.__bossStage.active) return false; } catch (e) { }
     try { if (window.__d4Stage && window.__d4Stage.active) return false; } catch (e) { }
@@ -648,6 +651,7 @@
     return best;
   }
   function dealerSpawn(silentNet) {
+    try { const m = W.__meta && typeof W.__meta.state === 'function' ? W.__meta.state() : null; const t = (m && m.trophies) || {}; if (!(t.d4 || t.prophet || t.sim || t.jazzy || t.red)) return false; } catch (e) { return false; }
     if (!DEALER.g) { try { buildDealer(); } catch (e) { } }
     dealerEnsureModel();
     let sx, sz, syaw, fromDog = false;

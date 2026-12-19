@@ -443,6 +443,7 @@ const canSit = () => !seated && !propCarrying() && player.onGround && player.y <
 
 /* unified context action: shared by keyboard E and the mobile USE button */
 function doUse() {
+  if (typeof window.letterUse === 'function' && window.letterUse()) return true;
   if (typeof lounge !== 'undefined' && lounge && lounge.on) { if (typeof hgLoungeExit === 'function') { hgLoungeExit(false); return true; } }
   // seated at the desk: USE opens the PC focus (desktop AND mobile); standing up is done with walk/jump/✕
   if (seated) {
@@ -1031,6 +1032,7 @@ function frame(now) {
   let wantPrompt = '';
   if (playing) {
     if (typeof boomboxPrompt === 'function') wantPrompt = boomboxPrompt();
+    if (!wantPrompt && typeof window.letterPrompt === 'function') wantPrompt = window.letterPrompt();
     if (!wantPrompt && typeof dogPrompt === 'function') wantPrompt = dogPrompt();
     if (!wantPrompt && typeof bathPrompt === 'function') wantPrompt = bathPrompt();
     if (!wantPrompt && typeof doorPrompt === 'function') wantPrompt = doorPrompt();

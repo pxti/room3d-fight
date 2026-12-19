@@ -5,6 +5,10 @@
   const CS = W.__casino.CS, M = W.__casino.M;
   const CX = 0, CZ = -520, HX = 10.6, HZ = 7.6;
   const PX = -3.0 * WORLD_SCALE, PZ = 4.965 * WORLD_SCALE;   // living-room pantry door (world coords)
+  // the Lucky Room only unlocks once the D4N1GX-48 (blue) trophy is on the account
+  function casUnlocked() {
+    try { const m = W.__meta && typeof W.__meta.state === 'function' ? W.__meta.state() : null; const t = (m && m.trophies) || {}; return !!t.d4; } catch (e) { return false; }
+  }
 
   CS.stations = [
     { id: 'slots', lx: -6.2, lz: -5.9, r: 2.3, label: 'PLAY SLOT MACHINES', fn: () => casOpenStation('slots') },
@@ -1450,6 +1454,7 @@
 
   function enterCasino(opt) {
     if (CS.inCasino || CS.inMine) return;
+    if (!casUnlocked()) { try { if (typeof showToast === 'function') showToast('THE PANTRY DOOR IS LOCKED', false); if (typeof sfx === 'function') sfx('err', 0.4); } catch (e) { } return; }
     if (!CS.user && !(opt && opt.guest)) { openAccountModal('Create an account or sign in to enter the Lucky Room.'); return; }
     casBuildRoom();
     casSaveEnv();
@@ -1509,6 +1514,7 @@
   }
   function casToggleEntryDoor() {
     const d = CS.entryDoor; if (!d) return;
+    if (!casUnlocked()) { try { if (typeof showToast === 'function') showToast('THE PANTRY DOOR IS LOCKED', false); if (typeof sfx === 'function') sfx('err', 0.4); } catch (e) { } return; }
     d.open = !d.open;
     try { sfx('door', 0.85); } catch (e) { }
   }
@@ -1547,7 +1553,7 @@
       if (s) { try { CS.casSfx('chip', 0.7); } catch (e) { } s.fn(); }
       return true;
     }
-    if (casNearPantry()) { casToggleEntryDoor(); return true; }
+    if (casNearPantry()) { if (!casUnlocked()) { try { if (typeof showToast === 'function') showToast('THE PANTRY DOOR IS LOCKED', false); if (typeof sfx === 'function') sfx('err', 0.4); } catch (e) { } return true; } casToggleEntryDoor(); return true; }
     return origUse();
   };
   const origInWorld = inWorld;
@@ -1597,7 +1603,8 @@
     // doors animate every frame (entry door lives in the living room, exit door inside the casino)
     try { casDoorStep(CS.entryDoor, dt, false); } catch (e) { }
     if (CS.inCasino) { try { casDoorStep(CS.exitDoor, dt, true); } catch (e) { } }
-    // walking through the open doors enters / leaves the casino
+    // walking through the open doors enters / leaves the casino (sealed until the D4N1GX-48 trophy unlocks the Lucky Room)
+    if (!CS.inCasino && CS.entryDoor && !casUnlocked()) CS.entryDoor.open = false;
     if (!CS.inCasino && !CS.inMine && playing && CS.entryDoor && CS.entryDoor.open) {
       if (player.x < PX - 0.24 && Math.abs(player.z - PZ) < 0.32 && player.y < 0.8) {
         if (!CS.user) {
@@ -1647,7 +1654,8 @@
       casSetPrompt(s ? (pre + s.label) : '');
     } else if (casNearPantry() && !CS.modal) {
       const d = CS.entryDoor;
-      casSetPrompt(pre + (d && d.open ? 'WALK THROUGH ? CLOSE THE DOOR' : 'OPEN THE DOOR'));
+      if (!casUnlocked()) casSetPrompt('LOCKED — THE PANTRY DOOR WON\'T BUDGE');
+      else casSetPrompt(pre + (d && d.open ? 'WALK THROUGH ? CLOSE THE DOOR' : 'OPEN THE DOOR'));
     }
   });
 
