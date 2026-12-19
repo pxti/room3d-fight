@@ -1,5 +1,5 @@
 /* ================= PLAYER / PHYSICS / SIT / UI / LOOP ================= */
-const player = { x: -0.58 * WORLD_SCALE, z: 0.46 * WORLD_SCALE, y: 0, vy: 0, onGround: true, yaw: -0.24, pitch: -0.04, vx: 0, vz: 0, bob: 0, radius: 0.22, speed: 1.55, sprint: 2.55 };
+const player = { x: -0.58 * WORLD_SCALE, z: 0.46 * WORLD_SCALE, y: 0, vy: 0, onGround: true, yaw: -0.24, pitch: -0.04, vx: 0, vz: 0, bob: 0, radius: 0.22, speed: 2.015, sprint: 3.315 };
 const START = { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch };
 const EYE_STAND = EYE, EYE_CROUCH = 1.02, GRAV = 14.5, JUMP_V = 5.45, STEP = 0.24, CEIL = ROOM.h - 0.12;
 // boss-fight arenas (part_18 easter egg, part_23 D4N1GX-48 monitorverse) supply their own camera/ceiling bounds while active

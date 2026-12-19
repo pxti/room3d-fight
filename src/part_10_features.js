@@ -383,6 +383,18 @@ function impactFrame(strength) {
   if (typeof sfx === 'function') sfx('impact', 0.9);
   if (typeof screenFxPulse === 'function') screenFxPulse('heavy', IMPACT.str);
 }
+/* gated impact frames: strong hits (crits, heavies, finishers) are eligible, but only every other eligible hit fires and
+   never more than once per 1.8 s — brings the stylised freeze frame back without spamming it on every heavy swing. */
+const IMPACT_GATE = { last: -1e9, n: 0 };
+function maybeImpactFrame(strength) {
+  const now = performance.now();
+  if (now - IMPACT_GATE.last < 1800) return false;
+  IMPACT_GATE.n++;
+  if ((IMPACT_GATE.n & 1) === 0) return false;
+  IMPACT_GATE.last = now;
+  impactFrame(strength);
+  return true;
+}
 function globalTimeScale() {
   if (IMPACT.t <= 0) return 1;
   const e = IMPACT.dur - IMPACT.t;
@@ -2055,7 +2067,7 @@ window.__bots = {
   BOT, add: addBot, clear: clearBots, toggle: toggleBotsForPlay, hostActive: botHostActive, ids: botIds, count: botCount, diff: botDiff, NAV, navBuild, navFindPath, navIdx, navNearest, PERSONAS: BOT_PERSONAS, setPersona: (id, k) => { const b = BOT.list.find(x => x.id === id); if (b && BOT_PERSONAS[k]) { b.persona = k; b.ps = BOT_PERSONAS[k]; b.name = b.name.replace(/ · [A-Z]+$/, '') + ' · ' + b.ps.name; botPushState(b, false); return true; } return false; },
   state: () => ({ count: BOT.list.length, hostActive: botHostActive(), round: { ...FIGHT.round }, bots: BOT.list.map(b => ({ id: b.id, persona: b.persona, name: b.name, x: +b.x.toFixed(2), y: +b.y.toFixed(2), z: +b.z.toFixed(2), ground: b.onGround, hp: +b.hp.toFixed(1), dead: b.dead, wpn: b.wpn, v: +b.v.toFixed(2), atk: !!b.atk, stun: +(b.stunT || 0).toFixed(2), path: b.path ? b.path.length : 0, pi: b.pathI })) })
 };
-window.__fx = { spawnHitFx, impactFrame, updateImpact, FX, IMPACT, globalTimeScale, state: () => ({ parts: FX.parts.length, splats: FX.splats.length, impactT: +IMPACT.t.toFixed(3), timeScale: globalTimeScale() }) };
+window.__fx = { spawnHitFx, impactFrame, maybeImpactFrame, updateImpact, FX, IMPACT, globalTimeScale, state: () => ({ parts: FX.parts.length, splats: FX.splats.length, impactT: +IMPACT.t.toFixed(3), timeScale: globalTimeScale() }) };
 
 /* ================= PREWARM TASK (built during the loader, see build.py) =================
    The level-15 crown mesh and the impact-frame DOM handles are created here instead of on the first level-up / first

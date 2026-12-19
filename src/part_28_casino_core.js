@@ -318,13 +318,23 @@
     else if (kind === 'err') { casTone(160, 0.14, 'square', 0.4 * k, 0, 110); }
   }
 
-  /* ---------------- casino ambience: lounge music loop + low crowd chatter (separate WebAudio bus) ---------------- */
-  const CAS_AMB = { on: false, built: false, master: null, musicGain: null, crowdGain: null, noiseSrc: null, lfos: [], noiseBuf: null, timer: 0, stopT: 0, nextNote: 0, step: 0, nextBurst: 0, burstN: 0 };
-  const CAS_BEAT = 60 / 98;
-  const CAS_CHORDS = [[50, 53, 57, 60], [43, 47, 50, 53], [48, 52, 55, 59], [45, 49, 52, 55]];
-  const CAS_BASS = [38, 43, 36, 33];
-  const CAS_MELODY = [72, 0, 74, 0, 76, 0, 74, 72, 0, 69, 0, 72, 74, 0, 76, 79, 0, 76, 74, 0, 72, 0, 69, 0, 67, 69, 72, 0, 74, 0, 72, 0];
+  /* ---------------- casino ambience: elegant lounge music + distant patron chatter + glass/chip foley ----------------
+     Replaces the old brown-noise "crowd room tone" that read as wind/storm. Chatter is synthesised as short formant-filtered
+     voice phrases (male/female pitch + vowel formants + random stereo pan) layered over a soft lounge loop, with occasional
+     glass clinks, chip clicks and far slot jingles. Everything is scheduled ahead on the existing WebAudio clock. */
+  const CAS_AMB = {
+    on: false, built: false, master: null, musicGain: null, crowdGain: null, foleyGain: null, noiseSrc: null, lfos: [],
+    noiseBuf: null, timer: 0, stopT: 0, nextNote: 0, step: 0, nextVoice: 0, nextFoley: 0, rnd: 1234567
+  };
+  const CAS_BEAT = 60 / 96;
+  const CAS_CHORDS = [[50, 53, 57, 60, 64], [43, 47, 50, 53, 57], [48, 52, 55, 59, 62], [45, 49, 52, 55, 59], [50, 53, 57, 60, 64], [41, 45, 48, 52, 55]];
+  const CAS_BASS = [38, 43, 36, 33, 38, 41];
+  const CAS_MELODY = [72, 0, 0, 74, 0, 76, 0, 74, 72, 0, 69, 0, 72, 74, 0, 76, 79, 0, 0, 76, 74, 0, 72, 0, 69, 0, 67, 69, 72, 0, 74, 0, 72, 0, 0, 0];
   function casMidi(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+  function casAmbSee() {
+    CAS_AMB.rnd = (Math.imul(CAS_AMB.rnd, 1664525) + 1013904223) | 0;
+    return ((CAS_AMB.rnd >>> 8) & 0xffffff) / 0x1000000;
+  }
   function casAmbNote(ctx, dest, type, midi, t, dur, vol, attack, release) {
     try {
       const o = ctx.createOscillator(), g = ctx.createGain();
@@ -338,14 +348,12 @@
   function casAmbNoise(ctx, dest, t, dur, vol, ftype, f0, q, when) {
     try {
       if (!CAS_AMB.noiseBuf) {
-        const len = Math.floor(ctx.sampleRate * 2.2);
+        const len = Math.floor(ctx.sampleRate * 1.6);
         const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-        const d = buf.getChannelData(0); let seed = 0x13579bdf, last = 0;
+        const d = buf.getChannelData(0); let seed = 0x13579bdf;
         for (let i = 0; i < len; i++) {
           seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
-          const w = ((seed >>> 8) & 0xffffff) / 0x800000 - 1;
-          last = last * 0.985 + w * 0.12;
-          d[i] = last * 2.4 + w * 0.18;
+          d[i] = (((seed >>> 8) & 0xffffff) / 0x800000 - 1) * 0.6;
         }
         CAS_AMB.noiseBuf = buf;
       }
@@ -353,10 +361,83 @@
       const f = ctx.createBiquadFilter(); f.type = ftype || 'bandpass'; f.frequency.setValueAtTime(f0, t); f.Q.setValueAtTime(q == null ? 1 : q, t);
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.02);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.012);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       src.connect(f); f.connect(g); g.connect(dest);
-      src.start(t, ((when || 0) % 1.5)); src.stop(t + dur + 0.06);
+      src.start(t, ((when || 0) % 1.2)); src.stop(t + dur + 0.06);
+    } catch (e) { }
+  }
+  function casAmbPan(ctx, dest, pan) {
+    try {
+      if (ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = Math.max(-0.85, Math.min(0.85, pan || 0)); p.connect(dest); return p; }
+    } catch (e) { }
+    return dest;
+  }
+  // one spoken syllable: pitched voice source through two vowel formants
+  function casAmbSyllable(ctx, dest, t, f0, fm, dur, vol, pan) {
+    try {
+      const out = casAmbPan(ctx, dest, pan);
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f0 * (0.86 + casAmbSee() * 0.26), t + dur);
+      const vib = ctx.createOscillator(), vg = ctx.createGain(); vib.frequency.value = 4.4 + casAmbSee() * 2.6; vg.gain.value = f0 * 0.028; vib.connect(vg); vg.connect(o.frequency);
+      const b1 = ctx.createBiquadFilter(); b1.type = 'bandpass'; b1.frequency.setValueAtTime(fm, t); b1.frequency.linearRampToValueAtTime(fm * (0.82 + casAmbSee() * 0.32), t + dur); b1.Q.value = 3.4;
+      const b2 = ctx.createBiquadFilter(); b2.type = 'bandpass'; b2.frequency.setValueAtTime(fm * 2.15, t); b2.frequency.linearRampToValueAtTime(fm * 2.3, t + dur); b2.Q.value = 4.4;
+      const g2 = ctx.createGain(); g2.gain.value = 0.42;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0004, vol), t + 0.022); g.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.96);
+      o.connect(b1); b1.connect(g); o.connect(b2); b2.connect(g2); g2.connect(g); g.connect(out);
+      o.start(t); o.stop(t + dur + 0.05); vib.start(t); vib.stop(t + dur + 0.05);
+    } catch (e) { }
+  }
+  // a distant patron says a short 2-5 syllable phrase
+  function casAmbChatter(ctx, t) {
+    const female = casAmbSee() < 0.45;
+    const basePitch = female ? 178 + casAmbSee() * 52 : 96 + casAmbSee() * 38;
+    const baseForm = female ? 640 + casAmbSee() * 170 : 470 + casAmbSee() * 140;
+    const pan = -0.78 + casAmbSee() * 1.56;
+    const n = 2 + ((casAmbSee() * 4) | 0);
+    let tt = t;
+    for (let i = 0; i < n; i++) {
+      const dur = 0.075 + casAmbSee() * 0.095;
+      const vol = 0.015 + casAmbSee() * 0.02;
+      casAmbSyllable(ctx, CAS_AMB.crowdGain, tt, basePitch * (0.88 + casAmbSee() * 0.28), baseForm * (0.82 + casAmbSee() * 0.44), dur, vol, pan + (casAmbSee() - 0.5) * 0.12);
+      tt += dur + (casAmbSee() < 0.22 ? 0.14 + casAmbSee() * 0.22 : 0.024 + casAmbSee() * 0.03);
+    }
+  }
+  function casAmbClink(ctx, t) {
+    try {
+      const out = casAmbPan(ctx, CAS_AMB.foleyGain, -0.7 + casAmbSee() * 1.4);
+      const f = 1900 + casAmbSee() * 2200;
+      for (let k = 0; k < 2; k++) {
+        const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f * (k ? 1.48 : 1), t);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(k ? 0.012 : 0.02, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+        o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.26);
+      }
+      casAmbNoise(ctx, CAS_AMB.foleyGain, t, 0.05, 0.02, 'highpass', 5200, 0.8, 0.1);
+    } catch (e) { }
+  }
+  function casAmbChips(ctx, t) {
+    try {
+      const out = casAmbPan(ctx, CAS_AMB.foleyGain, -0.6 + casAmbSee() * 1.2);
+      const n = 3 + ((casAmbSee() * 5) | 0); let tt = t;
+      for (let i = 0; i < n; i++) {
+        const g = ctx.createGain(), bf = ctx.createBiquadFilter(), src = ctx.createBufferSource();
+        src.buffer = CAS_AMB.noiseBuf; src.loop = true; bf.type = 'bandpass'; bf.frequency.value = 2600 + casAmbSee() * 2200; bf.Q.value = 2.0;
+        g.gain.setValueAtTime(0.0001, tt); g.gain.exponentialRampToValueAtTime(0.016 + casAmbSee() * 0.012, tt + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.035);
+        src.connect(bf); bf.connect(g); g.connect(out); src.start(tt, casAmbSee()); src.stop(tt + 0.05);
+        tt += 0.022 + casAmbSee() * 0.045;
+      }
+    } catch (e) { }
+  }
+  function casAmbJingle(ctx, t) {
+    try {
+      const out = casAmbPan(ctx, CAS_AMB.foleyGain, -0.8 + casAmbSee() * 1.6);
+      const scale = [76, 79, 81, 84, 88, 91], pick = (casAmbSee() * 3) | 0;
+      for (let i = 0; i < 3; i++) {
+        const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(casMidi(scale[pick + i] + 12), t + i * 0.075);
+        g.gain.setValueAtTime(0.0001, t + i * 0.075); g.gain.exponentialRampToValueAtTime(0.014, t + i * 0.075 + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.075 + 0.28);
+        o.connect(g); g.connect(out); o.start(t + i * 0.075); o.stop(t + i * 0.075 + 0.32);
+      }
     } catch (e) { }
   }
   function casAmbBuild() {
@@ -364,29 +445,20 @@
     const ctx = audioCtx(); if (!ctx || !AUDIO.ready) return false;
     try {
       const master = ctx.createGain(); master.gain.value = 0.0001; master.connect(AUDIO.master || ctx.destination);
-      const music = ctx.createGain(); music.gain.value = 0.5; music.connect(master);
-      const crowd = ctx.createGain(); crowd.gain.value = 0.55; crowd.connect(master);
-      // looping low-level crowd room tone (brownish noise through bandpasses + slow LFO swell)
-      const len = Math.floor(ctx.sampleRate * 2.2);
-      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-      const d = buf.getChannelData(0); let seed = 0x2468ace1, last = 0;
-      for (let i = 0; i < len; i++) {
-        seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
-        const w = ((seed >>> 8) & 0xffffff) / 0x800000 - 1;
-        last = last * 0.988 + w * 0.15;
-        d[i] = last * 2.2 + w * 0.14;
-      }
+      const music = ctx.createGain(); music.gain.value = 0.46; music.connect(master);
+      const crowd = ctx.createGain(); crowd.gain.value = 0.72; crowd.connect(master);
+      const foley = ctx.createGain(); foley.gain.value = 0.6; foley.connect(master);
+      // tiny airy room bed only (high-passed, very low) ? deliberately no low rumble/storm swell
+      const len = Math.floor(ctx.sampleRate * 1.6), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+      let seed = 0x2468ace1;
+      for (let i = 0; i < len; i++) { seed = (Math.imul(seed, 1664525) + 1013904223) | 0; d[i] = ((seed >>> 8) & 0xffffff) / 0x800000 - 1; }
       CAS_AMB.noiseBuf = buf;
       const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
-      const f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = 430; f1.Q.value = 0.65;
-      const f2 = ctx.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.value = 1180; f2.Q.value = 1.05;
-      const g1 = ctx.createGain(); g1.gain.value = 0.20;
-      const g2 = ctx.createGain(); g2.gain.value = 0.10;
-      const lfo1 = ctx.createOscillator(); lfo1.frequency.value = 0.17; const lg1 = ctx.createGain(); lg1.gain.value = 0.08; lfo1.connect(lg1); lg1.connect(g1.gain);
-      const lfo2 = ctx.createOscillator(); lfo2.frequency.value = 0.29; const lg2 = ctx.createGain(); lg2.gain.value = 0.055; lfo2.connect(lg2); lg2.connect(g2.gain);
-      src.connect(f1); src.connect(f2); f1.connect(g1); g1.connect(crowd); f2.connect(g2); g2.connect(crowd);
-      src.start(); lfo1.start(); lfo2.start();
-      CAS_AMB.master = master; CAS_AMB.musicGain = music; CAS_AMB.crowdGain = crowd; CAS_AMB.noiseSrc = src; CAS_AMB.lfos = [lfo1, lfo2]; CAS_AMB.built = true;
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3400;
+      const bg = ctx.createGain(); bg.gain.value = 0.004;
+      src.connect(hp); hp.connect(lp); lp.connect(bg); bg.connect(crowd); src.start();
+      CAS_AMB.master = master; CAS_AMB.musicGain = music; CAS_AMB.crowdGain = crowd; CAS_AMB.foleyGain = foley; CAS_AMB.noiseSrc = src; CAS_AMB.lfos = []; CAS_AMB.built = true;
       return true;
     } catch (e) { return false; }
   }
@@ -398,27 +470,37 @@
       if (CAS_AMB.nextNote < now) CAS_AMB.nextNote = now + 0.06;
       let guard = 0;
       while (CAS_AMB.nextNote < now + 0.45 && guard++ < 16) {
-        const step = CAS_AMB.step, t = CAS_AMB.nextNote, beat = step % 4, bar = Math.floor(step / 4) % 4;
-        if (beat === 0 || beat === 2) {
+        const step = CAS_AMB.step, t = CAS_AMB.nextNote, beat = step % 4, bar = Math.floor(step / 4) % 6;
+        if (beat === 0 || (beat === 2 && (step >> 2) % 2 === 0)) {
           const ch = CAS_CHORDS[bar];
-          for (let i = 0; i < ch.length; i++) casAmbNote(ctx, CAS_AMB.musicGain, 'triangle', ch[i], t, CAS_BEAT * 1.5, 0.045, 0.03, 0.2);
+          for (let i = 0; i < ch.length; i++) casAmbNote(ctx, CAS_AMB.musicGain, 'triangle', ch[i], t + i * 0.012, CAS_BEAT * 1.45, 0.036, 0.035, 0.22);
+        }
+        if (beat === 1 || beat === 3) {
+          // soft lounge brush on the off-beat
+          casAmbNoise(ctx, CAS_AMB.musicGain, t, 0.07, 0.013, 'bandpass', 2400, 0.9, step * 0.11);
+          casAmbNoise(ctx, CAS_AMB.musicGain, t + 0.03, 0.03, 0.008, 'highpass', 6800, 0.8, step * 0.13);
         }
         const root = CAS_BASS[bar], bm = (beat === 1 || beat === 3) ? root + 7 : root;
-        casAmbNote(ctx, CAS_AMB.musicGain, 'sine', bm, t, CAS_BEAT * 0.82, 0.095, 0.015, 0.1);
-        casAmbNote(ctx, CAS_AMB.musicGain, 'triangle', bm + 12, t, CAS_BEAT * 0.45, 0.022, 0.01, 0.08);
-        if (beat === 1 || beat === 3) casAmbNoise(ctx, CAS_AMB.musicGain, t + CAS_BEAT * 0.5, 0.045, 0.016, 'highpass', 6800, 0.8, step * 0.13);
-        else casAmbNoise(ctx, CAS_AMB.musicGain, t + CAS_BEAT * 0.5, 0.03, 0.010, 'highpass', 7200, 0.8, step * 0.17);
+        casAmbNote(ctx, CAS_AMB.musicGain, 'sine', bm, t, CAS_BEAT * 0.9, 0.078, 0.015, 0.12);
+        casAmbNote(ctx, CAS_AMB.musicGain, 'triangle', bm + 12, t, CAS_BEAT * 0.42, 0.016, 0.01, 0.08);
         const nm = CAS_MELODY[Math.floor(step / 2) % CAS_MELODY.length];
-        if (nm > 0) casAmbNote(ctx, CAS_AMB.musicGain, 'sine', nm, t, CAS_BEAT * 1.7, 0.038, 0.03, 0.24);
+        if (nm > 0) casAmbNote(ctx, CAS_AMB.musicGain, 'sine', nm, t, CAS_BEAT * 1.8, 0.03, 0.03, 0.26);
         CAS_AMB.nextNote += CAS_BEAT; CAS_AMB.step++;
       }
-      if (CAS_AMB.nextBurst < now) CAS_AMB.nextBurst = now + 0.35;
+      if (CAS_AMB.nextVoice < now) CAS_AMB.nextVoice = now + 0.35;
       guard = 0;
-      while (CAS_AMB.nextBurst < now + 0.42 && guard++ < 4) {
-        const bn = CAS_AMB.burstN++;
-        const f = 250 + (bn % 5) * 96 + (bn % 3) * 27;
-        casAmbNoise(ctx, CAS_AMB.crowdGain, CAS_AMB.nextBurst, 0.16 + (bn % 3) * 0.08, 0.042, 'bandpass', f, 1.7, bn * 0.31);
-        CAS_AMB.nextBurst += 0.62 + ((bn * 37) % 55) / 100;
+      while (CAS_AMB.nextVoice < now + 0.5 && guard++ < 4) {
+        casAmbChatter(ctx, CAS_AMB.nextVoice);
+        CAS_AMB.nextVoice += 0.42 + casAmbSee() * 0.72;
+      }
+      if (CAS_AMB.nextFoley < now) CAS_AMB.nextFoley = now + 1.2;
+      guard = 0;
+      while (CAS_AMB.nextFoley < now + 0.5 && guard++ < 3) {
+        const r = casAmbSee();
+        if (r < 0.42) casAmbClink(ctx, CAS_AMB.nextFoley);
+        else if (r < 0.78) casAmbChips(ctx, CAS_AMB.nextFoley);
+        else casAmbJingle(ctx, CAS_AMB.nextFoley);
+        CAS_AMB.nextFoley += 1.5 + casAmbSee() * 2.8;
       }
     } catch (e) { }
   }
@@ -431,10 +513,10 @@
       const ctx = AUDIO.ctx, t = ctx.currentTime;
       CAS_AMB.master.gain.cancelScheduledValues(t);
       CAS_AMB.master.gain.setValueAtTime(Math.max(0.0001, CAS_AMB.master.gain.value), t);
-      CAS_AMB.master.gain.exponentialRampToValueAtTime(0.5, t + 1.6);
+      CAS_AMB.master.gain.exponentialRampToValueAtTime(0.46, t + 1.4);
     } catch (e) { }
     if (!CAS_AMB.timer) {
-      CAS_AMB.nextNote = 0; CAS_AMB.nextBurst = 0; CAS_AMB.step = 0;
+      CAS_AMB.nextNote = 0; CAS_AMB.nextVoice = 0; CAS_AMB.nextFoley = 0; CAS_AMB.step = 0; CAS_AMB.rnd = (Math.floor(Date.now()) & 0x7fffffff) || 1234567;
       CAS_AMB.timer = setInterval(casAmbSchedule, 110);
     }
   }
@@ -454,8 +536,8 @@
       if (CAS_AMB.timer) { clearInterval(CAS_AMB.timer); CAS_AMB.timer = 0; }
       try { if (CAS_AMB.noiseSrc) CAS_AMB.noiseSrc.stop(); } catch (e) { }
       try { for (const l of CAS_AMB.lfos) l.stop(); } catch (e) { }
-      try { if (CAS_AMB.master) CAS_AMB.master.disconnect(); if (CAS_AMB.musicGain) CAS_AMB.musicGain.disconnect(); if (CAS_AMB.crowdGain) CAS_AMB.crowdGain.disconnect(); } catch (e) { }
-      CAS_AMB.built = false; CAS_AMB.master = CAS_AMB.musicGain = CAS_AMB.crowdGain = CAS_AMB.noiseSrc = null; CAS_AMB.lfos = []; CAS_AMB.noiseBuf = null;
+      try { if (CAS_AMB.master) CAS_AMB.master.disconnect(); if (CAS_AMB.musicGain) CAS_AMB.musicGain.disconnect(); if (CAS_AMB.crowdGain) CAS_AMB.crowdGain.disconnect(); if (CAS_AMB.foleyGain) CAS_AMB.foleyGain.disconnect(); } catch (e) { }
+      CAS_AMB.built = false; CAS_AMB.master = CAS_AMB.musicGain = CAS_AMB.crowdGain = CAS_AMB.foleyGain = CAS_AMB.noiseSrc = null; CAS_AMB.lfos = []; CAS_AMB.noiseBuf = null;
     }, 1150);
   }
   W.addEventListener('pointerdown', () => { if (CAS_AMB.on && !CAS_AMB.built) casAmbStart(); }, { passive: true });

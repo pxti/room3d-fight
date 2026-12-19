@@ -45,10 +45,13 @@
   const SPAWN_PZ = 12.5;                     // player spawn: (CX, CZ + 12.5); opponents: (CX, CZ - 12.5)
   const WEAPON_DROP_T = 4.0;                 // round clock: melee pickups drop (fair symmetric pairs)
   const BLEED_DUR = 5.0, BLEED_FRAC = 0.10;  // boss axe hit: 10 % max HP over 5 s
-  const AXE_HIT_FRAC = 0.20, BULL_HIT_FRAC = 0.90, AIRCUT_HIT_FRAC = 0.50;
+  const AXE_HIT_FRAC = 0.20, BULL_HIT_FRAC = 0.63, AIRCUT_HIT_FRAC = 0.50; // bull charge 90% -> 63% (-30%)
   const BOSS_P1_HP = 900, BULL_HP = 620, BOSS_P3_HP = 1150;
   const BOSS_SPD1 = 2.28, BOSS_SPD3 = 2.44, BULL_SPD = 16.5;
   const DMG_MUL_OPP = 1.45, DMG_MUL_BOSS = 2.0, DMG_MUL_BULL = 1.9;
+const OP_DMG_MUL = 1.30;                    // round 1..9 bots hit 30% harder (boss untouched)
+const BULL_STUN_DUR = 6.0;                  // bull self-stun after a missed charge / parry
+const BULL_AIM_DUR = 1.68;                  // 0.5 s more reaction time after the bull locks on (lock at 0.78)
   const CACHE_SPOTS = [[9.6, 4.2], [-8.6, -6.2], [0.8, -10.6]];     // throwing-axe racks (champion visits all three)
   const BREAK_SPOTS = [[11.2, 10.6, 'post'], [-11.2, 10.6, 'urn'], [11.2, -10.6, 'urn'], [-11.2, -10.6, 'post'], [15.6, 0.6, 'post'], [-15.6, -0.6, 'urn']];
   const VIP = { x: CX - 21.1, y: 5.25, z: CZ };  // VIP box (pulvinar) floor centre: balcony overhanging the west side (group rotated to face +X)
@@ -90,6 +93,7 @@
 #glad-fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:86;will-change:opacity}
 #glad-flash{position:fixed;inset:0;opacity:0;pointer-events:none;z-index:85;will-change:opacity;background:radial-gradient(ellipse at 50% 50%,#fff 0%,#fff7e6 45%,#ffd9a0 100%)}
 #glad-vig{position:fixed;inset:0;pointer-events:none;z-index:72;opacity:0;background:radial-gradient(ellipse at 50% 50%,rgba(120,0,0,0) 46%,rgba(160,10,6,.62) 100%);will-change:opacity}
+#glad-haki{position:fixed;inset:0;pointer-events:none;z-index:71;opacity:0;background:radial-gradient(ellipse at 50% 46%,rgba(46,18,90,0) 24%,rgba(40,10,82,.42) 58%,rgba(10,2,24,.94) 100%),repeating-linear-gradient(115deg,rgba(255,255,255,.05) 0 2px,rgba(0,0,0,0) 2px 7px);will-change:opacity}
 #glad-letter{position:fixed;inset:0;pointer-events:none;z-index:74;opacity:0;visibility:hidden;transition:opacity .45s ease,visibility .45s ease}
 #glad-letter .gl-bar{position:absolute;left:0;right:0;height:10vh;background:#000;transition:transform .6s cubic-bezier(.2,.8,.2,1);box-shadow:0 0 24px rgba(0,0,0,.6)}
 #glad-letter .gl-bar.t{top:0;transform:translateY(-102%)}#glad-letter .gl-bar.b{bottom:0;transform:translateY(102%)}
@@ -228,7 +232,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
 
   const ROOT = document.createElement('div'); ROOT.id = 'glad-root';
   ROOT.innerHTML =
-    '<div id="glad-vig"></div>' +
+    '<div id="glad-vig"></div><div id="glad-haki"></div>' +
     '<div id="glad-letter"><div class="gl-bar t"></div><div class="gl-bar b"></div>' +
     '<div id="glad-cap"><span class="gc-who"></span><span class="gc-txt"></span></div>' +
     '<button id="glad-skip" type="button">SKIP ▸</button></div>' +
@@ -251,6 +255,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     '<div id="glad-flash"></div><div id="glad-fade"></div>';
   document.body.appendChild(ROOT);
 
+  const NORMAL_ENV = (typeof scene !== 'undefined' && scene) ? { bg: scene.background, fog: scene.fog, far: camera.far } : null;
   const UI = {
     root: ROOT, hud: $c('glad-hud'), round: $c('glad-round'), arrow: $c('glad-arrow'), name: $c('glad-name'), sub: $c('glad-sub'),
     bossbar: $c('glad-bossbar'), phase: $c('glad-phase'), pipAxe: $c('glad-pip-axe'), pipFoe: $c('glad-foe-pip'),
@@ -261,7 +266,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     later: $c('glad-later'), later1: $c('glad-later-1'), later2: $c('glad-later-2'),
     victory: $c('glad-victory'), vicHint: $c('glad-vic-hint'),
     defeat: $c('glad-defeat'), defeatK: $c('glad-defeat-k'), defeatT: $c('glad-defeat-t'), defeatS: $c('glad-defeat-s'), defeatBtns: $c('glad-defeat-btns'),
-    dmg: $c('glad-dmg'), flash: $c('glad-flash'), fade: $c('glad-fade'), vig: $c('glad-vig'),
+    dmg: $c('glad-dmg'), flash: $c('glad-flash'), fade: $c('glad-fade'), vig: $c('glad-vig'), haki: $c('glad-haki'),
     letter: $c('glad-letter'), cap: $c('glad-cap'), capWho: document.querySelector('#glad-cap .gc-who'), capTxt: document.querySelector('#glad-cap .gc-txt'), skip: $c('glad-skip')
   };
 
@@ -276,7 +281,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     shake: 0, blurT: 0, hurtVig: 0,
     excite: 0, crowdLv: 0, crowdDelay: 0,
     cf: 0, cutT: 0, cutKind: '', skipArmed: false,
-    lockMove: false, dmgMul: DMG_MUL_OPP,
+    lockMove: false, dmgMul: DMG_MUL_OPP, fearT: 0, fearMax: 4.6,
     killCount: 0, roundFightT: 0, roundEndT: 0, roundEndReason: '', defeatT: 0, defeatShown: false,
     bossIntroT: 0, victoryT: 0, victoryDone: false, victoryReturnT: 0, victoryShownCard: false, victoryAwarded: false,
     ambush: null, ambushDone: false,
@@ -442,6 +447,15 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
             } catch (e) { }
           }
           gaNoise(d, t, 1.0, 0.3 * v, 'bandpass', 600, 320, 1.0, 0.12);
+          break;
+        }
+        case 'haki': {
+          // conqueror's haki blast: sub drop + reverse swell + air crack + faint shimmering dread
+          gaBlip(d, t, 'sine', 96, 22, 1.35, 1.0 * v);
+          gaNoise(d, t, 1.25, 0.75 * v, 'lowpass', 220, 46, 0.8, 0.05);
+          gaNoise(d, t + 0.02, 0.5, 0.5 * v, 'bandpass', 900, 5200, 1.4, 0.08);
+          gaBlip(d, t + 0.06, 'sawtooth', 62, 38, 1.0, 0.28 * v, 260);
+          for (let i = 0; i < 4; i++) gaBlip(d, t + 0.12 + i * 0.07, 'triangle', 1320 + i * 170, 980 + i * 90, 0.42, 0.05 * v);
           break;
         }
         case 'axeThrow': gaNoise(d, t, 0.26, 0.6 * v, 'bandpass', 1900, 520, 2.2, 0.02); gaBlip(d, t, 'sawtooth', 660, 330, 0.2, 0.16 * v, 1700); break;
@@ -638,6 +652,31 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (M_.stopTimer) clearTimeout(M_.stopTimer);
     M_.stopTimer = setTimeout(() => { M_.stopTimer = 0; if (!M_.on && M_.timer) { clearInterval(M_.timer); M_.timer = 0; } }, Math.max(300, (fade || 0.5) * 1500));
   }
+  /* ---------- gladiator boss entrance OST (cust_audio/glad_boss_ost.mp3 -> window.__GLAD_BOSS_OST) ---------- */
+  const GA_OST = { el: null, playing: false };
+  function gaBossOstPreload() {
+    if (GA_OST.el) return GA_OST.el;
+    const u = (typeof W !== 'undefined' && W.__GLAD_BOSS_OST) || '';
+    if (!u) return null;
+    try { const a = new Audio(u); a.loop = true; a.preload = 'auto'; a.volume = 0; GA_OST.el = a; return a; } catch (e) { return null; }
+  }
+  function gaBossOstStart() {
+    const a = gaBossOstPreload(); if (!a) return false;
+    try { a.pause(); a.currentTime = 0; a.volume = 0.0001; GA_OST.playing = true; const p = a.play(); if (p && p.catch) p.catch(() => { }); } catch (e) { return false; }
+    GS.music = 'boss_ost';
+    return true;
+  }
+  function gaBossOstStop() {
+    GA_OST.playing = false;
+    if (!GA_OST.el) return;
+    try { GA_OST.el.pause(); } catch (e) { }
+    try { GA_OST.el.currentTime = 0; } catch (e) { }
+  }
+  function gaBossOstTick(dt) {
+    if (!GA_OST.playing || !GA_OST.el) return;
+    try { GA_OST.el.volume = Math.min(0.72, (GA_OST.el.volume || 0) + dt * 0.85); } catch (e) { }
+  }
+
   /* short voice-mumble helper (reuses the same formant trick as the Loan Shark modal) */
   function gaVoice(seq, vol) {
     const c = gaCtx(); if (!c) return;
@@ -675,7 +714,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (TEX.done) return; TEX.done = true;
     // warm arena sand with tonal blotches, rake arcs and grain
     TEX.sand = gMakeTex(512, (g, w, h) => {
-      g.fillStyle = '#c39a60'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#b68d57'; g.fillRect(0, 0, w, h);
       for (let i = 0; i < 46; i++) {
         const x = Math.random() * w, y = Math.random() * h, r = 28 + Math.random() * 90;
         const gr = g.createRadialGradient(x, y, 2, x, y, r);
@@ -953,36 +992,36 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       const skyMat = new THREE.MeshBasicMaterial({ map: TEX.sky, side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false });
       const dome = new THREE.Mesh(new THREE.SphereGeometry(186, 32, 20), skyMat); dome.rotation.y = 0.6; dome.renderOrder = -10; skyG.add(dome);
       // horizon haze ring
-      const hazeMat = new THREE.MeshBasicMaterial({ color: 0xffb878, transparent: true, opacity: 0.34, side: THREE.BackSide, fog: false, depthWrite: false, blending: THREE.AdditiveBlending });
+      const hazeMat = new THREE.MeshBasicMaterial({ color: 0xffb878, transparent: true, opacity: 0.11, side: THREE.BackSide, fog: false, depthWrite: false, blending: THREE.AdditiveBlending });
       const haze = new THREE.Mesh(new THREE.CylinderGeometry(150, 150, 26, 36, 1, true), hazeMat); haze.position.y = 18; skyG.add(haze);
       // sun disc + bloom
       const sunDir = V3(-0.62, 0.34, -0.70).normalize();
       const sunPos = sunDir.clone().multiplyScalar(160);
-      const sunMat = new THREE.SpriteMaterial({ map: TEX.glow, color: 0xfff0c8, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
-      const sun = new THREE.Sprite(sunMat); sun.position.copy(sunPos); sun.scale.set(46, 46, 1); skyG.add(sun);
-      const sunCore = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glow, color: 0xffffff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
-      sunCore.position.copy(sunPos); sunCore.scale.set(17, 17, 1); skyG.add(sunCore);
+      const sunMat = new THREE.SpriteMaterial({ map: TEX.glow, color: 0xfff0c8, transparent: true, opacity: 0.58, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+      const sun = new THREE.Sprite(sunMat); sun.position.copy(sunPos); sun.scale.set(34, 34, 1); skyG.add(sun);
+      const sunCore = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glow, color: 0xffffff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
+      sunCore.position.copy(sunPos); sunCore.scale.set(12, 12, 1); skyG.add(sunCore);
       // a few distant cloud sprites
       for (let i = 0; i < 7; i++) {
         const a = -2.6 + i * 0.42, r = 150;
-        const cm = new THREE.SpriteMaterial({ map: TEX.dust, color: i % 2 ? 0xffd8b8 : 0xffc4a0, transparent: true, opacity: 0.36, depthWrite: false, fog: false });
+        const cm = new THREE.SpriteMaterial({ map: TEX.dust, color: i % 2 ? 0xffd8b8 : 0xffc4a0, transparent: true, opacity: 0.17, depthWrite: false, fog: false });
         const sp = new THREE.Sprite(cm); sp.position.set(Math.cos(a) * r, 36 + (i % 3) * 9, Math.sin(a) * r); sp.scale.set(70 + (i % 3) * 26, 20 + (i % 2) * 10, 1); skyG.add(sp);
       }
       // floating golden dust motes over the arena (Points, additive; 150)
       const N = 150, dp = new Float32Array(N * 3), dph = new Float32Array(N);
       for (let i = 0; i < N; i++) { const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * 22; dp[i * 3] = Math.cos(a) * r; dp[i * 3 + 1] = 0.4 + Math.random() * 13; dp[i * 3 + 2] = Math.sin(a) * r; dph[i] = Math.random() * 6.28; }
       const dgeo = new THREE.BufferGeometry(); dgeo.setAttribute('position', new THREE.BufferAttribute(dp, 3));
-      const dmat = new THREE.PointsMaterial({ map: TEX.glow, color: 0xffdca8, size: 0.17, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, fog: false, toneMapped: false });
+      const dmat = new THREE.PointsMaterial({ map: TEX.glow, color: 0xffdca8, size: 0.17, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, fog: false, toneMapped: false });
       const motes = new THREE.Points(dgeo, dmat); skyG.add(motes); AR.motes = { pts: motes, base: dp.slice(), ph: dph, n: N, mat: dmat };
     } catch (e) { }
 
     /* ---------- lights (hidden with the group when arena is not shown) ---------- */
     try {
-      const hemi = new THREE.HemisphereLight(0xffd9b0, 0x4a3222, 0.62); G.add(hemi);
-      const sunL = new THREE.DirectionalLight(0xffcc8e, 1.25); sunL.position.set(-38, 42, -44); G.add(sunL);
-      const fillL = new THREE.DirectionalLight(0x9fb6ff, 0.38); fillL.position.set(30, 24, 40); G.add(fillL);
-      const tL1 = new THREE.PointLight(0xff9a44, 1.25, 46, 2); tL1.position.set(-9, 6.4, 6); G.add(tL1);
-      const tL2 = new THREE.PointLight(0xff8a3a, 1.25, 46, 2); tL2.position.set(10, 6.4, -5); G.add(tL2);
+      const hemi = new THREE.HemisphereLight(0xffd9b0, 0x4a3222, 0.46); G.add(hemi);
+      const sunL = new THREE.DirectionalLight(0xffcc8e, 0.90); sunL.position.set(-38, 42, -44); G.add(sunL);
+      const fillL = new THREE.DirectionalLight(0x9fb6ff, 0.28); fillL.position.set(30, 24, 40); G.add(fillL);
+      const tL1 = new THREE.PointLight(0xff9a44, 0.95, 46, 2); tL1.position.set(-9, 6.4, 6); G.add(tL1);
+      const tL2 = new THREE.PointLight(0xff8a3a, 0.95, 46, 2); tL2.position.set(10, 6.4, -5); G.add(tL2);
       AR.lights = { hemi: hemi, sun: sunL, fill: fillL, t1: tL1, t2: tL2 };
     } catch (e) { }
 
@@ -1394,7 +1433,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         const sp = new THREE.Sprite(fm); sp.position.set(px, 1.3 + k * 0.14, pz); sp.scale.set(k ? 0.34 : 0.62, k ? 0.72 : 1.12, 1); vipG.add(sp);
         AR.vipFlames.push({ sp: sp, m: fm, ph: fx + k * 1.7, bx: px, by: 1.3 + k * 0.14, bz: pz, s: k ? 0.34 : 0.62 });
       }
-      const gm = new THREE.SpriteMaterial({ map: TEX.glow, color: 0xff9a44, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+      const gm = new THREE.SpriteMaterial({ map: TEX.glow, color: 0xff9a44, transparent: true, opacity: 0.36, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
       const gl = new THREE.Sprite(gm); gl.position.set(px, 1.45, pz); gl.scale.set(2.4, 2.4, 1); vipG.add(gl); AR.vipFlames.push({ sp: gl, m: gm, ph: fx, glow: true, bx: px, by: 1.45, bz: pz, s: 2.4 });
     }
   }
@@ -1903,7 +1942,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (type === 'kick') { dur = 0.64; hitT = 0.25; range = 2.2; arc = 0.55; dmgMul = 1.15; kb = 4.6; }
     else if (type === 'heavy') { dur = 0.88; hitT = 0.47; range = wdef ? 1.05 + wdef.range : 1.8; arc = 0.62; dmgMul = wdef ? 1.75 : 1.62; kb = 4.3; }
     else { dur = 0.5; hitT = 0.24; range = wdef ? 0.6 + wdef.range : 1.62; arc = 0.55; dmgMul = 1.0; kb = 2.4; }
-    let dmg = ai.dmg * dmgMul; if (wdef) dmg *= (ai.wSkill || 1.25); if (op.enraged) dmg *= 1.14;
+    let dmg = ai.dmg * dmgMul * OP_DMG_MUL; if (wdef) dmg *= (ai.wSkill || 1.25); if (op.enraged) dmg *= 1.14;
     const spK = Math.max(0.84, Math.min(1.1, 2.15 / Math.max(1.5, ai.spd)));
     dur *= spK; hitT *= spK;
     return { type: type, dur: dur, hitT: hitT, range: range, arc: arc, dmg: Math.round(dmg), kb: kb, lunge: type === 'heavy' ? 1.35 : (type === 'kick' ? 0.55 : 0.4), w: w, fx: 0, fz: 0, hit: false, t: 0, moved: 0, n: 0 };
@@ -1976,7 +2015,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   }
   function oppStartLeap(op, dx, dz, d) {
     const dist = Math.min(6.4, Math.max(2.4, d + 0.4));
-    op.leap = { t: 0, dur: 0.74, sx: op.x, sz: op.z, tx: Math.max(-20, Math.min(20, player.x)), tz: Math.max(-20, Math.min(20, player.z)), h: 1.75, hit: false, dmg: Math.round(op.def.dmg * 1.35 * (op.enraged ? 1.14 : 1)) };
+    op.leap = { t: 0, dur: 0.74, sx: op.x, sz: op.z, tx: Math.max(-20, Math.min(20, player.x)), tz: Math.max(-20, Math.min(20, player.z)), h: 1.75, hit: false, dmg: Math.round(op.def.dmg * 1.35 * OP_DMG_MUL * (op.enraged ? 1.14 : 1)) };
     op.blocking = false; gsfx('leap', 0.5);
   }
 
@@ -3174,7 +3213,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
 
   /* ---------- armoured bull AI + rider sync (phase 0 = bull alive during phase 2) ---------- */
   function bullCharge() { if (BULL.alive && BULL.state === 'aim' && !BULL.locked) { BULL.t = Math.max(BULL.t, 0.78); } }
-  function bullStun(sec) { if (BULL.alive && (BULL.state === 'charge' || BULL.state === 'aim' || BULL.state === 'recover')) { bullSet('stunned'); BULL.t = 0; BULL.stunDur = Math.max(0.5, sec == null ? 5.0 : sec); BULL.locked = false; gsfx('bullStun', 0.9); } }
+  function bullStun(sec) { if (BULL.alive && (BULL.state === 'charge' || BULL.state === 'aim' || BULL.state === 'recover')) { bullSet('stunned'); BULL.t = 0; BULL.stunDur = Math.max(0.5, sec == null ? BULL_STUN_DUR : sec); BULL.locked = false; gsfx('bullStun', 0.9); } }
   function bullTick(dt) {
     if (!BR.root) return;
     if (!BULL.alive && BULL.state !== 'dead') { if (BR.root.visible) BR.root.visible = false; if (AR.bullShadow) AR.bullShadow.visible = false; for (let i = 0; i < BR.stars.length; i++) BR.stars[i].visible = false; return; }
@@ -3184,7 +3223,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (GS.bossHold || GS.mode !== 'bossFight' || GS.phase !== 2) { bullApplyPose(BULL, dt); return; }
     const dx = player.x - BULL.x, dz = player.z - BULL.z, d = Math.hypot(dx, dz) || 1e-3, dirx = dx / d, dirz = dz / d;
     if (BULL.state === 'aim') {
-      const aimDur = 1.18;
+      const aimDur = BULL_AIM_DUR;
       if (!BULL.locked) {
         BULL.yaw += angDiff(Math.atan2(-dirx, -dirz), BULL.yaw) * Math.min(1, dt * 3.6);
         if (d > 8.0) { BULL.x += dirx * 4.0 * dt; BULL.z += dirz * 4.0 * dt; }
@@ -3240,7 +3279,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   }
   function bullMissed() {
     if (BULL.state !== 'charge') return;
-    bullSet('stunned'); BULL.stunDur = 5.0; BULL.locked = false; BULL.hitDone = false;
+    bullSet('stunned'); BULL.stunDur = BULL_STUN_DUR; BULL.locked = false; BULL.hitDone = false;
     gsfx('bullStun', 0.95); GS.shake = Math.max(GS.shake, 0.55);
     spawnDust(BULL.x - CX, BULL.z - CZ, 14, 1.8, 1.5, 0.3, 0.5); spawnRing(BULL.x - CX, BULL.z - CZ, 0.8, 4.4, 0.5, 0xffc060, 0.85);
     floatNum('STUNNED! — ATTACK THE BULL', 'info', 50, 34); crowdCheer(0.6, 1.2);
@@ -3298,8 +3337,11 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
           const sp = Math.hypot(a.vx, a.vz) || 1, kx = a.vx / sp, kz = a.vz / sp;
           const res = playerHurt(maxHp() * AXE_HIT_FRAC, { blockable: true, blockMul: 0.5, kx: kx, kz: kz, kb: 3.4, heavy: true, shake: 1.05 });
           if (res !== 'dodged') {
-            a.hit = true; applyBleed(); gsfx('axeHit', 0.95); gsfx('bleed', 0.9);
-            floatNum('BLEEDING · ' + Math.round(BLEED_FRAC * 100) + '% OVER ' + BLEED_DUR + 's', 'hurt', 50, 48);
+            a.hit = true; const guarded = (res === 'blocked');
+            if (!guarded) applyBleed();
+            gsfx('axeHit', 0.95); if (!guarded) gsfx('bleed', 0.9);
+            if (guarded) floatNum('GUARDED ? NO BLEED', 'info', 50, 48);
+            else floatNum('BLEEDING ? ' + Math.round(BLEED_FRAC * 100) + '% OVER ' + BLEED_DUR + 's', 'hurt', 50, 48);
             spawnSparks(a.x - CX, 1.3, a.z - CZ, 12, 0xff5a4a, 6, 0.5, 7);
             a.stuck = true; a.stuckT = 0; a.y = 0.42; a.m.position.set(a.x - CX, a.y, a.z); a.m.rotation.set(0.9, Math.atan2(-kx, -kz), 0.5, 'YXZ');
             continue;
@@ -3379,7 +3421,8 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     let dmg = amount, blocked = false;
     if (MOVE.blocking && MOVE.guardBreak <= 0 && o.blockable !== false) {
       let front = true;
-      if (typeof o.kx === 'number' && (o.kx || o.kz)) { const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw); front = (o.kx * fx + o.kz * fz) > -0.25; }
+      // kx/kz point from the attacker to the player (knockback): an attacker IN FRONT means knockback opposes the facing dir
+      if (typeof o.kx === 'number' && (o.kx || o.kz)) { const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw); front = (o.kx * fx + o.kz * fz) < 0.2; }
       if (front) { blocked = true; dmg *= (o.blockMul == null ? 0.25 : o.blockMul); MOVE.guardBreak = Math.max(MOVE.guardBreak, o.heavy ? 0.36 : 0.14); }
     }
     dmg = Math.max(1, Math.round(dmg));
@@ -3400,6 +3443,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     spawnSparks(hx - CX, ty || 1.35, hz - CZ, crit ? 14 : 7, crit ? 0xffe14a : 0xffc080, 5.5, 0.45, 7);
     gsfx(def.heavy ? 'hitHeavy' : 'hit', 0.85); if (crit) gsfx('crit', 0.75);
     GS.shake = Math.max(GS.shake, crit ? 0.6 : 0.3);
+    if (crit || def.heavy) { try { if (typeof maybeImpactFrame === 'function') maybeImpactFrame(crit ? 1 : 0.9); } catch (e) { } }
     try { if (typeof spawnHitFx === 'function') spawnHitFx({ x: hx, y: ty || 1.35, z: hz }, { x: dx / d, z: dz / d }, { heavy: !!def.heavy || def.action === 'kick', blocked: false, weapon: def.key }); } catch (e) { }
     try { if (FIGHT) { FIGHT.hitMark = crit ? 0.34 : 0.24; FIGHT.atk.stopT = Math.max(FIGHT.atk.stopT || 0, crit || def.heavy ? 0.03 : 0.018); } } catch (e) { }
     crowdCheer(crit ? 0.45 : 0.22, 0.8);
@@ -3444,6 +3488,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     spawnSparks(op.x - CX - (dx / d) * 0.3, 1.3, op.z - CZ - (dz / d) * 0.3, crit ? 12 : 6, crit ? 0xffe14a : 0xffb070, 5.2, 0.42, 7);
     gsfx(def.heavy ? 'hitHeavy' : 'hit', 0.8); if (crit) gsfx('crit', 0.7);
     GS.shake = Math.max(GS.shake, crit ? 0.55 : 0.25); crowdCheer(crit ? 0.5 : 0.25, 0.8);
+    if (crit || def.heavy || def.action === 'kick') { try { if (typeof maybeImpactFrame === 'function') maybeImpactFrame(crit ? 1 : 0.9); } catch (e) { } }
     try { if (typeof spawnHitFx === 'function') spawnHitFx({ x: op.x - (dx / d) * 0.3, y: 1.3, z: op.z - (dz / d) * 0.3 }, { x: dx / d, z: dz / d }, { heavy: !!def.heavy, blocked: false, weapon: def.key }); } catch (e) { }
     if (op.hp <= 0) killOpponent(op);
     return true;
@@ -3562,7 +3607,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       if (!GS.envSaved) { try { GS.envSaved = { bg: scene.background, fog: scene.fog, far: camera.far }; } catch (e) { GS.envSaved = null; } }
       try {
         scene.background = new THREE.Color(0x1a1218);
-        scene.fog = new THREE.FogExp2(0xd48e6c, 465 / 100000);
+        scene.fog = new THREE.FogExp2(0xc9865f, 380 / 100000);
         camera.far = Math.max(330, camera.far); camera.updateProjectionMatrix();
       } catch (e) { }
       if (typeof worldRoot !== 'undefined' && worldRoot) worldRoot.visible = false;
@@ -3571,9 +3616,10 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     } else {
       if (!GS.envOn) { GS.arenaOn = false; return; }
       GS.envOn = false; GS.arenaOn = false;
-      const e = GS.envSaved; GS.envSaved = null;
+      const e = GS.envSaved || NORMAL_ENV; GS.envSaved = null;
       try {
         if (e) { scene.background = e.bg; scene.fog = e.fog; camera.far = e.far; camera.updateProjectionMatrix(); }
+        else { scene.background = null; scene.fog = null; }
         if (typeof worldRoot !== 'undefined' && worldRoot) worldRoot.visible = true;
       } catch (er) { }
       if (AR.group) AR.group.visible = false;
@@ -3637,7 +3683,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (AR.motes) {
       const mo = AR.motes, arr = mo.pts.geometry.attributes.position, b = mo.base;
       for (let i = 0; i < mo.n; i++) { const j = i * 3, ph = mo.ph[i]; arr.array[j] = b[j] + Math.sin(t * 0.23 + ph) * 1.6; arr.array[j + 1] = b[j + 1] + Math.sin(t * 0.31 + ph * 1.7) * 0.9; arr.array[j + 2] = b[j + 2] + Math.cos(t * 0.19 + ph * 0.6) * 1.6; }
-      arr.needsUpdate = true; mo.mat.opacity = 0.42 + 0.16 * Math.sin(t * 0.7);
+      arr.needsUpdate = true; mo.mat.opacity = 0.20 + 0.08 * Math.sin(t * 0.7);
     }
     if (DOG.root && !DOG.npc) { if (!tryAttachSharkDog()) buildSharkFallback(); }
     if (DOG.npc) { try { if (typeof chJazzyNpcTick === 'function') chJazzyNpcTick(DOG.npc, t); } catch (e) { } }
@@ -3654,6 +3700,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       run: async () => {
         try { await new Promise((res) => { let n = 0; const t0 = Date.now(); const iv = setInterval(() => { if ((typeof chJazzyReady === 'function' && chJazzyReady()) || Date.now() - t0 > 2200) { clearInterval(iv); res(); } else if (++n > 40) { clearInterval(iv); res(); } }, 90); }); } catch (e) { }
         try { ensureArena(); } catch (e) { }
+        try { gaBossOstPreload(); } catch (e) { }
       },
       show: () => {
         try {
@@ -3661,7 +3708,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
           PW.pos.copy(camera.position); PW.quat.copy(camera.quaternion); PW.fov = camera.fov; PW.bg = scene.background; PW.fog = scene.fog; PW.far = camera.far;
           PW.worldVis = (typeof worldRoot !== 'undefined' && worldRoot) ? worldRoot.visible : true;
           if (typeof worldRoot !== 'undefined' && worldRoot) worldRoot.visible = false;
-          AR.group.visible = true; scene.background = new THREE.Color(0x1a1218); scene.fog = new THREE.FogExp2(0xd48e6c, 0.00465); camera.far = 330; camera.updateProjectionMatrix();
+          AR.group.visible = true; scene.background = new THREE.Color(0x1a1218); scene.fog = new THREE.FogExp2(0xc9865f, 0.0038); camera.far = 330; camera.updateProjectionMatrix();
           camera.position.set(CX + 0.5, 12, CZ + 27); camera.lookAt(CX, 4.5, CZ); camera.updateMatrixWorld(true);
           if (GR.root) { PW.gv = GR.root.visible; GR.root.visible = true; placeChamp(CX, CZ - 3, 0, 0); champAnim(0.016); }
           if (BR.root) { PW.bv = BR.root.visible; BR.root.visible = true; BULL.x = CX + 3; BULL.z = CZ + 3; bullApplyPose(BULL, 0.016); }
@@ -3712,116 +3759,65 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     try { const col = W.__colosseum; if (col && typeof col.active === 'function' && col.active()) col.exit(); } catch (e) { }
     if (GS.envOn) { try { setArenaEnv(false); } catch (e) { } }
     if (!GS.saved) GS.saved = { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch };
-    // find a walkable spot in front of the player (slightly to one side so he steps into view)
-    const baseYaw = player.yaw; let gx = player.x, gz = player.z, gyaw = baseYaw, toYaw = baseYaw, found = false;
-    for (const dist of [1.8, 1.45, 1.15]) {
-      for (const o of [0.3, -0.3, 0, 0.55, -0.55]) {
-        const yaw = baseYaw - o, cx = player.x - Math.sin(yaw) * dist, cz = player.z - Math.cos(yaw) * dist;
-        let ok = true; try { if (typeof hits === 'function' && hits(cx, cz, 0)) ok = false; } catch (e) { ok = true; }
-        if (ok) { gx = cx; gz = cz; gyaw = Math.atan2(-(player.x - cx), -(player.z - cz)); toYaw = gyaw; found = true; break; }
-      }
-      if (found) break;
-    }
-    if (!found) { gx = player.x - Math.sin(baseYaw) * 1.3; gz = player.z - Math.cos(baseYaw) * 1.3; gyaw = baseYaw + PI; toYaw = baseYaw; }
-    let goon = null;
-    try {
-      if (typeof makeCharacter === 'function') goon = makeCharacter({ procedural: true, skin: 0xb98a62, shirt: 0x16161e, pants: 0x101016, shoes: 0x0a0a0e, hair: 0x0c0c10, eye: 0x1a1a1a, body: 'athletic', height: 1.06, hairStyle: 'buzz', top: 'hoodie', bottom: 'jeans', shoeStyle: 'sneakers', belt: false });
-    } catch (e) { goon = null; }
-    if (!goon) {
-      goon = new THREE.Group(); const bm = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1.1, 4, 8), new THREE.MeshStandardMaterial({ color: 0x16161e })); bm.position.y = 1.0; goon.add(bm);
-      goon.userData.parts = { legL: new THREE.Group(), legR: new THREE.Group(), kneeL: new THREE.Group(), kneeR: new THREE.Group(), armL: new THREE.Group(), armR: new THREE.Group(), forearmL: new THREE.Group(), forearmR: new THREE.Group(), handL: new THREE.Group(), handR: new THREE.Group(), pelvis: new THREE.Group(), torso: new THREE.Group(), head: new THREE.Group(), neck: new THREE.Group() };
-    }
-    try {
-      const P = goon.userData.parts;
-      const maskM = new THREE.MeshStandardMaterial({ color: 0x0a0a0e, roughness: 0.92 });
-      const mask = new THREE.Mesh(new THREE.BoxGeometry(0.218, 0.115, 0.23), maskM); mask.position.set(0, 0.01, 0); P.head.add(mask);
-      const eyeB = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.032, 0.02), new THREE.MeshStandardMaterial({ color: 0xe8e0d0, roughness: 0.8 })); eyeB.position.set(0, 0.04, -0.112); P.head.add(eyeB);
-      for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 5), new THREE.MeshBasicMaterial({ color: 0x0a0a0a, toneMapped: false })); e.position.set(sx * 0.036, 0.04, -0.124); P.head.add(e); }
-      if (typeof makeWeapon === 'function' && P.handR) {
-        const bat = makeWeapon('bat'); const G = (typeof wpnGrip === 'function') ? wpnGrip('bat') : [-3.15, -0.2, 0.1, 0, -0.05, -0.02, 0.9];
-        bat.position.set(G[3], G[4], G[5]); bat.rotation.set(G[0], G[1], G[2]); bat.scale.setScalar((G[6] || 0.9) * 1.08); P.handR.add(bat);
-      }
-    } catch (e) { }
-    goon.position.set(gx, 0, gz); goon.rotation.y = gyaw; goon.traverse(o => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });
-    scene.add(goon);
-    // step target: 0.55 m toward the player
-    const tdx = player.x - gx, tdz = player.z - gz, tl = Math.hypot(tdx, tdz) || 1;
-    AMB.on = true; AMB.t = 0; AMB.goon = goon; AMB.char = goon; AMB.P = goon.userData.parts; AMB.hitDone = false; AMB.sx = gx; AMB.sz = gz; AMB.mx = tdx / tl; AMB.mz = tdz / tl; AMB.yaw0 = baseYaw; AMB.gyaw = gyaw; AMB.toYaw = toYaw; AMB.cf1 = false; AMB.cf2 = false; AMB.cf3 = false; AMB.cf4 = false; AMB.spinYaw = 0;
-    AMB.pose = { v: 0, phase: 0, strafe: 0, sprint: 0, block: false, roll: 0, rollDir: 0, hit: 0, crouch: 0, sitK: 0, loungeK: 0, carryK: 0, grounded: true, vy: 0, land: 0, combat: true, ready: false, aimGun: false, holdW: 1, action: null, localAct: null, gesture: null, time: 0, seed: 3 };
-    AMB.act = { type: 'heavy', weapon: 'bat', k: 0, style: 0, hand: 0, ac: 1 }; AMB.pose.action = AMB.act;
+    // No attacker is ever spawned or shown: the viewpoint simply keeps walking forward, then the hit lands "out of nowhere".
+    AMB.on = true; AMB.t = 0; AMB.goon = null; AMB.char = null; AMB.P = null; AMB.pose = null; AMB.act = null;
+    AMB.hitDone = false; AMB.sx = player.x; AMB.sz = player.z; AMB.yaw0 = player.yaw; AMB.pitch0 = player.pitch || -0.04;
+    AMB.cf1 = false; AMB.cf2 = false; AMB.cf3 = false; AMB.cf4 = false; AMB.spinYaw = 0;
     // cinematic state
     GS._hpKey = ''; GS._hpAnchor = null;
-    GS.active = true; GS.mode = 'ambush'; GS.modeT = 0; GS.t = 0; GS.cf = 0; GS.lockMove = true; GS.excite = 0.05;
+    GS.active = true; GS.mode = 'ambush'; GS.modeT = 0; GS.t = 0; GS.cf = 0; GS.lockMove = true; GS.excite = 0.05; GS.fearT = 0;
     GS.victoryAwarded = false; GS.wasThird = false; GS.phase = 0; GS.round = 1; GS.bossCutKind = ''; GS.defeatPending = false; GS.defeatShown = false; GS.victoryHintOn = false; GS.skipRoundTarget = 0;
     rootOn(true); setCine(true); letterbox(true); showSkip(false); cap('', ''); flashFx('rgba(0,0,0,0)', 10, 0);
-    try { UI.stars.classList.remove('on'); UI.bonk.classList.remove('pop'); UI.later.style.opacity = '0'; } catch (e) { }
+    try { UI.stars.classList.remove('on'); UI.bonk.classList.remove('pop'); UI.later.style.opacity = '0'; UI.later.style.visibility = 'hidden'; } catch (e) { }
     lockKeys(); fadeTo(0, 0);
-    try { gsfx('stingShort', 0.8); gsfx('batWhoosh', 0.4); } catch (e) { }
+    try { gsfx('stingShort', 0.55); } catch (e) { }
     gaMusicStart('intro'); gaCrowdStart(); gaCrowdSet(0.04);
     return true;
   }
   function ambushTick(dt) {
     const A = AMB; A.t += dt; const t = A.t; lockKeys();
-    // camera: turn toward the attacker, then look up as he raises the bat
-    if (!A.hitDone) {
-      const k = 1 - Math.exp(-dt * 5.5);
-      player.yaw += angDiff(A.toYaw, player.yaw) * k;
-      const wantPitch = t < 0.7 ? -0.06 : lerp(-0.06, 0.16, sm((t - 0.7) / 0.5));
-      player.pitch += (wantPitch - player.pitch) * k;
-    }
-    // goon animation
-    const P = A.pose, act = A.act, G = A.char;
-    if (G) {
-      const stepK = sm(Math.min(1, t / 0.62));
-      G.position.set(A.sx + A.mx * 0.55 * stepK, 0, A.sz + A.mz * 0.55 * stepK);
-      G.rotation.y = A.gyaw;
-      P.v = t < 0.62 ? 1.7 : 0; P.phase = t * 9.5; P.time = t; P.holdW = 1; P.combat = true;
-      if (t < 0.62) { P.action = null; }
-      else {
-        let kk;
-        if (t < 1.2) kk = 0.3 * sm((t - 0.62) / 0.58);
-        else if (t < 1.31) kk = 0.3 + 0.18 * eOut((t - 1.2) / 0.11);
-        else kk = 0.48 + 0.2 * sm(Math.min(1, (t - 1.31) / 0.7));
-        act.k = kk; P.action = act;
+    const HIT_T = 1.08;
+    const sway = Math.sin(t * 7.1), bob = Math.abs(Math.sin(t * 7.1));
+    if (t < HIT_T) {
+      // ordinary walking POV: facing the player's own forward direction, gentle step bob; nothing behind or beside is shown
+      const bx = Math.cos(A.yaw0) * sway * 0.018;
+      camera.position.set(player.x + bx, player.y + 1.62 + bob * 0.032, player.z - Math.sin(A.yaw0) * sway * 0.018);
+      camera.rotation.set(A.pitch0 + Math.sin(t * 3.55) * 0.006, A.yaw0 + sway * 0.009, sway * 0.015, 'YXZ');
+      if (!A.cf1 && t >= 0.42) { A.cf1 = true; try { gsfx('batWhoosh', 0.5); } catch (e) { } }
+    } else {
+      if (!A.hitDone) {
+        A.hitDone = true;
+        flashFx('#ffffff', 460, 0.95); gsfx('bonk', 1.0); retrigger(UI.bonk, 'pop'); UI.stars.classList.add('on');
+        GS.shake = Math.max(GS.shake, 1.55); GS.hurtVig = 0.9;
+        try { if (typeof screenFxPulse === 'function') { screenFxPulse('glitch', 0.85); screenFxPulse('flash', 1.05); } } catch (e) { }
+        try { if (typeof vmPlay === 'function') vmPlay('flinch', 0.32, 1); } catch (e) { }
       }
-      try { if (typeof poseCharacter === 'function') poseCharacter(G, P); } catch (e) { }
-    }
-    if (t >= 0.62 && !A.cf1) { A.cf1 = true; gsfx('batWhoosh', 0.85); }
-    if (t >= 1.26 && !A.hitDone) {
-      A.hitDone = true;
-      flashFx('#ffffff', 540, 1); gsfx('bonk', 1.0); retrigger(UI.bonk, 'pop'); UI.stars.classList.add('on');
-      GS.shake = Math.max(GS.shake, 1.6); GS.hurtVig = 0.9;
-      try { if (typeof screenFxPulse === 'function') { screenFxPulse('glitch', 0.9); screenFxPulse('flash', 1.4); } } catch (e) { }
-      try { if (typeof vmPlay === 'function') vmPlay('flinch', 0.35, 1); } catch (e) { }
-    }
-    if (t >= 1.4 && !A.cf2) { A.cf2 = true; gsfx('thud', 0.9); }
-    if (t >= 1.58 && !A.cf3) { A.cf3 = true; gsfx('sting', 0.85); }
-    // stars orbit around the screen centre
-    if (A.hitDone && t < 3.1) {
-      const st = t - 1.26, rr = 120 + 34 * Math.min(1, st / 0.5) + Math.sin(t * 4) * 14;
-      for (let i = 0; i < UI.starEls.length; i++) {
-        const a = st * 4.4 + i * (TAU / UI.starEls.length), x = Math.cos(a) * rr, y = Math.sin(a) * rr * 0.5;
-        UI.starEls[i].style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) rotate(' + (st * 240 * (i % 2 ? 1 : -1) + i * 40).toFixed(0) + 'deg) scale(' + (0.7 + 0.3 * Math.sin(a + 1)).toFixed(2) + ')';
-        UI.starEls[i].style.opacity = String(Math.min(1, st * 4));
-      }
-    }
-    // camera: normal first-person until the hit, then fall to the ground / tilt
-    const ft = t - 1.26;
-    if (ft >= 0) {
-      const fall = sm(Math.min(1, ft / 0.66)), out = eOut(Math.min(1, ft / 0.6));
-      const eyeY = lerp(1.62, 0.3, out) + Math.sin(Math.min(1, ft / 0.82) * PI) * 0.07;
+      const ft = t - HIT_T;
+      const fall = sm(Math.min(1, ft / 0.55)), out = eOut(Math.min(1, ft / 0.46));
+      const eyeY = lerp(1.62, 0.3, out) + Math.sin(Math.min(1, ft / 0.7) * PI) * 0.06;
       camera.position.set(player.x, player.y + eyeY, player.z);
-      camera.rotation.set(lerp(player.pitch, 0.62, fall) + (ft < 0.16 ? (0.16 - ft) * 2.0 : 0), player.yaw + lerp(0, 0.3, fall), lerp(0, 1.12, fall), 'YXZ');
-    }
-    // black fade + 'later' title card
-    if (t < 3.05) { try { UI.fade.style.transition = 'none'; UI.fade.style.background = '#000'; UI.fade.style.opacity = String(sm(Math.max(0, Math.min(1, (t - 2.2) / 0.85)))); } catch (e) { } }
-    if (t >= 2.95 && !A.cf4) { A.cf4 = true; letterbox(false); cap('', ''); try { UI.stars.classList.remove('on'); UI.bonk.classList.remove('pop'); UI.later.style.visibility = 'visible'; } catch (e) { } gsfx('drum', 0.5); }
-    if (t >= 3.05) { try { UI.later.style.opacity = String(sm(Math.max(0, Math.min(1, (t - 3.1) / 0.5))) * (1 - sm(Math.max(0, Math.min(1, (t - 4.75) / 0.4))))); } catch (e) { } }
-    if (t >= 5.15) {
-      try { UI.later.style.opacity = '0'; UI.fade.style.transition = 'none'; UI.fade.style.opacity = '1'; } catch (e) { }
-      hideAmbushGoon();
-      try { enterArenaStage(); } catch (e) { }
-      beginIntro(true);
+      camera.rotation.set(lerp(A.pitch0, 0.58, fall) + (ft < 0.14 ? (0.14 - ft) * 2.0 : 0), A.yaw0 + lerp(0, 0.26, fall), lerp(0, 1.0, fall), 'YXZ');
+      if (ft >= 0.11 && !A.cf2) { A.cf2 = true; try { gsfx('thud', 0.85); } catch (e) { } }
+      if (ft >= 0.3 && !A.cf3) { A.cf3 = true; try { gsfx('sting', 0.75); } catch (e) { } }
+      // stars orbit around the screen centre
+      if (t < 2.6) {
+        const st = ft, rr = 120 + 34 * Math.min(1, st / 0.4) + Math.sin(t * 4) * 14;
+        for (let i = 0; i < UI.starEls.length; i++) {
+          const a = st * 4.4 + i * (TAU / UI.starEls.length), x = Math.cos(a) * rr, y = Math.sin(a) * rr * 0.5;
+          UI.starEls[i].style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) rotate(' + (st * 240 * (i % 2 ? 1 : -1) + i * 40).toFixed(0) + 'deg) scale(' + (0.7 + 0.3 * Math.sin(a + 1)).toFixed(2) + ')';
+          UI.starEls[i].style.opacity = String(Math.min(1, st * 4));
+        }
+      }
+      // quick fade to black, then the 'later' title card
+      if (t < 2.25) { try { UI.fade.style.transition = 'none'; UI.fade.style.background = '#000'; UI.fade.style.opacity = String(sm(Math.max(0, Math.min(1, (t - 1.35) / 0.72)))); } catch (e) { } }
+      if (t >= 2.15 && !A.cf4) { A.cf4 = true; letterbox(false); cap('', ''); try { UI.stars.classList.remove('on'); UI.bonk.classList.remove('pop'); UI.later.style.visibility = 'visible'; } catch (e) { } try { gsfx('drum', 0.5); } catch (e) { } }
+      if (t >= 2.25) { try { UI.later.style.opacity = String(sm(Math.max(0, Math.min(1, (t - 2.3) / 0.5))) * (1 - sm(Math.max(0, Math.min(1, (t - 3.9) / 0.4))))); } catch (e) { } }
+      if (t >= 4.3) {
+        try { UI.later.style.opacity = '0'; UI.fade.style.transition = 'none'; UI.fade.style.opacity = '1'; } catch (e) { }
+        hideAmbushGoon();
+        try { enterArenaStage(); } catch (e) { }
+        beginIntro(true);
+      }
     }
   }
 
@@ -3855,15 +3851,24 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     try { document.body.classList.add('glad-active'); } catch (e) { }
   }
   function cleanupReturnAfterStory() {
-    // called when victory ends (or on abort): clear HUD/DOM states + audio
+    // called when victory ends (or on abort): clear HUD/DOM states + overlays + audio + canvas filters
     try { UI.defeat.classList.remove('on'); UI.victory.classList.remove('on'); UI.vicHint.classList.remove('on'); UI.bleed.classList.remove('on'); UI.victory.querySelector('.gv-card').style.opacity = ''; } catch (e) { }
     try { showCard('', '', '', '', false); countShow(''); } catch (e) { }
     hudHideAll(); letterbox(false); showSkip(false); cap('', ''); rootOn(false);
+    try { if (flashAnim && flashAnim.cancel) flashAnim.cancel(); UI.flash.style.opacity = '0'; } catch (e) { }
+    try { UI.vig.style.opacity = '0'; UI.haki.style.opacity = '0'; } catch (e) { }
+    try { UI.stars.classList.remove('on'); UI.bonk.classList.remove('pop'); UI.later.style.opacity = '0'; UI.later.style.visibility = 'hidden'; } catch (e) { }
     try { UI.fade.style.transition = 'opacity 350ms ease'; UI.fade.style.opacity = '0'; UI.fade.style.background = '#000'; } catch (e) { }
-    try { document.body.classList.remove('glad-active', 'glad-cine-on'); } catch (e) { }
+    try { document.body.classList.remove('glad-active', 'glad-cine-on', 'cas-mine-on'); } catch (e) { }
     try { if (W.__cutscene) W.__cutscene.active = false; } catch (e) { }
-    try { viewG.visible = true; } catch (e) { }
-    GS.cineOn = false; GS.lockMove = false; GS.bleed.t = 0; GS.shake = 0; GS.hurtVig = 0; GS.excite = 0; clearBlur(); GS.photo = null;
+    try { setCine(false); } catch (e) { }
+    try { if (typeof viewG !== 'undefined' && viewG) viewG.visible = true; } catch (e) { }
+    try { if (typeof screenFxReset === 'function') screenFxReset(); } catch (e) { }
+    try { if (W.__canvasFx) { W.__canvasFx.impact = ''; W.__canvasFx.drug = ''; W.__canvasFx.apply(); } } catch (e) { }
+    try { renderer.domElement.style.filter = ''; renderer.domElement.style.transition = ''; renderer.domElement.style.transform = ''; } catch (e) { }
+    try { if (CS && CS.stage) CS.stage.visible = false; } catch (e) { }
+    GS._fearWasOn = false; GS._vigWasOn = false;
+    GS.cineOn = false; GS.lockMove = false; GS.bleed.t = 0; GS.shake = 0; GS.hurtVig = 0; GS.excite = 0; GS.fearT = 0; GS.blurT = 0; clearBlur(); GS.photo = null;
   }
 
   // start the colosseum intro cutscene (fromBlack: fades in from an existing black screen, e.g. after the knockout)
@@ -3888,32 +3893,32 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     const T = GS.t;
     // fade in from black over the first 1.3 s
     try { UI.fade.style.transition = 'none'; UI.fade.style.background = '#000'; UI.fade.style.opacity = String(1 - sm(Math.max(0, Math.min(1, T / 1.35)))); } catch (e) { }
-    if (T < 2.7) {
+    if (T < 3.6) {
       // shot A: crane over the tiers toward the arena floor
-      const u = sm(T / 2.7);
+      const u = sm(T / 3.6);
       setCineCam(lerp(11, 1.5, u), lerp(27, 16, u), lerp(36, 31, u), lerp(0, -6, u), lerp(3, 5.5, u), 0, -0.03 * Math.sin(u * PI), 56);
-    } else if (T < 6.3) {
-      // shot B: the VIP box — the Loan Shark holds court
-      const u = sm((T - 2.7) / 3.6);
+    } else if (T < 9.4) {
+      // shot B: the VIP box ? the Loan Shark holds court
+      const u = sm((T - 3.6) / 5.8);
       setCineCam(lerp(-14.9, -17.35, u), lerp(7.45, 6.95, u), lerp(2.7, -1.9, u), -21.95, 6.72, 0.45, 0.015, 39);
-    } else if (T < 9.3) {
+    } else if (T < 14.8) {
       // shot C: behind the challenger, looking across the sand at the north gate
-      const u = sm((T - 6.3) / 3.0);
+      const u = sm((T - 9.4) / 5.4);
       setCineCam(lerp(3.8, 1.6, u), lerp(3.5, 2.7, u), lerp(19.6, 16.4, u), lerp(0, 0, u), lerp(2.4, 2.0, u), lerp(-6, -11.5, u), 0, 62);
     } else {
       // shot D: whip back into first person behind the player
-      const u = sm((T - 9.3) / 1.1);
+      const u = sm(Math.min(1, (T - 14.8) / 1.5));
       setCineCam(lerp(1.6, 0, u), lerp(2.7, 1.62, u), lerp(16.4, SPAWN_PZ, u), 0, lerp(2.0, 1.62, u), lerp(-11.5, -16, u), 0, lerp(62, 72, u));
     }
-    // captions / staging cues
+    // captions / staging cues (slow ~3 s per line so they are easy to read)
     if (T >= 0.9 && GS.cf < 1) { GS.cf = 1; }
-    if (T >= 2.95 && GS.cf < 2) { GS.cf = 2; cap('LOAN SHARK', '"Rise and shine, buddy. Welcome to my colosseum — you\'ve been kidnapped!"'); try { gaVoice(VOICE.sharkIntro, 0.9); } catch (e) { } gsfx('drum', 0.45); }
-    if (T >= 4.75 && GS.cf < 3) { GS.cf = 3; cap('LOAN SHARK', '"You said you weren\'t paying me back. So I\'m taking bets on your life instead."'); try { gaVoice(VOICE.sharkBack, 0.95); } catch (e) { } }
-    if (T >= 6.45 && GS.cf < 4) { GS.cf = 4; cap('LOAN SHARK', '"Nine sorry fools want you dead. Beat them all..."'); setGate('N', 1); gsfx('drum', 0.6); crowdCheer(0.55, 1.4); }
-    if (T >= 7.9 && GS.cf < 5) { GS.cf = 5; cap('LOAN SHARK', '"...then you get to meet my champion."'); try { gaVoice(VOICE.sharkIntro, 0.85); } catch (e) { } }
-    if (T >= 9.45 && GS.cf < 6) { GS.cf = 6; cap('', 'SURVIVE 9 ROUNDS · THEN FACE THE CHAMPION'); }
-    if (T >= 10.55 && GS.cf < 7) { GS.cf = 7; cap('', ''); letterbox(false); showSkip(false); }
-    if (T >= 10.9) finishIntro();
+    if (T >= 4.0 && GS.cf < 2) { GS.cf = 2; cap('LOAN SHARK', '"Rise and shine, buddy. Welcome to my colosseum ? you\'ve been kidnapped!"'); try { gaVoice(VOICE.sharkIntro, 0.9); } catch (e) { } gsfx('drum', 0.45); }
+    if (T >= 7.0 && GS.cf < 3) { GS.cf = 3; cap('LOAN SHARK', '"You said you weren\'t paying me back. So I\'m taking bets on your life instead."'); try { gaVoice(VOICE.sharkBack, 0.95); } catch (e) { } }
+    if (T >= 9.9 && GS.cf < 4) { GS.cf = 4; cap('LOAN SHARK', '"Nine sorry fools want you dead. Beat them all..."'); setGate('N', 1); gsfx('drum', 0.6); crowdCheer(0.55, 1.4); }
+    if (T >= 12.9 && GS.cf < 5) { GS.cf = 5; cap('LOAN SHARK', '"...then you get to meet my champion."'); try { gaVoice(VOICE.sharkIntro, 0.85); } catch (e) { } }
+    if (T >= 15.9 && GS.cf < 6) { GS.cf = 6; cap('', 'SURVIVE 9 ROUNDS ? THEN FACE THE CHAMPION'); }
+    if (T >= 18.5 && GS.cf < 7) { GS.cf = 7; cap('', ''); letterbox(false); showSkip(false); }
+    if (T >= 18.9) finishIntro();
   }
   /* ================================================================================================================
      18c. ROUND LOOP - intro card + countdown, live fight, win transition, defeat overlay + retry
@@ -4052,9 +4057,20 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   }
 
   /* ---------- Round 10 intro: the champion marches out of the north gate ---------- */
+  function hakiBlast() {
+    GS.fearT = 4.8; GS.fearMax = 4.8;
+    GS.shake = Math.max(GS.shake, 1.35);
+    try { flashFx('radial-gradient(ellipse at 50% 50%,rgba(255,255,255,.95) 0%,rgba(182,132,255,.55) 34%,rgba(62,22,124,.28) 58%,rgba(0,0,0,0) 82%)', 720, 0.92); } catch (e) { }
+    try { gsfx('haki', 1.0); } catch (e) { }
+    try { spawnRing(BS.x - CX, BS.z - CZ, 0.7, 17.0, 0.85, 0x9a6bff, 0.95); spawnDust(BS.x - CX, BS.z - CZ, 22, 2.6, 1.9, 0.4, 0.6); } catch (e) { }
+    try { crowdCheer(0.35, 1.0); } catch (e) { }
+    try { floatNum("CONQUEROR'S HAKI", 'crit', 50, 32, 1.15); } catch (e) { }
+    try { if (typeof screenFxPulse === 'function') { screenFxPulse('glitch', 0.5); screenFxPulse('flash', 0.55); } } catch (e) { }
+  }
   function startBossIntro() {
     ensureArena(); ensureRestAxe();
     GS.mode = 'bossIntro'; GS.t = 0; GS.cutT = 0; GS.cf = 0; GS.phase = 0; GS.round = 10; GS.lockMove = true; GS.bossHold = true; BS.hold = true;
+    GS.fearT = 0; GS.fearMax = 4.8;
     clearPickups(); cancelThrownAxes(); cancelAirBolts(); cancelThrownAxes(); clearBleed(); clearBlur(); despawnOpponent(); bullReset(); resetSharkDog(); resetCaches(); resetBreakables();
     try { resetSelf(); } catch (e) { }
     player.x = CX; player.z = CZ + SPAWN_PZ; player.y = 0; player.vx = 0; player.vz = 0; player.yaw = 0; player.pitch = -0.02; player.onGround = true; yVis = 0;
@@ -4063,39 +4079,43 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     rootOn(true); setCine(true); letterbox(true); showSkip(true); cap('', ''); showCard('', '', '', '', false); countShow(''); fadeTo(0, 0); clearFloats(); GS.photo = null;
     hudHideAll(); try { UI.bleed.classList.remove('on'); } catch (e) { }
     setGate('N', 0); setGate('S', 0); setGate('E', 0); setGate('W', 0);
-    gaMusicStart('intro'); gaCrowdStart(); crowdCheer(0.45, 1.4);
+    gaMusicStop(0.2); if (!gaBossOstStart()) gaMusicStart('boss');
+    gaCrowdStart(); crowdCheer(0.45, 1.4);
   }
   function bossIntroTick(dt) {
     GS.t += dt; lockKeys(); const T = GS.t;
-    // champion walk-out (0.15..4.3 s), then plants his feet and roars
-    if (T < 4.3) {
-      const u = Math.max(0, Math.min(1, (T - 0.15) / 4.15));
-      BS.x = CX; BS.z = CZ - 3.4 - (1 - sm(u)) * 9.2; BS.yaw = 0; BS.y = 0; BS.speed = u < 1 ? 2.25 : 0; BS.walkPh += dt * (2.2 + 2.25 * 3.3) * (u > 0 && u < 1 ? 1 : 0); BS.act = 'emerge';
+    // champion slow walk-out (0.15..6.6 s), then plants his feet, roars and releases a Conqueror's Haki blast
+    if (T < 6.6) {
+      const u = Math.max(0, Math.min(1, (T - 0.15) / 6.45));
+      BS.x = CX; BS.z = CZ - 3.4 - (1 - sm(u)) * 9.2; BS.yaw = 0; BS.y = 0; BS.speed = u < 1 ? 1.15 : 0; BS.walkPh += dt * (2.2 + 1.15 * 3.3) * (u > 0 && u < 1 ? 1 : 0); BS.act = 'emerge';
       placeChamp(BS.x, BS.z, 0, 0);
     } else {
       BS.speed = 0;
       if (BS.act !== 'roar') {
-        bsSetAct('roar', 1.4); gsfx('roar', 1.0); GS.shake = Math.max(GS.shake, 0.9); crowdCheer(1.0, 2.0);
+        bsSetAct('roar', 1.6); gsfx('roar', 1.0); GS.shake = Math.max(GS.shake, 0.9); crowdCheer(1.0, 2.0);
         spawnDust(BS.x - CX, BS.z - CZ, 12, 1.8, 1.5, 0.3, 0.5); spawnRing(BS.x - CX, BS.z - CZ, 0.6, 6.0, 0.7, 0xffcf90, 0.8);
+        hakiBlast();
       }
       BS.actT += dt;
     }
     champAnim(dt);
-    // camera: low tracking shot retreating ahead of him, then whip back into first person
-    if (T < 4.4) {
-      const u = sm(T / 4.4);
+    // camera: low tracking shot retreating ahead of him, then snap to first person while the Haki fear shivers the view
+    if (T < 6.85) {
+      const u = sm(T / 6.85);
       setCineCam(lerp(2.7, 1.15, u), lerp(1.95, 1.72, u), BS.z - CZ + lerp(6.6, 4.7, u), BS.x - CX, lerp(1.3, 1.55, u), BS.z - CZ, 0, lerp(50, 43, u));
+    } else {
+      setCineCam(0, 1.62, SPAWN_PZ, 0, 1.56, SPAWN_PZ - 12, 0, 66);
     }
     if (T >= 0.2 && GS.cf < 1) { GS.cf = 1; setGate('N', 1); }
     if (T >= 0.5 && GS.cf < 2) { GS.cf = 2; crowdCheer(0.9, 2.0); gsfx('drum', 0.8); }
-    if (T >= 0.85 && GS.cf < 3) { GS.cf = 3; cap('LUDUS ANNOUNCER', '"AND NOW... YOUR UNDEFEATED CHAMPION!"'); }
-    if (T >= 2.95 && GS.cf < 5) { GS.cf = 5; cap('LOAN SHARK', '"That\'s my champion. He\'s never lost. Good luck, buddy."'); try { gaVoice(VOICE.sharkIntro, 0.9); } catch (e) { } }
-    if (T >= 4.38 && GS.cf < 6) { GS.cf = 6; cap('', ''); setGate('N', 0); flashFx('rgba(255,240,220,.75)', 150, 0.35); }
-    // title card slams in over the roar + first-person shot, then lifts just before the leap
-    if (T >= 4.45 && GS.cf < 7) { GS.cf = 7; showCard('ROUND 10 / 10', 'THE CHAMPION', 'THE GOLDEN SKULL', '3 PHASES · UNDEFEATED', true); }
-    if (T >= 6.35 && GS.cf < 8) { GS.cf = 8; showCard('', '', '', '', false); }
-    if (T >= 5.75 && GS.cf < 9) { GS.cf = 9; letterbox(false); showSkip(false); }
-    if (T >= 7.0) finishBossIntro();
+    if (T >= 1.0 && GS.cf < 3) { GS.cf = 3; cap('LUDUS ANNOUNCER', '"AND NOW... YOUR UNDEFEATED CHAMPION!"'); }
+    if (T >= 4.0 && GS.cf < 5) { GS.cf = 5; cap('LOAN SHARK', '"That\'s my champion. He\'s never lost. Good luck, buddy."'); try { gaVoice(VOICE.sharkIntro, 0.9); } catch (e) { } }
+    if (T >= 6.85 && GS.cf < 6) { GS.cf = 6; cap('', ''); setGate('N', 0); }
+    // title card slams in over the roar + first-person fear shot, then lifts just before the leap
+    if (T >= 7.1 && GS.cf < 7) { GS.cf = 7; showCard('ROUND 10 / 10', 'THE CHAMPION', 'THE GOLDEN SKULL', '3 PHASES ? UNDEFEATED', true); }
+    if (T >= 9.55 && GS.cf < 8) { GS.cf = 8; showCard('', '', '', '', false); }
+    if (T >= 9.45 && GS.cf < 9) { GS.cf = 9; letterbox(false); showSkip(false); }
+    if (T >= 10.55) finishBossIntro();
   }
   function finishBossIntro() {
     try { showCard('', '', '', '', false); } catch (e) { }
@@ -4160,7 +4180,8 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       GS.bossDropAt = 2.2; GS.bossDropTypes = ['sledge', 'katana'];
       GS.excite = Math.max(GS.excite, 0.45);
     }
-    gaMusicStart('boss'); try { if (GA.mu) GA.mu.bpm = phase === 3 ? 136 : (phase === 2 ? 122 : 128); } catch (e) { }
+    if (!GA_OST.playing) { if (!gaBossOstStart()) gaMusicStart('boss'); }
+    try { if (GA.mu) GA.mu.bpm = phase === 3 ? 136 : (phase === 2 ? 122 : 128); } catch (e) { }
     crowdCheer(0.85, 1.6); gsfx('go', 0.8); gsfx('drum', 0.8);
     if (opts.heal) { try { if (FIGHT) FIGHT.hp = Math.min(maxHp(), FIGHT.hp + maxHp() * opts.heal); } catch (e) { } }
   }
@@ -4213,15 +4234,15 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   }
   function cutToPhase2Tick(dt) {
     GS.t += dt; const T = GS.t;
-    if (T < 1.35) { // shot A: the champion drops to one knee
+    if (T < 2.3) { // shot A: the champion drops to one knee
       if (!BS.mounted) BS.actT += dt;
       champAnim(dt);
-      const u = sm(T / 1.35), a = lerp(-0.55, 0.35, u);
+      const u = sm(T / 2.3), a = lerp(-0.55, 0.35, u);
       setCineCam(BS.x - CX + Math.sin(a) * 4.9, lerp(2.05, 1.3, u), BS.z - CZ + Math.cos(a) * 4.9, BS.x - CX, 1.1, BS.z - CZ, 0.02, 50);
       if (GS.cf < 1) { GS.cf = 1; cap('CHAMPION', '"ENOUGH!"'); try { gaVoice(VOICE.bossLine, 0.95); } catch (e) { } }
-      if (T >= 0.7 && GS.cf < 2) { GS.cf = 2; cap('', 'AN ARMORED BULL THUNDERS INTO THE ARENA'); setGate('E', 1); gsfx('bellow', 0.95); gsfx('bullCharge', 0.55); crowdCheer(0.8, 1.6); }
-    } else if (T < 2.75) { // shot B: the bull bursts in through the east gate
-      const u = Math.min(1, (T - 1.35) / 1.4), ue = eOut(u);
+      if (T >= 1.45 && GS.cf < 2) { GS.cf = 2; cap('', 'AN ARMORED BULL THUNDERS INTO THE ARENA'); setGate('E', 1); gsfx('bellow', 0.95); gsfx('bullCharge', 0.55); crowdCheer(0.8, 1.6); }
+    } else if (T < 4.8) { // shot B: the bull bursts in through the east gate
+      const u = Math.min(1, (T - 2.3) / 2.5), ue = eOut(u);
       BULL.alive = true; BULL.state = 'trot';
       const tx = CX + 2.6, tz = CZ - 3.6;
       BULL.x = lerp(CX + 22.6, tx, ue); BULL.z = lerp(CZ + 0.2, tz, ue); BULL.yaw = Math.atan2(-(tx - (CX + 22.6)), -(tz - (CZ + 0.2)));
@@ -4230,9 +4251,8 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       BULL.emitT = (BULL.emitT || 0) + dt; if (BULL.emitT > 0.06) { BULL.emitT = 0; spawnDust(BULL.x - CX + rnd(-0.5, 0.5), BULL.z - CZ + rnd(-0.5, 0.5), 2, 0.8, 1.1, 0.3, 0.5); }
       const cx = lerp(CX + 14.5, CX + 8.4, u), cz = lerp(CZ + 5.0, CZ - 1.6, u);
       setCineCam(cx, 2.35, cz, BULL.x - CX, 1.35, BULL.z - CZ, 0, 54);
-      if (T >= 2.6 && GS.cf < 3) { GS.cf = 3; }
     } else {
-      const tt = T - 2.75;
+      const tt = T - 4.8;
       if (GS.cf < 4) { GS.cf = 4; setGate('E', 0); cap('CHAMPION', '"THEN LET\'S MAKE IT A REAL SHOW."'); try { gaVoice(VOICE.bossLine, 0.9); } catch (e) { } BULL.state = 'recover'; BULL.t = 0; BULL.recoverDur = 99; BULL.yaw = Math.atan2(-(player.x - BULL.x), -(player.z - BULL.z)); }
       const jumpDur = 0.6;
       if (tt < jumpDur) {
@@ -4252,27 +4272,27 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         champAnim(dt);
       }
       // camera orbits the mounted pair, then cuts back to first person
-      const u2 = sm(Math.min(1, tt / 2.5)), a = lerp(0.55, -0.35, u2);
-      if (tt < 1.95) setCineCam(BULL.x - CX + Math.sin(a) * 6.3, 2.95, BULL.z - CZ + Math.cos(a) * 6.3, BULL.x - CX, 1.95, BULL.z - CZ, 0.015, 55);
+      const u2 = sm(Math.min(1, tt / 2.4)), a = lerp(0.55, -0.35, u2);
+      if (tt < 2.0) setCineCam(BULL.x - CX + Math.sin(a) * 6.3, 2.95, BULL.z - CZ + Math.cos(a) * 6.3, BULL.x - CX, 1.95, BULL.z - CZ, 0.015, 55);
       else if (!GS.cutFlashed) { GS.cutFlashed = true; flashFx('rgba(255,240,220,.7)', 150, 0.3); }
     }
-    if (T >= 5.3 && GS.cf < 6) { GS.cf = 6; cap('', ''); letterbox(false); showSkip(false); }
-    if (T >= 6.1) finishBossCut();
+    if (T >= 7.9 && GS.cf < 6) { GS.cf = 6; cap('', ''); letterbox(false); showSkip(false); }
+    if (T >= 8.8) finishBossCut();
   }
   function cutToPhase3Tick(dt) {
     GS.t += dt; const T = GS.t;
-    // 0..1.75 s: the bull collapses on the sand
-    if (T < 1.75) {
+    // 0..2.2 s: the bull collapses on the sand
+    if (T < 2.2) {
       BULL.deadT += dt;
       if (BULL.deadT < 0.85) { const k = 1 - BULL.deadT / 0.85; BULL.x += BULL.deadVx * 1.9 * k * dt; BULL.z += BULL.deadVz * 1.9 * k * dt; }
       const prev = BULL.deadT - dt;
       if (prev <= 0.42 && BULL.deadT > 0.42) { spawnDust(BULL.x - CX, BULL.z - CZ, 18, 2.4, 1.8, 0.4, 0.6); GS.shake = Math.max(GS.shake, 0.75); gsfx('quake', 0.5); }
       bullApplyPose(BULL, dt);
-      const u = sm(T / 1.75);
+      const u = sm(T / 2.2);
       setCineCam(BULL.x - CX + Math.cos(lerp(0.55, 0.95, u)) * lerp(4.9, 5.9, u), lerp(1.45, 2.15, u), BULL.z - CZ + Math.sin(lerp(0.55, 0.95, u)) * lerp(4.9, 5.9, u), BULL.x - CX, 0.95, BULL.z - CZ, 0.02, 52);
       if (GS.cf < 1) { GS.cf = 1; cap('', 'THE ARMORED BULL FALLS'); }
     } else {
-      const tt = T - 1.75;
+      const tt = T - 2.2;
       if (!GS.cutSpawned) {
         GS.cutSpawned = true; BS.startX = BULL.x; BS.startZ = BULL.z; BS.x = BULL.x; BS.z = BULL.z; BS.y = 0; BS.mounted = false; BS.kneel = 0;
         champVis(true); if (GR.root) { GR.root.visible = true; GR.root.rotation.x = 0; }
@@ -4305,14 +4325,14 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         }
         BS.actT += dt; champAnim(dt);
       }
-      if (T < 5.0) {
-        const uu = sm(Math.min(1, (T - 1.75) / 3.0)), a = lerp(0.85, 0.25, uu), r = lerp(5.9, 4.8, uu);
+      if (T < 6.3) {
+        const uu = sm(Math.min(1, (T - 2.2) / 4.1)), a = lerp(0.85, 0.25, uu), r = lerp(5.9, 4.8, uu);
         setCineCam(BS.x - CX + Math.cos(a) * r, lerp(2.25, 1.55, uu), BS.z - CZ + Math.sin(a) * r, BS.x - CX, lerp(1.2, 1.5, uu), BS.z - CZ, 0.015, 52);
       } else if (!GS.cutFlashed2) { GS.cutFlashed2 = true; flashFx('rgba(255,240,220,.7)', 150, 0.3); }
-      if (tt >= 1.2 && GS.cf < 3) { GS.cf = 3; cap('CHAMPION', '"NOW YOU FACE THE CHAMPION\'S AXE."'); try { gaVoice(VOICE.bossLine, 0.95); } catch (e) { } }
+      if (tt >= 1.25 && GS.cf < 3) { GS.cf = 3; cap('CHAMPION', '"NOW YOU FACE THE CHAMPION\'S AXE."'); try { gaVoice(VOICE.bossLine, 0.95); } catch (e) { } }
     }
-    if (T >= 5.5 && GS.cf < 6) { GS.cf = 6; cap('', ''); letterbox(false); showSkip(false); }
-    if (T >= 6.25) finishBossCut();
+    if (T >= 7.0 && GS.cf < 6) { GS.cf = 6; cap('', ''); letterbox(false); showSkip(false); }
+    if (T >= 7.9) finishBossCut();
   }
   function finishBossCut() {
     const kind = GS.bossCutKind; GS.bossCutKind = ''; GS.cutFlashed = false; GS.cutFlashed2 = false; GS.cutSpawned = false; GS.cutLanded = false;
@@ -4356,7 +4376,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     const dx = player.x - BS.x, dz = player.z - BS.z; BS.yaw = Math.atan2(-dx, -dz);
     if (BS.y > 2) BS.y = 0;
     awardRedTrophy();
-    gaMusicStop(0.8); crowdCheer(1.0, 2.4); gsfx('roar', 0.6); gsfx('horn', 0.7);
+    gaBossOstStop(); gaMusicStop(0.8); crowdCheer(1.0, 2.4); gsfx('roar', 0.6); gsfx('horn', 0.7);
     GS.excite = 0.95;
   }
   function victoryTick(dt) {
@@ -4411,20 +4431,20 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       }
     }
     // camera B: VIP box — the Loan Shark shrugs, says his line and walks off
-    if (T >= 3.0 && T < 7.7) {
-      const u = sm(Math.min(1, (T - 3.0) / 4.6));
+    if (T >= 3.0 && T < 9.9) {
+      const u = sm(Math.min(1, (T - 3.0) / 6.9));
       setCineCam(lerp(-14.7, -17.2, u), lerp(7.45, 6.95, u), lerp(2.7, -1.8, u), -21.95, 6.72, 0.45, 0, 39);
       if (T >= 3.15 && GS.cf < 1) { GS.cf = 1; cap('LOAN SHARK', '"shi i dont care i made my money"'); try { gaVoice(VOICE.sharkRefuse, 1.0); } catch (e) { } }
       if (T >= 3.95 && GS.cf < 2) { GS.cf = 2; dogWalkOut(); try { if (typeof sfx === 'function') sfx('woof', 0.4); } catch (e) { } }
-      if (T >= 5.45 && GS.cf < 3) { GS.cf = 3; cap('LOAN SHARK', '"pleasure doing business, buddy."'); try { gaVoice(VOICE.sharkIntro, 0.8); } catch (e) { } }
-      if (T >= 7.05 && GS.cf < 4) { GS.cf = 4; cap('', ''); }
+      if (T >= 6.25 && GS.cf < 3) { GS.cf = 3; cap('LOAN SHARK', '"pleasure doing business, buddy."'); try { gaVoice(VOICE.sharkIntro, 0.8); } catch (e) { } }
+      if (T >= 9.35 && GS.cf < 4) { GS.cf = 4; cap('', ''); }
     }
     // camera C: back to first person, title card
-    if (T >= 7.7 && GS.cf < 5) { GS.cf = 5; flashFx('rgba(255,240,220,.7)', 150, 0.3); }
-    if (T >= 7.95 && GS.cf < 6) { GS.cf = 6; try { UI.victory.classList.add('on'); } catch (e) { } }
-    if (T >= 8.35 && GS.cf < 7) { GS.cf = 7; letterbox(false); }
-    if (T >= 9.25 && GS.cf < 8) { GS.cf = 8; GS.victoryHintOn = true; try { UI.vicHint.classList.add('on'); } catch (e) { } }
-    if (T >= 17.0) endStoryAndReturn();
+    if (T >= 9.95 && GS.cf < 5) { GS.cf = 5; flashFx('rgba(255,240,220,.7)', 150, 0.3); }
+    if (T >= 10.2 && GS.cf < 6) { GS.cf = 6; try { UI.victory.classList.add('on'); } catch (e) { } }
+    if (T >= 10.6 && GS.cf < 7) { GS.cf = 7; letterbox(false); }
+    if (T >= 11.4 && GS.cf < 8) { GS.cf = 8; GS.victoryHintOn = true; try { UI.vicHint.classList.add('on'); } catch (e) { } }
+    if (T >= 19.0) endStoryAndReturn();
   }
 
   /* ---------- leave the story: restore world / env / player, clear everything ---------- */
@@ -4437,22 +4457,44 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (AR.restAxe) AR.restAxe.visible = false;
     if (AR.opShadow) AR.opShadow.visible = false; if (AR.champShadow) AR.champShadow.visible = false; if (AR.bullShadow) AR.bullShadow.visible = false;
     hideAmbushGoon(); AMB.on = false;
-    try { gaMusicStop(0.7); gaCrowdStop(0.8); } catch (e) { }
-    try { if (MOVE) { MOVE.blocking = false; MOVE.rollT = 0; MOVE.stunT = 0; MOVE.guardBreak = 0; MOVE.invuln = 0; } } catch (e) { }
+    try { gaBossOstStop(); gaMusicStop(0.7); gaCrowdStop(0.8); } catch (e) { }
+    try { if (MOVE) { MOVE.blocking = false; MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.stunT = 0; MOVE.guardBreak = 0; MOVE.invuln = 0; } } catch (e) { }
     try { if (typeof resetSelf === 'function') resetSelf(); } catch (e) { if (FIGHT) { FIGHT.hp = maxHp(); FIGHT.wpn = ''; FIGHT.dead = false; FIGHT.downed = false; } }
-    const s = GS.saved || (typeof START !== 'undefined' ? START : null) || { x: 0, z: 0, yaw: 0, pitch: -0.04 };
+    // restores the pre-arena scene background/fog and hides the arena BEFORE validating the return position
+    try { setArenaEnv(false); } catch (e) { }
+    try { if (CS) CS.inMine = false; } catch (e) { }
+    try { if (typeof worldRoot !== 'undefined' && worldRoot) worldRoot.visible = true; } catch (e) { }
+    try { if (CS && CS.stage) CS.stage.visible = false; } catch (e) { }
+    let s = GS.saved || (typeof START !== 'undefined' ? START : null) || { x: 0, z: 0, yaw: 0, pitch: -0.04 };
+    // validate the saved spot: never return the player inside a collider or the pantry/casino threshold (that could leave
+    // them stuck / looking into the purple Lucky Room). Fall back to the safe living-room spot just outside the door.
+    let okPos = false;
+    try {
+      if (s && isFinite(s.x) && isFinite(s.z)) {
+        okPos = true;
+        const m = (typeof player !== 'undefined' && player && player.radius) || 0.22;
+        try { if (typeof hits === 'function' && hits(s.x, s.z, m)) okPos = false; } catch (e) { }
+        try { if (okPos && typeof inWorld === 'function' && !inWorld(s.x, s.z, m)) okPos = false; } catch (e) { }
+        const pan = (W.__casino && W.__casino.pantry) || null;
+        if (pan && s.x < pan[0] + 0.6 && Math.abs(s.z - pan[1]) < 1.8) okPos = false;
+      }
+    } catch (e) { okPos = false; }
+    if (!okPos) {
+      const pan = (W.__casino && W.__casino.pantry) || null;
+      s = pan ? { x: pan[0] + 0.95, z: pan[1], yaw: Math.PI / 2, pitch: 0 } : ((typeof START !== 'undefined' && START) ? START : { x: 0, z: 0, yaw: 0, pitch: -0.04 });
+    }
     player.x = s.x; player.y = 0; player.z = s.z; player.yaw = s.yaw || 0; player.pitch = (s.pitch == null ? -0.04 : s.pitch); player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = true; yVis = 0;
     GS.saved = null;
-    setArenaEnv(false);
+    try { for (const k in keys) keys[k] = false; } catch (e) { }
+    try { if (typeof seated !== 'undefined' && seated && typeof standUp === 'function') standUp(); } catch (e) { }
     try { if (GS.wasThird) { GS.wasThird = false; if (typeof setThirdPerson === 'function') setThirdPerson(true); } } catch (e) { }
-    try { if (W.__cutscene) W.__cutscene.active = false; } catch (e) { }
-    GS.active = false; GS.mode = 'idle'; GS.lockMove = false; GS.t = 0; GS.cutT = 0; GS.cf = 0; GS.shake = 0; GS.hurtVig = 0; GS.excite = 0; GS.blurT = 0; GS.bleed.t = 0;
+    GS.active = false; GS.mode = 'idle'; GS.lockMove = false; GS.t = 0; GS.cutT = 0; GS.cf = 0; GS.shake = 0; GS.hurtVig = 0; GS.excite = 0; GS.blurT = 0; GS.bleed.t = 0; GS.fearT = 0; GS.fearMax = 4.8;
     resetSharkDog(); setGate('N', 0); setGate('E', 0); setGate('S', 0); setGate('W', 0);
     cleanupReturnAfterStory(); rootOn(false);
     try { if (typeof applyPose === 'function') applyPose(); } catch (e) { }
     try { UI.fade.style.transition = 'none'; UI.fade.style.opacity = '1'; } catch (e) { }
     try { requestAnimationFrame(() => { try { UI.fade.style.transition = 'opacity 650ms ease'; UI.fade.style.opacity = '0'; } catch (e) { } }); } catch (e) { }
-    try { if (typeof showToast === 'function') showToast('CHAMPION OF THE LUDUS · RED TROPHY PLACED ON YOUR ROOM DESK', true); } catch (e) { }
+    try { if (typeof showToast === 'function') showToast('CHAMPION OF THE LUDUS - RED TROPHY PLACED ON YOUR ROOM DESK', true); } catch (e) { }
     return true;
   }
 
@@ -4475,7 +4517,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (m === 'intro') { if (GS.t < 0.35) return false; finishIntro(); return true; }
     if (m === 'bossIntro') { if (GS.t < 0.35) return false; finishBossIntro(); return true; }
     if (m === 'bossCut') { if (GS.t < 0.45) return false; finishBossCut(); return true; }
-    if (m === 'victory') { if (GS.t >= 8.6) { endStoryAndReturn(); return true; } if (GS.t >= 1.6) { GS.t = Math.max(GS.t, 7.66); } return false; }
+    if (m === 'victory') { if (GS.t >= 10.5) { endStoryAndReturn(); return true; } if (GS.t >= 1.6) { GS.t = Math.max(GS.t, 9.95); } return false; }
     if (m === 'defeat') { if (GS.defeatShown) { retryDefeat('current'); return true; } return false; }
     return false;
   }
@@ -4532,7 +4574,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     const op = GS.op, b = BS, bl = BULL;
     let vict = false; try { vict = UI.victory.classList.contains('on'); } catch (e) { }
     return {
-      active: GS.active, mode: GS.mode, t: +GS.t.toFixed(2), modeT: +GS.modeT.toFixed(2), fightT: +GS.roundFightT.toFixed(2), round: GS.round, phase: GS.phase, defeatShown: GS.defeatShown, victoryShown: vict, skipHint: !!GS.victoryHintOn,
+      active: GS.active, mode: GS.mode, t: +GS.t.toFixed(2), modeT: +GS.modeT.toFixed(2), fightT: +GS.roundFightT.toFixed(2), round: GS.round, phase: GS.phase, fearT: +GS.fearT.toFixed(2), bossOst: !!GA_OST.playing, bossOstEl: !!GA_OST.el, defeatShown: GS.defeatShown, victoryShown: vict, skipHint: !!GS.victoryHintOn,
       player: { x: +(player.x - CX).toFixed(2), z: +(player.z - CZ).toFixed(2), y: +(player.y || 0).toFixed(2), hp: FIGHT ? Math.round(FIGHT.hp) : 0, maxHp: maxHp(), wpn: FIGHT ? FIGHT.wpn : '', bleed: +GS.bleed.t.toFixed(2), blurT: +GS.blurT.toFixed(2), rollT: +MOVE.rollT.toFixed(2), blocking: !!MOVE.blocking, invuln: +MOVE.invuln.toFixed(2) },
       pickups: GS.pickups.map(p => ({ k: p.k, x: p.lx, z: p.lz, takenBy: p.takenBy })),
       opponent: op ? { name: op.def.name, title: op.def.title, hp: Math.round(op.hp), maxHp: op.maxHp, alive: op.alive, x: +(op.x - CX).toFixed(2), z: +(op.z - CZ).toFixed(2), weapon: op.weapon, blocking: !!op.blocking, enraged: !!op.enraged, state: op.attack ? 'attack' : (op.blocking ? 'block' : (op.staggerT > 0 ? 'stagger' : (op.leap ? 'leap' : (op.dodgeT > 0 ? 'dodge' : 'move')))), attack: op.attack ? op.attack.type : '', dodgeCd: +op.dodgeCd.toFixed(2), cd: +op.cd.toFixed(2), pickPhase: op.pickPhase, guardHp: op.guardHp } : null,
@@ -4579,7 +4621,8 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       forceAxe: (a) => { if (GS.mode === 'bossFight' && GS.phase === 3 && !GS.bossHold) { startBossAxeAtk(a || 'axeOverhead'); return true; } return false; },
       forceLeap: () => { if (GS.mode === 'bossFight' && GS.phase === 1 && !GS.bossHold) { BS.act = 'idle'; champLeapStart(); return true; } return false; },
       forceAirCharge: () => { if (GS.mode === 'bossFight' && GS.phase === 3 && !GS.bossHold) { bsSetAct('airCharge', 0.82, 0.82); BS.airLocked = false; BS.chargeGlow = 0; BS.hitDone = false; gsfx('powerCharge', 0.85); return true; } return false; },
-      forceStun: (sec) => { if (GS.mode === 'bossFight' && GS.phase === 2 && BULL.alive) { bullStun(sec == null ? 5 : +sec); return true; } return false; },
+      forceStun: (sec) => { if (GS.mode === 'bossFight' && GS.phase === 2 && BULL.alive) { bullStun(sec == null ? BULL_STUN_DUR : +sec); return true; } return false; },
+      haki: () => { hakiBlast(); return GS.fearT; },
       setBleed: (sec) => { applyBleed(); if (sec != null) GS.bleed.t = Math.max(0, +sec); return GS.bleed.t; },
       skipCutFlag: (v) => { GS.debugNoCut = !!v; return GS.debugNoCut; },
       jumpCut: (t) => { if (GS.mode === 'intro' || GS.mode === 'bossIntro' || GS.mode === 'bossCut' || GS.mode === 'victory') { GS.t = Math.max(0, +t || 0); return GS.t; } return -1; },
@@ -4605,7 +4648,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       if (m === 'intro' || m === 'bossIntro' || m === 'bossCut') {
         if (skipCutscene()) { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } }
       } else if (m === 'victory') {
-        if (GS.t >= 8.6) { endStoryAndReturn(); try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } }
+        if (GS.t >= 10.5) { endStoryAndReturn(); try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } }
         else if (GS.t >= 1.6) { skipCutscene(); try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } }
       } else if (m === 'defeat' && GS.defeatShown) {
         retryDefeat('current'); try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { }
@@ -4613,7 +4656,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     }
   }, true);
   W.addEventListener('pointerdown', (e) => {
-    if (!GS.active || GS.mode !== 'victory' || !GS.victoryHintOn || GS.t < 8.6) return;
+    if (!GS.active || GS.mode !== 'victory' || !GS.victoryHintOn || GS.t < 10.5) return;
     const t = e.target; if (t && t.closest && t.closest('button')) return;
     endStoryAndReturn();
   }, true);
@@ -4621,6 +4664,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   /* ---------- main frame hook ---------- */
   frameHooks.push(function gladFrame(dt) {
     if (!(dt > 0)) dt = 0.016; if (dt > 0.05) dt = 0.05;
+    try { gaBossOstTick(dt); } catch (e) { }
     if (!GS.active) {
       if (GS.blurT > 0) { GS.blurT = 0; try { renderer.domElement.style.filter = ''; renderer.domElement.style.transition = ''; } catch (e) { } }
       return;
@@ -4668,6 +4712,19 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       camera.rotateZ((Math.random() - 0.5) * 0.03 * a);
       GS.shake *= Math.exp(-dt * 5.2);
     } else GS.shake = 0;
+    // conqueror's haki residual fear: high-frequency camera shiver + dark violet vignette + shaky viewmodel
+    if (GS.fearT > 0) {
+      GS.fearT = Math.max(0, GS.fearT - dt);
+      const fk = Math.min(1, GS.fearT / 0.6) * Math.min(1, 0.35 + (GS.fearMax - GS.fearT) / 0.25);
+      const tt = (typeof totalT === 'number' ? totalT : performance.now() / 1000);
+      camera.position.x += (Math.sin(tt * 61.3) * 0.016 + Math.sin(tt * 43.1) * 0.008) * fk;
+      camera.position.y += Math.sin(tt * 57.7 + 1.1) * 0.012 * fk;
+      camera.rotateZ((Math.sin(tt * 47.9) * 0.010 + Math.sin(tt * 83.3) * 0.004) * fk);
+      camera.rotateX(Math.sin(tt * 53.3) * 0.005 * fk);
+      try { if (UI.haki) UI.haki.style.opacity = String(Math.min(0.85, (0.38 + 0.14 * Math.sin(tt * 16)) * Math.min(1, GS.fearT / 0.35) * Math.min(1, 0.35 + (GS.fearMax - GS.fearT) / 0.3))); } catch (e) { }
+      try { if (typeof viewG !== 'undefined' && viewG && viewG.visible) { viewG.position.x += Math.sin(tt * 52.0) * 0.006 * fk; viewG.position.y += Math.cos(tt * 47.0) * 0.005 * fk; viewG.rotation.z += Math.sin(tt * 49.0) * 0.008 * fk; } } catch (e) { }
+    } else if (GS._fearWasOn) { try { if (UI.haki) UI.haki.style.opacity = '0'; } catch (e) { } }
+    GS._fearWasOn = GS.fearT > 0;
     // keep the arena floating-dust/motes clock & viewmodel consistent with first person
     if (GS.mode === 'fight' || GS.mode === 'bossFight' || GS.mode === 'roundIntro' || GS.mode === 'roundWin') {
       try { if (typeof viewG !== 'undefined' && viewG && !viewG.visible) viewG.visible = true; } catch (e) { }

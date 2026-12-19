@@ -134,6 +134,15 @@ for _ak, _ap in _OSTR_AUDIO:
 if _ostr_any:
     emit_audio_asset("audio_ostr.js", _ostr_js)
 
+# round-10 gladiator boss entrance OST (cust_audio/glad_boss_ost.mp3) -> base64 asset script read by part_39.
+glbjs += '\nwindow.__GLAD_BOSS_OST="";'
+_glad_boss_p = os.path.join(ROOT, "cust_audio", "glad_boss_ost.mp3")
+if os.path.exists(_glad_boss_p):
+    _glad_boss_url = "data:audio/mpeg;base64," + base64.b64encode(open(_glad_boss_p, "rb").read()).decode("ascii")
+    emit_audio_asset("audio_glad_boss.js", 'window.__GLAD_BOSS_OST=' + json.dumps(_glad_boss_url) + ';')
+else:
+    print("glad boss ost: cust_audio/glad_boss_ost.mp3 missing -> procedural boss music stays")
+
 # main-room song loop (cust_audio/ost_main_1.mp3) -> base64 asset script read by part_38_main_song.js.
 # Missing file => empty string => part_38 stays silent (no errors).
 _main_song_p = os.path.join(ROOT, "cust_audio", "ost_main_1.mp3")
@@ -198,7 +207,6 @@ STAGES = {
     "part_28_casino_core.js":  ("LUCKY ROOM · ACCOUNTS", 2),
     "part_29_casino_room.js":  ("LUCKY ROOM · CASINO", 2),
     "part_30_casino_games.js": ("LUCKY ROOM · GAMES · SHOP", 2),
-    "part_31_coal_mine.js":    ("LUCKY ROOM · COAL MINE", 1),
     "part_32_sim_core.js": ("BREAK SIM · ASSETS", 1),
     "part_33_dealer.js":     ("TRENCH-COAT DOG · DEALER", 1),
     "part_34_jackpot_loan.js": ("JACKPOT FX · LOAN SHARK", 1),

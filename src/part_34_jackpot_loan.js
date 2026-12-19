@@ -395,11 +395,11 @@
         '<div style="text-align:center;font-size:14px;line-height:1.5;padding:6px 4px">"Heh. I can spot you <b style="color:#fff">$' + amt + '</b>. No paperwork. No questions. Just... interest."</div>' +
         '<div class="cas-bal"><span>LOAN AMOUNT</span><b style="color:#fff">$' + amt + '</b></div>' +
         '<div class="cas-bal"><span>REPAYMENT</span><b style="color:#fff">30% SKIMMED FROM WINNINGS</b></div>' +
-        '<div class="cas-bal"><span>DEFAULT PENALTY</span><b style="color:#fff">DUNCE CAP + COAL MINES</b></div>' +
+        '<div class="cas-bal"><span>DEFAULT PENALTY</span><b style="color:#fff">DUNCE CAP</b></div>' +
         '<div class="cas-row center" style="margin-top:12px">' +
         '<button class="cas-btn red" id="cas-loan-take">TAKE THE MONEY</button>' +
         '<button class="cas-btn ghost" id="cas-loan-no">NO THANKS</button></div>' +
-        '<div class="cas-note">Default and the Shark sends you to the coal mines to work it off. And the exit stays sealed while you owe him — pay up or tell him off to his face.</div>');
+        '<div class="cas-note">Default and the Shark slaps a dunce cap on you. The exit stays sealed while you owe him - pay up or tell him off to his face.</div>');
       $c('cas-loan-take').onclick = () => {
         CS.casAddMoney(amt, { silent: true, loan: true });
         M.debt = amt; M.loanDue = Date.now() + 300000;
@@ -426,12 +426,10 @@
       if (CS.modal) return;
       const card = CS.casOpenModal(
         '<div class="cas-head"><h3 class="cas-title" style="color:#fff">BROKE!</h3><button class="cas-x" id="cas-x">✕</button></div>' +
-        '<div style="text-align:center;font-size:15px;line-height:1.5;padding:6px 4px">You are flat broke.<br>Choose your fate:</div>' +
+        '<div style="text-align:center;font-size:15px;line-height:1.5;padding:6px 4px">You are flat broke.<br>Ask the Shark for a loan?</div>' +
         '<div class="cas-row center" style="margin-top:12px;gap:10px">' +
-        '<button class="cas-btn" id="cas-broke-mine">⛏ COAL MINES</button>' +
         '<button class="cas-btn red" id="cas-broke-loan">🦈 LOAN SHARK</button></div>');
       try { CS.casSfx('lose'); } catch (e) { }
-      $c('cas-broke-mine').onclick = () => { CS.casCloseModal(); CS.casOfferMine(CS.casRecentLoss() || 100); };
       $c('cas-broke-loan').onclick = () => { CS.casCloseModal(); openLoanModal(); };
       $c('cas-x').onclick = () => { CS.casCloseModal(); };
     }, 600);
@@ -465,10 +463,8 @@
       if (!M.defaulted) {
         M.defaulted = true; M.penalty = 'dunce';
         applyPenaltyVisual(true);
-        try { CS.casSfx('lose'); CS.casBanner('DEFAULTED!', 'SHARK SENDS YOU TO THE MINES', 'lose'); } catch (e) { }
+        try { CS.casSfx('lose'); CS.casBanner('DEFAULTED!', 'DUNCE CAP — PAY THE SHARK TO CLEAR IT', 'lose'); } catch (e) { }
         try { extraSend({ t: 'loan', act: 'default', i: (MP ? MP.myId : 'local') }); } catch (e) { }
-        // auto-send to coal mines
-        setTimeout(() => { try { if (CS.casStartMine) CS.casStartMine(); } catch (e) { } }, 1200);
         loanUpdate();
       }
     }

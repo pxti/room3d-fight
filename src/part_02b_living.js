@@ -781,7 +781,7 @@ function updateLivingDust(t) {
     if (hinge) {
       // hinged slab group: pivot on the far jamb, panels + lever ride with it
       const hz = zc - hs * 0.42;
-      const lx = -hs * 0.42; // local z of the slab centre relative to the hinge edge
+      const lx = hs * 0.42; // local z of the slab centre relative to the hinge edge (slab spans from the hinge into the opening)
       const pivot = new THREE.Group(); pivot.position.set(X + 0.028, 0, hz); livingG.add(pivot);
       rbox(0.04, 1.99, 0.84, 0.006, slabM, 0, 1.0, lx, { parent: pivot, cast: false });
       rbox(0.012, 0.74, 0.62, 0.006, panelM, 0.027, 1.48, lx, { parent: pivot, cast: false });

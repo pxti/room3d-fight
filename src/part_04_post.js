@@ -231,9 +231,9 @@ const GodRaysShader = {
     tDiffuse: { value: null },
     uLight: { value: new THREE.Vector2(0.5, 0.5) }, uLight2: { value: new THREE.Vector2(0.5, 0.5) },
     uIntensity: { value: 0 }, uIntensity2: { value: 0 },
-    uDecay: { value: 0.965 }, uDensity: { value: 0.90 }, uThreshold: { value: 0.26 },
+    uDecay: { value: 0.945 }, uDensity: { value: 0.84 }, uThreshold: { value: 0.42 },
     uTint: { value: new THREE.Color(1.0, 0.94, 0.84) }, uTint2: { value: new THREE.Color(1.0, 0.92, 0.80) },
-    uVol: { value: 1 }, uHaze: { value: 0.55 }
+    uVol: { value: 1 }, uHaze: { value: 0.30 }
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
@@ -272,7 +272,7 @@ const GodRaysShader = {
       // soft volumetric halo around the source (depth-less haze scattering)
       vec2 hd = (uv - lightPos) * vec2(1.55, 1.0);
       float halo = exp(-dot(hd, hd) * 11.0) * uHaze;
-      return (acc + tint * halo * 0.13) * tint * intensity * vis;
+      return (acc * 0.86 + tint * halo * 0.07) * tint * intensity * vis;
     }
     void main(){
       vec4 base = texture2D(tDiffuse, vUv);
@@ -292,8 +292,8 @@ const GodRaysShader = {
               if (k > bestKey) { bestKey = k; bestL = l; bestP = p; bestC = c; }
             }
           }
-          if (bestKey > 0.80) {
-            float autoI = clamp((bestKey - 0.80) * 0.65, 0.0, 1.0);
+          if (bestKey > 0.92) {
+            float autoI = clamp((bestKey - 0.92) * 0.34, 0.0, 0.55);
             vec3 tintA = mix(vec3(1.0, 0.95, 0.88), bestC / max(max(bestC.r, max(bestC.g, bestC.b)), 0.001), 0.55);
             add += castRays(bestP, autoI, tintA, vUv, 0.0);
           }
@@ -537,10 +537,11 @@ const FinalGradeShader = {
       float wob = uWobble;
       if (wob > 0.0005) {
         vec2 wuv = clamp(uv, 0.0, 1.0);
-        uv.x += (sin(wuv.y * 19.0 + uTime * 2.6) * 0.0032 + sin(wuv.y * 47.0 - uTime * 6.3) * 0.0013) * wob;
-        uv.y += (sin(wuv.x * 15.0 + uTime * 2.1) * 0.0026 + sin(wuv.x * 37.0 + uTime * 4.7) * 0.0009) * wob;
+        // toned-down heat-haze: roughly half the old amplitude so text/edges stay readable during movement and hits
+        uv.x += (sin(wuv.y * 19.0 + uTime * 2.6) * 0.0014 + sin(wuv.y * 47.0 - uTime * 6.3) * 0.0005) * wob;
+        uv.y += (sin(wuv.x * 15.0 + uTime * 2.1) * 0.0011 + sin(wuv.x * 37.0 + uTime * 4.7) * 0.00035) * wob;
         float slj = hash(vec2(floor(wuv.y * 220.0), floor(uTime * 20.0))) - 0.5;
-        uv.x += slj * 0.0028 * wob;
+        uv.x += slj * 0.0011 * wob;
       }
       uv = clamp(uv, 0.0, 1.0);
       float r2 = dot(sd, sd);
@@ -612,7 +613,7 @@ const FinalGradeShader = {
       }
       if (uFxFlash > 0.0001) {
         float fc = pow(1.0 - clamp(sqrt(r2) * 1.22, 0.0, 1.0), 2.0);
-        col += vec3(1.0, 0.86, 0.56) * uFxFlash * (0.05 + 0.30 * fc);
+        col += vec3(1.0, 0.86, 0.56) * uFxFlash * (0.035 + 0.20 * fc);
       }
       if (uFxGlitch > 0.001) {
         float sl = step(0.92, hash(vec2(floor(uv.y * uRes.y * 0.25), gseed)));
@@ -719,8 +720,8 @@ function qlevelSamples(level) {
    and weapon glow bloom richly while lit walls/skin (low luma + chroma below the knee) stay clean. Strength/radius tuned for the
    HDR linear buffer; __retro.set({bloom}) multiplies strength on top of these. */
 const BLOOM_PLAN = {
-  base: { strength: 0.44, radius: 0.60, threshold: 1.00 },
-  ultra: { strength: 0.58, radius: 0.70, threshold: 0.95 }
+  base: { strength: 0.27, radius: 0.52, threshold: 1.16 },
+  ultra: { strength: 0.34, radius: 0.58, threshold: 1.10 }
 };
 /* SSAO tiers: cheap half-res AO at desktop 6-7 (default auto), full-res stronger AO at 8+, ULTRA tier at 10 */
 /* SSAO_PLAN units: radius / minD (bias) / maxD (range cutoff) are in METRES (view space), strength is linear occlusion gain */
@@ -1219,8 +1220,10 @@ function installSelectiveBloom(bp) {
         float mx = max(c.r, max(c.g, c.b));
         float mn = min(c.r, min(c.g, c.b));
         float chroma = mx - mn;
-        float key = max(luma, max(chroma * 1.18, mx * 0.82));
-        float w = max(smoothWidth, 0.16);
+        // luminance-led key: saturated but ordinary lit surfaces (sand, warm walls, skin) no longer bloom; only real HDR
+        // emitters and intense neon crosses the threshold.
+        float key = max(luma, chroma * 0.86);
+        float w = max(smoothWidth, 0.26);
         float alpha = smoothstep(luminosityThreshold, luminosityThreshold + w, key);
         gl_FragColor = vec4(c * alpha, alpha);
       }`;
@@ -1341,8 +1344,8 @@ function retroTick() {
   const turn = rc ? (+rc.turn || 0) : 0, strafe = rc ? (+rc.strafe || 0) : 0;
   const hit = SCREENFX.hit, gl = SCREENFX.glitch;
   // wobble: retro*cfg base + movement + hit/glitch transients (capped so heavy glitch never tears the UVs apart)
-  let wob = r * wk * 2.0 + move * (0.28 + 0.35 * r) * Math.min(1.5, wk + 0.35) + hit * 0.9 + gl * 1.1;
-  if (wob > 3.2) wob = 3.2; else if (wob < 0) wob = 0;
+  let wob = r * wk * 1.15 + move * (0.16 + 0.20 * r) * Math.min(1.2, wk + 0.25) + hit * 0.42 + gl * 0.55;
+  if (wob > 1.5) wob = 1.5; else if (wob < 0) wob = 0;
   fu.uWobble.value = wob;
   // rotational shift: slow handheld drift + look-turn lean + bob sway + hit/glitch jolt (radians)
   let rot = (Math.sin(T * 0.61) * 0.010 + Math.sin(T * 1.43 + 1.2) * 0.004) * (0.25 + r) * rk;
@@ -1362,8 +1365,8 @@ window.__retroTick = retroTick;
 /* --- light ray sources: project the warm windows to screen space each frame (top two visible sources; the shader also
    probes source visibility for occlusion and auto-detects the brightest HDR cell in scenes with no window in view) --- */
 const RAY_SRC = [
-  { p: new THREE.Vector3(-0.44, 1.95, -2.20), col: new THREE.Color(1.0, 0.92, 0.78), power: 1.10 },   // bedroom window (warm shafts)
-  { p: new THREE.Vector3(2.56, 1.60, 8.95), col: new THREE.Color(1.0, 0.88, 0.70), power: 1.25 }    // living room window
+  { p: new THREE.Vector3(-0.44, 1.95, -2.20), col: new THREE.Color(1.0, 0.92, 0.78), power: 0.80 },   // bedroom window (warm shafts)
+  { p: new THREE.Vector3(2.56, 1.60, 8.95), col: new THREE.Color(1.0, 0.88, 0.70), power: 0.90 }    // living room window
 ];
 const rayV = new THREE.Vector3();
 function updateGodRays() {
@@ -1384,12 +1387,12 @@ function updateGodRays() {
   }
   const u = godPass.uniforms;
   u.uLight.value.set(x1, y1); u.uLight2.value.set(x2, y2);
-  u.uIntensity.value = k1 * 1.05;
-  u.uIntensity2.value = k2 * 1.05;
+  u.uIntensity.value = k1 * 0.72;
+  u.uIntensity2.value = k2 * 0.72;
   if (c1) u.uTint.value.copy(c1);
   if (c2) u.uTint2.value.copy(c2);
   u.uVol.value = retroVolMul();
-  u.uHaze.value = 0.55;
+  u.uHaze.value = 0.30;
 }
 
 /* --- shadow map budget: resize / dispose a single light's shadow target without leaking the old one --- */

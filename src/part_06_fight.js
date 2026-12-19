@@ -2628,7 +2628,7 @@ function doHit(def) {
     }
     // impact frame: crits and heavy hits only. The old free "every 3rd combo hit" trigger fired on every combo
     // finisher even without a crit (too frequent); a plain light step-3 hit now only flashes when it crits.
-    if ((anyCrit || def.heavy) && typeof impactFrame === 'function') impactFrame(anyCrit ? 1 : 0.9);
+    if ((anyCrit || def.heavy) && typeof maybeImpactFrame === 'function') maybeImpactFrame(anyCrit ? 1 : 0.88);
     if (typeof onDealtDamage === 'function') onDealtDamage(def);
     if (typeof onMeleeLand === 'function') onMeleeLand(def);
   }
@@ -2675,14 +2675,14 @@ function applyHit(d) {
     const hdir = atk ? { x: player.x - atk.cur.x, z: player.z - atk.cur.z } : null;
     if (typeof spawnHitFx === 'function') spawnHitFx({ x: player.x - Math.sin(player.yaw) * 0.22, y: player.y + 1.32, z: player.z - Math.cos(player.yaw) * 0.22 }, hdir, { heavy: action === 'heavy', blocked, weapon: d.w || '' });
     // heavy impact frame only when the crit block below won't already fire one (avoids a double reset on crit heavies)
-    if (!blocked && action === 'heavy' && !d.crit && d.w && d.w !== 'gun' && typeof impactFrame === 'function') impactFrame(1);
+    if (!blocked && action === 'heavy' && !d.crit && d.w && d.w !== 'gun' && typeof maybeImpactFrame === 'function') maybeImpactFrame(0.95);
   }
   if (atk && !blocked) {
     const dx = player.x - atk.cur.x, dz = player.z - atk.cur.z, L = Math.hypot(dx, dz) || 1;
     const kb = Math.max(1.2, Math.min(6.5, +d.kb || 2.2));
     player.vx += dx / L * kb; player.vz += dz / L * kb;
   }
-  if (d.crit) { showToast('CRITICAL HIT!', true, true); playCritSfx(); camShake = Math.max(camShake, 0.75); if (typeof impactFrame === 'function') impactFrame(0.95); }
+  if (d.crit) { showToast('CRITICAL HIT!', true, true); playCritSfx(); camShake = Math.max(camShake, 0.75); if (typeof maybeImpactFrame === 'function') maybeImpactFrame(0.92); }
   if (d.stun) {
     // heavy head hit stun: 2 s where the victim cannot move, block, roll or attack
     MOVE.stunT = Math.max(MOVE.stunT, +d.stun || 2);
