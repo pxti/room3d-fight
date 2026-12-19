@@ -49,7 +49,7 @@
         '#void-kinetic.on{display:flex}' +
         '#void-kinetic .vk-line{position:absolute;left:0;right:0;padding:0 5vw;text-align:center;font:900 clamp(26px,5.2vw,74px)/1.08 "Segoe UI",Arial,sans-serif;letter-spacing:.02em;color:#fff;opacity:0;text-transform:uppercase;text-shadow:0 0 34px rgba(255,255,255,.5)}' +
         '#void-kinetic .vk-line.one{animation:vkOne 3.0s cubic-bezier(.16,.9,.3,1) forwards}' +
-        '#void-kinetic .vk-line.two{animation:vkTwo 2.9s cubic-bezier(.16,.9,.3,1) 2.75s forwards}' +
+        '#void-kinetic .vk-line.two{animation:vkTwo 2.9s cubic-bezier(.16,.9,.3,1) 3.05s forwards}' +
         '@keyframes vkOne{0%{opacity:0;transform:scale(1.5) skewX(-14deg);letter-spacing:.5em}14%{opacity:1;transform:scale(1) skewX(-4deg);letter-spacing:.03em}78%{opacity:1;transform:scale(1.02) skewX(-2deg)}100%{opacity:0;transform:scale(1.12) skewX(8deg)}}' +
         '@keyframes vkTwo{0%{opacity:0;transform:scale(2.1) translateY(20px)}18%{opacity:1;transform:scale(1) translateY(0)}80%{opacity:1;transform:scale(1.04)}100%{opacity:0;transform:scale(1.18)}}';
       (document.head || document.documentElement).appendChild(st);
@@ -190,18 +190,14 @@
         hc.traverse((o) => {
           if (!o.isMesh) return;
           o.geometry = cropHeadGeo(o.geometry, 0.085); // keep the head + snout + ears, cut the neck/body away
-          try { o.material = o.material.clone(); if (o.material.color) o.material.color.multiplyScalar(1.15); o.material.side = THREE.FrontSide; } catch (e) { }
+          try {
+            const nm = (o.material && o.material.name) || '';
+            if (/^(eye|pupil|glint)$/i.test(nm)) { o.material = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }); }
+            else { o.material = o.material.clone(); if (o.material.color) o.material.color.multiplyScalar(1.15); o.material.side = THREE.FrontSide; }
+          } catch (e) { }
           o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
         });
-        // giant white glowing eyes
-        try {
-          const em = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
-          for (const sz of [-1, 1]) {
-            const e = new THREE.Mesh(new THREE.SphereGeometry(0.0205, 16, 12), em);
-            e.position.set(0.262, 0.381, sz * 0.052); e.scale.set(1, 1.15, 0.9); hc.add(e);
-          }
-        } catch (e) { }
-        const wrap = new THREE.Group(); wrap.rotation.y = 0.27; wrap.scale.setScalar(SCALE);
+        const wrap = new THREE.Group(); wrap.rotation.y = 0; wrap.scale.setScalar(SCALE);
         wrap.add(hc); root.add(wrap);
         // center the head bounding box on the root origin
         root.updateMatrixWorld(true);
@@ -209,7 +205,7 @@
         wrap.position.sub(ctr);
         root.updateMatrixWorld(true);
         const bb2 = new THREE.Box3().setFromObject(root); const sz = bb2.getSize(new THREE.Vector3());
-        V.jazzyD = Math.max(sz.y / 1.14, sz.x / 2.35, sz.z / 2.1);
+        V.jazzyD = Math.max(sz.y / 1.25, sz.x / 2.4, sz.z / 2.0);
         V.jazzySize = sz.toArray();
         // key light placed toward the camera side of the giant head
         try { const fl = new THREE.PointLight(0xf6f9ff, 6.0, 0, 0.55); fl.position.set(0.4 * sz.x, 0.25 * sz.y, -V.jazzyD * 0.55); root.add(fl); } catch (e) { }

@@ -74,7 +74,7 @@
         '#one-flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:90;transition:opacity .45s ease}' +
         '#one-black{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:92;transition:opacity .7s ease}' +
         '#one-black.on{opacity:1}' +
-        '#one-banner{position:fixed;left:50%;top:19%;transform:translate(-50%,-50%);z-index:88;text-align:center;pointer-events:none;opacity:0}' +
+        '#one-banner{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:88;text-align:center;pointer-events:none;opacity:0}' +
         '#one-banner.on{opacity:1}' +
         '#one-banner .ob1{font:900 clamp(24px,5vw,64px)/1.05 Georgia,"Times New Roman",serif;letter-spacing:.14em;color:#fff;text-shadow:0 0 30px rgba(255,255,255,.55),0 4px 16px #000}' +
         '#one-banner .ob2{margin-top:8px;font:800 clamp(10px,1.2vw,14px)/1.3 "Segoe UI",Arial,sans-serif;letter-spacing:.32em;color:#d6e6ff;text-shadow:0 2px 6px #000}' +
@@ -487,7 +487,7 @@
       if (!O.hud) return;
       O.hud.classList.add('on');
       O.phaseEl.textContent = 'PHASE ' + O.phase + ' / 4';
-      O.nameEl.textContent = O.phase === 3 ? 'THE ONE' : '???';
+      O.nameEl.textContent = O.phase === 3 ? 'THE ONE' : (O.phase === 4 ? 'THE CHOICE' : '???');
       O.nameEl.classList.toggle('small', O.phase === 3 ? false : true);
       O.bossBar.classList.toggle('one', O.phase === 3);
       O.bossBar.style.display = (O.phase === 2 || O.phase === 3) ? '' : 'none';
@@ -653,6 +653,7 @@
 
   /* ---------- phases ---------- */
   function hideHud() { try { O.hud.classList.remove('on'); } catch (e) { } }
+  function showPhp(on) { try { const ph = document.getElementById('one-php'); if (ph) ph.style.display = on ? '' : 'none'; } catch (e) { } }
   function showHud() { try { O.hud.classList.add('on'); } catch (e) { } }
   function resetArenaState() {
     clearAtkFx(); disposeDeadFx();
@@ -701,7 +702,7 @@
     try { if (O.blasterVm) O.blasterVm.visible = false; if (O.fist) O.fist.visible = false; } catch (e) { }
     if (O.blasterPickup) O.blasterPickup.visible = false; if (O.spawnCrack) O.spawnCrack.scale.setScalar(0.01);
     if (O.blackEl) { O.blackEl.style.transition = 'opacity .9s ease'; O.blackEl.classList.remove('on'); }
-    showHud(); musicStart('tense'); setHud();
+    showHud(); showPhp(true); musicStart('tense'); setHud();
     banner('???', 'PHASE 1 · SURVIVE', 1600);
     return true;
   }
@@ -720,7 +721,7 @@
     O.bossPos = { x: 0, z: -7 }; O.boss.position.set(AX, 0, AZ - 7);
     try { if (O.spawnCrack) O.spawnCrack.scale.setScalar(1); if (O.blasterPickup) O.blasterPickup.visible = false; if (typeof viewG !== 'undefined' && viewG) viewG.visible = false; } catch (e) { }
     try { const bv = ensureBlasterViewModel(); if (bv) bv.visible = true; if (O.fist) O.fist.visible = false; } catch (e) { }
-    showHud(); musicStart('duel'); setHud(); banner('A-TECH BLASTER', 'PHASE 2 · BREAK HIM', 1300);
+    showHud(); showPhp(true); musicStart('duel'); setHud(); banner('A-TECH BLASTER', 'PHASE 2 · BREAK HIM', 1300);
     return true;
   }
   function endPhase2() {
@@ -767,7 +768,7 @@
       if (O.blasterVm) O.blasterVm.visible = true; if (O.fist) O.fist.visible = false;
       if (typeof viewG !== 'undefined' && viewG) viewG.visible = false;
     } catch (e) { }
-    showHud(); musicStart('one'); setHud();
+    showHud(); showPhp(true); musicStart('one'); setHud();
     banner('THE ONE', 'PHASE 3 · THE REAL BATTLE BEGINS NOW', 2200);
     setTimeout(() => { try { banner('WARNING', 'REALITY.ENGINE ANNOUNCEMENT: WATCH OUT, THE REAL BATTLE BEGINS NOW!!!', 3000); } catch (e) { } }, 900);
     return true;
@@ -1097,22 +1098,23 @@
       const metal = new THREE.MeshStandardMaterial({ color: 0x30343e, roughness: 0.42, metalness: 0.72 });
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.8, 0.18, 18), metal); base.position.set(px, py - 0.6, pz); tg.add(base);
       const col = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.95, 0.45), metal); col.position.set(px, py, pz); tg.add(col);
-      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.6), new THREE.MeshBasicMaterial({ color: 0xbfe8ff, toneMapped: false })); scr.position.set(px, py + 0.34, pz + 0.24); scr.rotation.y = Math.atan2(fwd.x, fwd.z); tg.add(scr);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.6), new THREE.MeshBasicMaterial({ color: 0xbfe8ff, toneMapped: false })); scr.position.set(px - fwd.x * 0.24, py + 0.30, pz - fwd.z * 0.24); scr.rotation.y = Math.atan2(-fwd.x, -fwd.z); tg.add(scr);
       // cable loop
       const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(px - 0.2, py, pz + 0.25), new THREE.Vector3(px - 0.45, py - 0.5, pz - 0.2), new THREE.Vector3(px - 0.05, py - 0.95, pz - 0.3), new THREE.Vector3(px + 0.5, py - 0.9, pz + 0.2), new THREE.Vector3(px + 0.25, py - 0.96, pz + 0.55)]);
       const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 28, 0.04, 8, false), new THREE.MeshStandardMaterial({ color: 0xf2fbff, emissive: 0xd0ecff, emissiveIntensity: 2.6, roughness: 0.25 })); tg.add(tube);
       G.add(tg); O.p4.term = tg;
       // tiny normal Jazzy pleading (position beside terminal)
+      try { showPhp(false); } catch (e) { }
       let tiny = null; try { if (typeof chBuildJazzyNPC === 'function' && typeof chJazzyReady === 'function' && chJazzyReady()) tiny = chBuildJazzyNPC({ scale: 1.0, name: 'PleadingJazzy', cast: false }); } catch (e) { }
       const jg = new THREE.Group(); if (tiny && tiny.root) jg.add(tiny.root); else { const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.6, 6, 10), new THREE.MeshStandardMaterial({ color: 0x4b1f0d, roughness: 0.85 })); jg.add(b); }
-      jg.position.set(px + 1.5, py - 1.1, pz - 0.4); jg.lookAt(SX + fx, fy, SZ + fz); jg.scale.setScalar(0.95);
+      jg.position.set(px + 1.35 - fwd.z * 0.45, py - 0.52, pz - 0.45 + fwd.x * 0.45); jg.lookAt(fx, fy, fz); jg.scale.setScalar(1.15);
       G.add(jg); O.p4.tiny = jg; O.p4.tinyNpc = tiny;
       // choices DOM
       const wrap = document.createElement('div'); wrap.id = 'one-choices';
       wrap.innerHTML = '<div class="oc-title">WHAT WILL YOU DO?</div><button class="choice" data-c="unplug"><b>UNPLUG THE CABLE</b><span>End the simulation for good. There is no coming back.</span></button><button class="choice" data-c="antivirus"><b>INSTALL THE ANTIVIRUS</b><span>Rewind everything. Wake up clean. Keep only a white star.</span></button><button class="choice" data-c="letbe"><b>LET THINGS BE</b><span>Leave the cable in. Live in the artifacted world.</span></button>';
       document.body.appendChild(wrap); O.p4.choices = wrap;
       const cst = document.createElement('style'); cst.id = 'one-choices-style';
-      cst.textContent = '#one-choices{position:fixed;left:50%;bottom:7%;transform:translateX(-50%);z-index:93;display:none;width:min(94vw,1040px);text-align:center;font-family:"Segoe UI",Arial,sans-serif}' +
+      cst.textContent = '#one-choices{position:fixed;left:50%;bottom:6%;transform:translateX(-50%);z-index:93;display:none;width:min(94vw,1040px);text-align:center;font-family:"Segoe UI",Arial,sans-serif}' +
         '#one-choices.on{display:block}' +
         '#one-choices .oc-title{font:900 12px/1 "Segoe UI",Arial,sans-serif;letter-spacing:.38em;color:#eaf2ff;margin-bottom:10px;text-shadow:0 2px 8px #000}' +
         '#one-choices button.choice{display:inline-block;vertical-align:top;width:min(30%,300px);margin:0 1%;padding:12px 14px;border:1.5px solid rgba(255,255,255,.75);border-radius:5px;background:rgba(6,8,14,.86);color:#fff;cursor:pointer;text-align:center;box-shadow:0 0 18px rgba(180,220,255,.16),0 10px 28px rgba(0,0,0,.65);transition:transform .12s,border-color .12s,background .12s}' +
@@ -1123,6 +1125,8 @@
       (document.head || document.documentElement).appendChild(cst);
       wrap.addEventListener('click', (e) => { const b = e.target && e.target.closest ? e.target.closest('button[data-c]') : null; if (!b) return; try { e.preventDefault(); e.stopPropagation(); } catch (er) { } makeChoice(b.dataset.c); });
       wrap.addEventListener('pointerdown', (e) => { if (e.target && e.target.closest && e.target.closest('button[data-c]')) { try { e.stopPropagation(); } catch (er) { } } });
+      // aim the camera at the terminal / tiny Jazzy so they are centred in frame
+      try { const dxA = px - fx, dyA = (py + 0.10) - fy, dzA = pz - fz, hA = Math.hypot(dxA, dzA) || 1; player.yaw = Math.atan2(-dxA, -dzA); player.pitch = Math.max(-0.9, Math.min(0.9, Math.atan2(dyA, hA))); } catch (e) { }
       // sequence captions
       O.p4.seq = [
         [0.2, 'ALIEN', 'Now install the antivirus disc and everything goes back to normal.'],

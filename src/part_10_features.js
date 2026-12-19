@@ -760,40 +760,29 @@ function jazzyEyeMat() {
   if (!JAZZY_EYES.mat) { try { JAZZY_EYES.mat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true, opacity: 0.98 }); } catch (e) { JAZZY_EYES.mat = null; } }
   return JAZZY_EYES.mat;
 }
-function attachJazzyWhiteEyes(npc) {
-  if (!npc || npc.whiteEyes) return;
-  const mat = jazzyEyeMat(); if (!mat) return;
-  try {
-    const g = new THREE.Group(); g.name = 'JazzyWhiteEyes';
-    const head = npc.head || npc.model || npc;
-    for (const sz of [-1, 1]) {
-      const e = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 10), mat);
-      if (npc.head) e.position.set(0.452 - npc.head.position.x, 0.921 - npc.head.position.y, sz * 0.052 - npc.head.position.z);
-      else e.position.set(0.452, 0.921, sz * 0.052);
-      e.scale.set(1, 1.1, 0.9); e.castShadow = false; e.renderOrder = 3;
-      g.add(e);
-    }
-    head.add(g); npc.whiteEyes = g; g.visible = !!JAZZY_EYES.on;
-  } catch (e) { }
-}
+function attachJazzyWhiteEyes(npc) { try { if (npc && npc.whiteEyes) npc.whiteEyes.visible = false; } catch (e) { } }
 function setJazzyWhiteEyes(on) {
   JAZZY_EYES.on = !!on;
-  // live dog
+  if (!JAZZY_EYES.orig) JAZZY_EYES.orig = new Map();
+  const mats = [];
   try {
-    if (typeof DOG !== 'undefined' && DOG && DOG.rig && DOG.rig.glb) {
-      if (!DOG.whiteEyes) {
-        const root = DOG.rig.glb; const head = root.getObjectByName ? root.getObjectByName('Jazzy_NeckHead') : null;
-        const mat = jazzyEyeMat();
-        if (mat) {
-          const g = new THREE.Group(); g.name = 'JazzyWhiteEyesLive';
-          for (const sz of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.0175, 12, 10), mat); e.position.set(0.452 - (head ? 0.19 : 0), 0.921 - (head ? 0.54 : 0), sz * 0.052); e.scale.set(1, 1.1, 0.9); e.renderOrder = 3; g.add(e); }
-          (head || root).add(g); DOG.whiteEyes = g;
-        }
-      }
-      if (DOG.whiteEyes) DOG.whiteEyes.visible = !!on;
-    }
+    if (typeof DOG !== 'undefined' && DOG && DOG.rig && DOG.rig.glb) DOG.rig.glb.traverse((o) => { if (o.isMesh && o.material && /^(eye|pupil|glint)$/i.test(o.material.name || '')) mats.push(o.material); });
   } catch (e) { }
-  for (let i = 0; i < JAZZY_EYES.npcs.length; i++) { const npc = JAZZY_EYES.npcs[i]; attachJazzyWhiteEyes(npc); if (npc && npc.whiteEyes) npc.whiteEyes.visible = !!on; }
+  for (let i = 0; i < JAZZY_EYES.npcs.length; i++) {
+    const npc = JAZZY_EYES.npcs[i];
+    try { if (npc && npc.root) npc.root.traverse((o) => { if (o.isMesh && o.material && /^(eye|pupil|glint)$/i.test(o.material.name || '')) mats.push(o.material); }); } catch (e) { }
+    try { if (npc && npc.whiteEyes) npc.whiteEyes.visible = false; } catch (e) { }
+  }
+  try { if (typeof DOG !== 'undefined' && DOG && DOG.whiteEyes) DOG.whiteEyes.visible = false; } catch (e) { }
+  for (const m of mats) {
+    if (!JAZZY_EYES.orig.has(m)) JAZZY_EYES.orig.set(m, { color: m.color ? m.color.getHex() : 0x000000, emissive: m.emissive ? m.emissive.getHex() : 0x000000, ei: m.emissiveIntensity == null ? 0 : m.emissiveIntensity, tone: m.toneMapped });
+    const o = JAZZY_EYES.orig.get(m);
+    try {
+      if (on) { if (m.color) m.color.setHex(0xffffff); if (m.emissive) m.emissive.setHex(0xffffff); if ('emissiveIntensity' in m) m.emissiveIntensity = 2.4; m.toneMapped = false; }
+      else { if (m.color) m.color.setHex(o.color); if (m.emissive) m.emissive.setHex(o.emissive); if ('emissiveIntensity' in m) m.emissiveIntensity = o.ei; m.toneMapped = o.tone; }
+      m.needsUpdate = true;
+    } catch (e) { }
+  }
 }
 try { window.__jazzyEyeGlow = { set: setJazzyWhiteEyes, state: () => ({ on: JAZZY_EYES.on, npcs: JAZZY_EYES.npcs.length }) }; } catch (e) { }
 

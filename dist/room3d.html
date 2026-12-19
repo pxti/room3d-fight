@@ -22617,40 +22617,29 @@ function jazzyEyeMat() {
   if (!JAZZY_EYES.mat) { try { JAZZY_EYES.mat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true, opacity: 0.98 }); } catch (e) { JAZZY_EYES.mat = null; } }
   return JAZZY_EYES.mat;
 }
-function attachJazzyWhiteEyes(npc) {
-  if (!npc || npc.whiteEyes) return;
-  const mat = jazzyEyeMat(); if (!mat) return;
-  try {
-    const g = new THREE.Group(); g.name = 'JazzyWhiteEyes';
-    const head = npc.head || npc.model || npc;
-    for (const sz of [-1, 1]) {
-      const e = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 10), mat);
-      if (npc.head) e.position.set(0.452 - npc.head.position.x, 0.921 - npc.head.position.y, sz * 0.052 - npc.head.position.z);
-      else e.position.set(0.452, 0.921, sz * 0.052);
-      e.scale.set(1, 1.1, 0.9); e.castShadow = false; e.renderOrder = 3;
-      g.add(e);
-    }
-    head.add(g); npc.whiteEyes = g; g.visible = !!JAZZY_EYES.on;
-  } catch (e) { }
-}
+function attachJazzyWhiteEyes(npc) { try { if (npc && npc.whiteEyes) npc.whiteEyes.visible = false; } catch (e) { } }
 function setJazzyWhiteEyes(on) {
   JAZZY_EYES.on = !!on;
-  // live dog
+  if (!JAZZY_EYES.orig) JAZZY_EYES.orig = new Map();
+  const mats = [];
   try {
-    if (typeof DOG !== 'undefined' && DOG && DOG.rig && DOG.rig.glb) {
-      if (!DOG.whiteEyes) {
-        const root = DOG.rig.glb; const head = root.getObjectByName ? root.getObjectByName('Jazzy_NeckHead') : null;
-        const mat = jazzyEyeMat();
-        if (mat) {
-          const g = new THREE.Group(); g.name = 'JazzyWhiteEyesLive';
-          for (const sz of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.0175, 12, 10), mat); e.position.set(0.452 - (head ? 0.19 : 0), 0.921 - (head ? 0.54 : 0), sz * 0.052); e.scale.set(1, 1.1, 0.9); e.renderOrder = 3; g.add(e); }
-          (head || root).add(g); DOG.whiteEyes = g;
-        }
-      }
-      if (DOG.whiteEyes) DOG.whiteEyes.visible = !!on;
-    }
+    if (typeof DOG !== 'undefined' && DOG && DOG.rig && DOG.rig.glb) DOG.rig.glb.traverse((o) => { if (o.isMesh && o.material && /^(eye|pupil|glint)$/i.test(o.material.name || '')) mats.push(o.material); });
   } catch (e) { }
-  for (let i = 0; i < JAZZY_EYES.npcs.length; i++) { const npc = JAZZY_EYES.npcs[i]; attachJazzyWhiteEyes(npc); if (npc && npc.whiteEyes) npc.whiteEyes.visible = !!on; }
+  for (let i = 0; i < JAZZY_EYES.npcs.length; i++) {
+    const npc = JAZZY_EYES.npcs[i];
+    try { if (npc && npc.root) npc.root.traverse((o) => { if (o.isMesh && o.material && /^(eye|pupil|glint)$/i.test(o.material.name || '')) mats.push(o.material); }); } catch (e) { }
+    try { if (npc && npc.whiteEyes) npc.whiteEyes.visible = false; } catch (e) { }
+  }
+  try { if (typeof DOG !== 'undefined' && DOG && DOG.whiteEyes) DOG.whiteEyes.visible = false; } catch (e) { }
+  for (const m of mats) {
+    if (!JAZZY_EYES.orig.has(m)) JAZZY_EYES.orig.set(m, { color: m.color ? m.color.getHex() : 0x000000, emissive: m.emissive ? m.emissive.getHex() : 0x000000, ei: m.emissiveIntensity == null ? 0 : m.emissiveIntensity, tone: m.toneMapped });
+    const o = JAZZY_EYES.orig.get(m);
+    try {
+      if (on) { if (m.color) m.color.setHex(0xffffff); if (m.emissive) m.emissive.setHex(0xffffff); if ('emissiveIntensity' in m) m.emissiveIntensity = 2.4; m.toneMapped = false; }
+      else { if (m.color) m.color.setHex(o.color); if (m.emissive) m.emissive.setHex(o.emissive); if ('emissiveIntensity' in m) m.emissiveIntensity = o.ei; m.toneMapped = o.tone; }
+      m.needsUpdate = true;
+    } catch (e) { }
+  }
 }
 try { window.__jazzyEyeGlow = { set: setJazzyWhiteEyes, state: () => ({ on: JAZZY_EYES.on, npcs: JAZZY_EYES.npcs.length }) }; } catch (e) { }
 
@@ -55875,7 +55864,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         '#void-kinetic.on{display:flex}' +
         '#void-kinetic .vk-line{position:absolute;left:0;right:0;padding:0 5vw;text-align:center;font:900 clamp(26px,5.2vw,74px)/1.08 "Segoe UI",Arial,sans-serif;letter-spacing:.02em;color:#fff;opacity:0;text-transform:uppercase;text-shadow:0 0 34px rgba(255,255,255,.5)}' +
         '#void-kinetic .vk-line.one{animation:vkOne 3.0s cubic-bezier(.16,.9,.3,1) forwards}' +
-        '#void-kinetic .vk-line.two{animation:vkTwo 2.9s cubic-bezier(.16,.9,.3,1) 2.75s forwards}' +
+        '#void-kinetic .vk-line.two{animation:vkTwo 2.9s cubic-bezier(.16,.9,.3,1) 3.05s forwards}' +
         '@keyframes vkOne{0%{opacity:0;transform:scale(1.5) skewX(-14deg);letter-spacing:.5em}14%{opacity:1;transform:scale(1) skewX(-4deg);letter-spacing:.03em}78%{opacity:1;transform:scale(1.02) skewX(-2deg)}100%{opacity:0;transform:scale(1.12) skewX(8deg)}}' +
         '@keyframes vkTwo{0%{opacity:0;transform:scale(2.1) translateY(20px)}18%{opacity:1;transform:scale(1) translateY(0)}80%{opacity:1;transform:scale(1.04)}100%{opacity:0;transform:scale(1.18)}}';
       (document.head || document.documentElement).appendChild(st);
@@ -56016,18 +56005,14 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         hc.traverse((o) => {
           if (!o.isMesh) return;
           o.geometry = cropHeadGeo(o.geometry, 0.085); // keep the head + snout + ears, cut the neck/body away
-          try { o.material = o.material.clone(); if (o.material.color) o.material.color.multiplyScalar(1.15); o.material.side = THREE.FrontSide; } catch (e) { }
+          try {
+            const nm = (o.material && o.material.name) || '';
+            if (/^(eye|pupil|glint)$/i.test(nm)) { o.material = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }); }
+            else { o.material = o.material.clone(); if (o.material.color) o.material.color.multiplyScalar(1.15); o.material.side = THREE.FrontSide; }
+          } catch (e) { }
           o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
         });
-        // giant white glowing eyes
-        try {
-          const em = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
-          for (const sz of [-1, 1]) {
-            const e = new THREE.Mesh(new THREE.SphereGeometry(0.0205, 16, 12), em);
-            e.position.set(0.262, 0.381, sz * 0.052); e.scale.set(1, 1.15, 0.9); hc.add(e);
-          }
-        } catch (e) { }
-        const wrap = new THREE.Group(); wrap.rotation.y = 0.27; wrap.scale.setScalar(SCALE);
+        const wrap = new THREE.Group(); wrap.rotation.y = 0; wrap.scale.setScalar(SCALE);
         wrap.add(hc); root.add(wrap);
         // center the head bounding box on the root origin
         root.updateMatrixWorld(true);
@@ -56035,7 +56020,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         wrap.position.sub(ctr);
         root.updateMatrixWorld(true);
         const bb2 = new THREE.Box3().setFromObject(root); const sz = bb2.getSize(new THREE.Vector3());
-        V.jazzyD = Math.max(sz.y / 1.14, sz.x / 2.35, sz.z / 2.1);
+        V.jazzyD = Math.max(sz.y / 1.25, sz.x / 2.4, sz.z / 2.0);
         V.jazzySize = sz.toArray();
         // key light placed toward the camera side of the giant head
         try { const fl = new THREE.PointLight(0xf6f9ff, 6.0, 0, 0.55); fl.position.set(0.4 * sz.x, 0.25 * sz.y, -V.jazzyD * 0.55); root.add(fl); } catch (e) { }
@@ -56405,7 +56390,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         '#one-flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:90;transition:opacity .45s ease}' +
         '#one-black{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:92;transition:opacity .7s ease}' +
         '#one-black.on{opacity:1}' +
-        '#one-banner{position:fixed;left:50%;top:19%;transform:translate(-50%,-50%);z-index:88;text-align:center;pointer-events:none;opacity:0}' +
+        '#one-banner{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:88;text-align:center;pointer-events:none;opacity:0}' +
         '#one-banner.on{opacity:1}' +
         '#one-banner .ob1{font:900 clamp(24px,5vw,64px)/1.05 Georgia,"Times New Roman",serif;letter-spacing:.14em;color:#fff;text-shadow:0 0 30px rgba(255,255,255,.55),0 4px 16px #000}' +
         '#one-banner .ob2{margin-top:8px;font:800 clamp(10px,1.2vw,14px)/1.3 "Segoe UI",Arial,sans-serif;letter-spacing:.32em;color:#d6e6ff;text-shadow:0 2px 6px #000}' +
@@ -56818,7 +56803,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       if (!O.hud) return;
       O.hud.classList.add('on');
       O.phaseEl.textContent = 'PHASE ' + O.phase + ' / 4';
-      O.nameEl.textContent = O.phase === 3 ? 'THE ONE' : '???';
+      O.nameEl.textContent = O.phase === 3 ? 'THE ONE' : (O.phase === 4 ? 'THE CHOICE' : '???');
       O.nameEl.classList.toggle('small', O.phase === 3 ? false : true);
       O.bossBar.classList.toggle('one', O.phase === 3);
       O.bossBar.style.display = (O.phase === 2 || O.phase === 3) ? '' : 'none';
@@ -56984,6 +56969,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
 
   /* ---------- phases ---------- */
   function hideHud() { try { O.hud.classList.remove('on'); } catch (e) { } }
+  function showPhp(on) { try { const ph = document.getElementById('one-php'); if (ph) ph.style.display = on ? '' : 'none'; } catch (e) { } }
   function showHud() { try { O.hud.classList.add('on'); } catch (e) { } }
   function resetArenaState() {
     clearAtkFx(); disposeDeadFx();
@@ -57032,7 +57018,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     try { if (O.blasterVm) O.blasterVm.visible = false; if (O.fist) O.fist.visible = false; } catch (e) { }
     if (O.blasterPickup) O.blasterPickup.visible = false; if (O.spawnCrack) O.spawnCrack.scale.setScalar(0.01);
     if (O.blackEl) { O.blackEl.style.transition = 'opacity .9s ease'; O.blackEl.classList.remove('on'); }
-    showHud(); musicStart('tense'); setHud();
+    showHud(); showPhp(true); musicStart('tense'); setHud();
     banner('???', 'PHASE 1 · SURVIVE', 1600);
     return true;
   }
@@ -57051,7 +57037,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     O.bossPos = { x: 0, z: -7 }; O.boss.position.set(AX, 0, AZ - 7);
     try { if (O.spawnCrack) O.spawnCrack.scale.setScalar(1); if (O.blasterPickup) O.blasterPickup.visible = false; if (typeof viewG !== 'undefined' && viewG) viewG.visible = false; } catch (e) { }
     try { const bv = ensureBlasterViewModel(); if (bv) bv.visible = true; if (O.fist) O.fist.visible = false; } catch (e) { }
-    showHud(); musicStart('duel'); setHud(); banner('A-TECH BLASTER', 'PHASE 2 · BREAK HIM', 1300);
+    showHud(); showPhp(true); musicStart('duel'); setHud(); banner('A-TECH BLASTER', 'PHASE 2 · BREAK HIM', 1300);
     return true;
   }
   function endPhase2() {
@@ -57098,7 +57084,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       if (O.blasterVm) O.blasterVm.visible = true; if (O.fist) O.fist.visible = false;
       if (typeof viewG !== 'undefined' && viewG) viewG.visible = false;
     } catch (e) { }
-    showHud(); musicStart('one'); setHud();
+    showHud(); showPhp(true); musicStart('one'); setHud();
     banner('THE ONE', 'PHASE 3 · THE REAL BATTLE BEGINS NOW', 2200);
     setTimeout(() => { try { banner('WARNING', 'REALITY.ENGINE ANNOUNCEMENT: WATCH OUT, THE REAL BATTLE BEGINS NOW!!!', 3000); } catch (e) { } }, 900);
     return true;
@@ -57428,22 +57414,23 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       const metal = new THREE.MeshStandardMaterial({ color: 0x30343e, roughness: 0.42, metalness: 0.72 });
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.8, 0.18, 18), metal); base.position.set(px, py - 0.6, pz); tg.add(base);
       const col = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.95, 0.45), metal); col.position.set(px, py, pz); tg.add(col);
-      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.6), new THREE.MeshBasicMaterial({ color: 0xbfe8ff, toneMapped: false })); scr.position.set(px, py + 0.34, pz + 0.24); scr.rotation.y = Math.atan2(fwd.x, fwd.z); tg.add(scr);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.6), new THREE.MeshBasicMaterial({ color: 0xbfe8ff, toneMapped: false })); scr.position.set(px - fwd.x * 0.24, py + 0.30, pz - fwd.z * 0.24); scr.rotation.y = Math.atan2(-fwd.x, -fwd.z); tg.add(scr);
       // cable loop
       const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(px - 0.2, py, pz + 0.25), new THREE.Vector3(px - 0.45, py - 0.5, pz - 0.2), new THREE.Vector3(px - 0.05, py - 0.95, pz - 0.3), new THREE.Vector3(px + 0.5, py - 0.9, pz + 0.2), new THREE.Vector3(px + 0.25, py - 0.96, pz + 0.55)]);
       const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 28, 0.04, 8, false), new THREE.MeshStandardMaterial({ color: 0xf2fbff, emissive: 0xd0ecff, emissiveIntensity: 2.6, roughness: 0.25 })); tg.add(tube);
       G.add(tg); O.p4.term = tg;
       // tiny normal Jazzy pleading (position beside terminal)
+      try { showPhp(false); } catch (e) { }
       let tiny = null; try { if (typeof chBuildJazzyNPC === 'function' && typeof chJazzyReady === 'function' && chJazzyReady()) tiny = chBuildJazzyNPC({ scale: 1.0, name: 'PleadingJazzy', cast: false }); } catch (e) { }
       const jg = new THREE.Group(); if (tiny && tiny.root) jg.add(tiny.root); else { const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.6, 6, 10), new THREE.MeshStandardMaterial({ color: 0x4b1f0d, roughness: 0.85 })); jg.add(b); }
-      jg.position.set(px + 1.5, py - 1.1, pz - 0.4); jg.lookAt(SX + fx, fy, SZ + fz); jg.scale.setScalar(0.95);
+      jg.position.set(px + 1.35 - fwd.z * 0.45, py - 0.52, pz - 0.45 + fwd.x * 0.45); jg.lookAt(fx, fy, fz); jg.scale.setScalar(1.15);
       G.add(jg); O.p4.tiny = jg; O.p4.tinyNpc = tiny;
       // choices DOM
       const wrap = document.createElement('div'); wrap.id = 'one-choices';
       wrap.innerHTML = '<div class="oc-title">WHAT WILL YOU DO?</div><button class="choice" data-c="unplug"><b>UNPLUG THE CABLE</b><span>End the simulation for good. There is no coming back.</span></button><button class="choice" data-c="antivirus"><b>INSTALL THE ANTIVIRUS</b><span>Rewind everything. Wake up clean. Keep only a white star.</span></button><button class="choice" data-c="letbe"><b>LET THINGS BE</b><span>Leave the cable in. Live in the artifacted world.</span></button>';
       document.body.appendChild(wrap); O.p4.choices = wrap;
       const cst = document.createElement('style'); cst.id = 'one-choices-style';
-      cst.textContent = '#one-choices{position:fixed;left:50%;bottom:7%;transform:translateX(-50%);z-index:93;display:none;width:min(94vw,1040px);text-align:center;font-family:"Segoe UI",Arial,sans-serif}' +
+      cst.textContent = '#one-choices{position:fixed;left:50%;bottom:6%;transform:translateX(-50%);z-index:93;display:none;width:min(94vw,1040px);text-align:center;font-family:"Segoe UI",Arial,sans-serif}' +
         '#one-choices.on{display:block}' +
         '#one-choices .oc-title{font:900 12px/1 "Segoe UI",Arial,sans-serif;letter-spacing:.38em;color:#eaf2ff;margin-bottom:10px;text-shadow:0 2px 8px #000}' +
         '#one-choices button.choice{display:inline-block;vertical-align:top;width:min(30%,300px);margin:0 1%;padding:12px 14px;border:1.5px solid rgba(255,255,255,.75);border-radius:5px;background:rgba(6,8,14,.86);color:#fff;cursor:pointer;text-align:center;box-shadow:0 0 18px rgba(180,220,255,.16),0 10px 28px rgba(0,0,0,.65);transition:transform .12s,border-color .12s,background .12s}' +
@@ -57454,6 +57441,8 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       (document.head || document.documentElement).appendChild(cst);
       wrap.addEventListener('click', (e) => { const b = e.target && e.target.closest ? e.target.closest('button[data-c]') : null; if (!b) return; try { e.preventDefault(); e.stopPropagation(); } catch (er) { } makeChoice(b.dataset.c); });
       wrap.addEventListener('pointerdown', (e) => { if (e.target && e.target.closest && e.target.closest('button[data-c]')) { try { e.stopPropagation(); } catch (er) { } } });
+      // aim the camera at the terminal / tiny Jazzy so they are centred in frame
+      try { const dxA = px - fx, dyA = (py + 0.10) - fy, dzA = pz - fz, hA = Math.hypot(dxA, dzA) || 1; player.yaw = Math.atan2(-dxA, -dzA); player.pitch = Math.max(-0.9, Math.min(0.9, Math.atan2(dyA, hA))); } catch (e) { }
       // sequence captions
       O.p4.seq = [
         [0.2, 'ALIEN', 'Now install the antivirus disc and everything goes back to normal.'],
