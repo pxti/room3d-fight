@@ -12,7 +12,9 @@ function bossCamBounds() {
 }
 let eyeH = EYE, crouchAmt = 0, yVis = 0, landSquash = 0, camShake = 0;
 const keys = Object.create(null);
-const TOUCH = { joyActive: false, joyId: null, joyX: 0, joyY: 0, lookId: null, lookX: 0, lookY: 0, run: false };
+const TOUCH = { joyActive: false, joyId: null, joyX: 0, joyY: 0, lookId: null, lookX: 0, lookY: 0, run: false, sprint: false };
+// mobile auto-run hysteresis: full stick deflection sprints (0.86 on / 0.80 off) so partial tilt walks and never flickers
+const TOUCH_SPRINT_ON = 0.86, TOUCH_SPRINT_OFF = 0.80;
 let playing = false, redOn = false, lampOn = false, showMap = true, hintTimer = 0, bobAmp = 0;
 let thirdPerson = false, selfBodyReady = false;
 const MOVE = { blocking: false, rollT: 0, rollCd: 0, invuln: 0, guardBreak: 0, rollDirX: 0, rollDirZ: 0, stunT: 0 };
@@ -44,7 +46,7 @@ const frameHooks = [];   // part_05 (character body + multiplayer) pushes per-fr
 const CHAIR = { x: 0.10 * WORLD_SCALE, z: 0.80 * WORLD_SCALE, ry: 0.14, seatY: 0.56 * WORLD_SCALE };
 const SIT = { x: CHAIR.x - Math.sin(CHAIR.ry) * 0.05 * WORLD_SCALE, z: CHAIR.z - Math.cos(CHAIR.ry) * 0.05 * WORLD_SCALE, eye: CHAIR.seatY + 0.78, yaw: Math.PI + CHAIR.ry };
 const STAND_SPOT = { x: CHAIR.x - 0.60 * WORLD_SCALE, z: CHAIR.z + 0.02 * WORLD_SCALE };
-let seated = false, sitBlend = 0, promptText = '';
+let seated = false, sitBlend = 0, promptText = '', lookTargetOn = false;
 const mUseBtn = (typeof IS_MOBILE !== 'undefined' && IS_MOBILE) ? document.querySelector('#m-actions button[data-act="use"]') : null;
 let mUseLabel = '', mUseReady = null;
 
@@ -423,9 +425,208 @@ function lookingAt(x, y, z, minDot) { return aimDotTo(x, y, z) >= (minDot == nul
 const propCarrying = () => typeof window !== 'undefined' && typeof window.__carryK === 'number' && window.__carryK > 0.5;
 const canSit = () => !seated && !propCarrying() && player.onGround && player.y < 0.3 && Math.hypot(player.x - CHAIR.x, player.z - CHAIR.z) < 1.05 && lookingAt(CHAIR.x, CHAIR.seatY + 0.38, CHAIR.z, 0.72);
 
+/* ---------- unified focus registry: ONE scored target resolution drives BOTH the prompt and E/use ----------
+   Every interactable registers { id, owner, pos(), reach, dot, can(), prompt(), use() }. pos() returns [x,y,z] or
+   an array of sample points (large objects like the bed provide several; the best aim dot wins). The highest score
+   (aim dot first, distance tiebreak) is the single focused target; its prompt is shown and its use() is executed,
+   so pressing E can never trigger a different / behind interaction than the one named on screen. */
+const INTERACT_TARGETS = [];
+const FOCUS = { def: null, id: '', owner: '', prompt: '', x: 0, y: 0, z: 0, dot: 0, dist: 0 };
+function registerInteractTarget(def) {
+  if (!def || !def.id) return null;
+  const i = INTERACT_TARGETS.findIndex(t => t && t.id === def.id);
+  if (i >= 0) INTERACT_TARGETS[i] = def; else INTERACT_TARGETS.push(def);
+  return def;
+}
+function removeInteractTarget(id) {
+  const i = INTERACT_TARGETS.findIndex(t => t && t.id === id);
+  if (i >= 0) INTERACT_TARGETS.splice(i, 1);
+}
+function focusBlocked() {
+  if (!playing || seated) return true;
+  try {
+    if (document.body.classList.contains('modal-open')) return true;
+    if (document.body.classList.contains('letter-open')) return true;
+    if (window.__cutscene && window.__cutscene.active) return true;
+    const bs = window.__bedSleep;
+    if (bs && typeof bs.state === 'function') {
+      const st = bs.state();
+      if (st.busy || st.lyingBody || st.mode === 'normal' || st.mode === 'lying' || st.mode === 'disc' || st.mode === 'void') return true;
+    }
+    const CS = window.__casino && window.__casino.CS;
+    if (CS && (CS.modal || CS.stationMode)) return true;
+    if (typeof propCarrying === 'function' && propCarrying()) return true;
+    if (typeof lounge !== 'undefined' && lounge && lounge.on) return true;
+  } catch (e) { }
+  return false;
+}
+function refreshFocus() {
+  let bestDef = null, bestPrompt = '', bestScore = -1e9, bDot = 0, bDist = 0, bx = 0, by = 0, bz = 0;
+  if (!focusBlocked()) {
+    for (let i = 0; i < INTERACT_TARGETS.length; i++) {
+      const def = INTERACT_TARGETS[i];
+      if (!def) continue;
+      try {
+        if (typeof def.enabled === 'function' && !def.enabled()) continue;
+        const raw = (typeof def.pos === 'function') ? def.pos() : def.pos;
+        if (!raw) continue;
+        const pts = Array.isArray(raw[0]) ? raw : [raw];
+        const reach = (def.reach == null) ? 1.5 : def.reach;
+        const minDot = (def.dot == null) ? 0.72 : def.dot;
+        let maxDot = -2, ptX = 0, ptY = 0, ptZ = 0, ptDist = 0;
+        for (let k = 0; k < pts.length; k++) {
+          const pt = pts[k]; if (!pt) continue;
+          const dx = pt[0] - player.x, dz = pt[2] - player.z, hd = Math.hypot(dx, dz);
+          if (reach >= 0 && hd > reach) continue;
+          const dot = aimDotTo(pt[0], pt[1], pt[2]);
+          if (dot < minDot) continue;
+          if (dot > maxDot) { maxDot = dot; ptX = pt[0]; ptY = pt[1]; ptZ = pt[2]; ptDist = hd; }
+        }
+        if (maxDot < -1.5) continue;
+        if (typeof def.can === 'function' && !def.can()) continue;
+        const prompt = (typeof def.prompt === 'function') ? def.prompt() : (def.prompt || '');
+        if (!prompt) continue;
+        const sc = (typeof def.score === 'function' ? def.score(maxDot, ptDist) : maxDot * 10 - Math.min(ptDist, 4) * 0.35) + (def.priority || 0);
+        if (sc > bestScore) { bestScore = sc; bestDef = def; bestPrompt = prompt; bDot = maxDot; bDist = ptDist; bx = ptX; by = ptY; bz = ptZ; }
+      } catch (e) { }
+    }
+    // letter (part_45 owns its own tight aim gate): only considered when no geometric target is focused
+    if (!bestDef && typeof window.letterPrompt === 'function' && !document.body.classList.contains('letter-open')) {
+      try {
+        const lp = window.letterPrompt();
+        if (lp) {
+          bestDef = { id: 'letter', owner: 'letter', prompt: () => lp, use: () => (typeof window.letterUse === 'function' ? window.letterUse() : false) };
+          bestPrompt = lp; bDot = 0.8; bDist = 1; bestScore = 1;
+        }
+      } catch (e) { }
+    }
+  }
+  FOCUS.def = bestDef; FOCUS.id = bestDef ? bestDef.id : ''; FOCUS.owner = bestDef ? (bestDef.owner || '') : '';
+  FOCUS.prompt = bestPrompt; FOCUS.x = bx; FOCUS.y = by; FOCUS.z = bz; FOCUS.dot = bDot; FOCUS.dist = bDist;
+  return FOCUS;
+}
+function useFocusedTarget() {
+  refreshFocus();
+  if (!FOCUS.def) return false;
+  if (typeof FOCUS.def.use !== 'function') return true;      // prompt-only hint target (e.g. punch prompt): consume E
+  try {
+    const r = FOCUS.def.use();
+    return r !== false;
+  } catch (e) { return false; }
+}
+window.__interact = {
+  add: registerInteractTarget,
+  remove: removeInteractTarget,
+  refresh: refreshFocus,
+  focus: () => FOCUS,
+  id: () => FOCUS.id,
+  owner: () => FOCUS.owner,
+  prompt: () => FOCUS.prompt,
+  targets: INTERACT_TARGETS
+};
+
+/* core adapters for early parts (doors, spare room game, chair) + part_07/10 globals (boombox, Jazzy) */
+(function registerCoreInteractTargets() {
+  const mob = (desk, tap) => (IS_MOBILE ? tap : desk);
+  try {
+    if (typeof CHAIR !== 'undefined') registerInteractTarget({
+      id: 'chair', owner: 'core',
+      pos: () => [[CHAIR.x, CHAIR.seatY + 0.38, CHAIR.z]],
+      reach: 1.05, dot: 0.72,
+      can: () => !seated && !propCarrying() && player.onGround && player.y < 0.3,
+      prompt: () => mob('E — sit in the chair', 'TAP USE — SIT IN THE CHAIR'),
+      use: () => { if (!canSit()) return false; sitDown(); return true; }
+    });
+  } catch (e) { }
+  try {
+    if (typeof DOOR !== 'undefined') registerInteractTarget({
+      id: 'living_door', owner: 'core',
+      pos: () => [[DOOR.cx, 1.15, DOOR.cz]],
+      reach: 1.35, dot: 0.66,
+      can: () => !seated && !propCarrying(),
+      prompt: () => (typeof doorPrompt === 'function' ? doorPrompt() : ''),
+      use: () => (typeof interactDoor === 'function' ? interactDoor() : false)
+    });
+  } catch (e) { }
+  try {
+    if (typeof BATH_DOOR !== 'undefined') {
+      registerInteractTarget({
+        id: 'bath_enter', owner: 'core',
+        pos: () => [[BATH_DOOR.bed.cx, 1.2, BATH_DOOR.bed.cz]],
+        reach: 1.05 * WORLD_SCALE + 0.05, dot: 0.66,
+        can: () => !seated && !propCarrying(),
+        prompt: () => (typeof bathPrompt === 'function' ? bathPrompt() : ''),
+        use: () => (typeof interactBathroom === 'function' ? interactBathroom() : false)
+      });
+      registerInteractTarget({
+        id: 'bath_exit', owner: 'core',
+        pos: () => [[BATH_DOOR.bath.cx, 1.2, BATH_DOOR.bath.cz]],
+        reach: 1.15, dot: 0.60,
+        can: () => !seated && !propCarrying(),
+        prompt: () => (typeof bathPrompt === 'function' ? bathPrompt() : ''),
+        use: () => (typeof interactBathroom === 'function' ? interactBathroom() : false)
+      });
+    }
+  } catch (e) { }
+  try {
+    if (typeof SPARE_DOOR !== 'undefined') registerInteractTarget({
+      id: 'spare_door', owner: 'core',
+      pos: () => [[SPARE_DOOR.cx, 1.22, SPARE_DOOR.cz]],
+      reach: 1.5, dot: 0.55,
+      can: () => !seated && !propCarrying(),
+      prompt: () => (typeof spareDoorPrompt === 'function' ? spareDoorPrompt() : ''),
+      use: () => (typeof interactSpareDoor === 'function' ? interactSpareDoor() : false)
+    });
+  } catch (e) { }
+  try {
+    if (typeof SG !== 'undefined' && SG.ps4World) {
+      registerInteractTarget({
+        id: 'spare_ps4', owner: 'core',
+        pos: () => [[SG.ps4World.x, SG.ps4World.y, SG.ps4World.z]],
+        reach: 1.55, dot: 0.72,
+        can: () => !seated && !propCarrying() && !SG.busy,
+        prompt: () => (typeof spareGamePrompt === 'function' ? spareGamePrompt() : ''),
+        use: () => (typeof interactSpareGame === 'function' ? interactSpareGame() : false)
+      });
+      if (SG.monitorWorld) registerInteractTarget({
+        id: 'spare_monitor', owner: 'core',
+        pos: () => [[SG.monitorWorld.x, SG.monitorWorld.y, SG.monitorWorld.z]],
+        reach: 1.75, dot: 0.55,
+        can: () => !seated && !propCarrying() && !SG.busy && SG.ps4On,
+        prompt: () => { if (!(typeof window.__spareGame === 'object' && window.__spareGame && window.__spareGame.nearMonitor && window.__spareGame.nearMonitor())) return ''; return IS_MOBILE ? 'PUNCH THE MONITOR' : 'PUNCH the monitor'; },
+        use: null
+      });
+    }
+  } catch (e) { }
+  try {
+    if (typeof BOOMBOX !== 'undefined' && BOOMBOX && BOOMBOX.group) {
+      const _bv = new THREE.Vector3();
+      registerInteractTarget({
+        id: 'boombox', owner: 'extras',
+        pos: () => { try { BOOMBOX.group.getWorldPosition(_bv); return [[_bv.x, _bv.y + 0.18, _bv.z]]; } catch (e) { return null; } },
+        reach: 1.75, dot: 0.72,
+        can: () => !seated && !propCarrying() && !(typeof window.__casino === 'object' && window.__casino && window.__casino.CS && (window.__casino.CS.inCasino || window.__casino.CS.inMine)),
+        prompt: () => (typeof nearBoombox === 'function' && nearBoombox() && typeof boomboxPrompt === 'function' ? boomboxPrompt() : ''),
+        use: () => (typeof interactBoombox === 'function' ? interactBoombox() : false)
+      });
+    }
+  } catch (e) { }
+  try {
+    registerInteractTarget({
+      id: 'dog', owner: 'extras',
+      pos: () => { try { const sc = (typeof DOG !== 'undefined' && DOG && DOG.g && DOG.g.scale) ? DOG.g.scale.x : 1; return (typeof DOG !== 'undefined' && typeof DOG_PET !== 'undefined') ? [[DOG.x, DOG_PET.aimY * (sc > 1.2 ? 1.42 : 1), DOG.z]] : null; } catch (e) { return null; } },
+      reach: 3.1, dot: 0.58,
+      can: () => typeof DOG !== 'undefined' && !seated && !propCarrying() && typeof dogNearPlayer === 'function' && dogNearPlayer(),
+      prompt: () => (typeof dogPrompt === 'function' ? dogPrompt() : ''),
+      use: () => (typeof interactDog === 'function' ? interactDog() : false)
+    });
+  } catch (e) { }
+})();
+
 /* unified context action: shared by keyboard E and the mobile USE button */
 function doUse() {
-  if (typeof window.letterUse === 'function' && window.letterUse()) return true;
+  // letter modal close works regardless of focus; otherwise the focused letter is executed below
+  if (typeof window.letterUse === 'function' && document.body.classList.contains('letter-open')) return window.letterUse();
   if (typeof lounge !== 'undefined' && lounge && lounge.on) { if (typeof hgLoungeExit === 'function') { hgLoungeExit(false); return true; } }
   // seated at the desk: USE opens the PC focus (desktop AND mobile); standing up is done with walk/jump/✕
   if (seated) {
@@ -438,14 +639,8 @@ function doUse() {
     if (typeof PR.drop === 'function' && PR.drop()) return true;
     if (typeof PR.throwHeld === 'function' && PR.throwHeld()) return true;
   }
-  if (typeof interactBoombox === 'function' && interactBoombox()) return true;
-  if (typeof interactDog === 'function' && interactDog()) return true;
-  if (typeof interactBathroom === 'function' && interactBathroom()) return true;
-  if (typeof interactDoor === 'function' && interactDoor()) return true;
-  if (typeof interactSpareDoor === 'function' && interactSpareDoor()) return true;
-  if (typeof interactSpareGame === 'function' && interactSpareGame()) return true;
-  if (canSit()) { sitDown(); return true; }
-  if (typeof hgDoUse === 'function' && hgDoUse()) return true;
+  // exactly the focused target (same resolution that produced the on-screen prompt)
+  if (useFocusedTarget()) return true;
   if (PR && typeof PR.tryUse === 'function' && PR.tryUse()) return true;
   if (PR && typeof PR.grab === 'function' && PR.grab()) return true;
   return false;
@@ -656,6 +851,15 @@ if (IS_MOBILE) {
     const L = Math.hypot(dx, dy);
     if (L > R) { dx *= R / L; dy *= R / L; }
     TOUCH.joyX = dx / R; TOUCH.joyY = -dy / R;
+    // auto-sprint when the stick is pushed to the rim (hysteresis prevents flicker around the threshold)
+    const jl = Math.hypot(TOUCH.joyX, TOUCH.joyY);
+    const wasSprint = TOUCH.sprint;
+    if (jl >= TOUCH_SPRINT_ON) TOUCH.sprint = true;
+    else if (jl <= TOUCH_SPRINT_OFF) TOUCH.sprint = false;
+    if (TOUCH.sprint !== wasSprint) {
+      if (knob) knob.classList.toggle('sprint', TOUCH.sprint);
+      if (TOUCH.sprint && typeof haptic === 'function') { try { haptic('tap'); } catch (err) { } }
+    }
     setJoyKnob(dx, dy);
   };
   stick.addEventListener('pointerdown', e => {
@@ -671,7 +875,9 @@ if (IS_MOBILE) {
   });
   const endJoy = e => {
     if (TOUCH.joyId !== e.pointerId) return;
-    TOUCH.joyId = null; TOUCH.joyActive = false; TOUCH.joyX = 0; TOUCH.joyY = 0; setJoyKnob(0, 0);
+    TOUCH.joyId = null; TOUCH.joyActive = false; TOUCH.joyX = 0; TOUCH.joyY = 0; TOUCH.sprint = false;
+    if (knob) knob.classList.remove('sprint');
+    setJoyKnob(0, 0);
   };
   stick.addEventListener('pointerup', endJoy); stick.addEventListener('pointercancel', endJoy); stick.addEventListener('lostpointercapture', endJoy);
 
@@ -734,6 +940,7 @@ if (IS_MOBILE) {
 }
 
 addEventListener('keydown', e => {
+  if (typeof window.__uiTyping === 'function' && window.__uiTyping(e)) return;
   if (document.body.classList.contains('modal-open')) return;
   if (e.code === 'Enter' && playing && !IS_MOBILE) {
     if (document.pointerLockElement) document.exitPointerLock();
@@ -931,9 +1138,12 @@ function frame(now) {
   let joyMag = 1;
   if (TOUCH.joyActive) {
     const jl = Math.hypot(TOUCH.joyX, TOUCH.joyY);
-    if (jl > 0.12) { mf = TOUCH.joyY; ms = TOUCH.joyX; joyMag = Math.min(1, jl); }
-    else { mf = 0; ms = 0; joyMag = 0; }
-  }
+    if (jl > 0.12) {
+      mf = TOUCH.joyY; ms = TOUCH.joyX; joyMag = Math.min(1, jl);
+      if (jl >= TOUCH_SPRINT_ON) TOUCH.sprint = true;
+      else if (jl <= TOUCH_SPRINT_OFF) TOUCH.sprint = false;
+    } else { mf = 0; ms = 0; joyMag = 0; TOUCH.sprint = false; }
+  } else TOUCH.sprint = false;
   if (seated && TOUCH.joyActive && Math.hypot(TOUCH.joyX, TOUCH.joyY) > 0.35 && !(typeof PC16 !== 'undefined' && PC16.focus)) standUp();
   if (seated) { mf = 0; ms = 0; joyMag = 0; }
   if (FIGHT && (FIGHT.dead || FIGHT.downed)) { mf = 0; ms = 0; joyMag = 0; }
@@ -950,7 +1160,9 @@ function frame(now) {
   eyeH = EYE_STAND + (EYE_CROUCH - EYE_STAND) * crouchAmt;
 
   const blocking = MOVE.blocking;
-  const sp = ((keys.ShiftLeft || keys.ShiftRight || TOUCH.run) ? player.sprint : player.speed) * (1 - 0.55 * crouchAmt) * (player.onGround ? 1 : 0.94) * (blocking ? 0.55 : 1) * joyMag * (typeof speedMul === 'function' ? speedMul() : 1) * (window.__adminSpeedMul || 1);
+  // desktop Shift + mobile full-deflection auto-sprint (TOUCH.run is intentionally unused; the RUN button is gone)
+  const sprintHeld = !!(keys.ShiftLeft || keys.ShiftRight || (TOUCH.joyActive && TOUCH.sprint));
+  const sp = (sprintHeld ? player.sprint : player.speed) * (1 - 0.55 * crouchAmt) * (player.onGround ? 1 : 0.94) * (blocking ? 0.55 : 1) * joyMag * (typeof speedMul === 'function' ? speedMul() : 1) * (window.__adminSpeedMul || 1);
   const len = Math.hypot(mf, ms) || 1;
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
   let tvx = (fx * mf + rx * ms) / len * sp * (playing ? 1 : 0), tvz = (fz * mf + rz * ms) / len * sp * (playing ? 1 : 0);
@@ -999,7 +1211,7 @@ function frame(now) {
     RETRO_CAM.strafe += (clamp(latSpd / Math.max(0.1, player.speed), -1.2, 1.2) - RETRO_CAM.strafe) * (1 - Math.exp(-dt * 8));
     RETRO_CAM.bob = Math.sin(player.bob); RETRO_CAM.bobAmp = bobAmp; RETRO_CAM.crouch = crouchAmt;
     const deadNow = !!(FIGHT && (FIGHT.dead || FIGHT.downed));
-    const sprintingFwd = (playing && player.onGround && !seated && !deadNow && fwdFrac > 0.25 && (keys.ShiftLeft || keys.ShiftRight || TOUCH.run)) ? 1 : 0;
+    const sprintingFwd = (playing && player.onGround && !seated && !deadNow && fwdFrac > 0.25 && sprintHeld) ? 1 : 0;
     RETRO_CAM.sprint += (sprintingFwd - RETRO_CAM.sprint) * (1 - Math.exp(-dt * 5));
     let fovT = 0;
     if (playing && !deadNow) {
@@ -1017,22 +1229,29 @@ function frame(now) {
   }
   applyPose();
 
-  // --- prompts ---
+  // --- prompts + crosshair target state (single focused target drives both cue and E) ---
   let wantPrompt = '';
   if (playing) {
-    if (typeof boomboxPrompt === 'function') wantPrompt = boomboxPrompt();
-    if (!wantPrompt && typeof window.letterPrompt === 'function') wantPrompt = window.letterPrompt();
-    if (!wantPrompt && typeof dogPrompt === 'function') wantPrompt = dogPrompt();
-    if (!wantPrompt && typeof bathPrompt === 'function') wantPrompt = bathPrompt();
-    if (!wantPrompt && typeof doorPrompt === 'function') wantPrompt = doorPrompt();
-    if (!wantPrompt && typeof spareDoorPrompt === 'function') wantPrompt = spareDoorPrompt();
-    if (!wantPrompt && typeof spareGamePrompt === 'function') wantPrompt = spareGamePrompt();
-    if (!wantPrompt) wantPrompt = seated ? (IS_MOBILE ? 'TAP USE — USE THE PC' : 'E — use the PC') : (canSit() ? (IS_MOBILE ? 'TAP USE — SIT IN THE CHAIR' : 'E — sit in the chair') : '');
-  }
+    if (typeof lounge !== 'undefined' && lounge && lounge.on) {
+      wantPrompt = IS_MOBILE ? 'TAP STAND — STAND UP' : 'E — stand up';
+    } else if (typeof window.__carryK === 'number' && window.__carryK > 0.5) {
+      wantPrompt = IS_MOBILE ? 'TAP USE — DROP' : 'E — drop · G / CLICK — throw';
+    } else if (window.__casino && window.__casino.CS && window.__casino.CS.stationMode) {
+      wantPrompt = IS_MOBILE ? 'TAP ✕ TO STEP AWAY' : 'E / ESC — STEP AWAY';
+    } else if (seated) {
+      wantPrompt = IS_MOBILE ? 'TAP USE — USE THE PC' : 'E — use the PC';
+    } else {
+      const f = refreshFocus();
+      if (f.def) wantPrompt = f.prompt;
+    }
+  } else refreshFocus();
   if (wantPrompt !== promptText) {
     promptText = wantPrompt; const el = $('#prompt');
     el.textContent = wantPrompt; el.classList.toggle('show', !!wantPrompt);
   }
+  // crosshair highlight: CSS reacts to body.look-target (never write inline transforms on #crosshair)
+  const lookTarget = playing && !seated && !focusBlocked() && !!FOCUS.def;
+  if (lookTarget !== lookTargetOn) { lookTargetOn = lookTarget; document.body.classList.toggle('look-target', lookTarget); }
 
   if (typeof doorTick === 'function') doorTick(dt);
   if (typeof spareDoorTick === 'function') spareDoorTick(dt);

@@ -3,15 +3,15 @@ const WEAPONS = {
   bat:      { key: 'bat',      name: 'BASEBALL BAT', dmg: 21, range: 1.05, cd: 0.62, dur: 0.42, hitT: 0.17, color: 0xffc14d },
   crowbar:  { key: 'crowbar',  name: 'CROWBAR',      dmg: 24, range: 0.98, cd: 0.64, dur: 0.42, hitT: 0.17, color: 0xff6a4d },
   dumbbell: { key: 'dumbbell', name: 'DUMBBELL',     dmg: 32, range: 0.92, cd: 0.98, dur: 0.62, hitT: 0.27, color: 0xff4d6a },
-  knife:    { key: 'knife',    name: 'KNIFE',        dmg: 15, range: 0.82, cd: 0.36, dur: 0.28, hitT: 0.09, color: 0x8fd0ff },
+  knife:    { key: 'knife',    name: 'KNIFE',        dmg: 15, range: 0.82, cd: 0.36, dur: 0.28, hitT: 0.09, color: 0x8fd0ff, bleed: true },
   pan:      { key: 'pan',      name: 'FRYING PAN',   dmg: 20, range: 0.98, cd: 0.72, dur: 0.46, hitT: 0.19, color: 0xb8bec8 },
-  katana:   { key: 'katana',   name: 'KATANA',       dmg: 19, range: 1.20, cd: 0.50, dur: 0.34, hitT: 0.13, color: 0x9fe8ff },
+  katana:   { key: 'katana',   name: 'KATANA',       dmg: 19, range: 1.20, cd: 0.50, dur: 0.34, hitT: 0.13, color: 0x9fe8ff, bleed: true },
   sledge:   { key: 'sledge',   name: 'SLEDGEHAMMER', dmg: 35, range: 1.12, cd: 1.08, dur: 0.72, hitT: 0.34, color: 0xff8c42 },
   wrench:   { key: 'wrench',   name: 'PIPE WRENCH',  dmg: 18, range: 1.00, cd: 0.56, dur: 0.40, hitT: 0.16, color: 0xc7d1e0 },
   golf:     { key: 'golf',     name: 'GOLF CLUB',    dmg: 16, range: 1.24, cd: 0.48, dur: 0.36, hitT: 0.13, color: 0xa7f0c0 },
   /* boss-reward greatsword: NEVER in the random drop pool — only ever spawned explicitly
      (addWeaponModel('holy', x, z) / setWeapons([{k:'holy',...}])). No ammo. */
-  holy:     { key: 'holy',     name: 'HOLY BLADE',   dmg: 30, range: 1.45, cd: 0.46, dur: 0.36, hitT: 0.14, color: 0xffd76a, rare: true },
+  holy:     { key: 'holy',     name: 'HOLY BLADE',   dmg: 30, range: 1.45, cd: 0.46, dur: 0.36, hitT: 0.14, color: 0xffd76a, rare: true, bleed: true },
   gun:      { key: 'gun',      name: 'GOLDEN REVOLVER', dmg: 30, range: 20.0, cd: 0.46, dur: 0.32, hitT: 0.07, color: 0xffd166, ammo: 6, ranged: true, rare: true }
 };
 const PUNCH = { key: 'punch', name: 'FISTS', dmg: 7, range: 0.86, cd: 0.40, dur: 0.34, hitT: 0.12, color: 0xffffff };
@@ -37,6 +37,9 @@ function attackSpec(wpn, action = 'light') {
   };
 }
 function attackDur(action, wpn) { return attackSpec(wpn || '', action).dur; }
+/* sharp weapons (knife / katana / holy blade) inflict a slight, refreshed bleed DoT on unblocked room-combat hits */
+const BLEED = { dmg: 3, tick: 0.5, dur: 4.0 };
+function isBleedWeapon(k) { const w = (k && WEAPONS[k]) ? WEAPONS[k] : null; return !!(w && w.bleed); }
 const SPAWNS = [[-0.55, -0.25, -2.18], [-0.20, 0.25, 0.965], [-0.95, 0.75, -1.124], [0.05, -0.70, 2.678]].map(([x, z, y]) => [x * WORLD_SCALE, z * WORLD_SCALE, y]);
 const WSPOTS = [[-0.45, -0.70], [0.05, -1.02], [0.02, 0.20], [-0.62, 0.72], [0.90, 0.62], [1.05, 0.80]].map(([x, z]) => [x * WORLD_SCALE, z * WORLD_SCALE]);
 /* ---- multi-room arena: every round randomly picks ONE room, all players spawn inside it ---- */
@@ -73,6 +76,7 @@ var FIGHT = {
   throwCd: 0,
   atk: { on: false, t: 0, def: attackSpec('', 'light'), ac: 0, hitDone: false, kind: 'light', action: 'light', step: 1, stopT: 0 },
   downed: false, downT: 0, killedBy: '', buffer: null, comboN: 0, comboT: 0, comboShow: 0, finisher: null, hitLog: {}, propHitT: 0,
+  bleed: { t: 0, tickT: 0, dmg: 0, src: '', ticks: 0 }, bleedTagT: 0, botBleeds: new Map(),
   weapons: new Map(), round: { st: 'idle', t: 0, seq: 0, order: [], winner: null, wpnSpawned: false, room: 'bedroom' }
 };
 /* ---------- SIM mode guard (part_32): no ground weapon pickups / thrown weapon props may leak into the white SIM
@@ -138,7 +142,97 @@ function registerComboLand() {
   FIGHT.comboT = COMBOS.window; FIGHT.comboShow = 1.2;
   if (FIGHT.comboN >= 2) showToast(FIGHT.comboN + ' HIT COMBO!', FIGHT.comboN >= COMBOS.maxStep);
 }
+function clearLocalBleed() {
+  const b = FIGHT.bleed; if (!b) return;
+  b.t = 0; b.tickT = 0; b.dmg = 0; b.src = ''; b.ticks = 0;
+}
+function clearAllBleeds() {
+  clearLocalBleed();
+  if (FIGHT.botBleeds) FIGHT.botBleeds.clear();
+  FIGHT.bleedTagT = 0;
+}
+function applyLocalBleed(srcId) {
+  const b = FIGHT.bleed;
+  if (b.t <= 0) b.tickT = BLEED.tick;
+  else if (b.tickT <= 0 || b.tickT > BLEED.tick) b.tickT = BLEED.tick;
+  b.t = BLEED.dur; b.dmg = BLEED.dmg; b.src = srcId || '';
+  b.ticks = Math.max(1, Math.round(BLEED.dur / BLEED.tick));
+}
+function findBotById(id) {
+  if (!id || typeof BOT === 'undefined' || !BOT || !BOT.list) return null;
+  for (let i = 0; i < BOT.list.length; i++) { const b = BOT.list[i]; if (b && b.id === id) return b; }
+  return null;
+}
+function applyBotBleed(id, srcId) {
+  const b = findBotById(id);
+  if (!b || b.dead || b.down || b.hp <= 0) return false;
+  let e = FIGHT.botBleeds.get(id);
+  if (e) {
+    if (e.tickT <= 0 || e.tickT > BLEED.tick) e.tickT = BLEED.tick;
+    e.t = BLEED.dur; e.dmg = BLEED.dmg; e.src = srcId || '';
+    e.ticks = Math.max(1, Math.round(BLEED.dur / BLEED.tick));
+  } else {
+    e = { t: BLEED.dur, tickT: BLEED.tick, dmg: BLEED.dmg, src: srcId || '', ticks: Math.max(1, Math.round(BLEED.dur / BLEED.tick)) };
+    FIGHT.botBleeds.set(id, e);
+  }
+  return true;
+}
+function noteBleedFx() { FIGHT.bleedTagT = 0.85; }
+/* bleed DoT tick on the local player (victim-authoritative): respects roll i-frames, uses the existing
+   downed/kill flow when lethal, never applies stun/knockback and never bypasses invulnerability. */
+function tickLocalBleed(dt) {
+  const b = FIGHT.bleed;
+  if (b.t <= 0) return;
+  if (FIGHT.dead || FIGHT.downed) { clearLocalBleed(); return; }
+  if (!roundAllowsFight() || (FIGHT.round && FIGHT.round.st === 'ended') || (FIGHT.finisher && FIGHT.finisher.cut)) return;
+  if (MOVE.invuln > 0) return;                        // roll i-frames: bleed pauses while invulnerable
+  b.t -= dt; b.tickT -= dt;
+  let guard = 0;
+  while ((b.tickT <= 0 || b.t <= 0) && b.ticks > 0 && guard++ < 8) {
+    b.ticks--; b.tickT += BLEED.tick;
+    const dmg = Math.max(1, Math.round(b.dmg || BLEED.dmg));
+    FIGHT.hp = Math.max(0, FIGHT.hp - dmg);
+    FIGHT.hitFlash = Math.max(FIGHT.hitFlash, 0.34);
+    if (typeof sfx === 'function') sfx('hurt', 0.42, 1.1);
+    if (FIGHT.hp <= 0) {
+      const src = b.src || '';
+      const hostile = src && src !== MP.myId;
+      clearLocalBleed();
+      if ((mpNetActive() || (typeof botHostActive === 'function' && botHostActive())) && FIGHT.round.st === 'live' && hostile) enterDowned(src);
+      else { killSelf(); if (typeof sfx === 'function') sfx('ko'); }
+      if (mpNetActive()) mpSendState();
+      return;
+    }
+    if (b.t <= 0) break;
+  }
+  if (b.t <= 0) { clearLocalBleed(); if (mpNetActive()) { try { mpSendState(); } catch (e) { } } }
+}
+/* bleed DoT tick on bots (host/solo authority); mirrors botRecvFight death -> downed transition */
+function tickBotBleeds(dt) {
+  const m = FIGHT.botBleeds; if (!m || !m.size) return;
+  if (!roundAllowsFight() || (FIGHT.finisher && FIGHT.finisher.cut)) return;
+  m.forEach((e, id) => {
+    const b = findBotById(id);
+    if (!b || b.dead || b.down || b.hp <= 0) { m.delete(id); return; }
+    e.t -= dt; e.tickT -= dt;
+    let guard = 0;
+    while ((e.tickT <= 0 || e.t <= 0) && e.ticks > 0 && guard++ < 8) {
+      e.ticks--; e.tickT += BLEED.tick;
+      const dmg = Math.max(1, Math.round(e.dmg || BLEED.dmg));
+      b.hp = Math.max(0, b.hp - dmg);
+      if (b.hp <= 0) {
+        b.down = true; b.downT = 0; b.atk = null; b.v = 0; b.path = null; b.comboN = 0; b.comboLeft = 0;
+        FIGHT.hitLog[id] = totalT;
+        if (typeof sfx === 'function') sfx('ko', 0.55);
+        break;
+      }
+      if (e.t <= 0) break;
+    }
+    if (b.hp <= 0 || b.down || e.t <= 0) m.delete(id);
+  });
+}
 function enterDowned(byId) {
+  clearLocalBleed();
   FIGHT.hp = 0; FIGHT.downed = true; FIGHT.downT = totalT; FIGHT.killedBy = byId || ''; FIGHT.atk.on = false;
   if (MOVE.rollT > 0) MOVE.rollT = 0;
   if (seated) standUp();
@@ -1960,6 +2054,7 @@ function teleportPlayer(x, z, yaw) {
   MOVE.blocking = false; MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.invuln = 0; MOVE.guardBreak = 0;
 }
 function resetSelf() {
+  clearAllBleeds();
   FIGHT.hp = maxHpVal(); FIGHT.dead = false; FIGHT.deathK = 0; FIGHT.wpn = ''; FIGHT.ammo = 0; FIGHT.en = ENERGY.max; FIGHT.noEnT = 0; FIGHT.cd = 0; FIGHT.reloadT = 0; FIGHT.hitFlash = 0; FIGHT.hitMark = 0; FIGHT.throwCd = 0;
   clearThrownWeapons();
   FIGHT.atk.on = false; FIGHT.atk.t = 0; FIGHT.atk.action = 'light'; FIGHT.atk.kind = 'light'; FIGHT.atk.def = attackSpec('', 'light'); FIGHT.atk.step = 1; FIGHT.atk.stopT = 0;
@@ -1986,7 +2081,7 @@ function applyRound(msg) {
     vmPlay('ready', 0.34, 0.55);
   } else if (msg.st === 'ended') {
     R.st = 'ended'; R.t = 4.2; R.seq = msg.seq || R.seq; R.winner = msg.winner || null;
-    FIGHT.atk.on = false;
+    FIGHT.atk.on = false; clearAllBleeds();
   } else if (msg.st === 'free') {
     R.st = 'free'; R.t = 0; R.seq = msg.seq || R.seq; R.order = msg.order || []; R.winner = null; R.wpnSpawned = false;
     FIGHT.atk.on = false; resetSelf();
@@ -2061,7 +2156,13 @@ function sendFight(msg) {
   if ((MP.isHost || !net) && typeof botRecvFight === 'function') botRecvFight(msg);
 }
 function onFightMsg(d) {
-  if (d.t === 'hit') { if (d.to === MP.myId) applyHit(d); else if (typeof botRecvFight === 'function') botRecvFight(d); }
+  if (d.t === 'hit') {
+    if (d.to === MP.myId) applyHit(d);
+    else if (typeof botRecvFight === 'function') {
+      botRecvFight(d);
+      if (roundAllowsFight() && isBleedWeapon(d.w) && findBotById(d.to)) applyBotBleed(d.to, d.i);
+    }
+  }
   else if (d.t === 'wpn') { if (!MP.isHost && !simWeaponsActive()) setWeapons(d.list); }
   else if (d.t === 'wpnAdd') { if (!MP.isHost && !simWeaponsActive() && !FIGHT.weapons.has(d.k)) addWeaponModel(d.k, d.x, d.z, d.a, d.dl); }
   else if (d.t === 'wpnDrop') { if (!simWeaponsActive()) { if (FIGHT.weapons.has(d.k)) removeWeaponModel(d.k); addWeaponModel(d.k, d.x, d.z, d.a, d.dl); } }
@@ -2321,6 +2422,10 @@ function updateThrownWeapons(dt) {
           const dmg = Math.max(1, Math.round((p.def.dmg || 20) * p.mul));
           const kb = 3.2 + (p.def.dmg || 20) * 0.06;
           sendFight({ t: 'hit', i: MP.myId, to: id, d: dmg, w: p.def.key, a: 'light', kb: +kb.toFixed(2), thrown: 1 });
+          if (isBleedWeapon(p.def.key)) {
+            if (findBotById(id)) { if (applyBotBleed(id, MP.myId)) noteBleedFx(); }
+            else noteBleedFx();
+          }
           FIGHT.hitLog[id] = totalT;
           FIGHT.hitMark = 0.3; camShake = Math.max(camShake, 0.26);
           if (typeof spawnHitFx === 'function') {
@@ -2349,6 +2454,7 @@ function weaponKeyTypingTarget() {
 if (typeof window !== 'undefined') {
   addEventListener('keydown', e => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (window.__uiTyping && window.__uiTyping(e)) return;
     if (document.body.classList.contains('modal-open')) return;
     if (weaponKeyTypingTarget()) return;
     if (e.code === 'KeyG') {
@@ -2373,7 +2479,8 @@ function startRoll() {
   if (!mf && !ms) { dx = fx; dz = fz; }
   const L = Math.hypot(dx, dz) || 1;
   MOVE.rollDirX = dx / L; MOVE.rollDirZ = dz / L;
-  MOVE.rollT = 0.42; MOVE.rollCd = 0.86 * (typeof rollCdMul === 'function' ? rollCdMul() : 1); MOVE.invuln = 0.30 + (typeof rollInvulnBonus === 'function' ? rollInvulnBonus() : 0); MOVE.blocking = false;
+  // roll itself lasts 0.42 s, then a full 1.0 s cooldown starts once the roll finishes (rollCd ticks concurrently)
+  MOVE.rollT = 0.42; MOVE.rollCd = MOVE.rollT + 1.0 * (typeof rollCdMul === 'function' ? rollCdMul() : 1); MOVE.invuln = 0.30 + (typeof rollInvulnBonus === 'function' ? rollInvulnBonus() : 0); MOVE.blocking = false;
   // strong initial burst along the locked roll direction (physics substeps clamp it against walls)
   { const rs0 = (typeof rollSpeedAt === 'function') ? rollSpeedAt(0) : 10.2; player.vx = MOVE.rollDirX * rs0; player.vz = MOVE.rollDirZ * rs0; }
   if (typeof sfx === 'function') sfx('dodge');
@@ -2611,6 +2718,10 @@ function doHit(def) {
       spawnHitFx({ x: r.cur.x - dx / dd * 0.16, y: (r.cur.y || 0) + (head ? 1.58 : 1.32), z: r.cur.z - dz / dd * 0.16 }, { x: dx, z: dz }, { heavy: def.heavy, blocked: false, weapon: def.key });
     }
     sendFight({ t: 'hit', i: MP.myId, to: id, d: dmg, w: def.key, a: def.action, kb, crit: crit ? 1 : 0, head: head ? 1 : 0, stun });
+    if (isBleedWeapon(def.key)) {
+      if (findBotById(id)) { if (applyBotBleed(id, MP.myId)) noteBleedFx(); }
+      else noteBleedFx();
+    }
     if (head) showToast('HEAD HIT! +25%', true);
     FIGHT.hitLog[id] = totalT;
   });
@@ -2634,6 +2745,7 @@ function doHit(def) {
   }
 }
 function killSelf() {
+  clearLocalBleed();
   FIGHT.dead = true; FIGHT.deadAt = totalT; FIGHT.atk.on = false; FIGHT.wpn = ''; FIGHT.ammo = 0; FIGHT.reloadT = 0; refreshViewWeapon();
   if (seated) standUp();
   if (mpNetActive()) mpSendState();
@@ -2667,6 +2779,7 @@ function applyHit(d) {
   }
   if (typeof sfx === 'function') { if (blocked) sfx(action === 'heavy' ? 'guardbreak' : 'block'); else sfx('hurt'); }
   FIGHT.hp = Math.max(0, FIGHT.hp - Math.round(dmg)); FIGHT.hitCount++;
+  if (!blocked && FIGHT.hp > 0 && isBleedWeapon(d.w)) { applyLocalBleed(d.i); noteBleedFx(); }
   FIGHT.hitFlash = blocked ? 0.55 : 1; camShake = Math.max(camShake, blocked ? 0.35 : 0.75 + (action === 'heavy' ? 0.3 : 0));
   // first-person flinch / guard push-back on the view model
   if (blocked) vmPlay('guardhit', VM_GUARDHIT_DUR + (action === 'heavy' ? 0.06 : 0), action === 'heavy' ? 1.25 : 0.85);
@@ -2698,10 +2811,29 @@ function applyHit(d) {
 }
 
 /* ---------- HUD (banner, HP bars, own card, hit flash, hit marker) ---------- */
+(function injectBleedStyle() {
+  if (typeof document === 'undefined' || document.getElementById('bleed-style')) return;
+  const st = document.createElement('style'); st.id = 'bleed-style';
+  st.textContent =
+    '#bleed-ind{position:absolute;left:50%;top:96px;transform:translateX(-50%);display:none;align-items:center;gap:7px;padding:5px 12px;border-radius:999px;background:rgba(40,4,8,.8);border:1px solid rgba(255,90,104,.7);color:#ffd7da;font:800 10px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.18em;text-shadow:0 1px 2px rgba(0,0,0,.85);box-shadow:0 0 18px rgba(255,40,60,.24);pointer-events:none;z-index:6}' +
+    '#bleed-ind.on{display:flex}' +
+    '#bleed-ind i{width:8px;height:10px;border-radius:50% 50% 50% 50% / 62% 62% 38% 38%;background:#ff3348;box-shadow:0 0 6px #ff2a40;display:inline-block}' +
+    '#bleed-ind span{font:800 10px/1 Consolas,"Segoe UI",monospace;letter-spacing:.06em;color:#ff9aa6;min-width:30px;text-align:right}' +
+    '#bleed-tag{position:absolute;left:50%;top:calc(50% + 38px);transform:translate(-50%,4px);font:900 11px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:.24em;color:#ff5a6a;text-shadow:0 0 12px rgba(255,40,60,.6),0 2px 4px rgba(0,0,0,.9);opacity:0;pointer-events:none;transition:opacity .12s,transform .12s;z-index:6}' +
+    '#bleed-tag.on{opacity:1;transform:translate(-50%,0)}' +
+    '.hpbleed{font:800 8px/1 Consolas,"Segoe UI",monospace;letter-spacing:.1em;color:#ff6a78;margin-left:4px;padding:1px 4px;border:1px solid rgba(255,90,104,.55);border-radius:999px;vertical-align:middle}' +
+    'body.mobile #bleed-ind{top:calc(96px + env(safe-area-inset-top,0px))}' +
+    'body.re-theme #bleed-ind,body.re-theme #bleed-tag{color:#fff !important;background:#000 !important;border-color:#fff !important;box-shadow:none !important;text-shadow:none !important;font-family:Consolas,"Courier New",monospace !important}' +
+    'body.re-theme #bleed-ind i{background:#fff !important;box-shadow:none !important}' +
+    'body.re-theme .hpbleed{color:#fff !important;border-color:#fff !important}';
+  (document.head || document.documentElement).appendChild(st);
+})();
 const fightEl = document.createElement('div'); fightEl.id = 'fight';
 fightEl.innerHTML = `
   <div id="banner"><div id="banner-main"></div><div id="banner-sub"></div></div>
   <div id="hpbars"></div>
+  <div id="bleed-ind"><i></i>BLEEDING <span id="bleed-ind-t">0.0s</span></div>
+  <div id="bleed-tag">BLEED</div>
   <div id="selfcard"><div class="sc-top"><span id="selfname">YOU</span><span class="sc-wpn"><span id="selfwpn">FISTS</span><span id="selfammo"></span></span></div><div class="hpbar"><i id="selfbar"></i></div><div class="sc-en"><span>ENERGY</span><div class="enbar"><i id="selfen"></i></div></div><div class="sc-act"><span id="selfact">READY</span><span id="selfroll">${IS_MOBILE ? 'DODGE' : 'X DODGE'}</span></div></div>`;
 ui.appendChild(fightEl);
 const dmgEl = document.createElement('div'); dmgEl.id = 'dmgflash'; ui.appendChild(dmgEl);
@@ -2711,6 +2843,8 @@ finishBarEl.innerHTML = '<span class="fb-t">FINISHER</span><button data-f="0">1 
 ui.appendChild(finishBarEl);
 finishBarEl.addEventListener('pointerdown', e => { const b = e.target.closest ? e.target.closest('button') : null; if (!b) return; e.stopPropagation(); e.preventDefault(); chooseFinisher(+b.dataset.f); });
 addEventListener('keydown', e => {
+  if (window.__uiTyping && window.__uiTyping(e)) return;
+  if (document.body.classList.contains('modal-open')) return;
   const F = FIGHT.finisher; if (!F || !F.offer) return;
   if (e.code === 'Digit1' || e.code === 'Numpad1') { chooseFinisher(0); e.stopImmediatePropagation(); e.preventDefault(); }
   else if (e.code === 'Digit2' || e.code === 'Numpad2') { chooseFinisher(1); e.stopImmediatePropagation(); e.preventDefault(); }
@@ -2723,9 +2857,10 @@ const HUD = {
   selfbar: document.getElementById('selfbar'), selfen: document.getElementById('selfen'), selfcard: document.getElementById('selfcard'),
   selfwpn: document.getElementById('selfwpn'), selfammo: document.getElementById('selfammo'), selfact: document.getElementById('selfact'),
   selfroll: document.getElementById('selfroll'), banner: document.getElementById('banner'), bannerMain: document.getElementById('banner-main'),
-  bannerSub: document.getElementById('banner-sub'), hpbars: document.getElementById('hpbars')
+  bannerSub: document.getElementById('banner-sub'), hpbars: document.getElementById('hpbars'),
+  bleedInd: document.getElementById('bleed-ind'), bleedIndT: document.getElementById('bleed-ind-t'), bleedTag: document.getElementById('bleed-tag')
 };
-const HUDST = { dmg: '', hm: '', sbW: '', sbC: '', seW: '', seC: '', ammoD: '', hpList: [] };
+const HUDST = { dmg: '', hm: '', sbW: '', sbC: '', seW: '', seC: '', ammoD: '', hpList: [], bleedOn: false, bleedTxt: '', bleedTagOn: false };
 function updateFightUI(dt) {
   const R = FIGHT.round, net = mpNetActive() || (typeof botHostActive === 'function' && botHostActive());
   // hit flash + marker (only touch the DOM when the value really changed)
@@ -2758,10 +2893,17 @@ function updateFightUI(dt) {
   else if (FIGHT.atk.on) act = FIGHT.atk.action === 'heavy' ? 'HEAVY' : (FIGHT.atk.action === 'kick' ? 'KICK' : 'LIGHT');
   else if (FIGHT.noEnT > 0) act = 'NO ENERGY';
   if (HUD.selfact.textContent !== act) HUD.selfact.textContent = act;
-  const rollTxt = MOVE.rollCd > 0.02 ? 'ROLL ' + MOVE.rollCd.toFixed(1) : (IS_MOBILE ? 'DODGE' : 'X DODGE');
+  const rollRem = Math.max(0, MOVE.rollCd - MOVE.rollT);   // remaining post-roll cooldown only (not inflated during the roll itself)
+  const rollTxt = MOVE.rollT > 0 ? 'ROLLING' : (rollRem > 0.02 ? 'ROLL ' + rollRem.toFixed(1) : (IS_MOBILE ? 'DODGE' : 'X DODGE'));
   if (HUD.selfroll.textContent !== rollTxt) HUD.selfroll.textContent = rollTxt;
   HUD.selfcard.classList.toggle('guard', MOVE.blocking);
   HUD.selfcard.classList.toggle('broken', MOVE.guardBreak > 0);
+  // bleed indicator (local victim) + brief BLEED tag when bleed lands / ticks
+  const bon = FIGHT.bleed.t > 0 && !FIGHT.dead && !FIGHT.downed;
+  if (HUDST.bleedOn !== bon) { HUDST.bleedOn = bon; HUD.bleedInd.classList.toggle('on', bon); }
+  if (bon) { const bt = FIGHT.bleed.t.toFixed(1) + 's'; if (bt !== HUDST.bleedTxt) { HUDST.bleedTxt = bt; HUD.bleedIndT.textContent = bt; } }
+  const btag = FIGHT.bleedTagT > 0;
+  if (HUDST.bleedTagOn !== btag) { HUDST.bleedTagOn = btag; HUD.bleedTag.classList.toggle('on', btag); }
   // finisher chooser buttons visibility
   { const on = !!(FIGHT.finisher && FIGHT.finisher.offer); if (HUD.finishbar.classList.contains('show') !== on) HUD.finishbar.classList.toggle('show', on); }
   // banner
@@ -2799,16 +2941,17 @@ function updateFightUI(dt) {
   if (!net) { if (hpHtmlT > 0) hpHtmlT = 0; }
   // top-center hpbars only in a match with someone
   if (!net || !MP.remotes || !MP.remotes.size) { if (HUD.hpbars) HUD.hpbars.innerHTML = ''; return; }
-  const list = [{ id: MP.myId || 'me', n: MP.name || 'You', c: MP.color, hp: FIGHT.hp, dead: FIGHT.dead, me: true }];
-  MP.remotes.forEach((r, id) => list.push({ id, n: r.name || 'Player', c: r.color, hp: r.tgt ? r.tgt.hp : maxHpVal(), dead: r.tgt ? r.tgt.dead : false }));
-  const sig = list.map(p => p.id + ':' + Math.round(p.hp) + (p.dead ? 'D' : '')).join('|') + (MP.name || '');
+  const selfBleed = FIGHT.bleed.t > 0 && !FIGHT.dead && !FIGHT.downed;
+  const list = [{ id: MP.myId || 'me', n: MP.name || 'You', c: MP.color, hp: FIGHT.hp, dead: FIGHT.dead, me: true, bleed: selfBleed }];
+  MP.remotes.forEach((r, id) => list.push({ id, n: r.name || 'Player', c: r.color, hp: r.tgt ? r.tgt.hp : maxHpVal(), dead: r.tgt ? r.tgt.dead : false, bleed: FIGHT.botBleeds.has(id) }));
+  const sig = list.map(p => p.id + ':' + Math.round(p.hp) + (p.dead ? 'D' : '') + (p.bleed ? 'B' : '')).join('|') + (MP.name || '');
   if (sig !== hpSig) {
     hpSig = sig;
     const cards = list.map(p => {
       const col = '#ffffff';
       const pc = Math.max(0, Math.min(100, p.hp / maxHpVal() * 100));
       const bc = pc > 55 ? '#ffffff' : pc > 25 ? '#c0c0c0' : '#8a8a8a';
-      return '<div class="hpc' + (p.dead ? ' dead' : '') + (p.me ? ' me' : '') + '" style="--pc:' + col + '"><div class="hpn"><i style="background:' + col + '"></i><span class="hpname">' + String(p.n).slice(0, 12) + (p.dead ? ' ☠' : '') + '</span><span class="hpnum">' + Math.max(0, Math.round(p.hp)) + '</span></div><div class="hpbar"><i style="width:' + pc + '%;background:' + bc + '"></i></div></div>';
+      return '<div class="hpc' + (p.dead ? ' dead' : '') + (p.me ? ' me' : '') + '" style="--pc:' + col + '"><div class="hpn"><i style="background:' + col + '"></i><span class="hpname">' + String(p.n).slice(0, 12) + (p.dead ? ' ☠' : '') + '</span>' + (p.bleed ? '<em class="hpbleed">BLEED</em>' : '') + '<span class="hpnum">' + Math.max(0, Math.round(p.hp)) + '</span></div><div class="hpbar"><i style="width:' + pc + '%;background:' + bc + '"></i></div></div>';
     });
     HUD.hpbars.innerHTML = cards.length === 2 ? cards[0] + '<div class="vs">VS</div>' + cards[1] : cards.join('');
   }
@@ -2865,6 +3008,9 @@ frameHooks.push((dt) => {
     else if (!FIGHT.atk.on && FIGHT.cd <= 0 && !FIGHT.dead && !FIGHT.downed && !(FIGHT.finisher && (FIGHT.finisher.active || FIGHT.finisher.cut))) { const b = FIGHT.buffer; FIGHT.buffer = null; triggerAttack(b.action); }
   }
   updateFinisher(dt);
+  FIGHT.bleedTagT = Math.max(0, FIGHT.bleedTagT - dt);
+  tickLocalBleed(dt);
+  tickBotBleeds(dt);
   FIGHT.cd = Math.max(0, FIGHT.cd - dt);
   FIGHT.throwCd = Math.max(0, FIGHT.throwCd - dt);
   updateThrownWeapons(dt);
@@ -2990,7 +3136,8 @@ function reviveAtSpawn() {
   return true;
 }
 addEventListener('keydown', e => {
-  if (e.code !== 'KeyR' || e.repeat) return;
+  if (e.code !== 'KeyR' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (window.__uiTyping && window.__uiTyping(e)) return;
   if (document.body.classList.contains('modal-open')) return;
   if (window.__d4Stage && window.__d4Stage.active) return;
   if (reviveAtSpawn()) e.preventDefault();
@@ -3011,10 +3158,10 @@ window.__fight = {
   vm: { clips: VM_CLIPS, state: VM, play: vmPlay, eval: vmEval, channels: VM_CH, rest: VM_REST, block: VM_BLOCK, out: vmOut, tick: vmTick },
   fin: { cuts: FIN_CUT, lead: FIN_LEAD, tail: FIN_TAIL, advance: finAdvance, apply: finApply, beginAtt: finBeginCutAtt, beginVic: finBeginCutVic, abort: finCutAbort, selfRole: finSelfRole, remoteRole: finRemoteRole, evalAtt: finEvalAtt, evalVic: finEvalVic, k: finCutK, grip: (typeof WPN_GRIP !== 'undefined') ? WPN_GRIP : null, viewGrip: VIEW_GRIP,
     state: () => { const F = FIGHT.finisher; return F && F.cut ? { cut: true, role: finSelfRole(), style: F.style | 0, ct: +F.ct.toFixed(3), dur: F.dur, kill: F.kill, killed: !!F.killed, ev: F.ev, att: F.att, victim: F.victim, active: !!F.active, incoming: !!F.incoming } : null; } },
-  WEAPONS, PUNCH, ACTIONS, FIGHT, MATCH, SPAWN_ROOMS, ROOM_WSPOTS, FREE_SPOTS, COMBOS, FINISHERS, THROWN, attack: triggerAttack, roll: startRoll, applyHit, killSelf, resetSelf, reviveAtSpawn, hostSpawnWeapons, setWeapons, attackSpec, pickDropKey, showToast, startMatch, endMatch, hostStartCountdown, hostFreeInitial, chooseFinisher, enterDowned, onFinishMsg,
+  WEAPONS, PUNCH, ACTIONS, FIGHT, MATCH, SPAWN_ROOMS, ROOM_WSPOTS, FREE_SPOTS, COMBOS, FINISHERS, THROWN, BLEED, isBleedWeapon, attack: triggerAttack, roll: startRoll, applyHit, killSelf, resetSelf, reviveAtSpawn, hostSpawnWeapons, setWeapons, attackSpec, pickDropKey, showToast, startMatch, endMatch, hostStartCountdown, hostFreeInitial, chooseFinisher, enterDowned, onFinishMsg,
   dropWeapon, throwWeapon,
   viewMesh: () => viewWeaponMesh,   // debug: current first-person view-model group (part_22 revolver clone when loaded)
-  state: () => ({ hp: FIGHT.hp, dead: FIGHT.dead, wpn: FIGHT.wpn, ammo: FIGHT.ammo, throwCd: +FIGHT.throwCd.toFixed(2), thrown: THROWN.length, thrownActive: THROWN.map(t => ({ k: t.k, x: +t.x.toFixed(2), y: +t.y.toFixed(2), z: +t.z.toFixed(2), hit: !!t.hit, age: +t.age.toFixed(2) })), en: +FIGHT.en.toFixed(1), noEnT: +FIGHT.noEnT.toFixed(2), round: { ...FIGHT.round }, weapons: [...FIGHT.weapons.keys()], atk: { on: FIGHT.atk.on, t: +FIGHT.atk.t.toFixed(2), kind: FIGHT.atk.kind, action: FIGHT.atk.action }, block: MOVE.blocking, rollT: +MOVE.rollT.toFixed(2), rollCd: +MOVE.rollCd.toFixed(2), invuln: +MOVE.invuln.toFixed(2), stun: +MOVE.stunT.toFixed(2), hitMark: FIGHT.hitMark, gunFx: gunFx.length, doHit })
+  state: () => ({ hp: FIGHT.hp, dead: FIGHT.dead, wpn: FIGHT.wpn, ammo: FIGHT.ammo, throwCd: +FIGHT.throwCd.toFixed(2), thrown: THROWN.length, thrownActive: THROWN.map(t => ({ k: t.k, x: +t.x.toFixed(2), y: +t.y.toFixed(2), z: +t.z.toFixed(2), hit: !!t.hit, age: +t.age.toFixed(2) })), en: +FIGHT.en.toFixed(1), noEnT: +FIGHT.noEnT.toFixed(2), round: { ...FIGHT.round }, weapons: [...FIGHT.weapons.keys()], atk: { on: FIGHT.atk.on, t: +FIGHT.atk.t.toFixed(2), kind: FIGHT.atk.kind, action: FIGHT.atk.action }, block: MOVE.blocking, rollT: +MOVE.rollT.toFixed(2), rollCd: +MOVE.rollCd.toFixed(2), invuln: +MOVE.invuln.toFixed(2), stun: +MOVE.stunT.toFixed(2), hitMark: FIGHT.hitMark, gunFx: gunFx.length, bleed: +FIGHT.bleed.t.toFixed(2), bleedDmg: FIGHT.bleed.dmg, bleedSrc: FIGHT.bleed.src || '', botBleeds: [...FIGHT.botBleeds.entries()].map(([id, e]) => ({ id, t: +e.t.toFixed(2) })), doHit })
 };
 /* ================= PREWARM TASK (built during the loader, see build.py) =================
    Builds every weapon template + pickup prop (rings, ground glow, label canvases) once, then the warm-up renders

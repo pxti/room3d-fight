@@ -3,8 +3,8 @@
    - surfaceAt(x, z) -> 'wood' | 'carpet' | 'tile' | 'out' from the room layout rects (bedroom / living / rug / doormat / kitchen / bathroom).
    - stepSfx(x, z, speed, crouch) is called by part_09's footstep hook; plays sfx('step_<surface>') with speed/crouch volume+pitch.
    - Remote avatars & bots (MP.remotes): gait-phase footsteps, landing thuds, hit thuds and swing-land stretches, all distance-muffled (sfxAt -> far bus).
-   - Dynamic props (window.__props.list): collision/landing/topple detection from velocity deltas -> material clatter (bottle=glass, plate=ceramic,
-     can/cup=plastic, box=cardboard, dumbbell=metal). No edits to part_14 needed.
+   - Dynamic props (window.__props.list): collision/landing/topple detection from velocity deltas -> material clatter (bottle/can/cup=plastic,
+     plate=ceramic, box=cardboard, dumbbell=metal). No edits to part_14 needed.
    - playCritSfx is wrapped to layer sfx('crit') (sub thump + crunch) under the existing crit boom.
    - Wall splat: a sudden speed collapse of the local player (knockback into geometry) fires sfx('splat') + squash.
    - Squash & stretch: a damped spring per actor (selfBody, each remote/bot root) adds a ±6–9% non-uniform scale offset on top of the
@@ -50,7 +50,7 @@ function stepSfx(x, z, speed, crouch) {
 
 (function initJuice20() {
   /* ---------- prop kind -> clatter material ---------- */
-  const CLAT = { bottle: 'clat_glass', can: 'clat_plastic', cup: 'clat_plastic', plate: 'clat_ceramic', box: 'clat_cardboard', dumbbell: 'clat_metal' };
+  const CLAT = { bottle: 'clat_plastic', can: 'clat_plastic', cup: 'clat_plastic', plate: 'clat_ceramic', box: 'clat_cardboard', dumbbell: 'clat_metal' };
 
   /* ---------- positional sfx: inverse-distance gain + far-bus (lowpass) mix by listener distance ---------- */
   function sfxAt(name, x, z, vol, pitch) {

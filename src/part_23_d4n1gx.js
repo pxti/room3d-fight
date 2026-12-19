@@ -3373,6 +3373,7 @@
      10. TRIGGER CUTSCENE (in the spare room): cracks → vortex → suck → enter MONITORVERSE
      ================================================================================================ */
   function beginSuck(role) {
+    if (typeof window !== 'undefined' && window.__antivirusMode && window.__antivirusMode()) return false;
     if (D.state !== 'idle' || D.active) return false;
     const sg = W.__spareGame;
     if (role === 1) { if (sg && sg.setBusy) sg.setBusy(true); bcast({ t: 'd4', a: 'start', i: (typeof MP !== 'undefined' && MP && MP.myId) || '' }); }

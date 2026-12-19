@@ -999,6 +999,7 @@
   }
 
   function bossStartCutscene(role) {
+    if (window.__antivirusMode && window.__antivirusMode()) return false;
     if (B19.phase !== 'idle') return false;
     B19.active = true; B19.phase = 'cut'; B19.cutT = 0; B19.cutRole = role;
     B19.blastT = -1; B19.blast2T = -1; B19.introT = -1; B19.fadeT = -1;
@@ -1071,6 +1072,7 @@
     catch (e) { return false; }
   }
   function b19Eligible() {
+    if (window.__antivirusMode && window.__antivirusMode()) return false;
     if (!playing || B19.phase !== 'idle' || B19.cd > 0) return false;
     if (typeof hgTv === 'undefined' || !hgTv.on) return false;
     if (!b19NearTV()) return false;
@@ -1098,6 +1100,7 @@
     }
   }
   function bossEasterTrigger(force) {
+    if (window.__antivirusMode && window.__antivirusMode()) return false;
     if (B19.phase !== 'idle' || B19.active) return false;
     if (!force && !b19Eligible()) return false;
     B19.prog = 0; B19.cd = 0;

@@ -9,6 +9,8 @@
   function casUnlocked() {
     try { const m = W.__meta && typeof W.__meta.state === 'function' ? W.__meta.state() : null; const t = (m && m.trophies) || {}; return !!t.d4; } catch (e) { return false; }
   }
+  // in the antivirus ending the pantry/casino door reads as an ordinary house door: no prompt, no toast, no E action
+  function casAntivirus() { try { return !!(W.__antivirusMode && W.__antivirusMode()); } catch (e) { return false; } }
 
   CS.stations = [
     { id: 'slots', lx: -6.2, lz: -5.9, r: 2.3, label: 'PLAY SLOT MACHINES', fn: () => casOpenStation('slots') },
@@ -1458,9 +1460,9 @@
     if (!CS.user && !(opt && opt.guest)) { openAccountModal('Create an account or sign in to enter the Lucky Room.'); return; }
     casBuildRoom();
     casSaveEnv();
-    // exiting always returns to the living room right outside the entry door
-    CS.saved = { x: PX + 0.95, z: PZ, y: 0, yaw: Math.PI / 2, pitch: 0 };
-    if (CS.entryDoor) { CS.entryDoor.open = false; CS.entryDoor.k = 0; CS.entryDoor.vel = 0; if (CS.entryDoor.pivot) CS.entryDoor.pivot.rotation.y = 0; }
+    // exiting always returns to the living room just outside the open pantry doorway (aligned with its centre)
+    CS.saved = { x: PX + 0.52, z: PZ, y: 0, yaw: -Math.PI / 2, pitch: 0 };
+    // NOTE: the pantry door is NOT reset here: it stays open so the player literally walked through its doorway
     CS.inCasino = true;
     worldRoot.visible = false; CS.stage.visible = true; if (CS.mineStage) CS.mineStage.visible = false;
     casSetEnv(0x07030f, 0x0c0518, 0.0155, 140);
@@ -1482,14 +1484,18 @@
       { x1: CX + 10.2, x2: CX + 11, z1: CZ - 4.45, z2: CZ - 0.95, top: 4.4, off: 0 }
     ]);
     if (CS.exitDoor) CS.exitDoor.collider = exitCol;
-    player.x = CX + 4.6; player.z = CZ + 5.7; player.y = 0; player.yaw = 0.55; player.pitch = -0.04;
-    if (player.vx != null) { player.vx = 0; player.vz = 0; }
-    try { sfx('door', 0.85); } catch (e) { }
-    try { CS.casFlash('#8a5cff'); } catch (e) { }
+    // appear just inside the casino's own entrance doorway, aligned with the door axis and facing into the room;
+    // a walk-in preserves the forward motion (no pop / no coloured flash).
+    const fromWalk = !!(opt && opt.fromWalk);
+    const speed = Math.min(3.4, Math.max(0.9, +(opt && opt.speed) || 1.8));
+    player.x = CX; player.z = CZ + 6.98; player.y = 0; player.yaw = 0; player.pitch = -0.04;
+    if (player.vx != null) { player.vx = 0; player.vz = fromWalk ? -speed : 0; }
+    try { if (typeof yVis !== 'undefined') yVis = 0; } catch (e) { }
+    try { sfx('door', 0.75); } catch (e) { }
     try { CS.casHud(); } catch (e) { }
     try { if (typeof CS.casAmbStart === 'function') CS.casAmbStart(); } catch (e) { }
   }
-  function casExitCasino() {
+  function casExitCasino(opt) {
     if (!CS.inCasino) return;
     if (CS.stationMode && typeof CS.stopStation === 'function') { try { CS.stopStation(true); } catch (e) { } }
     if (CS.modal) { try { CS.casCloseModal(); } catch (e) { } }
@@ -1497,36 +1503,46 @@
     CS.stage.visible = false;
     if (CS.exitDoor) { CS.exitDoor.open = false; CS.exitDoor.k = 0; CS.exitDoor.vel = 0; if (CS.exitDoor.pL) { CS.exitDoor.pL.rotation.y = 0; CS.exitDoor.pR.rotation.y = 0; } if (CS.exitDoor.collider) CS.exitDoor.collider = null; }
     casRemoveCols(); casRestoreEnv();
-    if (CS.entryDoor) { CS.entryDoor.open = false; CS.entryDoor.k = 0; CS.entryDoor.vel = 0; if (CS.entryDoor.pivot) CS.entryDoor.pivot.rotation.y = 0; }
-    player.x = PX + 0.95; player.z = PZ; player.y = 0; player.yaw = Math.PI / 2; player.pitch = 0;
-    if (player.vx != null) { player.vx = 0; player.vz = 0; }
+    // keep the pantry door open (it's the actual way back into the house) and land aligned just inside the living room
+    const fromWalk = !!(opt && opt.fromWalk);
+    const speed = Math.min(3.4, Math.max(0.9, +(opt && opt.speed) || 1.8));
+    player.x = PX + 0.52; player.z = PZ; player.y = 0; player.yaw = -Math.PI / 2; player.pitch = 0;
+    if (player.vx != null) { player.vx = fromWalk ? speed : 0; player.vz = 0; }
+    try { if (typeof yVis !== 'undefined') yVis = 0; } catch (e) { }
     try { if (typeof CS.casAmbStop === 'function') CS.casAmbStop(); } catch (e) { }
-    try { sfx('door', 0.85); } catch (e) { }
-    try { CS.casFlash('#b98cff'); } catch (e) { }
+    try { sfx('door', 0.75); } catch (e) { }
   }
 
-  /* ---------------- entry / exit door helpers ---------------- */
+  /* ---------------- entry / exit door helpers (aim-gated; no interaction at all in antivirus mode) ---------------- */
   function casNearPantry() {
+    if (casAntivirus()) return false;
     if (CS.inCasino || CS.inMine || !playing) return false;
     if (player.y > 0.8) return false;
-    if (player.x < PX - 0.8 || player.x > PX + 2.3 || Math.abs(player.z - PZ) > 1.9) return false;
-    return Math.hypot(player.x - (PX + 0.72), player.z - PZ) < 1.25;
+    if (Math.hypot(player.x - PX, player.z - PZ) > 1.55) return false;
+    return lookingAt(PX, 1.18, PZ, 0.68);
   }
   function casToggleEntryDoor() {
-    const d = CS.entryDoor; if (!d) return;
-    if (!casUnlocked()) { try { if (typeof showToast === 'function') showToast('THE PANTRY DOOR IS LOCKED', false); if (typeof sfx === 'function') sfx('err', 0.4); } catch (e) { } return; }
+    if (casAntivirus()) return false;
+    const d = CS.entryDoor; if (!d) return false;
+    if (!casUnlocked()) return false;
     d.open = !d.open;
     try { sfx('door', 0.85); } catch (e) { }
+    return true;
   }
   function casNearExitDoor() {
+    if (casAntivirus()) return false;
     if (!CS.inCasino || CS.inMine || !playing) return false;
     const d = CS.exitDoor; if (!d) return false;
-    return player.y < 0.8 && Math.abs(player.x - CX) < 1.3 && player.z > CZ + 6.25;
+    if (player.y > 0.8) return false;
+    if (Math.abs(player.x - CX) > 1.35 || player.z < CZ + 6.15 || player.z > CZ + 8.15) return false;
+    return lookingAt(CX, 1.25, CZ + 7.82, 0.62);
   }
   function casToggleExitDoor() {
-    const d = CS.exitDoor; if (!d) return;
+    if (casAntivirus()) return false;
+    const d = CS.exitDoor; if (!d) return false;
     d.open = !d.open;
     try { sfx('door', 0.85); } catch (e) { }
+    return true;
   }
   function openAccountModal(msg) {
     try { if (typeof CS.casOpenAccount === 'function') { CS.casOpenAccount(msg); return; } } catch (e) { }
@@ -1540,6 +1556,7 @@
   /* ---------------- use / inWorld wrappers ---------------- */
   const origUse = doUse;
   doUse = function () {
+    try { if (W.__interact && typeof W.__interact.refresh === 'function') W.__interact.refresh(); } catch (e) { }
     if (CS.modal) return true;
     if (CS.stationMode) {
       if (typeof CS.requestExitStation === 'function') CS.requestExitStation();
@@ -1547,14 +1564,24 @@
       return true;
     }
     if (CS.inMine) { if (typeof CS.casDig === 'function') CS.casDig(); return true; }
+    const fid = (W.__interact && typeof W.__interact.id === 'function') ? W.__interact.id() : '';
     if (CS.inCasino) {
-      if (casNearExitDoor()) { casToggleExitDoor(); return true; }
-      const s = casNearestStation();
-      if (s) { try { CS.casSfx('chip', 0.7); } catch (e) { } s.fn(); }
+      if (fid === 'casino_exit' && !casAntivirus() && casNearExitDoor()) { casToggleExitDoor(); return true; }
+      if (fid && fid.indexOf('casino_station_') === 0) {
+        const sid = fid.slice('casino_station_'.length);
+        const st = CS.stations.find(s => s.id === sid);
+        if (st && casNearestStation() === st) { try { CS.casSfx('chip', 0.7); } catch (e) { } st.fn(); return true; }
+      }
       return true;
     }
-    if (casNearPantry()) { if (!casUnlocked()) { try { if (typeof showToast === 'function') showToast('THE PANTRY DOOR IS LOCKED', false); if (typeof sfx === 'function') sfx('err', 0.4); } catch (e) { } return true; } casToggleEntryDoor(); return true; }
-    return origUse();
+    if (fid === 'casino_pantry' && !casAntivirus() && casNearPantry()) {
+      if (!casUnlocked()) {
+        try { if (typeof showToast === 'function') showToast('THE PANTRY DOOR IS LOCKED', false); if (typeof sfx === 'function') sfx('err', 0.4); } catch (e) { }
+        return true;
+      }
+      casToggleEntryDoor(); return true;
+    }
+    return origUse.apply(this, arguments);
   };
   const origInWorld = inWorld;
   inWorld = function (x, z, m) {
@@ -1567,19 +1594,46 @@
     if (CS.inMine) return Math.abs(x) < 6.6 && Math.abs(z + 800) < 4.6;
     // open cream pantry doorway cuts through the living-room west wall (respects the caller's body margin)
     const ed = CS.entryDoor;
-    if (ed && ed.open) {
-      const half = Math.max(0.14, 0.52 - (m || 0.13));
-      if (Math.abs(z - PZ) < Math.min(0.40, half) && x > PX - 0.72 && x < PX + 0.55) return true;
+    if (ed && ed.open && !casAntivirus()) {
+      const half = Math.max(0.16, 0.56 - (m || 0.13));
+      if (Math.abs(z - PZ) < Math.min(0.42, half) && x > PX - 0.72 && x < PX + 0.55) return true;
     }
     return origInWorld(x, z, m);
   };
 
+  /* ---------------- quick black portal fade (hides the room swap while carried motion continues) ---------------- */
+  let casFadePortal = { busy: false, el: null };
+  function casPortalNode() {
+    if (casFadePortal.el) return casFadePortal.el;
+    try {
+      const d = document.createElement('div'); d.id = 'cas-door-fade';
+      d.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:96;transition:opacity .11s ease';
+      document.body.appendChild(d); casFadePortal.el = d; return d;
+    } catch (e) { return null; }
+  }
+  function casQuickFade(fn) {
+    if (casFadePortal.busy) return;
+    casFadePortal.busy = true;
+    const el = casPortalNode();
+    if (!el) { try { fn(); } catch (e) { } casFadePortal.busy = false; return; }
+    el.style.transition = 'opacity 110ms ease'; el.style.opacity = '1';
+    setTimeout(() => {
+      try { fn(); } catch (e) { }
+      setTimeout(() => {
+        try { el.style.transition = 'opacity 220ms ease'; el.style.opacity = '0'; } catch (e) { }
+        setTimeout(() => { casFadePortal.busy = false; }, 240);
+      }, 20);
+    }, 125);
+  }
+
   /* ---------------- frame hook ---------------- */
   function casSetPrompt(t) {
+    if (casAntivirus()) t = '';
     promptText = t;
-    const el = $c('prompt'); if (!el) return;
+    const el = $c('prompt'); if (!el) return '';
     if (el.textContent !== t) el.textContent = t;
     el.classList.toggle('show', !!t);
+    return t;
   }
   function casDoorStep(door, dt, isExit) {
     if (!door) return;
@@ -1604,18 +1658,23 @@
     try { casDoorStep(CS.entryDoor, dt, false); } catch (e) { }
     if (CS.inCasino) { try { casDoorStep(CS.exitDoor, dt, true); } catch (e) { } }
     // walking through the open doors enters / leaves the casino (sealed until the D4N1GX-48 trophy unlocks the Lucky Room)
-    if (!CS.inCasino && CS.entryDoor && !casUnlocked()) CS.entryDoor.open = false;
-    if (!CS.inCasino && !CS.inMine && playing && CS.entryDoor && CS.entryDoor.open) {
-      if (player.x < PX - 0.24 && Math.abs(player.z - PZ) < 0.32 && player.y < 0.8) {
+    if (!CS.inCasino && CS.entryDoor && (!casUnlocked() || casAntivirus())) CS.entryDoor.open = false;
+    if (!CS.inCasino && !CS.inMine && playing && !casFadePortal.busy && CS.entryDoor && CS.entryDoor.open && !casAntivirus()) {
+      if (player.x < PX - 0.24 && Math.abs(player.z - PZ) < 0.34 && player.y < 0.8) {
         if (!CS.user) {
           player.x = PX + 0.8; player.z = PZ; player.vx = 0; player.vz = 0;
           openAccountModal('Create an account or sign in to enter the Lucky Room.');
         } else {
-          enterCasino();
+          const sp = Math.min(3.4, Math.max(1.15, Math.hypot(player.vx, player.vz)));
+          casQuickFade(() => { enterCasino({ fromWalk: true, speed: sp }); });
         }
       }
-    } else if (CS.inCasino && !CS.inMine && !CS.stationMode && CS.exitDoor && CS.exitDoor.open && CS.exitDoor.k > 0.35) {
-      if (Math.abs(player.x - CX) < 0.52 && player.z > CZ + 7.86 && player.y < 0.8) { casExitCasino(); return; }
+    } else if (CS.inCasino && !CS.inMine && !CS.stationMode && !casFadePortal.busy && CS.exitDoor && CS.exitDoor.open && CS.exitDoor.k > 0.35) {
+      if (Math.abs(player.x - CX) < 0.52 && player.z > CZ + 7.86 && player.y < 0.8) {
+        const sp = Math.min(3.4, Math.max(1.15, Math.hypot(player.vx, player.vz)));
+        casQuickFade(() => { casExitCasino({ fromWalk: true, speed: sp }); });
+        return;
+      }
     }
     // animations while casino visible
     if (CS.inCasino && CS.stage && CS.stage.visible) {
@@ -1640,24 +1699,74 @@
       if (typeof MOVE !== 'undefined' && MOVE) { MOVE.blocking = false; MOVE.rollT = 0; }
       if (typeof FIGHT !== 'undefined' && FIGHT && FIGHT.atk && FIGHT.atk.on) FIGHT.atk.on = false;
     }
-    // prompts
+    // prompts: station-mode uses its own overlay text; all other casino/pantry prompts come from the shared
+    // part_03 focus registry (aim gated) so they can never conflict with / flicker over another interaction.
     if (CS.inMine) { return; }
-    const pre = (typeof IS_MOBILE !== 'undefined' && IS_MOBILE) ? 'TAP USE — ' : 'E — ';
     if (CS.stationMode) {
       casSetPrompt((typeof IS_MOBILE !== 'undefined' && IS_MOBILE) ? 'TAP ✕ TO STEP AWAY' : 'E / ESC — STEP AWAY');
       return;
     }
-    if (CS.inCasino) {
-      if (CS.modal) return;
-      if (casNearExitDoor()) { casSetPrompt(pre + (CS.exitDoor.open ? 'CLOSE THE EXIT DOOR' : 'OPEN THE EXIT DOOR')); return; }
-      const s = casNearestStation();
-      casSetPrompt(s ? (pre + s.label) : '');
-    } else if (casNearPantry() && !CS.modal) {
-      const d = CS.entryDoor;
-      if (!casUnlocked()) casSetPrompt('LOCKED — THE PANTRY DOOR WON\'T BUDGE');
-      else casSetPrompt(pre + (d && d.open ? 'WALK THROUGH ? CLOSE THE DOOR' : 'OPEN THE DOOR'));
-    }
   });
+
+  /* ---------------- register casino focus targets (pantry door, exit door, play stations) ---------------- */
+  try {
+    const I = W.__interact;
+    if (I && typeof I.add === 'function') {
+      const pre = () => ((typeof IS_MOBILE !== 'undefined' && IS_MOBILE) ? 'TAP USE — ' : 'E — ');
+      I.add({
+        id: 'casino_pantry', owner: 'casino',
+        pos: () => [[PX, 1.18, PZ]],
+        reach: 1.55, dot: 0.68,
+        can: () => !casAntivirus() && !CS.inCasino && !CS.inMine && playing && !seated && !(typeof propCarrying === 'function' && propCarrying()) && player.y <= 0.8,
+        prompt: () => {
+          if (casAntivirus() || CS.inCasino || CS.inMine || !playing || !casNearPantry()) return '';
+          if (!casUnlocked()) return 'LOCKED — THE PANTRY DOOR WON\'T BUDGE';
+          const d = CS.entryDoor;
+          return pre() + (d && d.open ? 'CLOSE THE PANTRY DOOR' : 'OPEN THE PANTRY DOOR');
+        },
+        use: () => {
+          if (casAntivirus() || !casNearPantry()) return false;
+          if (!casUnlocked()) {
+            try { if (typeof showToast === 'function') showToast('THE PANTRY DOOR IS LOCKED', false); if (typeof sfx === 'function') sfx('err', 0.4); } catch (e) { }
+            return true;
+          }
+          casToggleEntryDoor(); return true;
+        }
+      });
+      I.add({
+        id: 'casino_exit', owner: 'casino',
+        pos: () => [[CX, 1.25, CZ + 7.82]],
+        reach: 1.85, dot: 0.62,
+        can: () => !casAntivirus() && CS.inCasino && !CS.inMine && !CS.stationMode && !CS.modal && playing && !seated && !(typeof propCarrying === 'function' && propCarrying()),
+        prompt: () => {
+          if (casAntivirus() || !CS.inCasino || CS.modal || !casNearExitDoor()) return '';
+          return pre() + (CS.exitDoor && CS.exitDoor.open ? 'CLOSE THE EXIT DOOR' : 'OPEN THE EXIT DOOR');
+        },
+        use: () => {
+          if (casAntivirus() || !casNearExitDoor()) return false;
+          casToggleExitDoor(); return true;
+        }
+      });
+      for (const st of CS.stations) {
+        I.add({
+          id: 'casino_station_' + st.id, owner: 'casino',
+          pos: () => [[CX + st.lx, 1.0, CZ + st.lz]],
+          reach: st.r, dot: -1.1,
+          score: (dot, hd) => 2 - Math.min(hd, 5),
+          can: () => !casAntivirus() && CS.inCasino && !CS.inMine && !CS.stationMode && !CS.modal && playing && !seated && !(typeof propCarrying === 'function' && propCarrying()) && casNearestStation() === st,
+          prompt: () => {
+            if (casAntivirus() || !CS.inCasino || CS.modal || casNearestStation() !== st) return '';
+            return pre() + st.label;
+          },
+          use: () => {
+            if (casAntivirus() || casNearestStation() !== st) return false;
+            try { CS.casSfx('chip', 0.7); } catch (e) { }
+            st.fn(); return true;
+          }
+        });
+      }
+    }
+  } catch (e) { }
 
   try { if (W.__room) W.__room.use = doUse; } catch (e) { }
   W.__casino.enter = enterCasino; W.__casino.exit = casExitCasino; W.__casino.exitCasino = casExitCasino;

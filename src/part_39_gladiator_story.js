@@ -7,7 +7,8 @@
    FLOW
      ambush (first-person knockout, ~5.2 s)
        intro (colosseum establishing + Loan Shark speech, skippable)
-         rounds 1..9: 1v1 vs distinct AI personas at opposite ends of the arena (player south z=+12.5, foe north z=-12.5).
+         rounds 1..ROUNDS.length-1: 1v1 vs distinct AI personas at opposite ends of the arena (player south z=+12.5, foe north z=-12.5);
+                       round ROUNDS.length (9) is the two-phase THE KOTELTANCOS miniboss (lightsaber, shell shield, big turtles, tightrope).
                       Round card + 3-2-1-FIGHT countdown; melee-only weapon pickups drop at t=4.0 s on 180°-symmetric
                       spots; opponent uses the same pickups with two-hand weapon poses. Win -> next round, lose ->
                       retry overlay (retry round / restart gauntlet).
@@ -49,13 +50,42 @@
   const BOSS_P1_HP = 900, BULL_HP = 620, BOSS_P3_HP = 1150;
   const BOSS_SPD1 = 2.28, BOSS_SPD3 = 2.44, BULL_SPD = 16.5;
   const DMG_MUL_OPP = 1.45, DMG_MUL_BOSS = 2.0, DMG_MUL_BULL = 1.9;
-const OP_DMG_MUL = 1.30;                    // round 1..9 bots hit 30% harder (boss untouched)
+const OP_DMG_MUL = 1.30;                    // round 1..N-1 bots hit 30% harder (boss untouched)
 const BULL_STUN_DUR = 6.0;                  // bull self-stun after a missed charge / parry
 const BULL_AIM_DUR = 1.68;                  // 0.5 s more reaction time after the bull locks on (lock at 0.78)
+  /* round 9 miniboss (THE KOTELTANCOS) tuning */
+  const MINI_P1_HP = 650, MINI_P2_HP = 800, MINI_DMG_MUL = 1.45, TURTLE_HP = 115, TURTLE_DMG_MUL = 1.55;
+  const MINI_TAUNT_CD = 11.0, MINI_ROPE_CD = 4.6, MINI_ROPE_CD2 = 12.5;
+  const VIC_FREED_START = 7.2, VIC_CARD_T = 13.1, VIC_DONE_T = 13.5, VIC_END_T = 21.8;
+  const LS_KT_FREED = 'room3d_koteltancosFreed_v1';
   const CACHE_SPOTS = [[9.6, 4.2], [-8.6, -6.2], [0.8, -10.6]];     // throwing-axe racks (champion visits all three)
   const BREAK_SPOTS = [[11.2, 10.6, 'post'], [-11.2, 10.6, 'urn'], [11.2, -10.6, 'urn'], [-11.2, -10.6, 'post'], [15.6, 0.6, 'post'], [-15.6, -0.6, 'urn']];
   const VIP = { x: CX - 21.1, y: 5.25, z: CZ };  // VIP box (pulvinar) floor centre: balcony overhanging the west side (group rotated to face +X)
   const BLADE_REST = [5.2, 5.6];                 // where the champion's battleaxe waits during phase 2
+
+  /* ================================================================================================================
+     0a. GAUNTLET ROSTER — 8 arena fighters + the round 9 miniboss THE KOTELTANCOS (your dad); round 10 is the Champion
+     ================================================================================================================ */
+  const ROUNDS = [
+    { name: 'MARCUS', title: 'THE ROOKIE', style: 'BRAWLER', tag: 'FISTS · EAGER TO PLEASE', hp: 95, dmg: 6, spd: 1.92, hold: 1.5, cdMin: 1.05, cdMax: 1.75, combo: 1, heavy: 0.06, kick: 0, block: 0.04, dodge: 0.04, counter: 0.0, react: 0.42, guard: 1, poise: 0.1, wantW: 0.2, wPrefs: ['bat', 'crowbar'], weapons: ['bat', 'crowbar'], special: '', enrage: 0,
+      look: { skin: 0xd49a6a, shirt: 0xc9a24a, pants: 0x4a3a2a, shoes: 0x2a2018, hair: 0x3a2416, eye: 0x3a5a7a, body: 'average', height: 1.0, hairStyle: 'buzz', top: 'tee', bottom: 'shorts', shoeStyle: 'canvas', belt: false }, acc: 'band', desc: 'Green as the sand, but he swings like he means it.' },
+    { name: 'SILAS', title: 'THE DODGER', style: 'COUNTER · EVASION', tag: 'SLIPS YOUR SWINGS', hp: 122, dmg: 8, spd: 2.1, hold: 2.0, cdMin: 0.9, cdMax: 1.5, combo: 2, heavy: 0.04, kick: 0.08, block: 0.04, dodge: 0.62, counter: 0.72, react: 0.2, guard: 1, poise: 0.05, wantW: 0.4, wPrefs: ['knife', 'katana'], weapons: ['knife', 'bat'], special: '', enrage: 0,
+      look: { skin: 0xe8c09a, shirt: 0x2f7f86, pants: 0x23252e, shoes: 0x1a1c22, hair: 0x1a1410, eye: 0x3a7a52, body: 'slim', height: 0.99, hairStyle: 'short', top: 'tee', bottom: 'jeans', shoeStyle: 'sneakers', belt: false }, acc: 'scarf', desc: 'Fast hands, faster feet. Punishes every whiff.' },
+    { name: 'KIRA', title: 'THE KICKBOXER', style: 'KICKER · RANGE', tag: 'LONG-REACH KICKS', hp: 140, dmg: 10, spd: 2.2, hold: 2.55, cdMin: 0.85, cdMax: 1.45, combo: 2, heavy: 0.08, kick: 0.74, block: 0.08, dodge: 0.22, counter: 0.35, react: 0.24, guard: 2, poise: 0.15, wantW: 0.3, wPrefs: ['golf', 'bat'], weapons: ['golf', 'crowbar'], special: '', enrage: 0,
+      look: { skin: 0xdba078, shirt: 0xb8282e, pants: 0x1c1d24, shoes: 0xd8d4cc, hair: 0x2a1610, eye: 0x4a3221, body: 'athletic', height: 1.0, hairStyle: 'long', top: 'tee', bottom: 'shorts', shoeStyle: 'sneakers', belt: false }, acc: 'shin', desc: 'Stays at kicking range and punishes you for walking in.' },
+    { name: 'BRUTUS', title: 'THE BRUISER', style: 'WEAPON BRUISER', tag: 'GOES STRAIGHT FOR THE BAT', hp: 168, dmg: 11, spd: 2.05, hold: 2.2, cdMin: 1.0, cdMax: 1.65, combo: 2, heavy: 0.34, kick: 0.05, block: 0.16, dodge: 0.06, counter: 0.2, react: 0.28, guard: 2, poise: 0.35, wantW: 1.0, wPrefs: ['sledge', 'bat', 'crowbar', 'wrench'], weapons: ['bat', 'crowbar'], special: '', enrage: 0, wSkill: 1.3,
+      look: { skin: 0xb97a4f, shirt: 0x5a4636, pants: 0x2a2620, shoes: 0x141210, hair: 0x1a1410, eye: 0x2c2c2c, body: 'heavy', height: 1.07, hairStyle: 'buzz', top: 'jacket', bottom: 'jeans', shoeStyle: 'sneakers', belt: true }, acc: 'pauldron', desc: 'A walking battering ram — armed given half a chance.' },
+    { name: 'OTHO', title: 'THE WALL', style: 'HEAVY TANK', tag: 'BLOCKS ALMOST EVERYTHING', hp: 215, dmg: 13, spd: 1.72, hold: 1.9, cdMin: 1.2, cdMax: 1.9, combo: 1, heavy: 0.42, kick: 0.06, block: 0.82, dodge: 0.0, counter: 0.45, react: 0.26, guard: 5, poise: 0.85, wantW: 0.25, wPrefs: ['dumbbell', 'sledge'], weapons: ['crowbar', 'bat'], special: 'turtle', enrage: 0,
+      look: { skin: 0x8a5a3a, shirt: 0x3a4a3a, pants: 0x2f2c28, shoes: 0x17140f, hair: 0x12100c, eye: 0x2a2018, body: 'heavy', height: 1.04, hairStyle: 'buzz', top: 'tee', bottom: 'jeans', shoeStyle: 'sneakers', belt: true }, acc: 'belt', desc: 'A slab of meat with a guard like a portcullis. Break it.' },
+    { name: 'FENRIS', title: 'THE BERSERKER', style: 'RELENTLESS COMBO', tag: 'LEAPS · ENRAGES', hp: 192, dmg: 12, spd: 2.35, hold: 1.35, cdMin: 0.55, cdMax: 1.0, combo: 4, heavy: 0.24, kick: 0.1, block: 0.0, dodge: 0.04, counter: 0.0, react: 0.3, guard: 1, poise: 0.4, wantW: 0.3, wPrefs: ['knife', 'dumbbell'], weapons: ['bat', 'golf'], special: 'leap', enrage: 0.36,
+      look: { skin: 0xd09a70, shirt: 0x3a2a20, pants: 0x241c16, shoes: 0x14100c, hair: 0x6a2a14, eye: 0x4a6a2a, body: 'athletic', height: 1.05, hairStyle: 'long', top: 'jacket', bottom: 'jeans', shoeStyle: 'canvas', belt: true }, acc: 'warpaint', desc: 'Never blocks. Never stops. Gets scarier when hurt.' },
+    { name: 'VEX', title: 'THE PHANTOM', style: 'TACTICAL BLOCKER', tag: 'WAITS · PUNISHES', hp: 205, dmg: 13, spd: 2.25, hold: 2.2, cdMin: 0.85, cdMax: 1.4, combo: 2, heavy: 0.14, kick: 0.12, block: 0.58, dodge: 0.42, counter: 0.85, react: 0.14, guard: 3, poise: 0.25, wantW: 0.55, wPrefs: ['katana', 'knife'], weapons: ['knife', 'golf'], special: 'feint', enrage: 0,
+      look: { skin: 0xc9a07a, shirt: 0x2a2c3c, pants: 0x1a1c26, shoes: 0x0f1016, hair: 0x101014, eye: 0x5a4a8a, body: 'slim', height: 1.0, hairStyle: 'bun', top: 'jacket', bottom: 'jeans', shoeStyle: 'sneakers', belt: true }, acc: 'mask', desc: 'Patient, precise and always one move ahead.' },
+    { name: 'CRASSUS', title: 'THE VETERAN', style: 'ALL-ROUND CHAMPION', tag: 'EVERYTHING YOU KNOW', hp: 275, dmg: 16, spd: 2.42, hold: 2.0, cdMin: 0.7, cdMax: 1.25, combo: 3, heavy: 0.28, kick: 0.2, block: 0.42, dodge: 0.36, counter: 0.55, react: 0.15, guard: 3, poise: 0.5, wantW: 0.65, wPrefs: ['sledge', 'katana', 'wrench'], weapons: ['crowbar', 'golf'], special: 'lunge', enrage: 0.5, wSkill: 1.3,
+      look: { skin: 0xbf8a5e, shirt: 0x7a5a2a, pants: 0x2a1c14, shoes: 0x1a120c, hair: 0x9a9a92, eye: 0x3a2a1a, body: 'athletic', height: 1.06, hairStyle: 'short', top: 'jacket', bottom: 'shorts', shoeStyle: 'canvas', belt: true, beard: true }, acc: 'laurel', desc: 'Nine hundred fights. He has seen your opening before.' },
+    { name: 'THE KOTELTANCOS', title: 'YOUR DAD · ROPE DANCER', style: 'TURTLE-SHELL DAD', tag: 'GREEN LIGHTSABER · BIG TURTLES · TIGHTROPE', hp: MINI_P1_HP, dmg: 11, spd: 2.5, hold: 2.5, cdMin: 0.78, cdMax: 1.3, combo: 2, heavy: 0.28, kick: 0, block: 0.45, dodge: 0.35, counter: 0.3, react: 0.16, guard: 4, poise: 0.45, wantW: 0, wPrefs: [], weapons: ['bat', 'katana'], special: 'mini', enrage: 0,
+      look: { skin: 0xf0b88a, shirt: 0xb22a24, pants: 0x2f4f8a, shoes: 0x3a2a20, hair: 0x5a3a22, eye: 0x3a2a1a, body: 'heavy', build: 1.12, height: 0.98, hairStyle: 'quiff', top: 'tee', bottom: 'jeans', shoeStyle: 'sneakers', belt: true, faceShape: 'square', browStyle: 'thick', expression: 'smile', facialHair: 'goatee', glasses: true, glassesStyle: 'square' }, acc: 'dad', desc: 'Your dad. He lost everything at the casino and they made him fight here. Awkward.' }
+  ];
 
   /* ================================================================================================================
      0. SMALL UTILS (no per-frame allocations)
@@ -75,6 +105,17 @@ const BULL_AIM_DUR = 1.68;                  // 0.5 s more reaction time after th
   function setHTML(el, s) { if (el && el._h !== s) { el._h = s; el.innerHTML = s; } }
   function setStyle(el, prop, val) { const k = '_s_' + prop; if (el && el[k] !== val) { el[k] = val; el.style[prop] = val; } }
   function retrigger(el, cls) { if (!el) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+  // keep every procedural/fighter mesh immune to bounding-sphere culling (fixes random opponent / boss disappear-reappear flicker)
+  function gladNoCull(root) {
+    if (!root) return root;
+    try { root.traverse(function (o) { if (o.isMesh || o.isSprite || o.isPoints || o.isInstancedMesh) { o.frustumCulled = false; if (o.isMesh) o.castShadow = false; } }); } catch (e) { }
+    return root;
+  }
+  function antivirusActive() {
+    try { if (typeof W.__antivirusMode === 'function' && W.__antivirusMode()) return true; } catch (e) { }
+    try { if (typeof W.__endingMode === 'function' && W.__endingMode() === 'antivirus') return true; } catch (e) { }
+    return false;
+  }
   const V3 = (x, y, z) => new THREE.Vector3(x || 0, y || 0, z || 0);
   const _v1 = V3(), _v2 = V3(), _v3 = V3(), _v4 = V3(), _v5 = V3();
   const _q1 = new THREE.Quaternion(), _eu1 = new THREE.Euler(), _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
@@ -237,14 +278,14 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     '<div id="glad-cap"><span class="gc-who"></span><span class="gc-txt"></span></div>' +
     '<button id="glad-skip" type="button">SKIP ▸</button></div>' +
     '<div id="glad-hud">' +
-    '<div class="gh-top"><span class="gh-round" id="glad-round">ROUND 1 / 9</span><span class="gh-arrow" id="glad-arrow"></span></div>' +
+    '<div class="gh-top"><span class="gh-round" id="glad-round">ROUND 1 / ' + ROUNDS.length + '</span><span class="gh-arrow" id="glad-arrow"></span></div>' +
     '<div class="gh-name"><span id="glad-name">OPPONENT</span><small id="glad-sub">THE ROOKIE</small></div>' +
     '<div class="gh-boss"><i id="glad-bossbar"></i></div>' +
     '<div class="gh-sub"><span class="gh-pip" id="glad-phase" style="display:none">PHASE 1 / 3</span><span class="gh-pip" id="glad-pip-axe" style="display:none">AXES 3</span><span class="gh-pip foe" id="glad-foe-pip" style="display:none">ENRAGED</span></div>' +
     '</div>' +
     '<div id="glad-bleed"><span class="gb-drop"></span><b>BLEEDING</b><span id="glad-bleed-t">5.0s</span></div>' +
     '<div id="glad-php"><div class="gp-row"><span>YOUR VITALITY</span><b id="glad-php-num">300 / 300</b></div><div class="gp-bar"><i id="glad-php-bar"></i></div></div>' +
-    '<div id="glad-center"><div id="glad-card"><div class="gk" id="glad-card-k">ROUND 1 / 9</div><div class="gn" id="glad-card-n">NAME</div><div class="gt" id="glad-card-t">TITLE</div><div class="gs" id="glad-card-s">STYLE</div></div><div id="glad-count"></div></div>' +
+    '<div id="glad-center"><div id="glad-card"><div class="gk" id="glad-card-k">ROUND 1 / ' + ROUNDS.length + '</div><div class="gn" id="glad-card-n">NAME</div><div class="gt" id="glad-card-t">TITLE</div><div class="gs" id="glad-card-s">STYLE</div></div><div id="glad-count"></div></div>' +
     '<div id="glad-banner"><div class="gb-main" id="glad-banner-m"></div><div class="gb-sub" id="glad-banner-s"></div></div>' +
     '<div id="glad-bonk">BONK!</div>' +
     '<div id="glad-stars"><i class="gst"></i><i class="gst"></i><i class="gst"></i><i class="gst"></i><i class="gst"></i><i class="gst"></i></div>' +
@@ -526,6 +567,112 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         case 'pickupGet': gaBlip(d, t, 'triangle', 880, 1320, 0.12, 0.4 * v); gaBlip(d, t + 0.05, 'sine', 1760, 1760, 0.16, 0.25 * v); break;
         case 'win': [391.99, 493.88, 587.33, 783.99].forEach((f, i) => gaBlip(d, t + i * 0.09, 'sawtooth', f, f, 0.4, 0.22 * v, 1400, 1.0)); gaBlip(d, t + 0.36, 'sine', 195.99, 195.99, 0.7, 0.4 * v); break;
         case 'lose': gaBlip(d, t, 'sawtooth', 196, 98, 1.1, 0.28 * v, 520, 1.1); gaBlip(d, t + 0.1, 'sawtooth', 155.6, 82, 1.1, 0.22 * v, 480, 1.1); gaNoise(d, t, 0.7, 0.3 * v, 'lowpass', 300, 80, 0.7, 0.1); break;
+        /* ---------- THE KOTELTANCOS miniboss SFX ---------- */
+        case 'saberIgnite': // crackling ignition snap + rising hum swell + airy blade buzz
+          gaNoise(d, t, 0.16, 0.72 * v, 'bandpass', 1200, 5200, 1.8, 0.008);
+          gaBlip(d, t, 'sawtooth', 66, 196, 0.42, 0.42 * v, 900, 1.2);
+          gaBlip(d, t, 'square', 132, 274, 0.3, 0.17 * v, 1500, 1.1);
+          gaBlip(d, t + 0.05, 'sine', 920, 1840, 0.46, 0.2 * v);
+          gaNoise(d, t + 0.12, 0.72, 0.2 * v, 'bandpass', 2600, 1700, 3.2, 0.06);
+          break;
+        case 'saberRetract': // descending power-down wail + tiny snap
+          gaBlip(d, t, 'sawtooth', 210, 56, 0.34, 0.32 * v, 760, 1.2);
+          gaBlip(d, t, 'sine', 980, 240, 0.32, 0.18 * v);
+          gaNoise(d, t, 0.26, 0.24 * v, 'bandpass', 3000, 800, 2.4, 0.03);
+          gaNoise(d, t + 0.3, 0.06, 0.4 * v, 'bandpass', 2200, 900, 2.0, 0.006);
+          break;
+        case 'saberHum': // one-shot hum pulse (continuous bed is handled by gaSaberHumStart)
+          gaBlip(d, t, 'sawtooth', 68, 64, 0.48, 0.24 * v, 520, 1.4);
+          gaBlip(d, t, 'square', 136, 128, 0.48, 0.09 * v, 900, 1.2);
+          gaNoise(d, t, 0.42, 0.06 * v, 'bandpass', 2500, 2100, 4.0, 0.04);
+          break;
+        case 'saberSwing': // bright plasma whoosh + singing tonal sweep
+          gaNoise(d, t, 0.25, 0.85 * v, 'bandpass', 420, 3600, 1.05, 0.035);
+          gaBlip(d, t, 'sawtooth', 560, 220, 0.22, 0.23 * v, 1700, 1.25);
+          gaBlip(d, t + 0.02, 'sine', 1520, 780, 0.2, 0.18 * v);
+          gaBlip(d, t + 0.04, 'triangle', 2480, 1320, 0.16, 0.09 * v);
+          break;
+        case 'saberClash': // plasma blade impact: crackle + steel ring + sub thump
+          gaNoise(d, t, 0.09, 0.95 * v, 'bandpass', 3800, 900, 1.6, 0.005);
+          gaBlip(d, t, 'triangle', 1680, 1120, 0.26, 0.3 * v);
+          gaBlip(d, t + 0.01, 'square', 760, 480, 0.14, 0.16 * v, 2400, 1.4);
+          gaBlip(d, t, 'sine', 132, 46, 0.3, 0.85 * v);
+          gaNoise(d, t + 0.05, 0.28, 0.4 * v, 'bandpass', 2900, 5200, 3.0, 0.04);
+          break;
+        case 'shellClang': // hollow turtle-shell shield clang
+          gaNoise(d, t, 0.06, 0.85 * v, 'bandpass', 2600, 1200, 2.2, 0.004);
+          gaBlip(d, t, 'triangle', 640, 470, 0.24, 0.34 * v);
+          gaBlip(d, t + 0.01, 'sine', 310, 205, 0.3, 0.42 * v);
+          gaBlip(d, t + 0.02, 'square', 1180, 980, 0.18, 0.11 * v, 2200, 1.6);
+          gaNoise(d, t + 0.02, 0.22, 0.3 * v, 'bandpass', 900, 360, 1.4, 0.02);
+          break;
+        case 'shellBreak': // shell guard shatters: sharp crack + descending clatter + thump
+          gaNoise(d, t, 0.14, 1.0 * v, 'bandpass', 3200, 500, 1.2, 0.004);
+          gaBlip(d, t, 'square', 880, 170, 0.34, 0.34 * v, 1600, 1.3);
+          gaBlip(d, t, 'triangle', 460, 150, 0.42, 0.4 * v);
+          gaBlip(d, t + 0.03, 'sine', 110, 42, 0.4, 0.85 * v);
+          gaNoise(d, t + 0.11, 0.32, 0.42 * v, 'bandpass', 1500, 520, 1.3, 0.02);
+          break;
+        case 'ropeTwang': // taut rope plucked over the arena: woody low twang + wobble
+          gaBlip(d, t, 'triangle', 168, 92, 0.42, 0.46 * v);
+          gaBlip(d, t + 0.012, 'sawtooth', 332, 176, 0.34, 0.19 * v, 1100, 1.4);
+          gaBlip(d, t + 0.05, 'sine', 126, 76, 0.55, 0.35 * v);
+          gaNoise(d, t, 0.09, 0.34 * v, 'bandpass', 1900, 700, 1.8, 0.01);
+          for (let i = 0; i < 3; i++) gaBlip(d, t + 0.18 + i * 0.09, 'sine', 120 - i * 8, 84 - i * 5, 0.16, 0.09 * v);
+          break;
+        case 'ropeZip': // fast cable slide zip with rushing air
+          gaNoise(d, t, 0.42, 0.62 * v, 'bandpass', 700, 4600, 1.5, 0.04);
+          gaBlip(d, t + 0.02, 'sawtooth', 980, 280, 0.38, 0.16 * v, 2400, 1.5);
+          gaNoise(d, t + 0.18, 0.3, 0.3 * v, 'bandpass', 3200, 5200, 3.0, 0.04);
+          break;
+        case 'turtleSummon': // deep rumble, sand shift, throaty hiss, heavy shell thud
+          gaBlip(d, t, 'sine', 58, 30, 0.75, 0.95 * v);
+          gaNoise(d, t, 0.7, 0.55 * v, 'lowpass', 190, 62, 0.9, 0.1);
+          gaNoise(d, t + 0.12, 0.42, 0.32 * v, 'bandpass', 1500, 760, 1.1, 0.08);
+          gaBlip(d, t + 0.18, 'sawtooth', 134, 78, 0.34, 0.24 * v, 460, 1.4);
+          gaBlip(d, t + 0.38, 'sine', 104, 44, 0.3, 0.72 * v);
+          gaNoise(d, t + 0.38, 0.24, 0.48 * v, 'lowpass', 320, 96, 0.8, 0.02);
+          break;
+        case 'turtleStomp': // heavy clawed foot / armoured shell slam
+          gaBlip(d, t, 'sine', 92, 34, 0.32, 0.95 * v);
+          gaNoise(d, t, 0.25, 0.62 * v, 'lowpass', 360, 90, 0.8, 0.01);
+          gaBlip(d, t + 0.01, 'triangle', 260, 120, 0.12, 0.2 * v);
+          gaNoise(d, t + 0.04, 0.16, 0.22 * v, 'bandpass', 1200, 520, 1.4, 0.02);
+          break;
+        case 'turtleBite': // big snapping beak chomp + low growl
+          gaBlip(d, t, 'sawtooth', 176, 96, 0.22, 0.26 * v, 620, 1.3);
+          gaNoise(d, t + 0.1, 0.07, 0.78 * v, 'bandpass', 2800, 1000, 1.8, 0.005);
+          gaBlip(d, t + 0.1, 'triangle', 720, 260, 0.11, 0.34 * v);
+          gaBlip(d, t + 0.11, 'sine', 150, 68, 0.18, 0.46 * v);
+          break;
+        case 'turtleSnap': // quick dry beak clack
+          gaNoise(d, t, 0.045, 0.72 * v, 'bandpass', 3400, 1400, 2.4, 0.003);
+          gaBlip(d, t, 'triangle', 1080, 520, 0.08, 0.28 * v);
+          gaBlip(d, t + 0.008, 'sine', 280, 150, 0.1, 0.3 * v);
+          break;
+        case 'forceBurst': // lightsaber shockwave: sub drop + air blast + shimmering green ring
+          gaBlip(d, t, 'sine', 116, 28, 1.05, 1.0 * v);
+          gaNoise(d, t, 0.95, 0.78 * v, 'lowpass', 420, 58, 0.8, 0.025);
+          gaNoise(d, t + 0.02, 0.46, 0.52 * v, 'bandpass', 2400, 5200, 1.1, 0.05);
+          gaBlip(d, t + 0.03, 'sawtooth', 640, 110, 0.55, 0.24 * v, 1400, 1.2);
+          for (let i = 0; i < 3; i++) gaBlip(d, t + 0.1 + i * 0.09, 'triangle', 1180 + i * 260, 820 + i * 140, 0.5, 0.09 * v);
+          break;
+        case 'slamHeavy': // massive ground slam: layered quake + debris crackle
+          gaBlip(d, t, 'sine', 84, 24, 0.95, 1.0 * v);
+          gaNoise(d, t, 0.75, 0.8 * v, 'lowpass', 260, 54, 0.8, 0.02);
+          gaNoise(d, t + 0.02, 0.42, 0.46 * v, 'bandpass', 1000, 380, 1.0, 0.02);
+          gaBlip(d, t + 0.03, 'square', 142, 48, 0.22, 0.2 * v, 480, 1.1);
+          for (let i = 0; i < 5; i++) gaNoise(d, t + 0.1 + i * 0.08 + Math.random() * 0.04, 0.06, 0.18 * v, 'bandpass', 820 + Math.random() * 1500, 480, 1.5);
+          break;
+        case 'phase2Stinger': // dramatic phase-two brass/minor swell + timpani roll
+          { const fs = [65.4, 73.4, 98, 130.8, 155.6];
+            for (let i = 0; i < fs.length; i++) gaBlip(d, t + i * 0.02, 'sawtooth', fs[i], fs[i] * 0.985, 1.7, 0.19 * v, 720, 1.2);
+            gaBlip(d, t, 'sine', 92, 34, 0.8, 0.9 * v);
+            gaNoise(d, t, 0.65, 0.36 * v, 'lowpass', 520, 110, 0.7, 0.03);
+            gaBlip(d, t + 0.28, 'sawtooth', 392, 784, 0.55, 0.16 * v, 2200, 1.1);
+            gaBlip(d, t + 0.62, 'sine', 196, 196, 1.1, 0.34 * v);
+            gaNoise(d, t + 0.55, 1.2, 0.24 * v, 'highpass', 4200, 6000, 0.8, 0.06); }
+          break;
         case 'cheer': gaCheer(v, 1.9); break;
         default: return false;
       }
@@ -700,8 +847,55 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     sharkBack: [[0.00, 0.11, 120, 104, 560], [0.13, 0.10, 112, 110, 500], [0.26, 0.12, 122, 100, 580], [0.41, 0.10, 104, 102, 520], [0.54, 0.10, 108, 98, 480], [0.67, 0.13, 122, 102, 600], [0.83, 0.11, 104, 100, 520], [0.96, 0.13, 110, 96, 500], [1.11, 0.12, 108, 104, 540], [1.25, 0.22, 118, 84, 520]],
     sharkIntro: [[0.00, 0.12, 112, 98, 540], [0.15, 0.12, 118, 102, 580], [0.30, 0.2, 104, 118, 500]],
     bossRoar: [[0.00, 0.3, 80, 62, 360], [0.34, 0.26, 76, 58, 320], [0.62, 0.4, 84, 54, 340]],
-    bossLine: [[0.00, 0.1, 92, 80, 420], [0.12, 0.09, 86, 82, 380], [0.23, 0.12, 96, 78, 440], [0.38, 0.1, 88, 80, 400], [0.5, 0.14, 100, 80, 450], [0.68, 0.12, 90, 82, 400], [0.82, 0.2, 96, 70, 380]]
+    bossLine: [[0.00, 0.1, 92, 80, 420], [0.12, 0.09, 86, 82, 380], [0.23, 0.12, 96, 78, 440], [0.38, 0.1, 88, 80, 400], [0.5, 0.14, 100, 80, 450], [0.68, 0.12, 90, 82, 400], [0.82, 0.2, 96, 70, 380]],
+    /* dad / THE KOTELTANCOS: warmer, slightly higher and friendlier formants than the Loan Shark */
+    dadIntro1: [[0.00, 0.09, 148, 132, 690], [0.11, 0.08, 140, 136, 620], [0.21, 0.11, 154, 128, 740], [0.35, 0.08, 142, 138, 650], [0.46, 0.08, 136, 130, 610], [0.57, 0.09, 150, 128, 700], [0.69, 0.1, 146, 122, 640], [0.82, 0.16, 138, 104, 590]],
+    dadCasino: [[0.00, 0.13, 150, 124, 700], [0.16, 0.09, 136, 132, 630], [0.27, 0.09, 142, 138, 640], [0.39, 0.1, 152, 130, 720], [0.52, 0.08, 140, 134, 650], [0.63, 0.09, 146, 128, 670], [0.75, 0.08, 134, 130, 610], [0.86, 0.08, 142, 122, 640], [0.97, 0.08, 138, 128, 620], [1.08, 0.1, 148, 118, 690], [1.2, 0.18, 132, 98, 600]],
+    dadForced: [[0.00, 0.09, 146, 132, 680], [0.11, 0.08, 152, 132, 700], [0.22, 0.1, 140, 126, 630], [0.35, 0.09, 148, 134, 690], [0.47, 0.08, 136, 132, 620], [0.58, 0.09, 152, 128, 700], [0.7, 0.09, 142, 130, 650], [0.82, 0.08, 138, 126, 630], [0.93, 0.1, 146, 118, 680], [1.06, 0.17, 136, 102, 610]],
+    dadAwkward: [[0.00, 0.09, 148, 134, 690], [0.11, 0.09, 140, 132, 640], [0.22, 0.09, 152, 132, 710], [0.34, 0.09, 142, 128, 650], [0.46, 0.1, 150, 126, 680], [0.59, 0.08, 138, 132, 630], [0.7, 0.09, 146, 130, 670], [0.82, 0.1, 150, 124, 690], [0.94, 0.16, 136, 104, 610]],
+    dadTaunt1: [[0.00, 0.09, 150, 134, 700], [0.11, 0.08, 142, 136, 640], [0.22, 0.1, 154, 128, 720], [0.35, 0.08, 144, 134, 660], [0.46, 0.09, 148, 130, 680], [0.58, 0.08, 138, 134, 630], [0.7, 0.09, 152, 132, 710], [0.82, 0.1, 146, 122, 670], [0.95, 0.16, 136, 100, 610]],
+    dadTaunt2: [[0.00, 0.09, 148, 132, 690], [0.11, 0.08, 142, 136, 640], [0.22, 0.1, 154, 128, 720], [0.35, 0.09, 146, 132, 670], [0.47, 0.1, 150, 126, 690], [0.6, 0.08, 138, 132, 630], [0.71, 0.09, 148, 130, 680], [0.83, 0.1, 144, 120, 660], [0.95, 0.16, 134, 102, 610]],
+    dadSummon: [[0.00, 0.1, 152, 132, 710], [0.12, 0.09, 142, 134, 650], [0.24, 0.11, 154, 128, 720], [0.38, 0.09, 144, 132, 660], [0.5, 0.1, 150, 124, 690], [0.63, 0.18, 138, 100, 610]],
+    dadPhase2: [[0.00, 0.14, 146, 118, 680], [0.17, 0.09, 136, 132, 630], [0.28, 0.1, 150, 130, 700], [0.4, 0.08, 142, 134, 650], [0.51, 0.09, 146, 128, 670], [0.62, 0.09, 136, 132, 620], [0.73, 0.1, 152, 126, 710], [0.85, 0.08, 142, 130, 650], [0.96, 0.09, 146, 128, 670], [1.08, 0.09, 138, 132, 630], [1.2, 0.1, 150, 122, 690], [1.32, 0.16, 134, 100, 610]],
+    dadFinisher: [[0.00, 0.1, 154, 132, 720], [0.12, 0.09, 144, 132, 660], [0.24, 0.11, 152, 126, 700], [0.38, 0.09, 140, 122, 650], [0.5, 0.1, 148, 116, 680], [0.62, 0.18, 134, 96, 600]],
+    dadDefeated: [[0.00, 0.1, 144, 128, 670], [0.12, 0.09, 138, 130, 630], [0.23, 0.1, 148, 126, 690], [0.36, 0.09, 140, 128, 650], [0.48, 0.09, 136, 130, 620], [0.59, 0.09, 150, 128, 690], [0.7, 0.1, 144, 124, 660], [0.82, 0.09, 138, 126, 640], [0.93, 0.09, 148, 126, 680], [1.04, 0.09, 142, 122, 650], [1.15, 0.1, 136, 124, 630], [1.26, 0.09, 146, 120, 670], [1.37, 0.18, 132, 98, 600]],
+    dadThanks: [[0.00, 0.1, 150, 132, 700], [0.12, 0.09, 142, 134, 650], [0.23, 0.11, 152, 130, 710], [0.36, 0.09, 144, 132, 660], [0.47, 0.09, 150, 126, 690], [0.58, 0.08, 140, 132, 640], [0.69, 0.09, 148, 130, 680], [0.81, 0.08, 142, 134, 650], [0.92, 0.09, 152, 132, 710], [1.04, 0.09, 142, 132, 660], [1.15, 0.1, 148, 126, 680], [1.27, 0.1, 140, 124, 630], [1.39, 0.18, 134, 100, 610]],
+    dadThanks2: [[0.00, 0.09, 148, 132, 690], [0.11, 0.09, 140, 134, 640], [0.22, 0.1, 152, 128, 710], [0.34, 0.09, 142, 134, 650], [0.46, 0.09, 148, 130, 680], [0.57, 0.09, 140, 132, 640], [0.68, 0.09, 150, 130, 700], [0.8, 0.08, 142, 134, 650], [0.91, 0.1, 152, 128, 710], [1.03, 0.1, 144, 132, 660], [1.15, 0.18, 136, 102, 610]]
   };
+  /* continuous lightsaber hum bed (oscillator stack through a resonant lowpass + tremolo; stopped on cleanup) */
+  const GA_HUM = { on: false, gain: null, filter: null, oscs: [] };
+  function gaSaberHumStart(rate) {
+    const c = gaCtx(); if (!c || !GA.sfx) return false;
+    rate = Math.max(0.6, Math.min(1.8, +rate || 1));
+    if (GA_HUM.on) { gaSaberHumSet(1, rate); return true; }
+    try {
+      const g = c.createGain(); g.gain.value = 0.0001; g.connect(GA.sfx);
+      const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 430 + rate * 170; f.Q.value = 2.1; f.connect(g);
+      const mk = (type, mul, vol) => { const o = c.createOscillator(); o.type = type; o.frequency.value = 64 * rate * mul; const og = c.createGain(); og.gain.value = vol; o.connect(og); og.connect(f); o.start(); return o; };
+      const oscs = [mk('sawtooth', 1, 0.5), mk('square', 2.01, 0.16), mk('sawtooth', 3.02, 0.07)];
+      const lfo = c.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 29 + rate * 4; const lg = c.createGain(); lg.gain.value = 0.045; lfo.connect(lg); lg.connect(g.gain); lfo.start(); oscs.push(lfo);
+      const wob = c.createOscillator(); wob.frequency.value = 7.4; const wg = c.createGain(); wg.gain.value = 5.5; wob.connect(wg); wg.connect(oscs[0].frequency); wob.start(); oscs.push(wob);
+      GA_HUM.on = true; GA_HUM.gain = g; GA_HUM.filter = f; GA_HUM.oscs = oscs; GA_HUM.rate = rate; GA_HUM.base = 64 * rate;
+      g.gain.setTargetAtTime(0.075, c.currentTime, 0.05);
+      return true;
+    } catch (e) { return false; }
+  }
+  function gaSaberHumSet(level, rate) {
+    if (!GA_HUM.on || !GA_CTX_OK()) return;
+    try {
+      const c = GA.ctx, lv = Math.max(0, Math.min(1.5, level == null ? 1 : level));
+      if (GA_HUM.gain) GA_HUM.gain.gain.setTargetAtTime(0.075 * lv, c.currentTime, 0.05);
+      if (rate && GA_HUM.base && GA_HUM.oscs && GA_HUM.oscs[0]) { const rr = Math.max(0.6, Math.min(1.8, +rate)); GA_HUM.base = 64 * rr; if (GA_HUM.filter) GA_HUM.filter.frequency.setTargetAtTime(430 + rr * 170, c.currentTime, 0.08); GA_HUM.oscs[0].frequency.setTargetAtTime(64 * rr, c.currentTime, 0.08); GA_HUM.oscs[1] && GA_HUM.oscs[1].frequency.setTargetAtTime(64 * rr * 2.01, c.currentTime, 0.08); GA_HUM.oscs[2] && GA_HUM.oscs[2].frequency.setTargetAtTime(64 * rr * 3.02, c.currentTime, 0.08); }
+    } catch (e) { }
+  }
+  function GA_CTX_OK() { try { return !!(GA_HUM.on && GA.ctx); } catch (e) { return false; } }
+  function gaSaberHumStop() {
+    if (!GA_HUM.on) return;
+    const c = GA.ctx, g = GA_HUM.gain, oscs = GA_HUM.oscs || [];
+    GA_HUM.on = false; GA_HUM.gain = null; GA_HUM.filter = null; GA_HUM.oscs = [];
+    try { if (g && c) g.gain.setTargetAtTime(0.0, c.currentTime, 0.05); } catch (e) { }
+    setTimeout(() => { try { for (let i = 0; i < oscs.length; i++) oscs[i].stop(); } catch (e) { } try { if (g) g.disconnect(); } catch (e) { } }, 240);
+  }
 
   /* ================================================================================================================
      4. PROCEDURAL TEXTURES (built once with the arena)
@@ -952,7 +1146,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   /* ================================================================================================================
      6. ARENA BUILD (Roman colosseum at 0,-2000; local == world minus (CX,0,CZ))
      ================================================================================================================ */
-  const AR = { group: null, struct: null, sky: null, crowd: null, vip: null, gates: null, torches: [], lights: [], caches: [], breaks: [], sandGroup: null, decal: null, crowdMats: null, flameSprites: [], vipFlames: [] };
+  const AR = { group: null, struct: null, sky: null, crowd: null, vip: null, gates: null, torches: [], lights: [], caches: [], breaks: [], sandGroup: null, decal: null, crowdMats: null, flameSprites: [], vipFlames: [], ropes: null };
 
   function buildArena() {
     if (GS.arenaBuilt) return AR.group;
@@ -1022,7 +1216,9 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       const fillL = new THREE.DirectionalLight(0x9fb6ff, 0.28); fillL.position.set(30, 24, 40); G.add(fillL);
       const tL1 = new THREE.PointLight(0xff9a44, 0.95, 46, 2); tL1.position.set(-9, 6.4, 6); G.add(tL1);
       const tL2 = new THREE.PointLight(0xff8a3a, 0.95, 46, 2); tL2.position.set(10, 6.4, -5); G.add(tL2);
-      AR.lights = { hemi: hemi, sun: sunL, fill: fillL, t1: tL1, t2: tL2 };
+      // green miniboss light (lightsaber / tightrope ignition); idle off, driven by the miniboss visuals
+      const mL = new THREE.PointLight(0x59ff6b, 0, 26, 2); mL.position.set(0, 5.2, -10); G.add(mL);
+      AR.lights = { hemi: hemi, sun: sunL, fill: fillL, t1: tL1, t2: tL2, mini: mL };
     } catch (e) { }
 
     /* ---------- merged stone/wood/iron structure ---------- */
@@ -1209,6 +1405,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     /* weapon caches (throwing axe racks) + breakables (phase 3 air-cut targets) */
     buildCaches(G, { M_stoneF, M_wood, M_iron, M_bronze, M_gold });
     buildBreakables(G, { M_wood, M_stoneF, M_bronze, M_iron });
+    buildRopes(G, { M_iron, M_gold, M_bronze, M_wood });
 
     // FX container (local to arena group so all FX can use local coords)
     const fxG = new THREE.Group(); fxG.name = 'gladFx'; G.add(fxG); AR.fxG = fxG;
@@ -1417,6 +1614,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
           const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.34, 6), m.M_gold); tip.position.y = 2.52; spear.add(tip);
           P.armR.rotation.set(0.62, 0, -0.22); P.forearmR.rotation.set(1.05, 0, 0); P.handR.rotation.set(0.2, 0, 0);
           P.armL.rotation.set(0.06, 0, 0.12); P.forearmL.rotation.set(0.24, 0, 0);
+          gladNoCull(gc);
           AR.guards.push({ char: gc, sx: sx, ph: i * 2.1 });
         }
       }
@@ -1444,7 +1642,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       const npc = chBuildJazzyNPC({ scale: 1.62, costume: 'loan', name: 'ColosseumSharkJazzy' });
       if (!npc) return false;
       while (DOG.root.children.length) DOG.root.remove(DOG.root.children[0]);
-      DOG.root.add(npc.root); DOG.npc = npc; DOG.fallback = null; DOG.root.visible = true;
+      DOG.root.add(npc.root); DOG.npc = npc; DOG.fallback = null; DOG.root.visible = true; gladNoCull(npc.root);
       return true;
     } catch (e) { return false; }
   }
@@ -1460,6 +1658,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     add(new THREE.BoxGeometry(0.025, 0.07, 0.17), blk, -0.455, 0.9, 0);
     for (const sx of [-0.2, 0.2]) for (const sz of [-0.11, 0.11]) add(new THREE.CylinderGeometry(0.055, 0.06, 0.4, 8), fur, sx, 0.2, sz);
     add(new THREE.TorusGeometry(0.17, 0.026, 8, 20), gold, -0.38, 0.68, 0, 1, 1, 1).rotation.y = PI / 2;
+    gladNoCull(g);
   }
 
   /* ---------- throwing-axe caches ---------- */
@@ -1476,6 +1675,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     const edge = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.34, 0.05), new THREE.MeshBasicMaterial({ color: 0xfff2d0, toneMapped: false, fog: false })); edge.position.set(0.275, 0.92, 0); edge.rotation.z = 0.12; g.add(edge);
     const band = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.05, 8), gold); band.position.y = 0.88; g.add(band);
     if (scale) g.scale.setScalar(scale);
+    gladNoCull(g);
     return g;
   }
   function buildCaches(G, m) {
@@ -1519,6 +1719,71 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     }
   }
   function resetBreakables() { for (let i = 0; i < AR.breaks.length; i++) { AR.breaks[i].broken = false; AR.breaks[i].grp.visible = true; } }
+
+  /* ---------- tightropes + anchors (arena-local): Rope A = dad's entrance above the north sand; Rope B = centre rope-dancer lane ---------- */
+  function gladColTop(k) {
+    const a = k * (TAU / 16) + (TAU / 16) * 0.5, R = 24.25;
+    return { x: Math.cos(a) * R, y: 6.98, z: Math.sin(a) * R };
+  }
+  function ropeLocalAt(rope, u) {
+    return { x: lerp(rope.p0.x, rope.p1.x, u), y: lerp(rope.p0.y, rope.p1.y, u) - rope.sag * 4 * u * (1 - u), z: lerp(rope.p0.z, rope.p1.z, u) };
+  }
+  function buildRopes(G, m) {
+    const defs = {
+      A: { p0: gladColTop(14), p1: gladColTop(9), sag: 2.0, r: 0.055 },
+      B: { p0: gladColTop(15), p1: gladColTop(7), sag: 2.4, r: 0.06 }
+    };
+    const ropeMat = new THREE.MeshStandardMaterial({ color: 0x8b6a3e, roughness: 0.94, metalness: 0.02, emissive: 0x000000 });
+    const out = {};
+    for (const key in defs) {
+      const d = defs[key];
+      try {
+        const pts = [];
+        for (let i = 0; i <= 44; i++) { const q = ropeLocalAt(d, i / 44); pts.push(new THREE.Vector3(q.x, q.y, q.z)); }
+        const curve = new THREE.CatmullRomCurve3(pts);
+        const geo = new THREE.TubeGeometry(curve, 64, d.r, 6, false);
+        const posAttr = geo.attributes.position, arr = posAttr.array;
+        const dx = d.p1.x - d.p0.x, dz = d.p1.z - d.p0.z, len2 = dx * dx + dz * dz || 1;
+        const n = arr.length / 3, us = new Float32Array(n);
+        for (let i = 0; i < n; i++) { const x = arr[i * 3] - d.p0.x, z = arr[i * 3 + 2] - d.p0.z; us[i] = Math.max(0, Math.min(1, (x * dx + z * dz) / len2)); }
+        const basePos = arr.slice();
+        const mesh = new THREE.Mesh(geo, ropeMat.clone()); mesh.name = 'tightrope' + key; G.add(mesh);
+        const glowMat = new THREE.MeshBasicMaterial({ color: 0x66ff7a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+        const glow = new THREE.Mesh(geo, glowMat); glow.name = 'tightropeGlow' + key; glow.renderOrder = 4; G.add(glow);
+        gladNoCull(mesh); gladNoCull(glow);
+        // anchor brackets + ring pins at both column tops
+        for (const p of [d.p0, d.p1]) {
+          const grp = new THREE.Group(); grp.position.set(p.x, p.y + 0.02, p.z); G.add(grp);
+          const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 0.14, 10), m.M_gold); cap.position.y = 0.07; grp.add(cap);
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.42, 8), m.M_iron); post.position.y = 0.3; grp.add(post);
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.035, 6, 14), m.M_gold); ring.position.y = 0.24; ring.rotation.x = PI / 2; grp.add(ring);
+          const pin = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), m.M_bronze); pin.position.y = 0.55; grp.add(pin);
+          gladNoCull(grp);
+        }
+        out[key] = { key: key, p0: d.p0, p1: d.p1, sag: d.sag, geo: geo, basePos: basePos, us: us, mesh: mesh, glow: glow, glowMat: glowMat, refs: 0 };
+      } catch (e) { console.warn('[glad] rope', key, e); }
+    }
+    AR.ropes = out;
+  }
+  function ropeDeform(key, u0, depth, width) {
+    const rope = AR.ropes && AR.ropes[key]; if (!rope || !rope.geo) return;
+    const arr = rope.geo.attributes.position.array, base = rope.basePos, us = rope.us, w = Math.max(0.03, width || 0.16);
+    for (let i = 0; i < us.length; i++) {
+      const a = i * 3; let y = base[a + 1];
+      if (depth) { const d = (us[i] - u0) / w; if (d > -2.8 && d < 2.8) y -= depth * Math.exp(-d * d); }
+      arr[a + 1] = y;
+    }
+    rope.geo.attributes.position.needsUpdate = true;
+  }
+  function ropeGlowSet(key, op) {
+    const rope = AR.ropes && AR.ropes[key]; if (!rope) return;
+    rope.glowMat.opacity = Math.max(0, Math.min(1, op || 0));
+    if (op > 0.002) rope.glowMat.color.setHex(0x66ff7a);
+  }
+  function ropesResetFx() {
+    if (!AR.ropes) return;
+    for (const k in AR.ropes) { ropeDeform(k, 0, 0, 0.16); AR.ropes[k].glowMat.opacity = 0; }
+  }
 
   /* ================================================================================================================
      7. UI HELPERS (cinematic letterbox, captions, flash/fade, banners, cards, floating numbers, HUD sync)
@@ -1626,7 +1891,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (Math.abs(HUDC.php - p) > 0.0015) { HUDC.php = p; UI.phpBar.style.width = (p * 100).toFixed(2) + '%'; }
     const s = hp + ' / ' + Math.round(m); if (HUDC.phpNum !== s) { HUDC.phpNum = s; UI.phpNum.textContent = s; }
     const low = p <= 0.3; if (HUDC.phpLow !== low) { HUDC.phpLow = low; UI.php.classList.toggle('low', low); }
-    const b = GS.bleed, bon = b.t > 0 && (GS.mode === 'fight' || GS.mode === 'bossFight');
+    const b = GS.bleed, bon = b.t > 0 && (GS.mode === 'fight' || GS.mode === 'bossFight' || GS.mode === 'miniFight');
     if (HUDC.bleedOn !== bon) { HUDC.bleedOn = bon; UI.bleed.classList.toggle('on', bon); }
     if (bon) { const ts = b.t.toFixed(1) + 's'; if (HUDC.bleedT !== ts) { HUDC.bleedT = ts; UI.bleedT.textContent = ts; } }
   }
@@ -1773,6 +2038,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       const gm = new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.24, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
       glow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 20), gm); glow.rotation.x = -Math.PI / 2; glow.position.y = 0.006; grp.add(glow);
     } catch (e) { }
+    gladNoCull(grp);
     return { grp: grp, holder: holder, ring: ring, glow: glow };
   }
   function spawnPickups(types) {
@@ -1805,6 +2071,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (wm) {
       const G = (typeof wpnGrip === 'function') ? wpnGrip(k) : [-3.15, -0.20, 0.10, 0.0, -0.05, -0.02, 0.90];
       wm.position.set(G[3], G[4], G[5]); wm.rotation.set(G[0], G[1], G[2]); wm.scale.setScalar((G[6] || 0.9) * 1.04);
+      gladNoCull(wm);
       op.P.handR.add(wm); op.weaponMesh = wm;
     }
   }
@@ -1849,29 +2116,8 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   }
 
   /* ================================================================================================================
-     10. GAUNTLET OPPONENTS — 9 distinct personas (looks, fighting styles, AI quirks) using the game's pose rig
+     10. GAUNTLET OPPONENTS — 8 arena personas + the round 9 miniboss (ROUNDS lives at the top of the file)
      ================================================================================================================ */
-  const ROUNDS = [
-    { name: 'MARCUS', title: 'THE ROOKIE', style: 'BRAWLER', tag: 'FISTS · EAGER TO PLEASE', hp: 95, dmg: 6, spd: 1.92, hold: 1.5, cdMin: 1.05, cdMax: 1.75, combo: 1, heavy: 0.06, kick: 0, block: 0.04, dodge: 0.04, counter: 0.0, react: 0.42, guard: 1, poise: 0.1, wantW: 0.2, wPrefs: ['bat', 'crowbar'], weapons: ['bat', 'crowbar'], special: '', enrage: 0,
-      look: { skin: 0xd49a6a, shirt: 0xc9a24a, pants: 0x4a3a2a, shoes: 0x2a2018, hair: 0x3a2416, eye: 0x3a5a7a, body: 'average', height: 1.0, hairStyle: 'buzz', top: 'tee', bottom: 'shorts', shoeStyle: 'canvas', belt: false }, acc: 'band', desc: 'Green as the sand, but he swings like he means it.' },
-    { name: 'SILAS', title: 'THE DODGER', style: 'COUNTER · EVASION', tag: 'SLIPS YOUR SWINGS', hp: 122, dmg: 8, spd: 2.1, hold: 2.0, cdMin: 0.9, cdMax: 1.5, combo: 2, heavy: 0.04, kick: 0.08, block: 0.04, dodge: 0.62, counter: 0.72, react: 0.2, guard: 1, poise: 0.05, wantW: 0.4, wPrefs: ['knife', 'katana'], weapons: ['knife', 'bat'], special: '', enrage: 0,
-      look: { skin: 0xe8c09a, shirt: 0x2f7f86, pants: 0x23252e, shoes: 0x1a1c22, hair: 0x1a1410, eye: 0x3a7a52, body: 'slim', height: 0.99, hairStyle: 'short', top: 'tee', bottom: 'jeans', shoeStyle: 'sneakers', belt: false }, acc: 'scarf', desc: 'Fast hands, faster feet. Punishes every whiff.' },
-    { name: 'KIRA', title: 'THE KICKBOXER', style: 'KICKER · RANGE', tag: 'LONG-REACH KICKS', hp: 140, dmg: 10, spd: 2.2, hold: 2.55, cdMin: 0.85, cdMax: 1.45, combo: 2, heavy: 0.08, kick: 0.74, block: 0.08, dodge: 0.22, counter: 0.35, react: 0.24, guard: 2, poise: 0.15, wantW: 0.3, wPrefs: ['golf', 'bat'], weapons: ['golf', 'crowbar'], special: '', enrage: 0,
-      look: { skin: 0xdba078, shirt: 0xb8282e, pants: 0x1c1d24, shoes: 0xd8d4cc, hair: 0x2a1610, eye: 0x4a3221, body: 'athletic', height: 1.0, hairStyle: 'long', top: 'tee', bottom: 'shorts', shoeStyle: 'sneakers', belt: false }, acc: 'shin', desc: 'Stays at kicking range and punishes you for walking in.' },
-    { name: 'BRUTUS', title: 'THE BRUISER', style: 'WEAPON BRUISER', tag: 'GOES STRAIGHT FOR THE BAT', hp: 168, dmg: 11, spd: 2.05, hold: 2.2, cdMin: 1.0, cdMax: 1.65, combo: 2, heavy: 0.34, kick: 0.05, block: 0.16, dodge: 0.06, counter: 0.2, react: 0.28, guard: 2, poise: 0.35, wantW: 1.0, wPrefs: ['sledge', 'bat', 'crowbar', 'wrench'], weapons: ['bat', 'crowbar'], special: '', enrage: 0, wSkill: 1.3,
-      look: { skin: 0xb97a4f, shirt: 0x5a4636, pants: 0x2a2620, shoes: 0x141210, hair: 0x1a1410, eye: 0x2c2c2c, body: 'heavy', height: 1.07, hairStyle: 'buzz', top: 'jacket', bottom: 'jeans', shoeStyle: 'sneakers', belt: true }, acc: 'pauldron', desc: 'A walking battering ram — armed given half a chance.' },
-    { name: 'OTHO', title: 'THE WALL', style: 'HEAVY TANK', tag: 'BLOCKS ALMOST EVERYTHING', hp: 215, dmg: 13, spd: 1.72, hold: 1.9, cdMin: 1.2, cdMax: 1.9, combo: 1, heavy: 0.42, kick: 0.06, block: 0.82, dodge: 0.0, counter: 0.45, react: 0.26, guard: 5, poise: 0.85, wantW: 0.25, wPrefs: ['dumbbell', 'sledge'], weapons: ['crowbar', 'bat'], special: 'turtle', enrage: 0,
-      look: { skin: 0x8a5a3a, shirt: 0x3a4a3a, pants: 0x2f2c28, shoes: 0x17140f, hair: 0x12100c, eye: 0x2a2018, body: 'heavy', height: 1.04, hairStyle: 'buzz', top: 'tee', bottom: 'jeans', shoeStyle: 'sneakers', belt: true }, acc: 'belt', desc: 'A slab of meat with a guard like a portcullis. Break it.' },
-    { name: 'FENRIS', title: 'THE BERSERKER', style: 'RELENTLESS COMBO', tag: 'LEAPS · ENRAGES', hp: 192, dmg: 12, spd: 2.35, hold: 1.35, cdMin: 0.55, cdMax: 1.0, combo: 4, heavy: 0.24, kick: 0.1, block: 0.0, dodge: 0.04, counter: 0.0, react: 0.3, guard: 1, poise: 0.4, wantW: 0.3, wPrefs: ['knife', 'dumbbell'], weapons: ['bat', 'golf'], special: 'leap', enrage: 0.36,
-      look: { skin: 0xd09a70, shirt: 0x3a2a20, pants: 0x241c16, shoes: 0x14100c, hair: 0x6a2a14, eye: 0x4a6a2a, body: 'athletic', height: 1.05, hairStyle: 'long', top: 'jacket', bottom: 'jeans', shoeStyle: 'canvas', belt: true }, acc: 'warpaint', desc: 'Never blocks. Never stops. Gets scarier when hurt.' },
-    { name: 'VEX', title: 'THE PHANTOM', style: 'TACTICAL BLOCKER', tag: 'WAITS · PUNISHES', hp: 205, dmg: 13, spd: 2.25, hold: 2.2, cdMin: 0.85, cdMax: 1.4, combo: 2, heavy: 0.14, kick: 0.12, block: 0.58, dodge: 0.42, counter: 0.85, react: 0.14, guard: 3, poise: 0.25, wantW: 0.55, wPrefs: ['katana', 'knife'], weapons: ['knife', 'golf'], special: 'feint', enrage: 0,
-      look: { skin: 0xc9a07a, shirt: 0x2a2c3c, pants: 0x1a1c26, shoes: 0x0f1016, hair: 0x101014, eye: 0x5a4a8a, body: 'slim', height: 1.0, hairStyle: 'bun', top: 'jacket', bottom: 'jeans', shoeStyle: 'sneakers', belt: true }, acc: 'mask', desc: 'Patient, precise and always one move ahead.' },
-    { name: 'DRAKE', title: 'THE DUALIST', style: 'LUNGING BLADE', tag: 'LUNGES · SIDESTEPS', hp: 228, dmg: 14, spd: 2.36, hold: 2.75, cdMin: 0.8, cdMax: 1.35, combo: 2, heavy: 0.2, kick: 0.06, block: 0.22, dodge: 0.5, counter: 0.62, react: 0.16, guard: 2, poise: 0.2, wantW: 0.95, wPrefs: ['katana', 'crowbar', 'golf'], weapons: ['katana', 'crowbar'], special: 'lunge', enrage: 0, wSkill: 1.34,
-      look: { skin: 0xe2b48c, shirt: 0x6a1a2a, pants: 0x1a1a22, shoes: 0x2a1c14, hair: 0xb98a4a, eye: 0x3a5a8a, body: 'athletic', height: 1.04, hairStyle: 'short', top: 'jacket', bottom: 'jeans', shoeStyle: 'canvas', belt: true }, acc: 'mantle', desc: 'A blade duelist who lives at the edge of your reach.' },
-    { name: 'CRASSUS', title: 'THE VETERAN', style: 'ALL-ROUND CHAMPION', tag: 'EVERYTHING YOU KNOW', hp: 275, dmg: 16, spd: 2.42, hold: 2.0, cdMin: 0.7, cdMax: 1.25, combo: 3, heavy: 0.28, kick: 0.2, block: 0.42, dodge: 0.36, counter: 0.55, react: 0.15, guard: 3, poise: 0.5, wantW: 0.65, wPrefs: ['sledge', 'katana', 'wrench'], weapons: ['crowbar', 'golf'], special: 'lunge', enrage: 0.5, wSkill: 1.3,
-      look: { skin: 0xbf8a5e, shirt: 0x7a5a2a, pants: 0x2a1c14, shoes: 0x1a120c, hair: 0x9a9a92, eye: 0x3a2a1a, body: 'athletic', height: 1.06, hairStyle: 'short', top: 'jacket', bottom: 'shorts', shoeStyle: 'canvas', belt: true, beard: true }, acc: 'laurel', desc: 'Nine hundred fights. He has seen your opening before.' }
-  ];
-
   function addOppAccessories(char, acc) {
     try {
       const P = char.userData.parts; if (!P) return;
@@ -1906,13 +2152,13 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     }
     addOppAccessories(char, def.acc);
     char.position.set(0, 0, CZ - SPAWN_PZ); char.rotation.y = PI; AR.group.add(char);
-    char.traverse(o => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });
+    gladNoCull(char);
     // soft blob shadow on the sand
     let sh = AR.opShadow;
     if (!sh) {
       const tex = (typeof shadowBlobTex !== 'undefined') ? shadowBlobTex : null;
       const m = new THREE.MeshBasicMaterial({ map: tex, color: 0x000000, transparent: true, opacity: 0.5, depthWrite: false, fog: false });
-      sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m); sh.rotation.x = -PI / 2; sh.renderOrder = 2; AR.group.add(sh); AR.opShadow = sh;
+      sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m); sh.rotation.x = -PI / 2; sh.renderOrder = 2; sh.frustumCulled = false; AR.group.add(sh); AR.opShadow = sh;
     }
     sh.visible = true; sh.scale.set(1.45, 1.45, 1); sh.position.set(0, 0.03, -SPAWN_PZ);
     const op = {
@@ -2438,11 +2684,12 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     try {
       const tex = (typeof shadowBlobTex !== 'undefined') ? shadowBlobTex : null;
       const sm = new THREE.MeshBasicMaterial({ map: tex, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false, fog: false });
-      const sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sm); sh.rotation.x = -PI / 2; sh.renderOrder = 2; AR.group.add(sh); AR.champShadow = sh; sh.visible = false;
+      const sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sm); sh.rotation.x = -PI / 2; sh.renderOrder = 2; sh.frustumCulled = false; AR.group.add(sh); AR.champShadow = sh; sh.visible = false;
     } catch (e) { }
     // weapon slots
     GR.axeBig = buildBattleaxe(); GR.wpnG.add(GR.axeBig); GR.axeBig.visible = false;
     GR.axeThrow = buildAxeMesh(1.15); GR.wpnG.add(GR.axeThrow); GR.axeThrow.visible = false;
+    gladNoCull(G);
     GR.root.visible = false;
     return GR.root;
   }
@@ -2494,7 +2741,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     // additive energy glow at the head (shown while charging)
     const gm = new THREE.SpriteMaterial({ map: TEX.glow, color: 0xffd28a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
     const gl = new THREE.Sprite(gm); gl.position.set(0, 1.42, 0); gl.scale.set(2.2, 2.2, 1); g.add(gl); g.userData.glow = gm; g.userData.glowSprite = gl;
-    g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });
+    gladNoCull(g);
     return g;
   }
 
@@ -2598,14 +2845,14 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     // stun stars (pooled sprites orbiting the bull's head)
     for (let i = 0; i < 5; i++) {
       const m = new THREE.MeshBasicMaterial({ map: TEX.star, transparent: true, opacity: 0.95, depthWrite: false, fog: false, toneMapped: false });
-      const sp = new THREE.Sprite(m); sp.visible = false; sp.scale.set(0.4, 0.4, 1); AR.group.add(sp); BR.stars.push(sp);
+      const sp = new THREE.Sprite(m); sp.visible = false; sp.scale.set(0.4, 0.4, 1); sp.frustumCulled = false; AR.group.add(sp); BR.stars.push(sp);
     }
     try {
       const tex = (typeof shadowBlobTex !== 'undefined') ? shadowBlobTex : null;
       const sm = new THREE.MeshBasicMaterial({ map: tex, color: 0x000000, transparent: true, opacity: 0.5, depthWrite: false, fog: false });
-      const sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sm); sh.rotation.x = -PI / 2; sh.renderOrder = 2; AR.group.add(sh); AR.bullShadow = sh; sh.visible = false;
+      const sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sm); sh.rotation.x = -PI / 2; sh.renderOrder = 2; sh.frustumCulled = false; AR.group.add(sh); AR.bullShadow = sh; sh.visible = false;
     } catch (e) { }
-    G.traverse(o => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });
+    gladNoCull(G);
     G.visible = false;
     return G;
   }
@@ -2967,7 +3214,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   }
   function tickBleed(dt) {
     const b = GS.bleed; if (b.t <= 0) return;
-    if (GS.mode !== 'fight' && GS.mode !== 'bossFight') return;   // paused during cutscenes / defeat overlay
+    if (GS.mode !== 'fight' && GS.mode !== 'bossFight' && GS.mode !== 'miniFight') return;   // paused during cutscenes / defeat overlay
     b.t = Math.max(0, b.t - dt);
     if (GS.debugInfinite) { if (b.t <= 0) b.t = 0; return; }
     b.acc += b.dps * dt;
@@ -3403,6 +3650,1749 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   }
 
   /* ================================================================================================================
+     15b. ROUND 9 MINIBOSS — THE KOTELTANCOS (your dad): green lightsaber, turtle-shell shield, big turtles, tightrope
+     ================================================================================================================ */
+  const MINI = {
+    built: false, char: null, root: null, P: null, saber: null, saberGrip: null, shield: null, shadow: null, trails: null,
+    phase: 0, state: 'hidden', hp: 0, maxHp: 0, x: CX, z: CZ - 8.8, y: 0, yaw: 0, speed: 0, walkPh: 0,
+    act: 'idle', actT: 0, dur: 0, hitT: 0, hitDone: false, hit2Done: false, variant: 0, comboLeft: 0,
+    cd: 1.0, staggerT: 0, flashT: 0, flinchT: 0, invuln: 0, graceT: 0,
+    guard: 4, guardMax: 4, guardUp: false, guardT: 0, guardCd: 0, guardRegenDelay: 0, guardBroken: false, guardRate: 0.55,
+    dodgeT: 0, dodgeDur: 0.28, dodgeDX: 0, dodgeDZ: 0, dodgeCd: 0, reactAc: -1, reactT: -1, counterT: 0, counterType: '',
+    atkX: 0, atkZ: -1, lungeDone: 0, lungeDist: 0, tx: 0, tz: 0, sx: 0, sz: 0, jumpDur: 0.5,
+    bleedT: 0, bleedAcc: 0, bleedDps: 8,
+    saberIgn: 0, saberTarget: 0, saberFlare: 0,
+    deadT: 0, deathDone: false,
+    shiftT: 0, shiftStage: 0, phase2Just: false,
+    ropeStage: '', ropeT: 0, ropeStartU: 0.14, ropeEndU: 0.86, ropeDir: 1, ropeLen: 1, laneDX: 1, laneDZ: 0,
+    ropeTX: 0, ropeTZ: 0, ropeGX: 0, ropeGZ: 0, ropeLandHit: false, ropeCd: 0, finCd: 0, tauntCd: 5, tauntIdx: 0, sayT: 0, _sayOn: false,
+    freeOn: false, freeT: 0, freeStage: 0, freeDone: false,
+    humOn: false, _emitT: 0, landT: 0
+  };
+  const MJ = {
+    dy: 0, rotX: 0, rotY: 0, rotZ: 0, pelvisX: 0, pelvisY: 0, pelvisZ: 0,
+    torsoX: 0, torsoY: 0, torsoZ: 0, headX: 0, headY: 0, headZ: 0,
+    legLx: 0, legRx: 0, legLz: 0, legRz: 0, kneeL: 0, kneeR: 0,
+    armLx: 0, armLy: 0, armLz: 0, foreLx: 0, foreLz: 0, handLx: 0, handLz: 0,
+    armRx: 0, armRy: 0, armRz: 0, foreRx: 0, foreRz: 0, handRx: 0, handRz: 0
+  };
+  const TURTLES = [];
+  const MTEL = { arrows: [], rings: [] };
+
+  /* ---------- dad voice/caption helper while fighting (auto-clears) ---------- */
+  function miniSay(who, text, voiceKey, dur) {
+    try { cap(who, text); } catch (e) { }
+    try { if (voiceKey && VOICE[voiceKey]) gaVoice(VOICE[voiceKey], 0.92); } catch (e) { }
+    MINI.sayT = dur == null ? 2.7 : dur; MINI._sayOn = true;
+  }
+
+  /* ---------- pooled telegraph arrows/rings + swing trail arcs ---------- */
+  function buildMiniPools() {
+    if (GS.miniPoolsBuilt || !AR.group) return; GS.miniPoolsBuilt = true;
+    try {
+      for (let i = 0; i < 4; i++) {
+        const am = new THREE.MeshBasicMaterial({ map: TELE.arrowTex || null, color: 0x9dff9a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false });
+        const a = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1), am); a.rotation.x = -PI / 2; a.visible = false; a.renderOrder = 4; AR.group.add(a); gladNoCull(a); MTEL.arrows.push({ mesh: a, mat: am });
+        const rm = new THREE.MeshBasicMaterial({ color: 0xffb060, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false });
+        const r = new THREE.Mesh(new THREE.RingGeometry(0.86, 1.0, 48), rm); r.rotation.x = -PI / 2; r.visible = false; r.renderOrder = 4; AR.group.add(r); gladNoCull(r); MTEL.rings.push({ mesh: r, mat: rm });
+      }
+      if (!MINI.trails) MINI.trails = [];
+      for (let i = 0; i < 6; i++) {
+        const tm = new THREE.MeshBasicMaterial({ color: 0x7dff86, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false });
+        const mesh = new THREE.Mesh(new THREE.RingGeometry(0.65, 2.5, 24, 1, 0, 2.05), tm); mesh.rotation.order = 'YXZ'; mesh.visible = false; mesh.renderOrder = 5; AR.group.add(mesh); gladNoCull(mesh);
+        MINI.trails.push({ on: false, t: 0, life: 0.35, mesh: mesh, mat: tm, kind: 'h', yawOff: 0, dir: 1, sc: 1 });
+      }
+      const tex = (typeof shadowBlobTex !== 'undefined') ? shadowBlobTex : null;
+      const sm = new THREE.MeshBasicMaterial({ map: tex, color: 0x000000, transparent: true, opacity: 0.5, depthWrite: false, fog: false });
+      const sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sm); sh.rotation.x = -PI / 2; sh.renderOrder = 2; sh.visible = false; sh.frustumCulled = false; AR.group.add(sh); MINI.shadow = sh;
+    } catch (e) { console.warn('[glad] mini pools', e); }
+  }
+  function mtelArrowSet(i, on, x, z, dx, dz, len, op) {
+    const a = MTEL.arrows[i]; if (!a) return;
+    if (!on || !(op > 0.015)) { if (a.mesh.visible) a.mesh.visible = false; return; }
+    a.mesh.visible = true; a.mesh.rotation.order = 'YXZ';
+    a.mesh.position.set(x - CX + dx * (2.15 + len * 0.5), 0.072, z - CZ + dz * (2.15 + len * 0.5));
+    a.mesh.rotation.set(-PI / 2, Math.atan2(-dx, -dz), 0);
+    a.mesh.scale.set(1.75, len, 1); a.mat.opacity = op;
+  }
+  function mtelRingSet(i, on, x, z, radius, op, color) {
+    const r = MTEL.rings[i]; if (!r) return;
+    if (!on || !(op > 0.015)) { if (r.mesh.visible) r.mesh.visible = false; return; }
+    r.mesh.visible = true; const s = radius * (1 + 0.03 * Math.sin(GS.t * 13)); r.mesh.position.set(x - CX, 0.072, z - CZ); r.mesh.scale.set(s, s, 1); r.mat.opacity = op; if (color != null) r.mat.color.setHex(color);
+  }
+  function mtelClearAll() {
+    for (let i = 0; i < MTEL.arrows.length; i++) mtelArrowSet(i, false);
+    for (let i = 0; i < MTEL.rings.length; i++) mtelRingSet(i, false);
+  }
+  function spawnMiniTrail(kind, yawOff, life, scale) {
+    const arr = MINI.trails; if (!arr || !arr.length) return;
+    let tr = null; for (let i = 0; i < arr.length; i++) if (!arr[i].on) { tr = arr[i]; break; } if (!tr) tr = arr[0];
+    tr.on = true; tr.t = 0; tr.life = Math.max(0.08, life || 0.34); tr.kind = kind || 'h'; tr.sc = scale || 1; tr.yawOff = yawOff || 0;
+    tr.mesh.visible = true; tr.mat.opacity = 0.85; tr.mat.color.setHex(0x7dff86);
+    tr.mesh.position.set(MINI.x - CX, (MINI.y || 0) + 1.25, MINI.z - CZ);
+    if (tr.kind === 'h') { tr.mesh.rotation.set(-PI / 2, MINI.yaw + tr.yawOff, 0); tr.dir = 1; }
+    else if (tr.kind === 'v') { tr.mesh.rotation.set(0.12, MINI.yaw + PI / 2 + tr.yawOff, -0.4); tr.dir = -1; }
+    else if (tr.kind === 'spin') { tr.mesh.rotation.set(-PI / 2, MINI.yaw + tr.yawOff, 0); tr.dir = 12; }
+    else if (tr.kind === 'rope') { tr.mesh.rotation.set(-PI / 2, 0, 0); tr.mesh.position.set(MINI.x - CX, 0.16, MINI.z - CZ); tr.dir = 4; }
+    tr.mesh.scale.setScalar(tr.sc);
+  }
+  function miniTrailsTick(dt) {
+    const arr = MINI.trails; if (!arr) return;
+    for (let i = 0; i < arr.length; i++) {
+      const tr = arr[i]; if (!tr.on) continue;
+      tr.t += dt; if (tr.t >= tr.life) { tr.on = false; tr.mesh.visible = false; tr.mat.opacity = 0; continue; }
+      const k = tr.t / tr.life, e = eOut(k);
+      tr.mat.opacity = 0.82 * (1 - k) * (1 - k * 0.3);
+      const s = tr.sc * (0.85 + 0.4 * e); tr.mesh.scale.set(s, s, s);
+      if (tr.kind === 'spin' || tr.kind === 'rope') tr.mesh.rotation.y += tr.dir * dt;
+      else if (tr.kind === 'h') tr.mesh.rotation.y += 2.6 * dt;
+      else if (tr.kind === 'v') tr.mesh.rotation.z += tr.dir * 2.4 * dt;
+    }
+  }
+  function hideMiniTrails() { if (!MINI.trails) return; for (let i = 0; i < MINI.trails.length; i++) { const tr = MINI.trails[i]; tr.on = false; tr.mesh.visible = false; tr.mat.opacity = 0; } }
+
+  /* ---------- GREEN LIGHTSABER (metallic hilt + emissive green blade + additive outer glow, dynamic ignition) ---------- */
+  function buildLightsaber() {
+    const root = new THREE.Group(); root.name = 'koteltancosLightsaber';
+    const metal = new THREE.MeshStandardMaterial({ color: 0xcfd4dc, roughness: 0.26, metalness: 0.92, envMapIntensity: 1.1 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x17181d, roughness: 0.55, metalness: 0.55 });
+    const grip = new THREE.MeshStandardMaterial({ color: 0x2a2320, roughness: 0.78, metalness: 0.2 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xd9b24e, roughness: 0.32, metalness: 0.88, emissive: 0x2a1a00, emissiveIntensity: 0.3 });
+    const btn = new THREE.MeshBasicMaterial({ color: 0x76ff7c, toneMapped: false, fog: false });
+    const add = (parent, geo, mat, x, y, z, rx, ry, rz) => { const m = new THREE.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0); if (rx) m.rotation.x = rx; if (ry) m.rotation.y = ry; if (rz) m.rotation.z = rz; parent.add(m); return m; };
+    // hilt (built along +Y; grip around y=0, blade emits from y≈0.20)
+    add(root, new THREE.CylinderGeometry(0.038, 0.040, 0.27, 12), grip, 0, 0.0, 0);
+    for (let i = 0; i < 5; i++) add(root, new THREE.TorusGeometry(0.041, 0.008, 6, 14), dark, 0, -0.10 + i * 0.05, 0, PI / 2);
+    add(root, new THREE.CylinderGeometry(0.048, 0.044, 0.055, 12), metal, 0, 0.155, 0);
+    add(root, new THREE.TorusGeometry(0.049, 0.010, 6, 14), gold, 0, 0.132, 0, PI / 2);
+    add(root, new THREE.CylinderGeometry(0.035, 0.048, 0.075, 12), dark, 0, 0.215, 0);
+    for (let i = 0; i < 3; i++) { const a = i / 3 * TAU; add(root, new THREE.BoxGeometry(0.018, 0.055, 0.022), metal, Math.cos(a) * 0.036, 0.275, Math.sin(a) * 0.036, 0, -a, 0); }
+    add(root, new THREE.CylinderGeometry(0.044, 0.036, 0.03, 12), gold, 0, 0.04, 0);
+    add(root, new THREE.BoxGeometry(0.026, 0.07, 0.022), metal, 0.05, 0.01, 0, 0, 0, 0.2);
+    add(root, new THREE.SphereGeometry(0.013, 8, 6), btn, 0.058, 0.068, 0.006);
+    add(root, new THREE.CylinderGeometry(0.031, 0.036, 0.035, 12), dark, 0, -0.155, 0);
+    add(root, new THREE.SphereGeometry(0.026, 8, 6), metal, 0, -0.18, 0);
+    // blade
+    const blade = new THREE.Group(); blade.position.y = 0.24; root.add(blade);
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0xe2ffe0, toneMapped: false, fog: false });
+    const midMat = new THREE.MeshBasicMaterial({ color: 0x63ff6a, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+    const outerMat = new THREE.MeshBasicMaterial({ color: 0x2dff48, transparent: true, opacity: 0.24, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+    const coreGeo = new THREE.CylinderGeometry(0.026, 0.03, 1.5, 10); coreGeo.translate(0, 0.75, 0);
+    const midGeo = new THREE.CylinderGeometry(0.052, 0.062, 1.5, 12); midGeo.translate(0, 0.75, 0);
+    const outerGeo = new THREE.CylinderGeometry(0.1, 0.115, 1.55, 12); outerGeo.translate(0, 0.775, 0);
+    add(blade, outerGeo, outerMat, 0, 0, 0);
+    add(blade, midGeo, midMat, 0, 0, 0);
+    add(blade, coreGeo, coreMat, 0, 0, 0);
+    add(blade, new THREE.SphereGeometry(0.055, 10, 8), coreMat, 0, 1.5, 0, 0, 0, 0, 1, 1.35, 1);
+    const tipMat = new THREE.SpriteMaterial({ map: TEX.glow, color: 0x86ff86, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+    const tip = new THREE.Sprite(tipMat); tip.position.set(0, 1.52, 0); tip.scale.set(1.55, 1.55, 1); blade.add(tip);
+    const hiltGlowMat = new THREE.SpriteMaterial({ map: TEX.glow, color: 0x63ff6a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+    const hg = new THREE.Sprite(hiltGlowMat); hg.position.set(0, 0.32, 0); hg.scale.set(0.75, 0.75, 1); root.add(hg);
+    blade.scale.y = 0.001; blade.visible = false;
+    gladNoCull(root);
+    return { root: root, blade: blade, coreMat: coreMat, midMat: midMat, outerMat: outerMat, tipMat: tipMat, tip: tip, hiltGlowMat: hiltGlowMat, mats: { metal: metal, dark: dark } };
+  }
+
+  /* ---------- TURTLE-SHELL SHIELD (domed scuted shell strapped to the off-hand forearm) ---------- */
+  function buildTurtleShellShield() {
+    const root = new THREE.Group(); root.name = 'koteltancosShellShield';
+    const shellM = new THREE.MeshStandardMaterial({ color: 0x55662f, roughness: 0.74, metalness: 0.04, emissive: 0x0a1004, emissiveIntensity: 0.22, envMapIntensity: 0.5 });
+    const scuteM = new THREE.MeshStandardMaterial({ color: 0x7f8f46, roughness: 0.68, metalness: 0.04, emissive: 0x101806, emissiveIntensity: 0.24, envMapIntensity: 0.5 });
+    const rimM = new THREE.MeshStandardMaterial({ color: 0xcdbb7c, roughness: 0.52, metalness: 0.12, envMapIntensity: 0.5 });
+    const creamM = new THREE.MeshStandardMaterial({ color: 0xdcc98e, roughness: 0.66, metalness: 0.04 });
+    const leatherM = new THREE.MeshStandardMaterial({ color: 0x442818, roughness: 0.88 });
+    const brassM = new THREE.MeshStandardMaterial({ color: 0xc99830, roughness: 0.34, metalness: 0.86, emissive: 0x261700, emissiveIntensity: 0.3 });
+    const add = (parent, geo, mat, x, y, z, rx, ry, rz, sx, sy, sz) => { const m = new THREE.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0); m.rotation.order = 'YXZ'; if (rx) m.rotation.x = rx; if (ry) m.rotation.y = ry; if (rz) m.rotation.z = rz; if (sx != null) m.scale.set(sx, sy == null ? sx : sy, sz == null ? sx : sz); parent.add(m); return m; };
+    // domed shell cap (rim at y=0, crown at +Y), flattened
+    const domeGeo = new THREE.SphereGeometry(0.37, 22, 12, 0, TAU, 0, PI * 0.53); domeGeo.scale(1, 0.54, 1);
+    add(root, domeGeo, shellM, 0, 0, 0);
+    // plastron back plate (cream) + rim lip (bone/brass)
+    add(root, new THREE.SphereGeometry(0.355, 18, 8, 0, TAU, 0, PI * 0.5), creamM, 0, -0.018, 0, PI, 0, 0, 1, 0.16, 1);
+    const rim = add(root, new THREE.TorusGeometry(0.365, 0.04, 8, 28), rimM, 0, 0.0, 0, PI / 2);
+    add(root, new THREE.TorusGeometry(0.372, 0.014, 6, 28), brassM, 0, -0.022, 0, PI / 2);
+    // hexagonal scute plates: centre + ring of 6 + outer ring of 6 small
+    add(root, new THREE.CylinderGeometry(0.095, 0.108, 0.036, 6), scuteM, 0, 0.205, 0);
+    add(root, new THREE.SphereGeometry(0.036, 8, 6), brassM, 0, 0.228, 0, 0, 0, 0, 1, 0.55, 1);
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * TAU, r = 0.222, y = 0.198 * Math.sqrt(Math.max(0.05, 1 - (r / 0.37) * (r / 0.37)));
+      add(root, new THREE.CylinderGeometry(0.068, 0.078, 0.032, 6), (i & 1) ? scuteM : shellM, Math.cos(a) * r, y, Math.sin(a) * r, Math.sin(a) * 0.62, a, -Math.cos(a) * 0.62);
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * TAU + PI / 6, r = 0.318, y = 0.198 * Math.sqrt(Math.max(0.03, 1 - (r / 0.37) * (r / 0.37)));
+      add(root, new THREE.CylinderGeometry(0.042, 0.05, 0.024, 6), (i & 1) ? shellM : scuteM, Math.cos(a) * r, y, Math.sin(a) * r, Math.sin(a) * 0.95, a, -Math.cos(a) * 0.95);
+    }
+    // leather straps + brass buckles on the back
+    add(root, new THREE.BoxGeometry(0.5, 0.07, 0.035), leatherM, 0, -0.07, 0.02, 0, 0, 0.5);
+    add(root, new THREE.BoxGeometry(0.5, 0.07, 0.035), leatherM, 0, -0.07, 0.02, 0, 0, -0.5);
+    add(root, new THREE.BoxGeometry(0.075, 0.075, 0.045), brassM, 0, -0.07, 0.045);
+    add(root, new THREE.TorusGeometry(0.105, 0.022, 6, 16), leatherM, 0, -0.12, -0.055, PI / 2);
+    gladNoCull(root);
+    return { root: root };
+  }
+
+  function buildMiniRig() {
+    if (MINI.root) return MINI.root;
+    let char = null;
+    try {
+      if (typeof makeCharacter === 'function') char = makeCharacter({
+        procedural: true, skin: 0xf0b88a, shirt: 0xb22a24, pants: 0x2f4f8a, shoes: 0x3a2a20, hair: 0x5a3a22, eye: 0x3a2a1a,
+        body: 'heavy', build: 1.12, height: 0.98, hairStyle: 'quiff', top: 'tee', bottom: 'jeans', shoeStyle: 'sneakers', belt: true,
+        faceShape: 'square', eyeShape: 'almond', browStyle: 'thick', expression: 'smile', facialHair: 'goatee', glasses: true, glassesStyle: 'square'
+      });
+    } catch (e) { char = null; console.warn('[glad] dad rig', e); }
+    if (!char) {
+      char = new THREE.Group(); const bm = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 1.05, 5, 10), new THREE.MeshStandardMaterial({ color: 0xb22a24, roughness: 0.82 })); bm.position.y = 0.95; char.add(bm);
+      const hm = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), new THREE.MeshStandardMaterial({ color: 0xf0b88a, roughness: 0.8 })); hm.position.y = 1.75; char.add(hm);
+      const mk = () => new THREE.Group(); char.userData.parts = { legL: mk(), legR: mk(), kneeL: mk(), kneeR: mk(), armL: mk(), armR: mk(), forearmL: mk(), forearmR: mk(), handL: mk(), handR: mk(), pelvis: mk(), torso: mk(), head: mk(), neck: mk() };
+    }
+    char.name = 'koteltancos'; char.visible = false; char.rotation.order = 'YXZ'; AR.group.add(char);
+    const P = char.userData.parts;
+    MINI.char = char; MINI.root = char; MINI.P = P;
+    // ----- extra custom dad details: long red sleeves, thick black square glasses, fuller moustache + goatee -----
+    try {
+      const redM = new THREE.MeshStandardMaterial({ color: 0xb22a24, roughness: 0.86 });
+      const redDk = new THREE.MeshStandardMaterial({ color: 0x8f1f1c, roughness: 0.88 });
+      const blackM = new THREE.MeshStandardMaterial({ color: 0x0b0b0e, roughness: 0.34, metalness: 0.22, envMapIntensity: 0.8 });
+      const hairM = new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.82 });
+      const hairDk = new THREE.MeshStandardMaterial({ color: 0x3f2816, roughness: 0.86 });
+      const lensM = new THREE.MeshStandardMaterial({ color: 0x25303a, roughness: 0.18, metalness: 0.35, transparent: true, opacity: 0.35 });
+      const add = (parent, geo, mat, x, y, z, rx, ry, rz, sx, sy, sz) => { const m = new THREE.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0); if (rx) m.rotation.x = rx; if (ry) m.rotation.y = ry; if (rz) m.rotation.z = rz; if (sx != null) m.scale.set(sx, sy == null ? sx : sy, sz == null ? sx : sz); parent.add(m); return m; };
+      for (const arm of [P.armL, P.armR]) add(arm, new THREE.CylinderGeometry(0.088, 0.076, 0.28, 10), redM, 0, -0.165, 0);
+      for (const fo of [P.forearmL, P.forearmR]) { add(fo, new THREE.CylinderGeometry(0.072, 0.062, 0.25, 10), redM, 0, -0.155, 0); add(fo, new THREE.TorusGeometry(0.062, 0.014, 6, 12), redDk, 0, -0.275, 0, PI / 2); }
+      // collar + shirt hem accents
+      add(P.neck, new THREE.TorusGeometry(0.082, 0.024, 6, 14), redDk, 0, 0.015, 0, PI / 2);
+      add(P.torso, new THREE.BoxGeometry(0.44, 0.05, 0.32), redDk, 0, -0.36, 0);
+      // thick black rectangular/square glasses (bigger than the look-system pair, worn over it)
+      const ey = 0.019, ex = 0.0395, fz = -0.104;
+      for (const sx of [-1, 1]) {
+        const x = sx * ex;
+        add(P.head, new THREE.BoxGeometry(0.07, 0.011, 0.016), blackM, x, ey + 0.026, fz);
+        add(P.head, new THREE.BoxGeometry(0.07, 0.011, 0.016), blackM, x, ey - 0.026, fz);
+        add(P.head, new THREE.BoxGeometry(0.011, 0.063, 0.016), blackM, x - 0.030, ey, fz);
+        add(P.head, new THREE.BoxGeometry(0.011, 0.063, 0.016), blackM, x + 0.030, ey, fz);
+        add(P.head, new THREE.BoxGeometry(0.011, 0.011, 0.014), blackM, x + sx * 0.036, ey + 0.027, fz + 0.012);
+        add(P.head, new THREE.PlaneGeometry(0.052, 0.044), lensM, x, ey, fz - 0.004, 0, PI, 0);
+        add(P.head, new THREE.BoxGeometry(0.01, 0.063, 0.014), blackM, x + sx * 0.064, ey + 0.002, fz + 0.03);
+        add(P.head, new THREE.BoxGeometry(0.012, 0.012, 0.11), blackM, sx * 0.086, ey + 0.002, fz + 0.088);
+      }
+      add(P.head, new THREE.BoxGeometry(0.032, 0.013, 0.016), blackM, 0, ey + 0.011, fz - 0.002);
+      // brown moustache (two swept lobes) + goatee tuft
+      add(P.head, new THREE.SphereGeometry(1, 10, 7), hairM, -0.021, -0.039, -0.098, 0, 0, 0.2, 0.028, 0.013, 0.015);
+      add(P.head, new THREE.SphereGeometry(1, 10, 7), hairM, 0.021, -0.039, -0.098, 0, 0, -0.2, 0.028, 0.013, 0.015);
+      add(P.head, new THREE.SphereGeometry(1, 8, 6), hairM, 0, -0.040, -0.102, 0, 0, 0, 0.014, 0.012, 0.012);
+      add(P.head, new THREE.SphereGeometry(1, 10, 7), hairDk, 0, -0.074, -0.086, 0, 0, 0, 0.021, 0.022, 0.016);
+      add(P.head, new THREE.SphereGeometry(1, 8, 6), hairM, 0, -0.066, -0.098, 0, 0, 0, 0.012, 0.015, 0.009);
+      // brow creases / friendly crow's feet hint (tiny dark skin dabs)
+      const wr = new THREE.MeshStandardMaterial({ color: 0xc98e66, roughness: 0.86 });
+      for (const sx of [-1, 1]) { add(P.head, new THREE.BoxGeometry(0.02, 0.005, 0.006), wr, sx * 0.07, 0.042, -0.094, 0, 0, sx * 0.18); add(P.head, new THREE.BoxGeometry(0.02, 0.005, 0.006), wr, sx * 0.072, 0.034, -0.096, 0, 0, sx * -0.12); }
+    } catch (e) { }
+    // lightsaber in right hand (weapon +Y points out beyond the fist)
+    try {
+      const gripR = new THREE.Group(); gripR.position.set(0, -0.06, -0.012); gripR.rotation.x = PI; P.handR.add(gripR); MINI.saberGrip = gripR;
+      const sab = buildLightsaber(); gripR.add(sab.root); MINI.saber = sab;
+    } catch (e) { MINI.saber = null; }
+    // turtle-shell shield strapped to left forearm
+    try {
+      const sh = buildTurtleShellShield(); P.forearmL.add(sh.root);
+      sh.root.position.set(0.015, -0.15, -0.075); sh.root.rotation.set(-PI / 2, 0, 0);
+      MINI.shield = sh.root;
+    } catch (e) { MINI.shield = null; }
+    gladNoCull(char);
+    if (MINI.saber) gladNoCull(MINI.saber.root);
+    if (MINI.shield) gladNoCull(MINI.shield.root);
+    // temporary pose reset (so the hidden rig isn't a T-pose if previewed)
+    miniResetPose(MJ); miniApplyPose(MJ);
+    char.visible = false;
+    return char;
+  }
+
+  /* ---------- BIG TURTLES (~1.9–2.2 m): detailed scuted shells, snapping heads, clawed limbs ---------- */
+  function buildTurtleRig(idx) {
+    const root = new THREE.Group(); root.name = 'bigTurtle' + idx; root.rotation.order = 'YXZ'; root.visible = false; AR.group.add(root);
+    const body = new THREE.Group(); body.position.y = 0.62; root.add(body);
+    const shellM = new THREE.MeshStandardMaterial({ color: 0x4d5a2b, roughness: 0.76, metalness: 0.04, envMapIntensity: 0.45 });
+    const scuteM = new THREE.MeshStandardMaterial({ color: 0x778540, roughness: 0.7, metalness: 0.04, envMapIntensity: 0.45 });
+    const scuteDk = new THREE.MeshStandardMaterial({ color: 0x3f4a24, roughness: 0.8 });
+    const rimM = new THREE.MeshStandardMaterial({ color: 0xc8b473, roughness: 0.56, metalness: 0.1, envMapIntensity: 0.5 });
+    const bellyM = new THREE.MeshStandardMaterial({ color: 0xd9c389, roughness: 0.72 });
+    const skinM = new THREE.MeshStandardMaterial({ color: 0x687a42, roughness: 0.84 });
+    const skinDk = new THREE.MeshStandardMaterial({ color: 0x4a5a30, roughness: 0.88 });
+    const clawM = new THREE.MeshStandardMaterial({ color: 0xefe4c4, roughness: 0.45, metalness: 0.05 });
+    const darkM = new THREE.MeshBasicMaterial({ color: 0x100b07 });
+    const eyeM = new THREE.MeshBasicMaterial({ color: 0xffcf4a, toneMapped: false, fog: false });
+    const add = (parent, geo, mat, x, y, z, rx, ry, rz, sx, sy, sz) => { const m = new THREE.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0); m.rotation.order = 'YXZ'; if (rx) m.rotation.x = rx; if (ry) m.rotation.y = ry; if (rz) m.rotation.z = rz; if (sx != null) m.scale.set(sx, sy == null ? sx : sy, sz == null ? sx : sz); parent.add(m); return m; };
+    const SP = (r, w, h) => new THREE.SphereGeometry(r, w || 14, h || 10), CY = (a, b, h, s) => new THREE.CylinderGeometry(a, b, h, s || 10), BX = (w, h, d) => new THREE.BoxGeometry(w, h, d), CN = (r, h, s) => new THREE.ConeGeometry(r, h, s || 6);
+    // shell dome + plastron + rim
+    const domeGeo = new THREE.SphereGeometry(1, 24, 14, 0, TAU, 0, PI * 0.56); domeGeo.scale(0.88, 0.64, 1.06);
+    add(body, domeGeo, shellM, 0, 0.02, 0);
+    add(body, SP(1, 20, 10), bellyM, 0, -0.17, 0, 0, 0, 0, 0.79, 0.26, 0.97);
+    for (const sx of [-1, 1]) add(body, SP(1, 12, 8), skinDk, sx * 0.66, -0.16, 0, 0, 0, 0, 0.14, 0.26, 0.62);
+    const rim = add(body, new THREE.TorusGeometry(0.89, 0.085, 8, 28), rimM, 0, 0.0, 0, PI / 2); rim.scale.set(1, 1.19, 1);
+    add(body, new THREE.TorusGeometry(0.925, 0.045, 6, 28), scuteDk, 0, -0.055, 0, PI / 2).scale.set(1, 1.18, 1);
+    // hexagonal scute plates on the dome
+    add(body, CY(0.215, 0.25, 0.09, 6), scuteM, 0, 0.66, 0);
+    add(body, SP(0.075, 10, 7), scuteDk, 0, 0.715, 0, 0, 0, 0, 1, 0.45, 1);
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * TAU, rx0 = 0.44, rz0 = 0.53, yy = 0.64 * Math.sqrt(Math.max(0.06, 1 - (rx0 / 0.88) * (rx0 / 0.88)));
+      add(body, CY(0.15, 0.175, 0.07, 6), (i & 1) ? scuteM : shellM, Math.cos(a) * rx0 * 0.92, Math.max(0.36, yy) + 0.01, Math.sin(a) * rz0, Math.sin(a) * 0.62, a, -Math.cos(a) * 0.62);
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = (i + 0.5) / 8 * TAU, r = 0.7;
+      add(body, CY(0.085, 0.105, 0.055, 6), (i & 1) ? shellM : scuteDk, Math.cos(a) * r * 0.72, 0.36, Math.sin(a) * r * 1.04, Math.sin(a) * 0.92, a, -Math.cos(a) * 0.92);
+    }
+    // tail
+    add(body, CN(0.11, 0.42, 7), skinDk, 0, -0.02, 1.02, PI / 2 + 0.18, 0, 0);
+    // neck + snapping head (child groups for retract / jaw animation)
+    const neck = add(body, CY(0.2, 0.24, 0.4, 10), skinDk, 0, 0.06, -0.86, PI / 2 - 0.1, 0, 0);
+    const head = new THREE.Group(); head.position.set(0, 0.1, -0.9); body.add(head);
+    add(head, SP(1, 16, 11), skinM, 0, 0.05, -0.2, 0, 0, 0, 0.28, 0.24, 0.33);
+    add(head, SP(1, 14, 9), skinDk, 0, -0.01, -0.45, 0, 0, 0, 0.21, 0.13, 0.26);
+    add(head, SP(1, 10, 6), skinM, 0, 0.09, -0.33, 0, 0, 0, 0.18, 0.07, 0.2);
+    for (const sx of [-1, 1]) {
+      add(head, SP(0.045, 8, 6), darkM, sx * 0.185, 0.115, -0.29);
+      add(head, SP(0.03, 8, 6), eyeM, sx * 0.198, 0.118, -0.312);
+      add(head, SP(0.018, 6, 5), darkM, sx * 0.065, 0.036, -0.665);
+    }
+    const jaw = new THREE.Group(); jaw.position.set(0, -0.075, -0.20); head.add(jaw);
+    add(jaw, SP(1, 14, 8), skinDk, 0, -0.055, -0.235, 0, 0, 0, 0.195, 0.08, 0.275);
+    add(jaw, SP(1, 10, 6), bellyM, 0, -0.02, -0.20, 0, 0, 0, 0.15, 0.045, 0.22);
+    add(jaw, SP(1, 8, 5), new THREE.MeshBasicMaterial({ color: 0x7a2530, roughness: 0.9 }), 0, -0.005, -0.15, 0, 0, 0, 0.12, 0.03, 0.17);
+    for (const sx of [-1, 1]) add(jaw, CN(0.022, 0.07, 5), clawM, sx * 0.11, 0.0, -0.44, PI / 2, 0, 0);
+    // four clawed limbs
+    const legs = [];
+    const zs = [-0.6, 0.62];
+    for (let li = 0; li < 4; li++) {
+      const sx = li % 2 ? 1 : -1, zf = zs[(li >> 1) & 1], front = li < 2;
+      const leg = new THREE.Group(); leg.position.set(sx * 0.68, -0.3, zf); body.add(leg);
+      add(leg, SP(0.2, 10, 8), skinM, sx * 0.08, 0.02, 0, 0, 0, 0, 1.05, 0.9, 1.0);
+      add(leg, CY(0.17, 0.13, 0.34, 9), skinM, sx * 0.16, -0.18, 0, 0, 0, sx * -0.28);
+      const lower = new THREE.Group(); lower.position.set(sx * 0.21, -0.33, 0); leg.add(lower);
+      add(lower, SP(1, 10, 7), skinDk, 0, -0.05, 0, 0, 0, 0, 0.2, 0.13, 0.23);
+      for (let c = -1; c <= 1; c++) {
+        const cl = add(lower, CN(0.045, 0.19, 5), clawM, c * 0.095, -0.075, front ? -0.2 : 0.16, front ? -PI / 2 - 0.25 : PI / 2 + 0.25, 0, 0);
+        cl.position.z = front ? -0.18 : 0.16;
+      }
+      legs.push({ leg: leg, lower: lower, sx: sx, zf: zf, front: front, off: (front ? 0 : PI) + (sx > 0 ? PI : 0) });
+    }
+    // soft blob shadow (separate mesh so it stays on the sand during hops)
+    let shadow = null;
+    try {
+      const tex = (typeof shadowBlobTex !== 'undefined') ? shadowBlobTex : null;
+      const sm = new THREE.MeshBasicMaterial({ map: tex, color: 0x000000, transparent: true, opacity: 0.5, depthWrite: false, fog: false });
+      shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sm); shadow.rotation.x = -PI / 2; shadow.renderOrder = 2; shadow.visible = false; shadow.frustumCulled = false; AR.group.add(shadow);
+    } catch (e) { }
+    gladNoCull(root); gladNoCull(shadow);
+    return { root: root, body: body, head: head, jaw: jaw, legs: legs, shadow: shadow, mats: { shell: shellM, scute: scuteM, skin: skinM } };
+  }
+  function buildTurtles() {
+    if (TURTLES.length) return;
+    for (let i = 0; i < 3; i++) {
+      const rig = buildTurtleRig(i);
+      TURTLES.push({ i: i, rig: rig, x: CX, z: CZ - 12, y: 0, yaw: 0, hp: 0, maxHp: TURTLE_HP, alive: false, active: false, state: 'hidden', t: 0, dur: 0, cd: 0, dirX: 0, dirZ: 1, hitDone: false, tx: CX, tz: CZ, sx: CX, sz: CZ, legPh: 0, deadT: 0, deathT: 0, respawnT: 0, bleedT: 0, bleedAcc: 0, spinAng: 0, reactAc: -1, atkKind: '' });
+    }
+  }
+
+  /* ---------- dad rig pose (reused for intro, fight, phase-shift, death, victory freeing) ---------- */
+  function miniResetPose(J) {
+    J.dy = 0; J.rotX = 0; J.rotY = 0; J.rotZ = 0; J.pelvisX = 0; J.pelvisY = 0; J.pelvisZ = 0;
+    J.torsoX = -0.07; J.torsoY = 0.08; J.torsoZ = 0; J.headX = 0.04; J.headY = -0.04; J.headZ = 0;
+    J.legLx = 0.14; J.legRx = -0.10; J.legLz = -0.06; J.legRz = 0.06; J.kneeL = -0.24; J.kneeR = -0.20;
+    J.armLx = 0.92; J.armLy = 0.16; J.armLz = 0.42; J.foreLx = 1.12; J.foreLz = 0; J.handLx = 0.15; J.handLz = 0;
+    J.armRx = 0.58; J.armRy = -0.10; J.armRz = -0.28; J.foreRx = 1.02; J.foreRz = 0; J.handRx = 0.22; J.handRz = 0;
+  }
+  function miniApplyPose(J) {
+    const P = MINI.P; if (!P || !MINI.root) return;
+    P.legL.rotation.set(J.legLx, 0, J.legLz); P.legR.rotation.set(J.legRx, 0, J.legRz);
+    P.kneeL.rotation.set(J.kneeL, 0, 0); P.kneeR.rotation.set(J.kneeR, 0, 0);
+    P.armL.rotation.set(J.armLx, J.armLy, J.armLz); P.armR.rotation.set(J.armRx, J.armRy, J.armRz);
+    P.forearmL.rotation.set(J.foreLx, 0, J.foreLz); P.forearmR.rotation.set(J.foreRx, 0, J.foreRz);
+    P.handL.rotation.set(J.handLx, 0, J.handLz); P.handR.rotation.set(J.handRx, 0, J.handRz);
+    P.torso.rotation.set(J.torsoX, J.torsoY, J.torsoZ);
+    P.head.rotation.set(J.headX, J.headY, J.headZ);
+    P.pelvis.rotation.set(J.pelvisX || 0, J.pelvisY || 0, J.pelvisZ || 0);
+    MINI.root.position.set(MINI.x - CX, (MINI.y || 0) + J.dy, MINI.z - CZ);
+    MINI.root.rotation.set(J.rotX || 0, MINI.yaw + (J.rotY || 0), J.rotZ || 0, 'YXZ');
+    if (MINI.shadow) {
+      const vis = !!(MINI.root.visible && (MINI.y || 0) < 3.2 && MINI.state !== 'hidden');
+      MINI.shadow.visible = vis;
+      if (vis) { MINI.shadow.position.set(MINI.x - CX, 0.036, MINI.z - CZ); const sc = 1.85 * Math.max(0.42, 1 - (MINI.y || 0) * 0.11); MINI.shadow.scale.set(sc, sc, 1); }
+    }
+  }
+
+  /* ---------- big turtle summons: spawn / AI / attacks / HP / damage / respawn / cleanup ---------- */
+  function turtleSetState(t, st, dur) { t.state = st; t.t = 0; t.dur = dur || 0; t.hitDone = false; t.lungeDone = 0; }
+  function turtleHide(t, keepActive) {
+    if (!t) return;
+    t.alive = false; t.active = !!keepActive; t.hp = 0; t.state = 'hidden'; t.y = 0; t.t = 0; t.deadT = 0; t.deathT = 0; t.respawnT = 0; t.bleedT = 0; t.bleedAcc = 0; t.spinAng = 0;
+    if (t.rig) { t.rig.root.visible = false; if (t.rig.shadow) t.rig.shadow.visible = false; }
+    mtelArrowSet(t.i, false); mtelRingSet(t.i, false);
+  }
+  function turtlesCleanup() { for (let i = 0; i < TURTLES.length; i++) { turtleHide(TURTLES[i], false); } }
+  function turtleRespawnPos(t) {
+    const px = player.x - CX, pz = player.z - CZ;
+    let best = null, bestScore = -1e9;
+    for (let k = 0; k < 10; k++) {
+      const a = Math.random() * TAU, r = 8.5 + Math.random() * 6.5;
+      const lx = Math.cos(a) * r, lz = Math.sin(a) * r, wx = CX + lx, wz = CZ + lz;
+      let score = Math.hypot(lx - px, lz - pz) * 0.45;
+      for (let j = 0; j < TURTLES.length; j++) { const o = TURTLES[j]; if (o === t || !o.alive) continue; score += Math.min(6, Math.hypot(wx - o.x, wz - o.z) * 0.6); }
+      score += Math.hypot(wx - MINI.x, wz - MINI.z) * 0.2;
+      if (score > bestScore) { bestScore = score; best = { x: wx, z: wz }; }
+    }
+    return best || { x: CX, z: CZ - 11 };
+  }
+  function turtleSpawn(t, x, z) {
+    if (!t || !t.rig) return;
+    t.active = true; t.alive = true; t.hp = t.maxHp = TURTLE_HP; t.x = x; t.z = z; t.y = 0;
+    t.yaw = Math.atan2(-(player.x - x), -(player.z - z)); t.state = 'spawn'; t.t = 0; t.dur = 0.7; t.cd = 0.8 + Math.random() * 1.2;
+    t.dirX = 0; t.dirZ = 1; t.hitDone = false; t.lungeDone = 0; t.tx = x; t.tz = z; t.sx = x; t.sz = z; t.legPh = 0;
+    t.deadT = 0; t.deathT = 0; t.respawnT = 0; t.bleedT = 0; t.bleedAcc = 0; t.spinAng = 0; t.reactAc = -1; t.hitFlash = 0;
+    t.rig.root.visible = true; t.rig.body.position.set(0, 0.62, 0); t.rig.body.rotation.set(0, 0, 0, 'YXZ');
+    if (t.rig.shadow) { t.rig.shadow.visible = true; t.rig.shadow.position.set(x - CX, 0.032, z - CZ); t.rig.shadow.scale.set(3.1, 3.45, 1); }
+    spawnDust(x - CX, z - CZ, 10, 1.5, 1.35, 0.24, 0.55); spawnRing(x - CX, z - CZ, 0.4, 3.4, 0.55, 0x8fff92, 0.75);
+    gsfx('turtleSummon', 0.62);
+  }
+  function miniSummonTurtles(phase) {
+    const n = phase >= 2 ? 3 : 2, spots = [[-7.0, -5.6], [7.0, -5.6], [0.0, -12.2]];
+    for (let i = 0; i < TURTLES.length; i++) {
+      const t = TURTLES[i];
+      if (i < n) {
+        const ax = CX + spots[i][0], az = CZ + spots[i][1];
+        if (!t.active || !t.alive) turtleSpawn(t, ax, az);
+        else t.active = true;
+      } else turtleHide(t, false);
+    }
+  }
+  function turtleHitPlayer(t, dmg, kb, heavy, blockMul, kx, kz) {
+    if (GS.mode !== 'miniFight' || GS.miniHold) return;
+    const res = playerHurt(dmg, { kx: kx || 0, kz: kz || 1, kb: kb, heavy: !!heavy, blockMul: blockMul == null ? 0.4 : blockMul, shake: heavy ? 0.85 : 0.45 });
+    if (res === 'hit' || res === 'blocked') {
+      spawnSparks(player.x - CX, 1.2, player.z - CZ, heavy ? 12 : 6, 0xffd27a, 4.8, 0.4, 7);
+      gsfx(heavy ? 'hitHeavy' : 'hit', heavy ? 0.5 : 0.42); crowdCheer(0.18, 0.7);
+    } else if (res === 'dodged') floatNum('DODGED', 'info', 50, 58);
+  }
+  function killTurtle(t) {
+    if (!t || !t.alive) return;
+    t.alive = false; t.state = 'dead'; t.t = 0; t.deathT = 0; t.deadT = 0; t.hp = 0; t.bleedT = 0; t.bleedAcc = 0; t.y = 0;
+    t.respawnT = MINI.phase >= 2 ? rnd(5.5, 7.5) : rnd(8.0, 10.5);
+    mtelArrowSet(t.i, false); mtelRingSet(t.i, false);
+    gsfx('shellClang', 0.6); gsfx('thud', 0.5); GS.shake = Math.max(GS.shake, 0.32);
+    spawnDust(t.x - CX, t.z - CZ, 10, 1.4, 1.25, 0.3, 0.5); spawnRing(t.x - CX, t.z - CZ, 0.5, 3.6, 0.55, 0xffe2a0, 0.75);
+    floatNum('TURTLE DEFEATED', 'info', 50, 38); crowdCheer(0.25, 0.8);
+  }
+  function turtleHurt(t, amount, crit, def) {
+    if (!t || !t.alive || t.state === 'spawn' || t.state === 'dead' || t.state === 'hidden') return 0;
+    const sharp = !!(def && (def.key === 'knife' || def.key === 'katana' || def.key === 'holy'));
+    let mult = 1; if (t.state === 'retract') mult = 0.35; else if (t.state === 'spinDizzy') mult = 1.25;
+    const dmg = Math.max(1, Math.round(amount * mult));
+    t.hp = Math.max(0, t.hp - dmg);
+    floatNum(String(dmg), crit ? 'crit' : '', 50, 42);
+    spawnSparks(t.x - CX + rnd(-0.6, 0.6), 1.35, t.z - CZ + rnd(-0.6, 0.6), crit ? 14 : 7, crit ? 0xffe14a : 0xffc080, 5.4, 0.42, 7);
+    if (sharp) { if (t.bleedT <= 0) { gsfx('bleed', 0.5); floatNum('BLEEDING', 'hurt', 50, 50); } t.bleedT = 4.0; t.bleedDps = 5; }
+    if (t.hp <= 0) killTurtle(t);
+    return dmg;
+  }
+  function turtlePose(t, dt) {
+    const R = t.rig; if (!R) return;
+    if (t.state === 'hidden' && !t.alive) { R.root.visible = false; if (R.shadow) R.shadow.visible = false; return; }
+    const st = t.state, T = t.t, alive = t.alive;
+    R.root.visible = true;
+    let yOff = 0, bodyY = 0.62, pitch = 0, roll = 0, spin = (st === 'spin' || st === 'spinWind') ? t.spinAng : 0;
+    let headZ = -0.9, headY = 0.1, headPitch = 0, headYaw = 0, jawOpen = 0.08, legAmp = 0, tuck = 0;
+    if (st === 'spawn') {
+      const e = eOut(Math.min(1, T / 0.7)); yOff = lerp(-1.35, 0, e);
+      headZ = lerp(-0.55, -0.9, e); jawOpen = 0.2; legAmp = Math.sin(T * 20) * 0.3; tuck = 1 - e;
+    } else if (st === 'chase') {
+      legAmp = 0.5; headZ = -0.9 + 0.05 * Math.sin(t.legPh); jawOpen = 0.12 + 0.08 * Math.sin(t.t * 3.1); headPitch = 0.04;
+    } else if (st === 'biteWind') {
+      const k = sm(Math.min(1, T / 0.36)); headZ = lerp(-0.9, -0.72, k); headPitch = -0.35 * k; headY = 0.1 + 0.12 * k; jawOpen = 0.2 + 0.75 * k; pitch = 0.12 * k;
+    } else if (st === 'biteLunge') {
+      const k = Math.min(1, T / 0.24), snap = T > 0.12 ? 1 - sm(Math.min(1, (T - 0.12) / 0.08)) : 1;
+      headZ = lerp(-0.9, -1.24, eOut(k)); headPitch = 0.18; jawOpen = 0.85 * snap; pitch = -0.08;
+    } else if (st === 'slamWind') {
+      const k = sm(Math.min(1, T / 0.55)); pitch = 0.55 * k; bodyY = 0.62 + 0.16 * k; tuck = 0.45 * k; jawOpen = 0.3;
+    } else if (st === 'slamAir') {
+      pitch = -0.2; tuck = 0.6; jawOpen = 0.4; bodyY = 0.66;
+    } else if (st === 'slamRecover') {
+      const k = 1 - sm(Math.min(1, T / Math.max(0.1, t.dur || 0.65))); bodyY = 0.62 - 0.12 * k; pitch = -0.12 * k; tuck = 0.25 * k;
+    } else if (st === 'spinWind') {
+      const k = sm(Math.min(1, T / 0.55)); tuck = 0.85 * k; headZ = lerp(-0.9, -0.48, k); headY = 0.02; jawOpen = 0.15; pitch = 0.08 * Math.sin(T * 30) * k; spin = Math.sin(T * 14) * 0.12 * k;
+    } else if (st === 'spin') {
+      tuck = 1; headZ = -0.46; headY = 0; jawOpen = 0.05; spin = t.spinAng; yOff = Math.abs(Math.sin(T * 20)) * 0.05; pitch = -0.12;
+    } else if (st === 'spinDizzy') {
+      const k = Math.max(0, 1 - T / 0.95); tuck = 0.75 * k + 0.15; headZ = lerp(-0.9, -0.5, k); headY = 0.02; headYaw = Math.sin(T * 9) * 0.5; roll = Math.sin(T * 6) * 0.12; jawOpen = 0.25 + 0.15 * Math.sin(T * 12);
+    } else if (st === 'retract') {
+      const k = sm(Math.min(1, T / 0.18)); tuck = k; headZ = lerp(-0.9, -0.45, k); headY = lerp(0.1, 0, k); jawOpen = 0.02; bodyY = 0.62 - 0.03 * k;
+    } else if (st === 'recover') {
+      const k = 1 - sm(Math.min(1, T / Math.max(0.08, t.dur || 0.5))); pitch = 0.08 * k; jawOpen = 0.15;
+    } else if (st === 'dead') {
+      const e = eOut(Math.min(1, t.deathT / 0.9)); yOff = -0.58 * e; roll = -0.7 * e; bodyY = 0.62 - 0.1 * e; tuck = 0.9; headZ = -0.5; jawOpen = 0.35;
+    }
+    for (let i = 0; i < R.legs.length; i++) {
+      const L = R.legs[i], s = Math.sin(t.legPh + L.off), walk = legAmp * s * 0.5, tk = tuck * 1.1;
+      L.leg.rotation.set(walk * (1 - tuck), 0, L.sx * (0.12 + 0.45 * tuck) + Math.sin(t.legPh + L.off) * 0.04 * (1 - tuck));
+      L.lower.rotation.x = -0.08 - Math.max(0, -s) * 0.35 * legAmp + tk * (L.front ? 0.5 : 0.4);
+      L.leg.position.x = L.sx * (0.68 - 0.18 * tuck);
+    }
+    R.body.position.set(0, bodyY, 0); R.body.rotation.set(pitch, spin, roll, 'YXZ');
+    R.head.position.set(0, headY, headZ); R.head.rotation.set(headPitch, headYaw, 0, 'YXZ');
+    R.jaw.rotation.x = -Math.max(0, jawOpen) * 0.62;
+    R.root.position.set(t.x - CX, (t.y || 0) + yOff, t.z - CZ); R.root.rotation.y = t.yaw;
+    if (R.shadow) {
+      const vis = alive || (st === 'dead' && t.deathT < 0.8);
+      R.shadow.visible = vis;
+      if (vis) { R.shadow.position.set(t.x - CX, 0.032, t.z - CZ); const sc = 3.1 * Math.max(0.55, 1 - (t.y || 0) * 0.08); R.shadow.scale.set(sc, sc * 1.12, 1); }
+    }
+  }
+  function turtleTick(dt) {
+    for (let ti = 0; ti < TURTLES.length; ti++) {
+      if (GS.mode !== 'miniFight' || GS.miniHold) break;
+      const t = TURTLES[ti]; if (!t || !t.rig || !t.active) continue;
+      if (!t.alive) {
+        if (t.state === 'dead') {
+          t.deathT += dt; t.respawnT -= dt; turtlePose(t, dt);
+          if (t.deathT > 0.94) { t.rig.root.visible = false; if (t.rig.shadow) t.rig.shadow.visible = false; }
+          if (t.respawnT <= 0 && t.active && MINI.state === 'fight' && !GS.miniHold && MINI.phase >= 1) { const p = turtleRespawnPos(t); turtleSpawn(t, p.x, p.z); }
+        }
+        continue;
+      }
+      // bleed DoT
+      if (t.bleedT > 0) {
+        t.bleedT = Math.max(0, t.bleedT - dt); t.bleedAcc += (t.bleedDps || 5) * dt;
+        if (t.bleedAcc >= 1) {
+          const d = Math.floor(t.bleedAcc); t.bleedAcc -= d; t.hp = Math.max(0, t.hp - d);
+          if (t.hp <= 0) { killTurtle(t); continue; }
+        }
+      }
+      t.hitFlash = Math.max(0, t.hitFlash - dt); t.cd = Math.max(0, t.cd - dt); t.t += dt;
+      const dx = player.x - t.x, dz = player.z - t.z, d = Math.hypot(dx, dz) || 1e-3, dirx = dx / d, dirz = dz / d;
+      const st = t.state, T = t.t;
+      let moving = 0, mx = 0, mz = 0, sp = 0;
+      if (st === 'spawn') {
+        if (T >= 0.7) { turtleSetState(t, 'chase', 0); t.cd = Math.max(t.cd, 0.35); }
+      } else if (st === 'retract') {
+        if (T >= 1.15) { turtleSetState(t, 'chase', 0); t.cd = Math.max(t.cd, 0.35); }
+      } else if (st === 'recover') {
+        if (T >= Math.max(0.1, t.dur || 0.5)) turtleSetState(t, 'chase', 0);
+      } else if (st === 'spinDizzy') {
+        if (T >= 0.95) { turtleSetState(t, 'chase', 0); t.cd = Math.max(t.cd, 0.6); }
+      } else if (st === 'chase') {
+        // reaction: occasionally tuck into shell against incoming swings
+        const F = (typeof FIGHT !== 'undefined') ? FIGHT : null;
+        if (F && F.atk && F.atk.on && t.reactAc !== F.atk.ac) {
+          t.reactAc = F.atk.ac;
+          if (d < 3.7 && Math.random() < (MINI.phase >= 2 ? 0.2 : 0.26)) { turtleSetState(t, 'retract', 1.15); t.cd = Math.max(t.cd, 0.55); }
+        }
+        t.yaw += angDiff(Math.atan2(-dirx, -dirz), t.yaw) * Math.min(1, dt * 5.5);
+        if (t.cd <= 0 && d < 4.4 && !MINI.ropeStage) {
+          const r = Math.random();
+          if (r < 0.4 && d < 3.1) { turtleSetState(t, 'biteWind', 0.36); gsfx('snort', 0.32); }
+          else if (r < 0.7 && d < 4.8) {
+            turtleSetState(t, 'slamWind', 0.55); t.cd = Math.max(t.cd, 0.6);
+            t.tx = Math.max(CX - 19.5, Math.min(CX + 19.5, t.x + dirx * Math.min(2.9, d)));
+            t.tz = Math.max(CZ - 19.5, Math.min(CZ + 19.5, t.z + dirz * Math.min(2.9, d)));
+            gsfx('snort', 0.38);
+          } else { turtleSetState(t, 'spinWind', 0.55); gsfx('snort', 0.42); }
+        } else if (MINI.ropeStage) {
+          if (d > 3.4) { mx = dirx; mz = dirz; sp = 1.25; moving = 1; }
+        } else if (d > 2.15) { mx = dirx; mz = dirz; sp = (MINI.phase >= 2 ? 2.35 : 1.95); moving = 1; }
+      } else if (st === 'biteWind') {
+        t.yaw += angDiff(Math.atan2(-dirx, -dirz), t.yaw) * Math.min(1, dt * 7);
+        if (T >= 0.36) {
+          t.dirX = dirx; t.dirZ = dirz; t.yaw = Math.atan2(-dirx, -dirz); t.sx = t.x; t.sz = t.z; t._snapped = false;
+          turtleSetState(t, 'biteLunge', 0.3); t.cd = rnd(1.2, 2.2) - 0.3; gsfx('turtleBite', 0.72);
+        }
+      } else if (st === 'biteLunge') {
+        const u = Math.min(1, T / 0.22), step = (u - (t.lungeDone || 0)) * 1.75; t.lungeDone = u;
+        t.x += t.dirX * step; t.z += t.dirZ * step;
+        if (!t.hitDone && T >= 0.1) {
+          const hx = t.x + t.dirX * 0.85, hz = t.z + t.dirZ * 0.85;
+          if (Math.hypot(player.x - hx, player.z - hz) < 1.55 && (player.y || 0) < 1.8) {
+            t.hitDone = true; gsfx('turtleSnap', 0.9);
+            turtleHitPlayer(t, maxHp() * 0.038, 3.2, false, 0.35, t.dirX, t.dirZ);
+          } else if (!t._snapped) { t._snapped = true; gsfx('turtleSnap', 0.5); }
+        }
+        if (T >= 0.3) { turtleSetState(t, 'recover', 0.48); t.cd = Math.min(t.cd, 0) + rnd(0.9, 1.6); }
+      } else if (st === 'slamWind') {
+        mtelRingSet(t.i, true, t.tx, t.tz, 2.35, 0.42 + 0.3 * Math.sin(GS.t * 15), 0xffc060);
+        t.yaw += angDiff(Math.atan2(-(t.tx - t.x), -(t.tz - t.z)), t.yaw) * Math.min(1, dt * 6);
+        if (T >= 0.55) { mtelRingSet(t.i, false); t.sx = t.x; t.sz = t.z; turtleSetState(t, 'slamAir', 0.34); }
+      } else if (st === 'slamAir') {
+        const u = Math.min(1, T / 0.34), e = sm(u);
+        t.x = lerp(t.sx, t.tx, e); t.z = lerp(t.sz, t.tz, e); t.y = 4 * 1.65 * u * (1 - u);
+        if (u >= 1) {
+          t.x = t.tx; t.z = t.tz; t.y = 0; mtelRingSet(t.i, false);
+          spawnDust(t.x - CX, t.z - CZ, 12, 1.6, 1.35, 0.28, 0.55); spawnRing(t.x - CX, t.z - CZ, 0.5, 3.2, 0.45, 0xffc060, 0.8);
+          gsfx('turtleStomp', 0.88); GS.shake = Math.max(GS.shake, 0.42);
+          if (Math.hypot(player.x - t.x, player.z - t.z) < 2.5) {
+            const kx = (player.x - t.x) / (Math.hypot(player.x - t.x, player.z - t.z) || 1), kz = (player.z - t.z) / (Math.hypot(player.x - t.x, player.z - t.z) || 1);
+            turtleHitPlayer(t, maxHp() * 0.046, 4.8, true, 0.4, kx, kz);
+          }
+          turtleSetState(t, 'slamRecover', rnd(0.55, 0.7)); t.cd = rnd(1.6, 2.6);
+          t.yaw = Math.atan2(-dirx, -dirz);
+        }
+      } else if (st === 'slamRecover') {
+        if (T >= Math.max(0.1, t.dur || 0.6)) turtleSetState(t, 'chase', 0);
+      } else if (st === 'spinWind') {
+        t.yaw += angDiff(Math.atan2(-dirx, -dirz), t.yaw) * Math.min(1, dt * 5.5);
+        const fx = -Math.sin(t.yaw), fz = -Math.cos(t.yaw);
+        mtelArrowSet(t.i, true, t.x, t.z, fx, fz, 11, 0.34 + 0.22 * Math.sin(GS.t * 16));
+        if (T >= 0.55) {
+          mtelArrowSet(t.i, false); t.dirX = dirx; t.dirZ = dirz; t.yaw = Math.atan2(-dirx, -dirz); t.spinAng = 0;
+          turtleSetState(t, 'spin', 1.15); t.hitDone = false; t.cd = rnd(1.8, 2.9);
+          gsfx('bullCharge', 0.35); gsfx('ropeZip', 0.45);
+        }
+      } else if (st === 'spin') {
+        const spn = 11.5; t.x += t.dirX * spn * dt; t.z += t.dirZ * spn * dt; t.spinAng += dt * 17;
+        if (!t.hitDone && Math.hypot(player.x - t.x, player.z - t.z) < 2.0) {
+          t.hitDone = true; turtleHitPlayer(t, maxHp() * 0.052, 5.4, true, 0.4, t.dirX, t.dirZ);
+          spawnSparks(player.x - CX, 1.2, player.z - CZ, 12, 0xffe2a0, 5.2, 0.45, 7);
+        }
+        const rr = Math.hypot(t.x - CX, t.z - CZ);
+        if (!t._emitT2 || T - t._emitT2 > 0.07) { t._emitT2 = T; spawnDust(t.x - CX - t.dirX * 0.9, t.z - CZ - t.dirZ * 0.9, 1, 0.55, 0.95, 0.24, 0.35); }
+        if (rr > 20.3) { t.x = CX + (t.x - CX) * 20.3 / rr; t.z = CZ + (t.z - CZ) * 20.3 / rr; turtleSetState(t, 'spinDizzy', 0.95); t.cd = Math.max(t.cd, 0.8); gsfx('thud', 0.55); spawnDust(t.x - CX, t.z - CZ, 8, 1.2, 1.1, 0.3, 0.5); }
+        else if (T >= 1.15) { turtleSetState(t, 'spinDizzy', 0.95); t.cd = Math.max(t.cd, 0.8); }
+      } else if (st === 'spinDizzy') {
+        // handled at top (state transition) — keep ticking legPh for wobble
+        t.spinAng += dt * 2.5;
+      } else if (st === 'dead') {
+        // handled in dead branch above
+      }
+      // integrate chase/dodge movement + separation
+      if (moving && (mx || mz)) {
+        const ml = Math.hypot(mx, mz) || 1; mx /= ml; mz /= ml;
+        const nx = t.x + mx * sp * dt, nz = t.z + mz * sp * dt, rr = Math.hypot(nx - CX, nz - CZ), lim = 20.4;
+        if (rr > lim) { t.x = CX + (nx - CX) * lim / rr; t.z = CZ + (nz - CZ) * lim / rr; } else { t.x = nx; t.z = nz; }
+        if (t.state === 'chase') {
+          const sd = Math.hypot(t.x - player.x, t.z - player.z);
+          if (sd < 1.75 && sd > 1e-3) { t.x += (t.x - player.x) / sd * (1.75 - sd) * 0.7; t.z += (t.z - player.z) / sd * (1.75 - sd) * 0.7; }
+        }
+        t.legPh += dt * 9.5;
+      } else if (st === 'spin') { /* legPh not used */ }
+      // separate from other living turtles
+      for (let j = 0; j < TURTLES.length; j++) {
+        const o = TURTLES[j]; if (!o || o === t || !o.alive) continue;
+        const sx = t.x - o.x, sz = t.z - o.z, sd = Math.hypot(sx, sz);
+        if (sd < 2.15 && sd > 1e-3 && t.state !== 'spin' && o.state !== 'spin') { const push = (2.15 - sd) * 0.35; t.x += sx / sd * push; t.z += sz / sd * push; }
+      }
+      turtlePose(t, dt);
+    }
+  }
+
+  /* ---------- miniboss saber visuals / audio hum ---------- */
+  function miniSaberTick(dt) {
+    const M = MINI, S = M.saber; if (!S) return;
+    const tgt = M.saberTarget, rate = tgt > M.saberIgn ? 4.2 : 5.5;
+    M.saberIgn += (tgt - M.saberIgn) * Math.min(1, dt * rate);
+    const ign = M.saberIgn, fl = M.saberFlare;
+    S.blade.visible = ign > 0.02;
+    if (S.blade.visible) {
+      const k = eOut(Math.max(0.001, Math.min(1, ign)));
+      S.blade.scale.set(1 + 0.04 * fl, k * (1 + 0.12 * fl), 1 + 0.04 * fl);
+      const flick = 0.9 + 0.1 * Math.sin(GS.t * 57) + 0.05 * Math.sin(GS.t * 23);
+      S.midMat.opacity = Math.min(1, (0.5 + 0.2 * fl) * ign) * flick;
+      S.outerMat.opacity = Math.min(0.62, (0.2 + 0.18 * fl) * ign) * flick;
+      S.hiltGlowMat.opacity = Math.min(0.9, 0.55 * ign);
+    } else S.hiltGlowMat.opacity = 0;
+    const light = AR.lights && AR.lights.mini;
+    if (light) {
+      const on = ign * (0.8 + 0.8 * fl), vis = !!(M.root && M.root.visible && M.state !== 'hidden');
+      light.intensity = vis ? on * (1.6 + 0.4 * Math.sin(GS.t * 31)) : 0;
+      if (vis) {
+        const fx = -Math.sin(M.yaw), fz = -Math.cos(M.yaw);
+        light.position.set((M.x - CX) + fx * 0.35 + Math.cos(M.yaw) * 0.22, (M.y || 0) + 1.35, (M.z - CZ) + fz * 0.35 - Math.sin(M.yaw) * 0.22);
+      }
+    }
+    const wantHum = !!(M.root && M.root.visible && ign > 0.12 && GS.active && M.state !== 'hidden');
+    if (wantHum) {
+      if (!M.humOn) M.humOn = gaSaberHumStart(fl > 0.35 ? 1.26 : 1.0);
+      gaSaberHumSet(0.55 + 0.55 * ign + 0.45 * fl, fl > 0.35 ? 1.24 : 1.0);
+    } else if (M.humOn) { M.humOn = false; gaSaberHumStop(); }
+  }
+
+  /* ---------- miniboss damage / guard / bleed / phase transition / death ---------- */
+  function isMiniAttackAct(a) {
+    return a === 'slashH' || a === 'slashV' || a === 'spin' || a === 'dblSpin' || a === 'dashSlash' || a === 'thrustWind' || a === 'thrust' || a === 'shellBashWind' || a === 'shellBashCharge' || a === 'shellBashRecover' || a === 'leapWind' || a === 'leapAir' || a === 'leapLand' || a === 'finisherWind' || a === 'finisherAir' || a === 'finisherRec' || a === 'taunt';
+  }
+  function miniApplyBleed(M) {
+    if (M.bleedT <= 0) { floatNum('BLEEDING', 'hurt', 50, 47); gsfx('bleed', 0.55); }
+    M.bleedT = 4.0; M.bleedDps = 8;
+  }
+  function miniHpZero() {
+    if (MINI.state !== 'fight') return;
+    if (MINI.phase === 1) startMiniPhaseShift(); else startMiniDeath();
+  }
+  function miniDamage(amount, crit, def) {
+    const M = MINI;
+    if (GS.mode !== 'miniFight' || M.state !== 'fight' || GS.miniHold) return 0;
+    if (M.invuln > 0) { floatNum('IMMUNE', 'info', 50, 42); return 0; }
+    if ((M.y || 0) > 2.6 || M.ropeStage) { floatNum('TOO HIGH!', 'info', 50, 42); return 0; }
+    const sharp = !!(def && (def.key === 'knife' || def.key === 'katana' || def.key === 'holy'));
+    const raw = Math.max(1, Math.round(amount));
+    if (M.guardUp && M.staggerT <= 0) {
+      const dx = player.x - M.x, dz = player.z - M.z, d = Math.hypot(dx, dz) || 1e-3;
+      const fx = -Math.sin(M.yaw), fz = -Math.cos(M.yaw);
+      const front = ((dx / d) * fx + (dz / d) * fz) > 0.02 || d < 1.4;
+      if (front) {
+        const heavy = !!(def && (def.heavy || def.action === 'kick'));
+        const cost = crit ? 2 : (heavy ? 2 : 1);
+        M.guard = Math.max(0, M.guard - cost); M.flashT = 0.1; M.guardT = Math.max(M.guardT, 0.22);
+        gsfx('shellClang', 0.92); GS.shake = Math.max(GS.shake, 0.28);
+        const hx = M.x + fx * 0.72, hz = M.z + fz * 0.72;
+        spawnSparks(hx - CX, 1.35, hz - CZ, crit ? 14 : 8, crit ? 0xffe14a : 0xffe0a0, 5.2, 0.4, 7);
+        try { if (typeof spawnHitFx === 'function') spawnHitFx({ x: hx, y: 1.35, z: hz }, { x: fx, z: fz }, { heavy: heavy, blocked: true, weapon: def ? def.key : 'fist' }); } catch (e) { }
+        floatNum('CLANG · GUARD ' + Math.ceil(M.guard) + '/' + Math.round(M.guardMax), 'info', 50, 42);
+        if (M.guard <= 0) {
+          M.guardUp = false; M.guardBroken = true; M.guardRegenDelay = 2.6;
+          M.staggerT = M.phase >= 2 ? 1.15 : 1.7; M.act = 'stagger'; M.actT = 0; M.dur = M.staggerT; M.hitDone = true; M.hit2Done = true; M.comboLeft = 0; M.dodgeT = 0; M.ropeStage = '';
+          M.cd = Math.max(M.cd, M.staggerT + 0.35);
+          gsfx('shellBreak', 1.0); gsfx('guardBreak', 0.85); GS.shake = Math.max(GS.shake, 0.8); crowdCheer(0.55, 1.1);
+          floatNum('SHELL GUARD BROKEN!', 'crit', 50, 36);
+          spawnSparks(hx - CX, 1.35, hz - CZ, 26, 0xffe6a0, 7.5, 0.55, 8); spawnRing(M.x - CX, M.z - CZ, 0.4, 3.4, 0.45, 0xffd27a, 0.8);
+          const chip = Math.max(1, Math.round(raw * 0.35));
+          M.hp = Math.max(0, M.hp - chip); M.flashT = 0.14; floatNum(String(chip), 'crit', 50, 40);
+          if (sharp) miniApplyBleed(M);
+          if (M.hp <= 0) miniHpZero();
+        } else spawnRing(hx - CX, hz - CZ, 0.25, 1.5, 0.3, 0xffe2a0, 0.55);
+        return 0;
+      }
+    }
+    const dmg = Math.max(1, Math.round(raw));
+    M.hp = Math.max(0, M.hp - dmg); M.flashT = 0.12;
+    floatNum(String(dmg), crit ? 'crit' : '', 50, 40);
+    spawnSparks(M.x - CX + rnd(-0.35, 0.35), 1.35, M.z - CZ + rnd(-0.35, 0.35), crit ? 12 : 6, crit ? 0xffe14a : 0x9dff8a, 5.5, 0.4, 7);
+    if (M.staggerT <= 0 && !isMiniAttackAct(M.act) && M.act !== 'dodge' && M.act !== 'guard') M.flinchT = crit ? 0.24 : 0.11;
+    if (sharp) miniApplyBleed(M);
+    if (M.hp <= 0) miniHpZero();
+    return dmg;
+  }
+  function miniTickBleed(dt) {
+    const M = MINI; if (M.bleedT <= 0 || M.state !== 'fight' || GS.miniHold) return;
+    M.bleedT = Math.max(0, M.bleedT - dt); M.bleedAcc += (M.bleedDps || 8) * dt;
+    if (M.bleedAcc >= 1) {
+      const d = Math.floor(M.bleedAcc); M.bleedAcc -= d;
+      M.hp = Math.max(0, M.hp - d);
+      if (M.hp <= 0) { M.bleedT = 0; miniHpZero(); }
+    }
+  }
+  function startMiniPhaseShift() {
+    const M = MINI;
+    M.hp = 0; M.state = 'phaseShift'; M.shiftT = 0; M.shiftStage = 0; M.phase = 1; M.staggerT = 0; M.guardUp = false; M.dodgeT = 0; M.ropeStage = ''; M.y = 0; M.speed = 0;
+    M.act = 'phaseShift'; M.actT = 0; M.dur = 0; M.hitDone = true; M.hit2Done = true; M.comboLeft = 0; M.bleedT = 0; M.bleedAcc = 0; M.saberFlare = 0.35; M.invuln = 99; M.cd = 99; M._dust = false;
+    GS.miniHold = true; GS.lockMove = true; GS.defeatPending = false;
+    try { if (FIGHT) { FIGHT.atk.on = false; FIGHT.buffer = null; } } catch (e) { }
+    clearBleed(); clearBlur(); countShow(''); showCard('', '', '', '', false); clearFloats();
+    teleArrowSet(false); teleRingSet(false); mtelClearAll(); hideMiniTrails(); M.ropeStage = ''; ropeGlowSet('B', 0); ropeDeform('B', 0, 0, 0.16); ropeDeform('A', 0, 0, 0.16);
+    if (M.sayT > 0) { M.sayT = 0; M._sayOn = false; } try { cap(''); } catch (e) { }
+    for (let i = 0; i < TURTLES.length; i++) {
+      const t = TURTLES[i]; if (t.alive) { spawnDust(t.x - CX, t.z - CZ, 6, 1.0, 1.0, 0.3, 0.5); spawnRing(t.x - CX, t.z - CZ, 0.4, 2.6, 0.45, 0x8fff92, 0.6); }
+      turtleHide(t, false);
+    }
+    setCine(true); letterbox(true); showSkip(false); gsfx('saberRetract', 0.45); rootOn(true); hudHideAll();
+    try { UI.bleed.classList.remove('on'); } catch (e) { }
+  }
+  function miniShiftTick(dt) {
+    const M = MINI; M.shiftT += dt; M.actT += dt; const T = M.shiftT; lockKeys();
+    const ty = Math.atan2(-(player.x - M.x), -(player.z - M.z)); M.yaw += angDiff(ty, M.yaw) * Math.min(1, dt * 5);
+    M.y = 0; M.speed = 0;
+    if (T < 1.0) M.saberTarget = Math.max(0.1, 0.4 - T * 0.25); else { M.saberTarget = 1; M.saberFlare = 1.0; }
+    if (M.shiftStage < 1 && T >= 0.08) {
+      M.shiftStage = 1;
+      try { cap('THE KOTELTANCOS', '"Heh... not bad, kid. But your old man isn\'t done yet."'); gaVoice(VOICE.dadPhase2, 0.95); } catch (e) { }
+    }
+    if (M.shiftStage < 2 && T >= 1.02) {
+      M.shiftStage = 2; try { cap('', ''); } catch (e) { }
+      banner('PHASE 2 / 2', 'DAD\'S LAST HAND', 1600);
+      gsfx('saberIgnite', 1.0); gsfx('phase2Stinger', 0.9); GS.shake = Math.max(GS.shake, 1.1); crowdCheer(0.85, 1.6);
+      spawnRing(M.x - CX, M.z - CZ, 0.5, 6.0, 0.65, 0x7dff86, 0.9); spawnRing(M.x - CX, M.z - CZ, 0.3, 3.0, 0.45, 0xffffff, 0.75);
+      try { flashFx('radial-gradient(ellipse at 50% 50%,rgba(220,255,220,.85) 0%,rgba(90,255,120,.35) 38%,rgba(0,0,0,0) 75%)', 420, 0.7); } catch (e) { }
+    }
+    if (M.shiftStage < 3 && T >= 1.95) {
+      M.shiftStage = 3; try { cap('', ''); } catch (e) { }
+      miniSummonTurtles(2); gsfx('turtleSummon', 0.85); GS.shake = Math.max(GS.shake, 0.65);
+      try { floatNum('3 BIG TURTLES ANSWER THE CALL', 'info', 50, 32); } catch (e) { }
+    }
+    if (M.shiftStage < 4 && T >= 3.05) { M.shiftStage = 4; try { cap(''); } catch (e) { } letterbox(false); }
+    if (T >= 3.35) { finalizeMiniPhase2(false); return; }
+    // advance newly summoned turtles through their spawn emergence while the cutscene plays
+    for (let i = 0; i < TURTLES.length; i++) { const t = TURTLES[i]; if (t && t.active && t.rig && t.rig.root.visible) { if (t.state === 'spawn') { t.t += dt; if (t.t >= 0.7) t.state = 'chase'; } turtlePose(t, dt); } }
+    const u = sm(Math.min(1, T / 3.35)), a = lerp(-0.85, 0.55, u), r = lerp(5.0, 4.2, u);
+    setCineCam(M.x - CX + Math.sin(a) * r, lerp(1.9, 1.55, u), M.z - CZ + Math.cos(a) * r, M.x - CX, lerp(1.15, 1.35, u), M.z - CZ, 0.012, 50);
+    miniPosePhaseShift(T); miniSaberTick(dt); miniTrailsTick(dt);
+    hudHideAll();
+  }
+  function finalizeMiniPhase2(instant) {
+    const M = MINI, earlySkip = !instant && M.shiftStage < 2;
+    M.phase = 2; M.state = 'fight'; M.act = 'idle'; M.actT = 0; M.dur = 0; M.hitT = 0; M.hitDone = false; M.hit2Done = false; M.comboLeft = 0; M.staggerT = 0; M.dodgeT = 0; M.ropeStage = '';
+    M.bleedT = 0; M.bleedAcc = 0; M.hp = M.maxHp = MINI_P2_HP; M.guardMax = 5; M.guard = 5; M.guardUp = false; M.guardBroken = false; M.guardRegenDelay = 0; M.guardCd = 1.1; M.guardRate = 0.82; M.guardT = 0;
+    M.invuln = 0.35; M.saberTarget = 1; M.saberFlare = 0.9; M.saberIgn = Math.max(M.saberIgn, 0.7); M.ropeCd = MINI_ROPE_CD; M.finCd = 4.5; M.tauntCd = 8; M.cd = 0.85; M.dodgeCd = 0.8;
+    M.y = 0; M.speed = 0; M.deadT = 0; M.deathDone = false; M.shiftT = 0; M.shiftStage = 0; M.phase2Just = true; M.reactAc = -1; M.counterT = 0; M.sayT = 0; M._sayOn = false;
+    GS.miniHold = false; GS.lockMove = false; GS.phase = 0; GS.round = ROUNDS.length;
+    try { showCard('', '', '', '', false); countShow(''); cap(''); } catch (e) { }
+    letterbox(false); showSkip(false); setCine(false); fadeTo(0, 0);
+    try { document.body.classList.remove('glad-cine-on'); } catch (e) { }
+    try { UI.defeat.classList.remove('on'); UI.victory.classList.remove('on'); UI.vicHint.classList.remove('on'); UI.bleed.classList.remove('on'); } catch (e) { }
+    try { if (typeof viewG !== 'undefined' && viewG) viewG.visible = true; } catch (e) { }
+    rootOn(true); hudShow(true); phpShow(true); clearBleed(); clearBlur();
+    let aliveN = 0; for (let i = 0; i < TURTLES.length; i++) if (TURTLES[i].active && TURTLES[i].alive) aliveN++;
+    if (aliveN < 3) miniSummonTurtles(2);
+    try { if (FIGHT) { FIGHT.hp = Math.min(maxHp(), FIGHT.hp + maxHp() * 0.2); } } catch (e) { }
+    gaMusicStart('boss'); try { if (GA.mu) GA.mu.bpm = 134; } catch (e) { }
+    crowdCheer(0.85, 1.6); gsfx('go', 0.75); gsfx('drum', 0.7);
+    if (instant || earlySkip) {
+      banner('PHASE 2 / 2', 'DAD\'S LAST HAND', 1500); gsfx(instant ? 'phase2Stinger' : 'saberIgnite', 0.75);
+      try { flashFx('radial-gradient(ellipse at 50% 50%,rgba(220,255,220,.8) 0%,rgba(90,255,120,.3) 38%,rgba(0,0,0,0) 75%)', 360, 0.55); } catch (e) { }
+      spawnRing(M.x - CX, M.z - CZ, 0.5, 6.0, 0.6, 0x7dff86, 0.85);
+    }
+    M.phase2Just = false;
+  }
+  function startMiniDeath() {
+    const M = MINI;
+    M.hp = 0; M.state = 'dead'; M.deadT = 0; M.deathDone = false; M.act = 'dead'; M.actT = 0; M.staggerT = 0; M.guardUp = false; M.dodgeT = 0; M.ropeStage = ''; M.bleedT = 0; M.hitDone = true; M.comboLeft = 0; M.invuln = 99; M.saberTarget = 0; M.saberFlare = 0; M.y = 0; M.speed = 0;
+    GS.miniHold = true; GS.lockMove = true;
+    try { if (FIGHT) { FIGHT.atk.on = false; FIGHT.buffer = null; } } catch (e) { }
+    clearBleed(); clearBlur(); countShow(''); showCard('', '', '', '', false); clearFloats();
+    teleArrowSet(false); teleRingSet(false); mtelClearAll(); hideMiniTrails(); ropesResetFx();
+    for (let i = 0; i < TURTLES.length; i++) {
+      const t = TURTLES[i];
+      if (t.alive) { spawnDust(t.x - CX, t.z - CZ, 8, 1.2, 1.2, 0.3, 0.5); spawnRing(t.x - CX, t.z - CZ, 0.4, 3.0, 0.5, 0xffe2a0, 0.7); gsfx('shellClang', 0.35); }
+      turtleHide(t, false);
+    }
+    gsfx('saberRetract', 0.85); gsfx('thud', 0.7); gsfx('horn', 0.55);
+    setCine(true); letterbox(true); showSkip(true); hudHideAll();
+    try { cap('THE KOTELTANCOS', '"Good fight, kid... now go show that champion what a hero looks like."'); gaVoice(VOICE.dadDefeated, 0.95); } catch (e) { }
+    GS.excite = 0.95; crowdCheer(0.9, 2.0); spawnRing(M.x - CX, M.z - CZ, 0.4, 4.0, 0.6, 0xffe2a0, 0.8);
+    M.sayT = 0; M._sayOn = false; M._dust = false;
+  }
+  function miniDeathTick(dt) {
+    const M = MINI; M.deadT += dt; M.actT += dt; const T = M.deadT; lockKeys();
+    const u = sm(Math.min(1, T / 2.3)), a = lerp(-0.75, 0.35, u), r = lerp(4.5, 3.8, u);
+    setCineCam(M.x - CX + Math.sin(a) * r, lerp(1.75, 1.15, u), M.z - CZ + Math.cos(a) * r, M.x - CX, lerp(1.1, 0.75, Math.min(1, T / 1.1)), M.z - CZ, 0.01, 48);
+    if (T >= 0.55 && !M._dust) { M._dust = true; spawnDust(M.x - CX, M.z - CZ, 12, 1.5, 1.3, 0.3, 0.45); GS.shake = Math.max(GS.shake, 0.55); gsfx('thud', 0.8); }
+    miniPoseDeath(T); miniSaberTick(dt); miniTrailsTick(dt);
+    if (T >= 2.3) finishMiniDefeat();
+  }
+  function finishMiniDefeat() {
+    if (GS.mode !== 'miniFight') return;
+    const M = MINI; M.deathDone = true; GS.miniHold = false; GS.lockMove = false;
+    try { cap(''); } catch (e) { }
+    letterbox(false); showSkip(false); setCine(false); countShow(''); showCard('', '', '', '', false);
+    try { hudShow(true); phpShow(true); } catch (e) { }
+    try { camera.position.set(player.x, (player.y || 0) + 1.62, player.z); camera.rotation.set(player.pitch || 0, player.yaw || 0, 0, 'YXZ'); } catch (e) { }
+    M.state = 'dead'; M.act = 'dead';
+    winRound();
+  }
+
+  /* ---------- dad pose banks: intro / phase-shift / death / fight / victory freeing ---------- */
+  const MINI_INTRO = { SLIDE0: 1.35, SLIDE1: 3.95, HOP0: 4.62, HOP1: 5.72, REVEAL0: 6.35, DRAW0: 12.45, CARD0: 13.35, CARD1: 15.65, END0: 16.85 };
+  function winPulse(T, a, b) { return (T > a && T < b) ? Math.sin(Math.max(0, Math.min(1, (T - a) / (b - a))) * PI) : 0; }
+  function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+  function miniPosePhaseShift(T) {
+    const J = MJ; miniResetPose(J);
+    const kneel = sm(clamp01(T / 0.28)) * (1 - sm(clamp01((T - 0.78) / 0.22)));
+    const flare = sm(clamp01((T - 0.95) / 0.25));
+    const summon = sm(clamp01((T - 1.9) / 0.25));
+    J.dy = -0.44 * kneel - 0.05 * flare;
+    J.torsoX = -0.07 - 0.48 * kneel + 0.24 * flare + 0.07 * Math.sin(Math.max(0, T - 1.0) * 10) * flare;
+    J.headX = 0.04 - 0.28 * kneel + 0.2 * flare;
+    J.kneeL = -0.24 - 1.2 * kneel; J.kneeR = -0.2 - 1.1 * kneel;
+    J.legLx = 0.14 + 0.7 * kneel; J.legRx = -0.1 + 0.55 * kneel;
+    if (T >= 0.8 && T < 1.45) { const r = Math.sin((T - 0.8) * 14) * 0.18 * (1 - kneel); J.torsoZ = r; J.armLz += r; J.armRz -= r; }
+    J.armRx = 0.58 + 0.25 * kneel + 0.15 * flare - 0.05 * summon; J.foreRx = 1.02 + 0.1 * kneel - 0.25 * flare; J.armRz = -0.28 - 0.95 * flare;
+    J.armLx = 0.92 + 0.1 * kneel + 0.15 * flare + 0.45 * summon; J.foreLx = 1.12 + 0.05 * kneel + 0.1 * flare - 0.35 * summon; J.armLz = 0.42 + 0.2 * flare + 0.25 * summon;
+    J.torsoX += Math.sin(T * 42) * 0.015 * flare;
+    J.rotX = 0; J.rotY = 0; J.rotZ = 0;
+    miniApplyPose(J);
+  }
+  function miniPoseDeath(T) {
+    const J = MJ; miniResetPose(J);
+    const k1 = sm(clamp01(T / 0.45)), k2 = eOut(clamp01((T - 0.45) / 0.55));
+    J.dy = -0.02 - 0.12 * k1 - 0.08 * k2;
+    J.torsoX = -0.07 + 0.3 * k1 - 0.1 * k2; J.headX = 0.04 + 0.3 * k1 - 0.2 * k2;
+    J.kneeL = -0.24 - 0.7 * k1 + 0.2 * k2; J.kneeR = -0.2 - 0.6 * k1 + 0.2 * k2;
+    J.legLx = 0.14 + 0.5 * k1; J.legRx = -0.1 + 0.4 * k1;
+    J.armRx = 0.58 - 0.4 * k2; J.foreRx = 1.02 - 0.7 * k2; J.armRz = -0.28 - 0.5 * k2;
+    J.armLx = 0.92 - 0.65 * k2; J.foreLx = 1.12 - 0.7 * k2; J.armLz = 0.42 + 0.6 * k2;
+    if (T >= 0.9) {
+      const fr = eOut(clamp01((T - 0.9) / 0.45));
+      J.rotX = fr * 0.95; J.dy += fr * 0.12;
+      J.armRx = lerp(J.armRx, 0.2, fr); J.armLx = lerp(J.armLx, 0.2, fr); J.foreRx = lerp(J.foreRx, 0.5, fr); J.foreLx = lerp(J.foreLx, 0.5, fr);
+      J.kneeL = lerp(J.kneeL, -0.25, fr); J.kneeR = lerp(J.kneeR, -0.3, fr);
+    }
+    miniApplyPose(J);
+  }
+  function miniIntroPose(T) {
+    const J = MJ, I = MINI_INTRO; miniResetPose(J);
+    if (T < I.SLIDE1) {
+      // standing on the rope, arms out balancing, knees soft, swaying with the slide
+      J.legLx = 0.1; J.legRx = -0.05; J.kneeL = -0.3; J.kneeR = -0.24; J.legLz = -0.1; J.legRz = 0.1;
+      J.torsoX = -0.05 + 0.04 * Math.sin(T * 6.2); J.torsoZ = Math.sin(T * 3.8) * 0.05;
+      J.headX = 0.06; J.headY = 0.1 * Math.sin(T * 5.5);
+      J.armLx = 0.1; J.foreLx = 0.22; J.armLz = 1.26 + 0.12 * Math.sin(T * 8.5);
+      J.armRx = 0.1; J.foreRx = 0.22; J.armRz = -1.26 - 0.12 * Math.sin(T * 8.5 + 0.9);
+      J.rotX = 0; J.rotY = 0; J.rotZ = 0;
+    } else if (T < I.HOP0) {
+      // balancing at the centre of the rope, peeking down
+      J.kneeL = -0.38; J.kneeR = -0.32; J.torsoX = 0.16; J.headX = -0.26; J.dy = -0.05;
+      J.armLx = 0.14; J.foreLx = 0.25; J.armLz = 1.18 + 0.1 * Math.sin(T * 9);
+      J.armRx = 0.14; J.foreRx = 0.25; J.armRz = -1.18 - 0.1 * Math.sin(T * 9 + 0.8);
+      J.rotX = 0; J.rotY = 0; J.rotZ = 0;
+    } else if (T < I.HOP1) {
+      // hop + front flip down to the sand
+      const u = clamp01((T - I.HOP0) / (I.HOP1 - I.HOP0));
+      J.legLx = 0.78; J.legRx = 0.68; J.kneeL = -1.55; J.kneeR = -1.45;
+      J.armLx = 0.4; J.foreLx = 1.0; J.armLz = 0.72; J.armRx = 0.5; J.foreRx = 1.0; J.armRz = -0.72;
+      J.torsoX = -0.18; J.headX = 0.1;
+      J.rotX = -u * TAU; J.rotY = 0; J.rotZ = 0;
+    } else if (T < 6.55) {
+      // landing crouch recover
+      const k = 1 - sm(clamp01((T - I.HOP1) / 0.55));
+      J.dy = -0.16 * k; J.torsoX = -0.04 - 0.28 * k; J.headX = 0.08; J.kneeL = -0.22 - 0.55 * k; J.kneeR = -0.18 - 0.5 * k;
+      J.legLx = 0.12; J.legRx = -0.08; J.legLz = -0.06; J.legRz = 0.06;
+      J.armLx = lerp(0.15, 0.55, k); J.armLz = lerp(0.14, 0.72, k); J.foreLx = lerp(0.32, 0.8, k);
+      J.armRx = lerp(0.15, 0.55, k); J.armRz = lerp(-0.14, -0.72, k); J.foreRx = lerp(0.32, 0.8, k);
+      J.rotX = 0; J.rotY = 0; J.rotZ = 0;
+    } else if (T < I.DRAW0) {
+      // awkward dad banter: relaxed stance + wave / head scratch / shrug windows
+      J.armLx = 0.14; J.armLz = 0.14; J.foreLx = 0.32; J.armRx = 0.14; J.armRz = -0.14; J.foreRx = 0.32;
+      J.legLx = 0.05; J.legRx = -0.04; J.kneeL = -0.1; J.kneeR = -0.09; J.legLz = -0.05; J.legRz = 0.05;
+      J.torsoX = -0.03 + 0.02 * Math.sin(T * 1.9); J.torsoY = 0.02 * Math.sin(T * 1.4); J.headX = 0.04; J.headY = 0.06 * Math.sin(T * 1.1);
+      const wWave = Math.max(winPulse(T, 6.6, 7.95), winPulse(T, 11.05, 12.25));
+      const wScratch = winPulse(T, 8.0, 9.15);
+      const wShrug = winPulse(T, 9.45, 10.85);
+      if (wWave > 0) {
+        const os = Math.sin(T * 14);
+        J.armRx = lerp(J.armRx, 1.28, wWave); J.armRz = lerp(J.armRz, -1.9, wWave); J.foreRx = lerp(J.foreRx, 0.42 + 0.34 * os, wWave);
+        J.torsoY += -0.08 * wWave; J.headY += 0.12 * wWave; J.headZ += 0.07 * os * wWave;
+      }
+      if (wScratch > 0) {
+        J.armRx = lerp(J.armRx, 1.65, wScratch); J.armRz = lerp(J.armRz, -0.55, wScratch); J.foreRx = lerp(J.foreRx, 1.95 + 0.15 * Math.sin(T * 18), wScratch);
+        J.armLx = lerp(J.armLx, 0.35, wScratch); J.armLz = lerp(J.armLz, 0.32, wScratch); J.foreLx = lerp(J.foreLx, 1.15, wScratch);
+        J.torsoX += 0.12 * wScratch; J.headX += 0.12 * wScratch; J.headY += 0.22 * wScratch; J.headZ += 0.08 * wScratch;
+      }
+      if (wShrug > 0) {
+        J.armLx = lerp(J.armLx, 0.48, wShrug); J.armLz = lerp(J.armLz, 0.95, wShrug); J.foreLx = lerp(J.foreLx, 1.0, wShrug); J.foreLz = -0.25 * wShrug;
+        J.armRx = lerp(J.armRx, 0.44, wShrug); J.armRz = lerp(J.armRz, -0.95, wShrug); J.foreRx = lerp(J.foreRx, 0.95, wShrug);
+        J.torsoX += -0.03 * wShrug; J.headX += 0.08 * wShrug; J.headZ += 0.1 * wShrug; J.dy += 0.02 * Math.sin(T * 9) * wShrug;
+      }
+      J.rotX = 0; J.rotY = 0; J.rotZ = 0;
+    } else {
+      // draw the green lightsaber + raise the turtle-shell shield
+      const k = sm(clamp01((T - I.DRAW0) / 0.5)), bounce = Math.sin(clamp01((T - I.DRAW0) / 0.25) * PI);
+      J.armLx = lerp(0.14, 1.1, k); J.armLz = lerp(0.14, 0.56, k); J.foreLx = lerp(0.32, 1.28, k); J.armLy = 0.16 * k;
+      J.armRx = lerp(0.14, 0.8, k); J.armRz = lerp(-0.14, -0.44, k); J.foreRx = lerp(0.32, 0.85, k); J.armRy = -0.1 * k;
+      J.torsoX = lerp(-0.03, -0.08, k); J.torsoY = 0.08 * k; J.headX = 0.04; J.headY = -0.04 * k;
+      J.legLx = lerp(0.05, 0.17, k); J.legRx = lerp(-0.04, -0.1, k); J.kneeL = -0.1 - 0.16 * k; J.kneeR = -0.09 - 0.12 * k; J.legLz = -0.07 * k; J.legRz = 0.07 * k;
+      J.dy = -0.02 * k - 0.035 * bounce;
+      J.rotX = 0; J.rotY = 0; J.rotZ = 0;
+    }
+    miniApplyPose(J);
+  }
+  function miniFreePose(dt, walking, waveK) {
+    const J = MJ; miniResetPose(J);
+    J.armLx = 0.12; J.armLz = 0.14; J.foreLx = 0.32; J.armRx = 0.12; J.armRz = -0.14; J.foreRx = 0.32;
+    J.legLx = 0.04; J.legRx = -0.03; J.kneeL = -0.08; J.kneeR = -0.08; J.torsoX = -0.02; J.torsoY = 0; J.headX = 0.04; J.dy = 0;
+    J.rotX = 0; J.rotY = 0; J.rotZ = 0;
+    if (walking) {
+      const s = Math.sin(MINI.walkPh || 0);
+      J.legLx = 0.04 + s * 0.55; J.legRx = -0.03 - s * 0.55;
+      J.kneeL = -0.12 - Math.max(0, -s) * 0.5; J.kneeR = -0.12 - Math.max(0, s) * 0.5;
+      J.armLx = 0.12 - s * 0.28; J.armRx = 0.12 + s * 0.28; J.armLz = 0.16; J.armRz = -0.16;
+      J.dy = Math.abs(Math.cos(MINI.walkPh || 0)) * 0.03; J.torsoY = s * 0.05;
+    }
+    if (waveK > 0) {
+      const os = Math.sin((GS.t || 0) * 13);
+      J.armRx = lerp(J.armRx, 1.28, waveK); J.armRz = lerp(J.armRz, -1.88, waveK); J.foreRx = lerp(J.foreRx, 0.42 + os * 0.36, waveK);
+      J.torsoY += -0.08 * waveK; J.headY += 0.12 * waveK; J.headZ += os * 0.06 * waveK;
+    }
+    miniApplyPose(J);
+  }
+  function miniFightPose(dt) {
+    const M = MINI; if (!M.root) return;
+    if (M.state === 'phaseShift') { miniPosePhaseShift(M.shiftT); return; }
+    if (M.state === 'dead') { miniPoseDeath(M.deadT); return; }
+    const J = MJ, at = M.actT, act = M.act, t = GS.t; miniResetPose(J);
+    const spdK = Math.min(1, (M.speed || 0) / 2.4), s = Math.sin(M.walkPh || 0), c = Math.cos(M.walkPh || 0);
+    J.legLx = 0.14 + s * 0.62 * spdK; J.legRx = -0.1 - s * 0.62 * spdK;
+    J.kneeL = -0.24 - Math.max(0, -s) * 0.7 * spdK; J.kneeR = -0.2 - Math.max(0, s) * 0.7 * spdK;
+    J.dy = -0.03 * spdK + Math.abs(c) * 0.04 * spdK; J.torsoX = -0.07 - 0.14 * spdK; J.torsoY = 0.08 - s * 0.12 * spdK; J.headX = 0.04 + 0.07 * spdK;
+    const cwS = (h) => sm(Math.min(1, at / Math.max(0.05, h - 0.07))) * (1 - eOut(Math.min(1, Math.max(0, (at - (h - 0.07)) / 0.08))));
+    const swS = (h, d) => { const snap = eOut(Math.min(1, Math.max(0, (at - (h - 0.07)) / 0.08))); const rec = sm(Math.min(1, Math.max(0, (at - (h + 0.07)) / Math.max(0.08, d - h - 0.07)))); return snap * (1 - rec); };
+    const wK = (h) => sm(Math.min(1, at / Math.max(0.06, h)));
+    if (M.ropeStage) {
+      const rs = M.ropeStage, T = M.ropeT;
+      miniResetPose(J);
+      if (rs === 'prep') {
+        const u = clamp01(T / 0.55);
+        J.armLx = 0.1; J.foreLx = 0.22; J.armLz = 1.26; J.armRx = 0.1; J.foreRx = 0.22; J.armRz = -1.26;
+        J.legLx = 0.2; J.legRx = 0.1; J.kneeL = -0.62; J.kneeR = -0.52; J.torsoX = -0.1;
+        J.rotX = -(1 - sm(u)) * PI * 0.85; J.rotY = 0; J.rotZ = 0; J.dy = 0;
+      } else if (rs === 'slide') {
+        J.legLx = 0.08; J.legRx = -0.04; J.kneeL = -0.32; J.kneeR = -0.26; J.legLz = -0.1; J.legRz = 0.1;
+        J.torsoX = -0.05 + 0.04 * Math.sin(t * 6.2); J.torsoZ = Math.sin(t * 4.2) * 0.06; J.headX = 0.06; J.headY = 0.1 * Math.sin(t * 5.5);
+        J.armLx = 0.1; J.foreLx = 0.22; J.armLz = 1.32 + 0.14 * Math.sin(t * 12);
+        J.armRx = 0.1; J.foreRx = 0.22; J.armRz = -1.32 - 0.14 * Math.sin(t * 12 + 0.8);
+        J.rotX = 0; J.rotY = 0; J.rotZ = 0; J.dy = -0.02;
+      } else if (rs === 'leap') {
+        const u = clamp01(T / 0.5);
+        J.legLx = 0.78; J.legRx = 0.68; J.kneeL = -1.55; J.kneeR = -1.45;
+        J.armLx = 0.4; J.foreLx = 1.0; J.armLz = 0.72; J.armRx = 0.5; J.foreRx = 1.0; J.armRz = -0.72;
+        J.torsoX = -0.18; J.headX = 0.1; J.rotX = -u * TAU * 1.15; J.rotY = 0; J.rotZ = 0; J.dy = 0;
+      } else {
+        const k = 1 - sm(clamp01(T / 0.55));
+        J.dy = -0.02 - 0.22 * k; J.torsoX = -0.07 - 0.36 * k; J.headX = 0.08;
+        J.kneeL = -0.24 - 0.6 * k; J.kneeR = -0.2 - 0.55 * k; J.legLx = 0.14 + 0.25 * k; J.legRx = -0.1 - 0.2 * k;
+        J.armLx = 0.92 + 0.15 * k; J.armLz = 0.42 + 0.45 * k; J.foreLx = 1.12 - 0.1 * k;
+        J.armRx = 0.58 + 0.1 * k; J.armRz = -0.28 - 0.55 * k; J.foreRx = 1.02 - 0.15 * k;
+        J.rotX = 0; J.rotY = 0; J.rotZ = 0;
+      }
+      miniApplyPose(J);
+      return;
+    }
+    if (act === 'guard') {
+      const br = Math.sin(t * 6.5) * 0.02;
+      J.armLx = 1.25 + br; J.foreLx = 1.32; J.armLz = 0.62; J.armLy = 0.28; J.handLx = 0.2;
+      J.armRx = 0.7; J.foreRx = 1.15; J.armRz = -0.42; J.armRy = -0.12;
+      J.torsoX = -0.06; J.torsoY = 0.14; J.headX = 0.08; J.legLx = 0.22; J.kneeL = -0.38; J.legRx = -0.14; J.kneeR = -0.3; J.dy = -0.05;
+      if (M.guardBroken) { J.torsoX += 0.2; J.dy -= 0.08; }
+    } else if (act === 'stagger') {
+      const dur = Math.max(0.25, M.dur || 0.4), w = Math.sin(Math.min(1, at / dur) * PI);
+      J.torsoX = 0.16 + 0.22 * w; J.headX = 0.2 * w; J.dy = -0.14 * w; J.torsoZ = Math.sin(t * 24) * 0.08 * w;
+      J.armLx = 0.55; J.foreLx = 1.1; J.armLz = 0.36; J.armRx = 0.35; J.foreRx = 0.8; J.armRz = -0.5;
+      J.kneeL = -0.24 - 0.34 * w; J.kneeR = -0.2 - 0.3 * w; J.legLx = 0.14 + 0.22 * w; J.legRx = -0.1 - 0.18 * w;
+    } else if (act === 'dodge') {
+      const k = clamp01(1 - M.dodgeT / Math.max(0.05, M.dodgeDur)), w = Math.sin(k * PI);
+      J.dy = -0.12 * w; J.kneeL = -0.24 - 0.55 * w; J.kneeR = -0.2 - 0.5 * w; J.torsoZ = 0.34 * w; J.torsoX = -0.07 - 0.2 * w;
+      J.armLx = 0.7; J.foreLx = 1.0; J.armLz = 0.35; J.armRx = 0.5; J.foreRx = 0.85; J.armRz = -0.35;
+    } else if (act === 'slashH' || act === 'dashSlash') {
+      const h = act === 'dashSlash' ? 0.18 : M.hitT, d = M.dur || 0.6; const cw = cwS(h), sw = swS(h, d);
+      J.torsoY = 0.08 - 0.82 * cw + 0.95 * sw; J.torsoX = -0.07 + 0.08 * cw - 0.28 * sw; J.torsoZ = 0.1 * cw - 0.1 * sw; J.headY = -0.2 * cw + 0.24 * sw;
+      J.armRx = 0.58 + 0.55 * cw + 0.62 * sw; J.armRz = -0.28 - 0.9 * cw + 1.0 * sw; J.foreRx = 1.02 - 0.25 * cw - 0.55 * sw; J.handRx = 0.22 + 0.25 * sw; J.armRy = -0.1 + 0.25 * sw;
+      J.armLx = 0.92 + 0.16 * cw - 0.22 * sw; J.foreLx = 1.12 + 0.1 * sw; J.armLz = 0.42 + 0.16 * cw;
+      J.legLx = 0.14 + 0.24 * sw; J.legRx = -0.1 - 0.16 * sw; J.kneeL = -0.24 - 0.24 * sw; J.kneeR = -0.2 - 0.18 * sw; J.dy = -0.03 - 0.05 * sw;
+    } else if (act === 'slashV') {
+      const cw = cwS(M.hitT), sw = swS(M.hitT, M.dur || 0.88);
+      J.armRx = 0.58 + 2.05 * cw - 0.35 * sw; J.foreRx = 1.02 - 0.78 * cw - 0.52 * sw; J.armRz = -0.28 + 0.25 * cw - 0.15 * sw;
+      J.armLx = 0.92 - 0.15 * cw + 0.12 * sw; J.foreLx = 1.12 + 0.25 * sw; J.armLz = 0.42 + 0.1 * cw;
+      J.torsoX = -0.07 + 0.3 * cw - 0.58 * sw; J.headX = 0.04 + 0.12 * cw - 0.18 * sw; J.dy = -0.03 + 0.08 * cw - 0.26 * sw;
+      J.legLx = 0.14 + 0.3 * sw; J.legRx = -0.1 - 0.18 * sw; J.kneeL = -0.24 - 0.4 * sw; J.kneeR = -0.2 - 0.34 * sw;
+    } else if (act === 'spin' || act === 'dblSpin') {
+      const k = clamp01(at / Math.max(0.1, M.dur || 1)), turns = act === 'dblSpin' ? 2 : 1;
+      J.rotY = k * TAU * turns; J.rotX = 0; J.rotZ = 0; J.dy = -0.05 + 0.03 * Math.abs(Math.sin(k * PI * 4));
+      J.armRx = 0.55 + 0.2 * Math.sin(at * 30); J.foreRx = 0.55; J.armRz = -1.35; J.handRz = 0.2;
+      J.armLx = 0.55; J.foreLx = 0.55; J.armLz = 1.15; J.torsoX = -0.1; J.torsoY = 0.08; J.headX = 0.04;
+      J.legLx = 0.25; J.legRx = -0.18; J.kneeL = -0.45; J.kneeR = -0.4; J.legLz = -0.12; J.legRz = 0.12;
+    } else if (act === 'thrustWind') {
+      const w = wK(M.hitT || 0.56);
+      J.torsoY = 0.08 - 0.55 * w; J.torsoX = -0.07 - 0.12 * w; J.headY = 0.06 * w;
+      J.armRx = 0.4 + 0.05 * w; J.foreRx = 1.5 + 0.2 * w; J.armRz = -0.5; J.armRy = -0.1;
+      J.armLx = 1.0; J.foreLx = 1.15; J.armLz = 0.45;
+      J.legRx = -0.1 - 0.26 * w; J.legLx = 0.14 + 0.16 * w; J.kneeR = -0.2 - 0.3 * w; J.kneeL = -0.24 - 0.25 * w; J.dy = -0.03 - 0.08 * w;
+    } else if (act === 'thrust') {
+      const cw = cwS(M.hitT || 0.11), sw = swS(M.hitT || 0.11, M.dur || 0.42);
+      J.torsoY = 0.08 + 0.32 * sw - 0.4 * cw; J.torsoX = -0.07 - 0.4 * sw; J.headX = 0.04 + 0.14 * sw;
+      J.armRx = 0.9 + 0.55 * sw; J.foreRx = 1.45 - 1.28 * sw; J.armRz = -0.28 + 0.12 * sw; J.armRy = 0.05 * sw;
+      J.armLx = 0.92 - 0.2 * sw; J.foreLx = 1.12 + 0.3 * sw; J.armLz = 0.42 + 0.1 * sw;
+      J.dy = -0.03 - 0.14 * sw; J.legLx = 0.14 + 0.36 * sw; J.legRx = -0.1 - 0.38 * sw; J.kneeL = -0.24 - 0.25 * sw; J.kneeR = -0.2 - 0.2 * sw;
+    } else if (act === 'shellBashWind') {
+      const w = wK(M.hitT || 0.58);
+      J.armLx = 1.28; J.foreLx = 1.32; J.armLz = 0.58; J.armLy = 0.25; J.armRx = 0.45; J.foreRx = 0.9; J.armRz = -0.6;
+      J.torsoX = -0.07 - 0.28 * w; J.dy = -0.04 - 0.12 * w; J.kneeL = -0.24 - 0.35 * w; J.kneeR = -0.2 - 0.3 * w; J.legLx = 0.14 + 0.18 * w; J.legRx = -0.1 - 0.12 * w;
+    } else if (act === 'shellBashCharge') {
+      const w = sm(clamp01(at / 0.12));
+      J.torsoX = -0.07 - 0.3 * w; J.armLx = 1.3; J.foreLx = 1.25; J.armLz = 0.5; J.armLy = 0.25; J.armRx = 0.35; J.foreRx = 0.7; J.armRz = -0.85;
+      J.legLx = 0.2 + 0.36 * Math.sin(at * 26); J.legRx = -0.2 - 0.36 * Math.sin(at * 26); J.kneeL = -0.4; J.kneeR = -0.35; J.dy = -0.12 + Math.abs(Math.sin(at * 26)) * 0.05;
+    } else if (act === 'shellBashRecover') {
+      const w = 1 - sm(clamp01(at / Math.max(0.1, M.dur || 0.55)));
+      J.torsoX = -0.07 - 0.2 * w; J.dy = -0.03 - 0.12 * w; J.kneeL = -0.24 - 0.35 * w; J.kneeR = -0.2 - 0.3 * w; J.armLx = 0.92 + 0.15 * w; J.armRx = 0.58 - 0.1 * w;
+    } else if (act === 'leapWind') {
+      const w = wK(M.hitT || 0.58);
+      J.dy = -0.04 - 0.28 * w; J.kneeL = -0.24 - 0.7 * w; J.kneeR = -0.2 - 0.65 * w; J.legLx = 0.14 + 0.5 * w; J.legRx = -0.1 + 0.35 * w;
+      J.torsoX = -0.07 - 0.36 * w; J.headX = 0.04 + 0.18 * w; J.armRx = 0.58 + 0.3 * w; J.foreRx = 1.02 + 0.25 * w; J.armRz = -0.5 * w - 0.28; J.armLx = 0.92 - 0.15 * w; J.foreLx = 1.12 + 0.1 * w; J.armLz = 0.42 + 0.25 * w;
+    } else if (act === 'leapAir') {
+      const k = clamp01(at / Math.max(0.1, M.dur || 0.55));
+      J.rotY = k * TAU; J.rotX = 0; J.rotZ = 0; J.dy = 0;
+      J.legLx = 0.62; J.legRx = 0.48; J.kneeL = -1.05; J.kneeR = -0.98; J.legLz = -0.18; J.legRz = 0.18;
+      J.armRx = 0.35; J.foreRx = 0.6; J.armRz = -0.95; J.armLx = 0.7; J.foreLx = 0.85; J.armLz = 0.85; J.torsoX = -0.18; J.headX = 0.12;
+    } else if (act === 'leapLand') {
+      const k = 1 - sm(clamp01(at / Math.max(0.1, M.dur || 0.72)));
+      J.dy = -0.03 - 0.26 * k; J.kneeL = -0.24 - 0.62 * k; J.kneeR = -0.2 - 0.56 * k; J.torsoX = -0.07 - 0.42 * k; J.headX = 0.08;
+      J.legLx = 0.14 + 0.28 * k; J.legRx = -0.1 - 0.22 * k; J.armLx = 0.92 - 0.25 * k; J.armLz = 0.42 + 0.2 * k; J.armRx = 0.58 - 0.1 * k; J.armRz = -0.28 - 0.35 * k;
+    } else if (act === 'finisherWind') {
+      const w = wK(M.hitT || 1.05);
+      J.armRx = 0.58 + 2.15 * w; J.foreRx = 1.02 - 0.6 * w; J.armRz = -0.28 + 0.1 * w; J.armLx = 0.92 + 0.55 * w; J.foreLx = 1.12 - 0.35 * w; J.armLz = 0.42 - 0.15 * w;
+      J.torsoX = -0.07 + 0.32 * w + Math.sin(t * 60) * 0.018 * w; J.headX = 0.04 + 0.15 * w; J.dy = -0.03 + 0.08 * w; J.kneeL = -0.24 - 0.15 * w; J.kneeR = -0.2 - 0.12 * w;
+    } else if (act === 'finisherAir') {
+      const k = clamp01(at / Math.max(0.1, M.dur || 0.34));
+      J.armRx = 2.7; J.foreRx = 0.45; J.armLx = 1.45; J.foreLx = 0.8; J.torsoX = 0.22; J.headX = 0.16;
+      J.legLx = 0.55; J.legRx = 0.42; J.kneeL = -0.95; J.kneeR = -0.85; J.rotX = -k * PI * 0.35;
+    } else if (act === 'finisherRec') {
+      const k = 1 - sm(clamp01(at / Math.max(0.1, M.dur || 0.95)));
+      J.dy = -0.03 - 0.24 * k; J.torsoX = -0.07 - 0.42 * k; J.kneeL = -0.24 - 0.7 * k; J.kneeR = -0.2 - 0.64 * k; J.legLx = 0.14 + 0.28 * k; J.legRx = -0.1 - 0.22 * k;
+      J.armRx = 0.65 - 0.3 * k; J.foreRx = 1.0 - 0.3 * k; J.armRz = -0.6 - 0.2 * k; J.armLx = 0.96 - 0.35 * k; J.foreLx = 1.1 - 0.3 * k; J.armLz = 0.45 + 0.25 * k; J.headX = 0.08;
+    } else if (act === 'taunt') {
+      const k = Math.sin(Math.min(1, at / Math.max(0.1, M.dur || 1.25)) * PI), os = Math.sin(at * 14);
+      J.armRx = 0.58 * (1 - k) + 1.25 * k; J.armRz = -0.28 * (1 - k) + (-1.95 * k); J.foreRx = 1.02 * (1 - k) + (0.45 + 0.35 * os) * k;
+      J.torsoY = 0.08 - 0.12 * k; J.headY = -0.04 + 0.12 * k; J.headZ = 0.08 * os * k;
+      J.armLx = 0.92 * (1 - k) + 0.35 * k; J.armLz = 0.42 * (1 - k) + 0.1 * k; J.foreLx = 1.12 * (1 - k) + 0.85 * k;
+      J.dy = -0.03 + 0.015 * Math.abs(os) * k;
+    }
+    if (M.flinchT > 0 && M.staggerT <= 0) { const f = Math.sin(Math.min(1, M.flinchT / 0.16) * PI); J.torsoX += 0.12 * f; J.headX += 0.08 * f; J.torsoZ += Math.sin(t * 40) * 0.03 * f; }
+    if (M.guardUp && act !== 'guard' && !M.ropeStage) { J.armLx = lerp(J.armLx, 1.25, 0.62); J.foreLx = lerp(J.foreLx, 1.3, 0.62); J.armLz = lerp(J.armLz, 0.55, 0.62); J.armLy = lerp(J.armLy, 0.25, 0.62); }
+    miniApplyPose(J);
+  }
+
+  /* ---------- miniboss attack timelines / rope-dancer move / main fight tick ---------- */
+  function miniLockAttackDir() {
+    const M = MINI, dx = player.x - M.x, dz = player.z - M.z, d = Math.hypot(dx, dz) || 1e-3;
+    M.atkX = dx / d; M.atkZ = dz / d; M.yaw = Math.atan2(-M.atkX, -M.atkZ);
+  }
+  function miniSetAct(act, dur, hitT, variant) {
+    const M = MINI; M.act = act; M.actT = 0; M.dur = dur || 0; M.hitT = hitT || 0; M.variant = variant || 0; M.hitDone = false; M.hit2Done = false; M.lungeDone = 0; M.lungeDist = 0; M.speed = 0;
+  }
+  function miniLungeStep(amount) {
+    const M = MINI, u = Math.min(1, M.actT / Math.max(0.05, M.hitT)), want = amount * eOut(u), delta = want - (M.lungeDone || 0);
+    M.lungeDone = want;
+    if (delta > 0) {
+      const d = Math.hypot(player.x - M.x, player.z - M.z);
+      if (d > 1.42) { const nx = M.x + M.atkX * delta, nz = M.z + M.atkZ * delta, rr = Math.hypot(nx - CX, nz - CZ); if (rr < 20.6) { M.x = nx; M.z = nz; } }
+    }
+  }
+  function miniStartSlash() { const M = MINI, p2 = M.phase >= 2; miniLockAttackDir(); miniSetAct('slashH', p2 ? 0.55 : 0.64, p2 ? 0.25 : 0.29); M.lungeDist = 0.55; gsfx('saberSwing', 0.55); }
+  function miniStartOverhead() { const M = MINI, p2 = M.phase >= 2; miniLockAttackDir(); miniSetAct('slashV', p2 ? 0.82 : 0.92, p2 ? 0.42 : 0.48); M.lungeDist = 0.55; gsfx('saberSwing', 0.55); }
+  function miniStartSpin(double) {
+    const M = MINI; miniLockAttackDir();
+    if (double) { miniSetAct('dblSpin', 1.08, 0.38); M.hit2T = 0.72; M.hit2Done = false; }
+    else miniSetAct('spin', 0.95, 0.44);
+    gsfx('saberSwing', 0.65);
+  }
+  function miniStartDashSlash() { const M = MINI; miniLockAttackDir(); miniSetAct('dashSlash', M.phase >= 2 ? 0.5 : 0.58, M.phase >= 2 ? 0.17 : 0.2); M.lungeDist = 3.4; gsfx('whoosh', 0.45); gsfx('saberSwing', 0.52); }
+  function miniStartThrustWind() { const M = MINI; miniLockAttackDir(); miniSetAct('thrustWind', 0.56, 0.56); gsfx('powerCharge', 0.32); }
+  function miniStartShellBash() { const M = MINI; miniLockAttackDir(); miniSetAct('shellBashWind', 0.58, 0.58); M.guardUp = false; gsfx('shellClang', 0.55); gsfx('saberSwing', 0.42); }
+  function miniStartLeapCleave() {
+    const M = MINI; miniLockAttackDir(); miniSetAct('leapWind', 0.58, 0.58);
+    M.tx = Math.max(CX - 18, Math.min(CX + 18, player.x)); M.tz = Math.max(CZ - 18, Math.min(CZ + 18, player.z));
+    gsfx('leap', 0.55); floatNum('LEAPING CLEAVE!', 'info', 50, 34);
+  }
+  function miniStartFinisher() {
+    const M = MINI; miniLockAttackDir(); miniSetAct('finisherWind', 1.05, 1.05);
+    M.tx = Math.max(CX - 17.5, Math.min(CX + 17.5, player.x)); M.tz = Math.max(CZ - 17.5, Math.min(CZ + 17.5, player.z));
+    M.saberFlare = Math.max(M.saberFlare, 0.9); gsfx('powerCharge', 0.9); gsfx('horn', 0.42); floatNum('FINAL HAND!', 'info', 50, 32);
+  }
+  function miniStartDodge(side) {
+    const M = MINI, dx = player.x - M.x, dz = player.z - M.z, d = Math.hypot(dx, dz) || 1;
+    const px = -dz / d * side, pz = dx / d * side; let mx = px * 0.95 - dx / d * 0.35, mz = pz * 0.95 - dz / d * 0.35; const l = Math.hypot(mx, mz) || 1; mx /= l; mz /= l;
+    if (Math.hypot(M.x + mx * 2.4 - CX, M.z + mz * 2.4 - CZ) > 19.6) { mx = -mx; mz = -mz; }
+    M.guardUp = false; M.dodgeT = M.dodgeDur; M.dodgeDX = mx; M.dodgeDZ = mz; M.dodgeCd = rnd(1.5, 2.6); M.comboLeft = 0;
+    M.act = 'dodge'; M.actT = 0; M.dur = M.dodgeDur; M.hitDone = true; M.speed = 0; M.counterT = 0;
+    gsfx('whoosh', 0.34);
+  }
+  function miniStartTaunt() {
+    const M = MINI; const ty = Math.atan2(-(player.x - M.x), -(player.z - M.z)); M.yaw = ty;
+    miniSetAct('taunt', 1.25, 0.6); M.tauntCd = rnd(9.5, 14.5);
+    M.tauntIdx = (M.tauntIdx + 1) % 2;
+    const txt = M.tauntIdx === 0 ? '"Your old man still has a few moves, huh?"' : "\"Don't make me call your mother!\"";
+    miniSay('THE KOTELTANCOS', txt, M.tauntIdx === 0 ? 'dadTaunt1' : 'dadTaunt2', 2.3);
+    gsfx('saberHum', 0.2);
+  }
+  function miniStrikeSlash(kind, dirX, dirZ) {
+    const M = MINI; if (GS.mode !== 'miniFight' || M.state !== 'fight' || GS.miniHold) return;
+    let fx = -Math.sin(M.yaw), fz = -Math.cos(M.yaw), range = 3.15, arc = 0.34, dmgF = 0.055, kb = 3.8, heavy = false, blockMul = 0.34, full = false;
+    if (kind === 'slashV') { range = 3.4; arc = 0.22; dmgF = 0.085; kb = 4.8; heavy = true; blockMul = 0.32; }
+    else if (kind === 'spin') { range = 3.0; full = true; dmgF = 0.058; kb = 4.5; }
+    else if (kind === 'dblSpin1' || kind === 'dblSpin2') { range = 3.0; full = true; dmgF = 0.042; kb = 3.3; }
+    else if (kind === 'thrust') { fx = dirX; fz = dirZ; range = 3.7; arc = 0.38; dmgF = 0.08; kb = 5.2; heavy = true; blockMul = 0.32; }
+    const dx = player.x - M.x, dz = player.z - M.z, dl = Math.hypot(dx, dz) || 1e-3, dot = (dx * fx + dz * fz) / dl;
+    if (kind === 'slashV' || kind === 'thrust') {
+      const ix = M.x + fx * 2.0, iz = M.z + fz * 2.0;
+      spawnDust(ix - CX, iz - CZ, kind === 'slashV' ? 9 : 5, 1.1, 1.05, 0.28, 0.45);
+      spawnRing(ix - CX, iz - CZ, 0.25, kind === 'slashV' ? 2.8 : 2.0, 0.34, kind === 'slashV' ? 0x9dff9a : 0xffd9a0, 0.62);
+      if (kind === 'slashV') { GS.shake = Math.max(GS.shake, 0.45); gsfx('thud', 0.6); }
+    }
+    if (dl <= range && (full || dot >= (dl < 1.45 ? -0.35 : arc)) && (player.y || 0) < 2.2) {
+      const res = playerHurt(maxHp() * dmgF, { kx: dx / dl, kz: dz / dl, kb: kb, heavy: heavy, blockMul: blockMul, shake: heavy ? 0.95 : 0.55 });
+      if (res === 'hit' || res === 'blocked') {
+        gsfx(heavy ? 'saberClash' : 'hit', heavy ? 0.8 : 0.65);
+        spawnSparks(player.x - CX - fx * 0.3, 1.25, player.z - CZ - fz * 0.3, heavy ? 12 : 7, 0x9dff8a, 5.2, 0.42, 7);
+        crowdCheer(0.24, 0.8);
+      } else if (res === 'dodged') floatNum('DODGED', 'info', 50, 58);
+    }
+  }
+  function miniAttackTick(dt, d, dirx, dirz) {
+    const M = MINI, A = M.act, at = M.actT, p2 = M.phase >= 2;
+    const facePlayer = () => { const ty = Math.atan2(-(player.x - M.x), -(player.z - M.z)); M.yaw += angDiff(ty, M.yaw) * Math.min(1, dt * 8); };
+    if (A === 'slashH') {
+      facePlayer(); miniLungeStep(M.lungeDist || 0.55);
+      if (!M.hitDone && at >= M.hitT) { M.hitDone = true; miniStrikeSlash('slashH'); spawnMiniTrail('h', 0, 0.32, 1.0); spawnMiniTrail('h', -0.65, 0.38, 0.86); gsfx('saberSwing', 0.55); }
+      if (at >= M.dur) {
+        if (M.comboLeft > 0) { M.comboLeft--; if (Math.random() < 0.42) miniStartOverhead(); else miniStartSlash(); }
+        else { miniSetAct('idle', 0, 0); M.cd = rnd(p2 ? 0.55 : 0.78, p2 ? 0.95 : 1.24); }
+      }
+      return;
+    }
+    if (A === 'dashSlash') {
+      M.yaw = Math.atan2(-M.atkX, -M.atkZ); miniLungeStep(M.lungeDist || 3.4);
+      if (!M.hitDone && at >= M.hitT) { M.hitDone = true; miniStrikeSlash('slashH'); spawnMiniTrail('h', 0, 0.32, 1.05); spawnMiniTrail('h', -0.6, 0.36, 0.85); gsfx('saberSwing', 0.7); }
+      if (at >= M.dur) { miniSetAct('idle', 0, 0); M.cd = rnd(p2 ? 0.6 : 0.85, p2 ? 0.95 : 1.25); }
+      return;
+    }
+    if (A === 'slashV') {
+      facePlayer(); miniLungeStep(M.lungeDist || 0.55);
+      if (!M.hitDone && at >= M.hitT) { M.hitDone = true; miniStrikeSlash('slashV'); spawnMiniTrail('v', 0, 0.36, 1.05); spawnMiniTrail('v', 0.5, 0.4, 0.85); gsfx('saberSwing', 0.6); }
+      if (at >= M.dur) {
+        if (M.comboLeft > 0) { M.comboLeft--; miniStartSlash(); }
+        else { miniSetAct('idle', 0, 0); M.cd = rnd(p2 ? 0.62 : 0.88, p2 ? 1.02 : 1.32); }
+      }
+      return;
+    }
+    if (A === 'spin' || A === 'dblSpin') {
+      const double = A === 'dblSpin'; M.yaw = Math.atan2(-M.atkX, -M.atkZ);
+      if (!M.hitDone && at >= M.hitT) { M.hitDone = true; miniStrikeSlash(double ? 'dblSpin1' : 'spin'); spawnMiniTrail('spin', 0, 0.42, 1.1); spawnMiniTrail('spin', 1.5, 0.45, 0.95); gsfx('saberSwing', 0.65); }
+      if (double && !M.hit2Done && at >= (M.hit2T || 0.72)) { M.hit2Done = true; miniStrikeSlash('dblSpin2'); spawnMiniTrail('spin', 0, 0.42, 1.15); spawnMiniTrail('spin', 1.6, 0.46, 0.98); gsfx('saberSwing', 0.65); }
+      if (at >= M.dur) { miniSetAct('idle', 0, 0); M.cd = rnd(p2 ? 0.58 : 0.82, p2 ? 0.95 : 1.22); }
+      return;
+    }
+    if (A === 'thrustWind') {
+      if (at < 0.24) { miniLockAttackDir(); }
+      teleArrowSet(true, M.x, M.z, M.atkX, M.atkZ, 12, 0.3 + 0.2 * Math.sin(GS.t * 16));
+      if (at >= M.dur) {
+        teleArrowSet(false); miniSetAct('thrust', 0.42, 0.11); M.lungeDist = 4.4; M.lungeDone = 0; gsfx('saberSwing', 0.8); spawnMiniTrail('v', 0, 0.3, 0.9);
+      }
+      return;
+    }
+    if (A === 'thrust') {
+      M.yaw = Math.atan2(-M.atkX, -M.atkZ); miniLungeStep(M.lungeDist || 4.4);
+      if (!M.hitDone && at >= M.hitT) { M.hitDone = true; miniStrikeSlash('thrust', M.atkX, M.atkZ); spawnMiniTrail('v', 0.4, 0.34, 0.95); gsfx('saberSwing', 0.6); }
+      if (at >= M.dur) { miniSetAct('idle', 0, 0); M.cd = rnd(p2 ? 0.68 : 0.88, p2 ? 1.0 : 1.3); }
+      return;
+    }
+    if (A === 'shellBashWind') {
+      M.yaw = Math.atan2(-M.atkX, -M.atkZ);
+      teleArrowSet(true, M.x, M.z, M.atkX, M.atkZ, 13, 0.35 + 0.2 * Math.sin(GS.t * 16));
+      if (at >= M.dur) {
+        M.act = 'shellBashCharge'; M.actT = 0; M.hitT = 0.04; M.dur = 0.8; M.hitDone = false; M.lungeDone = 0;
+        gsfx('whoosh', 0.5); gsfx('saberSwing', 0.4);
+      }
+      return;
+    }
+    if (A === 'shellBashCharge') {
+      M.yaw = Math.atan2(-M.atkX, -M.atkZ);
+      teleArrowSet(true, M.x, M.z, M.atkX, M.atkZ, 13, 0.42);
+      const spn = 14.2; M.x += M.atkX * spn * dt; M.z += M.atkZ * spn * dt;
+      const rr = Math.hypot(M.x - CX, M.z - CZ), lim = 20.5;
+      let stop = false;
+      if (rr > lim) { M.x = CX + (M.x - CX) * lim / rr; M.z = CZ + (M.z - CZ) * lim / rr; stop = true; }
+      if (!M.hitDone && Math.hypot(player.x - M.x, player.z - M.z) < 2.15 && (player.y || 0) < 2.2) {
+        M.hitDone = true;
+        const res = playerHurt(maxHp() * 0.07, { kx: M.atkX, kz: M.atkZ, kb: 7.5, heavy: true, blockMul: 0.3, shake: 1.0 });
+        if (res === 'hit' || res === 'blocked') { gsfx('shellClang', 0.85); gsfx('hitHeavy', 0.7); spawnSparks(player.x - CX, 1.3, player.z - CZ, 14, 0xffe2a0, 6, 0.45, 7); crowdCheer(0.35, 0.9); }
+        else if (res === 'dodged') floatNum('DODGED', 'info', 50, 58);
+      }
+      if (stop || at >= M.dur || (M.hitDone && at >= 0.2)) { teleArrowSet(false); M.act = 'shellBashRecover'; M.actT = 0; M.dur = 0.55; M.hitT = 0; M.speed = 0; }
+      return;
+    }
+    if (A === 'shellBashRecover') {
+      if (at >= M.dur) { miniSetAct('idle', 0, 0); M.cd = rnd(p2 ? 0.7 : 0.85, p2 ? 1.0 : 1.2); }
+      return;
+    }
+    if (A === 'leapWind') {
+      const ty = Math.atan2(-(M.tx - M.x), -(M.tz - M.z)); M.yaw += angDiff(ty, M.yaw) * Math.min(1, dt * 8);
+      teleRingSet(true, M.tx, M.tz, 3.2, 0.42 + 0.3 * Math.sin(GS.t * 15));
+      if (at >= M.dur) {
+        teleRingSet(false); M.sx = M.x; M.sz = M.z; M.act = 'leapAir'; M.actT = 0; M.hitDone = false; M.dur = 0.55; M.hitT = 0.55;
+        gsfx('leap', 0.85); spawnDust(M.x - CX, M.z - CZ, 8, 1.2, 1.1, 0.25, 0.5);
+      }
+      return;
+    }
+    if (A === 'leapAir') {
+      const u = Math.min(1, at / Math.max(0.05, M.dur || 0.55)), e = sm(u);
+      M.x = lerp(M.sx, M.tx, e); M.z = lerp(M.sz, M.tz, e); M.y = 4 * 2.4 * u * (1 - u);
+      if (u >= 1) {
+        M.x = M.tx; M.z = M.tz; M.y = 0; M.act = 'leapLand'; M.actT = 0; M.dur = 0.72; M.hitT = 0.08; M.hitDone = false;
+        GS.shake = Math.max(GS.shake, 1.25); gsfx('slamHeavy', 0.8); gsfx('saberSwing', 0.7);
+        spawnDust(M.x - CX, M.z - CZ, 16, 2.0, 1.55, 0.3, 0.7); spawnDebris(M.x - CX, 0.3, M.z - CZ, 8, 0x9a8468, 4.8, 1.05);
+        spawnRing(M.x - CX, M.z - CZ, 0.5, 4.0, 0.55, 0x9dff9a, 0.9); spawnRing(M.x - CX, M.z - CZ, 0.3, 2.2, 0.42, 0xffffff, 0.72);
+        spawnMiniTrail('spin', 0, 0.35, 1.6);
+        if (Math.hypot(player.x - M.x, player.z - M.z) < 3.3 && (player.y || 0) < 2.2) {
+          const kx = (player.x - M.x) / (Math.hypot(player.x - M.x, player.z - M.z) || 1), kz = (player.z - M.z) / (Math.hypot(player.x - M.x, player.z - M.z) || 1);
+          const res = playerHurt(maxHp() * 0.072, { kx: kx, kz: kz, kb: 5.8, heavy: true, blockMul: 0.32, shake: 1.05 });
+          if (res === 'hit' || res === 'blocked') floatNum('LEAP CLEAVE!', 'crit', 50, 38); else if (res === 'dodged') floatNum('DODGED', 'info', 50, 58);
+        }
+        M.cd = rnd(p2 ? 0.75 : 0.92, p2 ? 1.08 : 1.35);
+      }
+      return;
+    }
+    if (A === 'leapLand') { if (at >= M.dur) { miniSetAct('idle', 0, 0); M.cd = Math.max(M.cd, 0.35); } return; }
+    if (A === 'finisherWind') {
+      const ty = Math.atan2(-(M.tx - M.x), -(M.tz - M.z)); M.yaw += angDiff(ty, M.yaw) * Math.min(1, dt * 8);
+      teleRingSet(true, M.tx, M.tz, 4.15, 0.46 + 0.3 * Math.sin(GS.t * 15));
+      if (at >= M.dur) { M.sx = M.x; M.sz = M.z; M.act = 'finisherAir'; M.actT = 0; M.dur = 0.34; M.hitT = 0.34; M.hitDone = false; gsfx('leap', 0.75); gsfx('saberSwing', 0.8); }
+      return;
+    }
+    if (A === 'finisherAir') {
+      const u = Math.min(1, at / Math.max(0.05, M.dur || 0.34)), e = sm(u);
+      M.x = lerp(M.sx, M.tx, e); M.z = lerp(M.sz, M.tz, e); M.y = 4 * 2.7 * u * (1 - u);
+      teleRingSet(true, M.tx, M.tz, 4.15, 0.75 + 0.25 * Math.sin(GS.t * 24));
+      if (u >= 1) {
+        M.x = M.tx; M.z = M.tz; M.y = 0; teleRingSet(false); M.act = 'finisherRec'; M.actT = 0; M.dur = 0.95; M.hitT = 0.06; M.hitDone = false;
+        GS.shake = Math.max(GS.shake, 2.0); gsfx('slamHeavy', 1.0); gsfx('forceBurst', 0.75);
+        spawnRing(M.x - CX, M.z - CZ, 0.5, 4.2, 0.6, 0x9dff9a, 0.95); spawnRing(M.x - CX, M.z - CZ, 0.4, 7.2, 0.9, 0xffe2a0, 0.8);
+        spawnDust(M.x - CX, M.z - CZ, 20, 2.4, 1.75, 0.32, 0.9); spawnDebris(M.x - CX, 0.3, M.z - CZ, 14, 0x9a8468, 6.2, 1.2); spawnSparks(M.x - CX, 0.8, M.z - CZ, 22, 0x9dff8a, 7.8, 0.55, 7);
+        try { flashFx('radial-gradient(ellipse at 50% 52%,rgba(230,255,230,.9) 0%,rgba(120,255,140,.35) 40%,rgba(0,0,0,0) 78%)', 380, 0.65); } catch (e) { }
+        if (Math.hypot(player.x - M.x, player.z - M.z) < 4.05 && (player.y || 0) < 2.2) {
+          const kx = (player.x - M.x) / (Math.hypot(player.x - M.x, player.z - M.z) || 1), kz = (player.z - M.z) / (Math.hypot(player.x - M.x, player.z - M.z) || 1);
+          const res = playerHurt(maxHp() * 0.105, { kx: kx, kz: kz, kb: 6.6, heavy: true, blockMul: 0.3, shake: 1.4 });
+          if (res === 'hit' || res === 'blocked') floatNum('FINAL HAND!', 'crit', 50, 38); else if (res === 'dodged') floatNum('DODGED', 'info', 50, 58);
+        }
+        M.finCd = rnd(11.5, 15.5); M.cd = rnd(1.0, 1.3);
+      }
+      return;
+    }
+    if (A === 'finisherRec') { if (at >= M.dur) { miniSetAct('idle', 0, 0); M.cd = Math.max(M.cd, 0.4); } return; }
+    if (A === 'taunt') { facePlayer(); if (at >= M.dur) { miniSetAct('idle', 0, 0); M.cd = Math.max(M.cd, 0.35); } return; }
+  }
+
+  function startMiniRopeMove() {
+    const M = MINI, rope = AR.ropes && AR.ropes.B; if (!rope || M.state !== 'fight' || M.phase < 2) return false;
+    M.guardUp = false; M.comboLeft = 0; M.hitDone = true; M.speed = 0; M.cd = 0.7; M.staggerT = 0; M.dodgeT = 0; M.ropeLandHit = false; M.ropeStage = 'prep'; M.ropeT = 0; M.act = 'ropePrep'; M.actT = 0; M.ropeGX = M.x; M.ropeGZ = M.z;
+    const pA = ropeLocalAt(rope, 0.14), pB = ropeLocalAt(rope, 0.86);
+    const dA = Math.hypot(player.x - (CX + pA.x), player.z - (CZ + pA.z)), dB = Math.hypot(player.x - (CX + pB.x), player.z - (CZ + pB.z));
+    if (dA >= dB) { M.ropeStartU = 0.14; M.ropeEndU = 0.86; M.ropeDir = 1; } else { M.ropeStartU = 0.86; M.ropeEndU = 0.14; M.ropeDir = -1; }
+    const q0 = ropeLocalAt(rope, M.ropeStartU), q1 = ropeLocalAt(rope, M.ropeEndU);
+    const dx = q1.x - q0.x, dz = q1.z - q0.z, l = Math.hypot(dx, dz) || 1; M.laneDX = dx / l; M.laneDZ = dz / l; M.ropeLen = l;
+    M.ropeTX = Math.max(CX - 15.5, Math.min(CX + 15.5, player.x)); M.ropeTZ = Math.max(CZ - 15.5, Math.min(CZ + 15.5, player.z));
+    ropeGlowSet('B', 0.95); gsfx('ropeTwang', 0.9); gsfx('saberSwing', 0.45); GS.shake = Math.max(GS.shake, 0.25);
+    floatNum('ROPE DANCER!', 'info', 50, 30); try { banner('ROPE DANCER', 'LEAVE THE GLOWING RING', 1300); } catch (e) { }
+    return true;
+  }
+  function impactMiniRopeLand() {
+    const M = MINI, tx = M.ropeTX, tz = M.ropeTZ, lx = tx - CX, lz = tz - CZ;
+    GS.shake = Math.max(GS.shake, 2.1); GS.excite = Math.min(1.25, GS.excite + 0.35); crowdCheer(0.85, 1.6);
+    gsfx('forceBurst', 1.0); gsfx('slamHeavy', 0.95); gsfx('saberClash', 0.7);
+    try { flashFx('radial-gradient(ellipse at 50% 52%,rgba(226,255,226,.95) 0%,rgba(110,255,130,.42) 38%,rgba(0,0,0,0) 76%)', 420, 0.8); } catch (e) { }
+    spawnRing(lx, lz, 0.6, 4.5, 0.55, 0x7dff86, 0.95); spawnRing(lx, lz, 0.4, 8.5, 0.8, 0x9dff9a, 0.85); spawnRing(lx, lz, 0.3, 6.0, 0.65, 0xffffff, 0.7);
+    spawnDust(lx, lz, 22, 2.5, 1.8, 0.35, 0.9); spawnDebris(lx, 0.3, lz, 12, 0x9a8468, 5.8, 1.15); spawnSparks(lx, 0.7, lz, 22, 0x9dff8a, 8.0, 0.6, 7);
+    spawnMiniTrail('rope', 0, 0.55, 2.3);
+    if (!M.ropeLandHit) {
+      M.ropeLandHit = true;
+      const dx = player.x - tx, dz = player.z - tz, d = Math.hypot(dx, dz) || 1e-3;
+      if (d < 4.65 && (player.y || 0) < 2.2) {
+        const res = playerHurt(maxHp() * 0.095, { kx: dx / d, kz: dz / d, kb: 6.8, heavy: true, blockMul: 0.35, shake: 1.35 });
+        if (res === 'hit' || res === 'blocked') floatNum('ROPE SHOCKWAVE!', 'crit', 50, 40);
+        else if (res === 'dodged') floatNum('DODGED', 'info', 50, 58);
+      } else floatNum('DODGED', 'info', 50, 58);
+    }
+  }
+  function miniRopeTick(dt) {
+    const M = MINI, rope = AR.ropes && AR.ropes.B; if (!rope || !M.ropeStage) return;
+    M.ropeT += dt; M.actT += dt; const st = M.ropeStage, T = M.ropeT;
+    const start = ropeLocalAt(rope, M.ropeStartU), end = ropeLocalAt(rope, M.ropeEndU);
+    const swX = CX + start.x, swZ = CZ + start.z, ldx = end.x - start.x, ldz = end.z - start.z, ll = Math.hypot(ldx, ldz) || 1;
+    const laneLen = Math.min(18, M.ropeLen * 0.62);
+    if (st === 'prep') {
+      M.saberTarget = 1; M.saberFlare = Math.max(M.saberFlare, 0.45);
+      const u = Math.min(1, T / 0.55), e = sm(u), rx = swX, rz = swZ, ry = start.y + 0.06;
+      M.x = lerp(M.ropeGX, rx, e); M.z = lerp(M.ropeGZ, rz, e); M.y = lerp(0, ry, e) + 4 * 1.2 * u * (1 - u);
+      M.yaw = Math.atan2(-ldx / ll, -ldz / ll); M.act = 'ropePrep';
+      teleArrowSet(true, swX, swZ, M.laneDX, M.laneDZ, laneLen, 0.34 + 0.16 * Math.sin(GS.t * 14));
+      teleRingSet(true, M.ropeTX, M.ropeTZ, 4.45, 0.42 + 0.3 * Math.sin(GS.t * 13));
+      ropeGlowSet('B', 0.75 + 0.25 * Math.sin(GS.t * 17));
+      if (T >= 0.85) { M.ropeStage = 'slide'; M.ropeT = 0; M.act = 'ropeSlide'; M.actT = 0; gsfx('ropeZip', 0.85); M._emitT = 0; }
+    } else if (st === 'slide') {
+      M.saberTarget = 1; M.saberFlare = Math.max(M.saberFlare, 0.5);
+      const u = lerp(M.ropeStartU, M.ropeEndU, sm(Math.min(1, T / 0.95))), q = ropeLocalAt(rope, u);
+      M.x = CX + q.x; M.z = CZ + q.z; M.y = q.y + 0.06; M.yaw = Math.atan2(-M.laneDX, -M.laneDZ);
+      ropeDeform('B', u, 0.3 + 0.09 * Math.sin(GS.t * 22), 0.14); ropeGlowSet('B', 0.72 + 0.28 * Math.sin(GS.t * 18));
+      teleArrowSet(true, swX, swZ, M.laneDX, M.laneDZ, laneLen, 0.42 + 0.18 * Math.sin(GS.t * 15));
+      teleRingSet(true, M.ropeTX, M.ropeTZ, 4.45, 0.5 + 0.3 * Math.sin(GS.t * 14));
+      M._emitT += dt;
+      if (M._emitT > 0.07) { M._emitT = 0; spawnSparks(q.x + rnd(-0.2, 0.2), q.y + rnd(0, 0.3), q.z + rnd(-0.2, 0.2), 1, 0x9dff9a, 1.2, 0.25, -0.4); }
+      if (T >= 0.95) { M.ropeStage = 'leap'; M.ropeT = 0; M.act = 'ropeLeap'; M.actT = 0; M.ropeGX = M.x; M.ropeGZ = M.z; M._ropeExitY = end.y + 0.06; gsfx('leap', 0.8); gsfx('saberSwing', 0.7); spawnMiniTrail('spin', 0, 0.4, 1.5); }
+    } else if (st === 'leap') {
+      const u = Math.min(1, T / 0.5), e = sm(u), sx = M.ropeGX, sz = M.ropeGZ, sy = M._ropeExitY == null ? end.y + 0.06 : M._ropeExitY;
+      M.x = lerp(sx, M.ropeTX, e); M.z = lerp(sz, M.ropeTZ, e); M.y = (1 - u) * sy + 4 * 1.25 * u * (1 - u);
+      M.yaw = u > 0.35 ? Math.atan2(-(player.x - M.x), -(player.z - M.z)) : Math.atan2(-M.laneDX, -M.laneDZ);
+      M.act = 'ropeLeap';
+      teleArrowSet(true, swX, swZ, M.laneDX, M.laneDZ, laneLen, 0.24);
+      teleRingSet(true, M.ropeTX, M.ropeTZ, 4.45, 0.75 + 0.25 * Math.sin(GS.t * 24));
+      ropeDeform('B', 0, 0, 0.16); ropeGlowSet('B', 0.45 + 0.2 * Math.sin(GS.t * 20));
+      if (u >= 1) { M.x = M.ropeTX; M.z = M.ropeTZ; M.y = 0; M.ropeStage = 'land'; M.ropeT = 0; M.act = 'ropeLand'; M.actT = 0; impactMiniRopeLand(); }
+    } else {
+      M.act = 'ropeLand'; teleArrowSet(false); teleRingSet(false);
+      ropeDeform('B', 0, 0, 0.16); ropeGlowSet('B', Math.max(0, 0.5 - T * 1.6)); M.y = 0;
+      if (T >= 0.9) {
+        M.ropeStage = ''; M.ropeT = 0; M.act = 'idle'; M.actT = 0; M.dur = 0; M.hitDone = false; M.cd = 0.6;
+        M.ropeCd = rnd(MINI_ROPE_CD2 * 0.85, MINI_ROPE_CD2 * 1.15); M.guard = Math.min(M.guardMax, M.guard + 1); ropeGlowSet('B', 0);
+      }
+    }
+  }
+  function hudMiniBoss() {
+    const M = MINI; let aliveN = 0; for (let i = 0; i < TURTLES.length; i++) if (TURTLES[i].active && TURTLES[i].alive) aliveN++;
+    const p2 = M.phase >= 2;
+    hudSetBoss('THE KOTELTANCOS', 'YOUR DAD · ROPE DANCER', Math.max(0, M.hp / Math.max(1, M.maxHp)), {
+      round: 'ROUND ' + ROUNDS.length + ' / ' + ROUNDS.length, arrow: 'MINIBOSS', phase: 'PHASE ' + Math.min(2, Math.max(1, M.phase)) + ' / 2', phaseHot: p2, bull: false,
+      axe: 'TURTLES ×' + aliveN + ' · SHELL ' + Math.max(0, Math.ceil(M.guard)) + '/' + Math.round(M.guardMax),
+      axeHot: !!(M.guardUp || M.guardBroken),
+      foe: M.staggerT > 0 ? 'STAGGERED' : (M.guardUp ? 'SHELL GUARD' : (M.ropeStage ? 'ROPE DANCER!' : (M.act === 'finisherWind' || M.act === 'finisherAir' ? 'FINAL HAND!' : ''))),
+      foeHot: !!(M.guardUp || M.staggerT > 0 || M.ropeStage)
+    });
+  }
+  function miniFightTick(dt) {
+    const M = MINI; if (GS.mode !== 'miniFight') return;
+    if (M.state === 'phaseShift') { miniShiftTick(dt); return; }
+    if (M.state === 'dead') { miniDeathTick(dt); return; }
+    GS.roundFightT += dt; const t = GS.roundFightT;
+    M.actT += dt; M.flashT = Math.max(0, M.flashT - dt); M.flinchT = Math.max(0, M.flinchT - dt); M.invuln = Math.max(0, M.invuln - dt);
+    if (M.saberFlare > 0) { const fb = M.phase >= 2 ? 0.28 : 0; M.saberFlare = Math.max(fb, M.saberFlare - dt * 0.45); }
+    if (M.sayT > 0) { M.sayT -= dt; if (M.sayT <= 0 && M._sayOn && !M.ropeStage) { M._sayOn = false; try { cap(''); } catch (e) { } } }
+    if (!M.root || !M.root.visible) { if (M.root) M.root.visible = true; }
+    if (GS.miniHold) { miniFightPose(dt); miniSaberTick(dt); miniTrailsTick(dt); return; }
+    if (t > 0.72 && !M._countDone) { M._countDone = true; countShow(''); }
+    if (!GS.pickupsSpawned && t >= (GS.miniDropAt || 2.2)) { GS.pickupsSpawned = true; spawnPickups(GS.miniDropTypes || ['bat', 'katana']); banner('WEAPONS DROPPED', 'SHARP BLADES CAUSE BLEEDING · BREAK HIS SHELL GUARD', 1400); floatNum('WEAPONS DROPPED!', 'info', 50, 30); }
+    if (!GS.warnedDrop && t >= (GS.miniDropAt || 2.2) - 0.8 && t < (GS.miniDropAt || 2.2)) { GS.warnedDrop = true; floatNum('WEAPONS IN 0.8s...', 'info', 50, 32); }
+    pickupsTick(dt); tickBleed(dt); if (GS.mode !== 'miniFight') return;
+    miniTickBleed(dt); if (GS.mode !== 'miniFight' || M.state !== 'fight') { miniFightPose(dt); miniSaberTick(dt); miniTrailsTick(dt); return; }
+    M.cd = Math.max(0, M.cd - dt); M.dodgeCd = Math.max(0, M.dodgeCd - dt); M.guardCd = Math.max(0, M.guardCd - dt); M.ropeCd = Math.max(0, M.ropeCd - dt); M.finCd = Math.max(0, M.finCd - dt); M.tauntCd = Math.max(0, M.tauntCd - dt);
+    if (M.guardUp && !M.ropeStage) { M.guardT -= dt; if (M.guardT <= 0) { M.guardUp = false; if (M.act === 'guard') { M.act = 'idle'; M.actT = 0; } } }
+    if (M.guardRegenDelay > 0) M.guardRegenDelay -= dt; else if (M.guard < M.guardMax) { M.guard = Math.min(M.guardMax, M.guard + (M.guardRate || 0.5) * dt); if (M.guard >= M.guardMax * 0.75) M.guardBroken = false; }
+    const F = (typeof FIGHT !== 'undefined') ? FIGHT : null;
+    if (F && F.atk && F.atk.on && F.atk.ac !== M.reactAc) {
+      M.reactAc = F.atk.ac;
+      const pdx = player.x - M.x, pdz = player.z - M.z, pd = Math.hypot(pdx, pdz) || 1e-3;
+      if (pd < 4.3 && M.staggerT <= 0 && !M.ropeStage && M.act !== 'dodge' && !isMiniAttackAct(M.act)) {
+        if (!M.guardUp && M.guardCd <= 0 && M.guard > 0.6 && !M.guardBroken && Math.random() < (M.phase >= 2 ? 0.5 : 0.44)) {
+          M.guardUp = true; M.guardT = rnd(0.85, 1.35); M.guardCd = rnd(2.2, 3.4); M.act = 'guard'; M.actT = 0; M.dur = M.guardT; gsfx('whoosh', 0.22);
+        } else if (M.dodgeCd <= 0 && Math.random() < (M.phase >= 2 ? 0.3 : 0.25)) miniStartDodge(Math.random() < 0.5 ? 1 : -1);
+      }
+    }
+    if (M.ropeStage) {
+      miniRopeTick(dt); turtleTick(dt); if (GS.mode !== 'miniFight') return;
+      M.speed = 0; miniFightPose(dt); miniSaberTick(dt); miniTrailsTick(dt);
+      hudSetPlayer(); hudMiniBoss(); return;
+    }
+    const dx = player.x - M.x, dz = player.z - M.z, dl = Math.hypot(dx, dz) || 1e-3, dirx = dx / dl, dirz = dz / dl;
+    let moveX = 0, moveZ = 0, spd = 0;
+    if (M.staggerT > 0) {
+      M.staggerT -= dt; if (M.act !== 'stagger') { M.act = 'stagger'; M.actT = 0; M.dur = M.staggerT; }
+      M.speed = 0;
+      if (M.staggerT <= 0) { M.act = 'idle'; M.actT = 0; M.dur = 0; M.cd = Math.max(M.cd, 0.42); }
+    } else if (M.dodgeT > 0) {
+      M.dodgeT -= dt; const k = Math.max(0, M.dodgeT / Math.max(0.05, M.dodgeDur)); moveX = M.dodgeDX; moveZ = M.dodgeDZ; spd = 9.2 * k + 2.0;
+      M.yaw += angDiff(Math.atan2(-dirx, -dirz), M.yaw) * Math.min(1, dt * 6);
+      if (M.dodgeT <= 0) { const counter = Math.random() < (M.phase >= 2 ? 0.42 : 0.3); if (counter && dl < 3.5) { miniStartSlash(); M.comboLeft = M.phase >= 2 ? 1 : 0; } else { M.act = 'idle'; M.actT = 0; M.cd = Math.max(M.cd, 0.2); } }
+    } else if (M.guardUp && M.act === 'guard') {
+      M.yaw += angDiff(Math.atan2(-dirx, -dirz), M.yaw) * Math.min(1, dt * 7);
+      if (dl < 2.6) { moveX = -dirx; moveZ = -dirz; spd = 1.15; }
+      M.speed = spd;
+    } else if (isMiniAttackAct(M.act)) {
+      miniAttackTick(dt, dl, dirx, dirz);
+    } else {
+      M.act = 'idle'; M.actT = 0; M.speed = 0;
+      const p2 = M.phase >= 2;
+      if (M.counterT > 0) { M.counterT -= dt; if (M.counterT <= 0 && dl < 3.4) miniStartSlash(); }
+      if (p2 && M.ropeCd <= 0 && M.cd <= 0.5) { startMiniRopeMove(); }
+      else if (p2 && M.finCd <= 0 && M.cd <= 0.5 && dl < 11) { miniStartFinisher(); }
+      else if (M.tauntCd <= 0 && dl > 4.6 && M.cd <= 0.4) { miniStartTaunt(); }
+      else if (dl < 3.15 && M.cd <= 0) {
+        const r = Math.random();
+        if (p2) {
+          if (r < 0.28) miniStartSpin(true);
+          else if (r < 0.5) { miniStartOverhead(); M.comboLeft = Math.random() < 0.35 ? 1 : 0; }
+          else if (r < 0.76) { miniStartSlash(); M.comboLeft = Math.random() < 0.5 ? 1 : (Math.random() < 0.25 ? 2 : 0); }
+          else if (r < 0.88) miniStartLeapCleave();
+          else miniStartThrustWind();
+        } else {
+          if (r < 0.38) { miniStartSlash(); M.comboLeft = Math.random() < 0.42 ? 1 : 0; }
+          else if (r < 0.62) miniStartOverhead();
+          else if (r < 0.85) miniStartSpin(false);
+          else miniStartThrustWind();
+        }
+      } else if (M.cd <= 0 && dl >= 2.6 && dl < 8.0 && Math.random() < dt * (p2 ? 2.4 : 1.5)) {
+        const r = Math.random();
+        if (p2) { if (r < 0.32) miniStartShellBash(); else if (r < 0.58) miniStartLeapCleave(); else if (r < 0.78) miniStartThrustWind(); else miniStartDashSlash(); }
+        else { if (r < 0.55) miniStartThrustWind(); else miniStartShellBash(); }
+      } else {
+        const hold = 2.35, strafeS = Math.sin(GS.t * 0.8) > 0 ? 1 : -1;
+        if (dl > hold + 0.65) { moveX = dirx; moveZ = dirz; spd = p2 ? 2.95 : 2.55; }
+        else if (dl < hold - 0.7) { moveX = -dirx - dirz * strafeS * 0.55; moveZ = -dirz + dirx * strafeS * 0.55; spd = (p2 ? 2.4 : 2.0) * 0.8; }
+        else { moveX = -dirz * strafeS + dirx * (dl - hold) * 0.3; moveZ = dirx * strafeS + dirz * (dl - hold) * 0.3; spd = (p2 ? 2.4 : 2.0) * 0.62; }
+        const ml = Math.hypot(moveX, moveZ) || 1; moveX /= ml; moveZ /= ml;
+        M.yaw += angDiff(Math.atan2(-dirx, -dirz), M.yaw) * Math.min(1, dt * 7);
+      }
+    }
+    if (spd > 0 && (moveX || moveZ)) {
+      const nx = M.x + moveX * spd * dt, nz = M.z + moveZ * spd * dt, rr = Math.hypot(nx - CX, nz - CZ), lim = 20.5;
+      if (rr > lim) { M.x = CX + (nx - CX) * lim / rr; M.z = CZ + (nz - CZ) * lim / rr; } else { M.x = nx; M.z = nz; }
+      const sx = M.x - player.x, sz = M.z - player.z, sd = Math.hypot(sx, sz);
+      if (sd < 1.35 && sd > 1e-3) { M.x += sx / sd * (1.35 - sd) * 0.85; M.z += sz / sd * (1.35 - sd) * 0.85; }
+    }
+    { const sx = M.x - player.x, sz = M.z - player.z, sd = Math.hypot(sx, sz); if (sd < 1.3 && sd > 1e-3) { M.x += sx / sd * (1.3 - sd); M.z += sz / sd * (1.3 - sd); } }
+    M.speed = spd; M.walkPh += dt * (2.0 + spd * 3.1);
+    turtleTick(dt); if (GS.mode !== 'miniFight') return;
+    miniFightPose(dt); miniSaberTick(dt); miniTrailsTick(dt);
+    hudSetPlayer(); hudMiniBoss();
+  }
+
+  /* ---------- round 9 entry: cleanup helper, entrance cutscene, combat start, debug phase-2 / cleanup ---------- */
+  function miniClearCommon() {
+    const M = MINI;
+    clearPickups(); cancelThrownAxes(); cancelAirBolts(); clearBleed(); clearBlur(); countShow(''); showCard('', '', '', '', false); clearFloats();
+    despawnOpponent(); bullReset(); resetCaches(); resetBreakables(); resetSharkDog(); resetChampionState();
+    if (GR.root) GR.root.visible = false; if (AR.champShadow) AR.champShadow.visible = false; if (BR.root) BR.root.visible = false;
+    miniCleanupAll(true);
+    GS._hpKey = ''; GS._hpAnchor = null; GS.defeatPending = false; GS.defeatShown = false; GS.bossHold = false; GS.bossCutKind = ''; GS.phase = 0; GS.round = ROUNDS.length; GS.lockMove = false; GS.miniHold = false;
+    try { if (typeof resetSelf === 'function') resetSelf(); } catch (e) { if (FIGHT) { FIGHT.hp = maxHp(); FIGHT.wpn = ''; FIGHT.dead = false; FIGHT.downed = false; } }
+    player.x = CX; player.z = CZ + SPAWN_PZ; player.y = 0; player.vx = 0; player.vz = 0; player.vy = 0; player.yaw = 0; player.pitch = -0.025; player.onGround = true; yVis = 0;
+    try { if (typeof MOVE !== 'undefined' && MOVE) { MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.invuln = 0; MOVE.blocking = false; MOVE.stunT = 0; MOVE.guardBreak = 0; } } catch (e) { }
+    try { UI.defeat.classList.remove('on'); UI.victory.classList.remove('on'); UI.vicHint.classList.remove('on'); UI.bleed.classList.remove('on'); } catch (e) { }
+    try { if (typeof viewG !== 'undefined' && viewG) viewG.visible = true; } catch (e) { }
+    if (AR.lights && AR.lights.mini) AR.lights.mini.intensity = 0;
+    rootOn(true); fadeTo(0, 0); clearBlur();
+    if (M.root) M.root.visible = false;
+  }
+  function startMiniIntro() {
+    if (antivirusActive()) return false;
+    try { ensureArena(); } catch (e) { }
+    miniClearCommon();
+    const M = MINI;
+    M.phase = 0; M.state = 'intro'; M.hp = M.maxHp = MINI_P1_HP; M.act = 'intro'; M.actT = 0; M.dur = 0; M.hitT = 0; M.hitDone = false; M.bleedT = 0; M.bleedAcc = 0;
+    M.guardMax = 4; M.guard = 4; M.guardUp = false; M.guardBroken = false; M.guardRegenDelay = 0; M.guardCd = 1.1; M.guardRate = 0.55; M.staggerT = 0; M.dodgeT = 0; M.ropeStage = ''; M.ropeCd = 0; M.finCd = 0; M.tauntCd = 6;
+    M.sayT = 0; M._sayOn = false; M._countDone = false; M.saberTarget = 0; M.saberIgn = 0; M.saberFlare = 0; M.invuln = 99; M.y = 0; M.speed = 0; M.walkPh = 0; M.deadT = 0; M.deathDone = false; M.phase2Just = false;
+    GS.mode = 'miniIntro'; GS.modeT = 0; GS.t = 0; GS.cutT = 0; GS.cf = 0; GS.lockMove = true; GS.round = ROUNDS.length; GS.phase = 0; GS.miniHold = false; GS.bossHold = false;
+    rootOn(true); setCine(true); letterbox(true); showSkip(true); cap(''); hudHideAll(); clearFloats(); showCard('', '', '', '', false); countShow(''); fadeTo(1, 0);
+    try { UI.bleed.classList.remove('on'); if (typeof viewG !== 'undefined' && viewG) viewG.visible = false; } catch (e) { }
+    setGate('N', 0); setGate('S', 0); setGate('E', 0); setGate('W', 0);
+    gaMusicStart('intro'); gaCrowdStart(); gaCrowdSet(0.22); crowdCheer(0.35, 1.4);
+    if (M.saber) { M.saber.root.visible = false; M.saber.blade.visible = false; }
+    if (M.shield) M.shield.visible = true;
+    if (AR.ropes) { ropeDeform('A', 0, 0, 0.16); ropeGlowSet('A', 0); ropeDeform('B', 0, 0, 0.16); ropeGlowSet('B', 0); }
+    const rp = (AR.ropes && AR.ropes.A) ? ropeLocalAt(AR.ropes.A, 0.02) : { x: 19.9, y: 6.75, z: -13.48 };
+    M.x = CX + rp.x; M.z = CZ + rp.z; M.y = rp.y + 0.06; M.yaw = Math.PI / 2;
+    if (M.root) { M.root.visible = true; M.root.position.set(M.x - CX, M.y, M.z - CZ); M.root.rotation.set(0, M.yaw, 0, 'YXZ'); }
+    if (M.shadow) M.shadow.visible = false;
+    miniIntroPose(0);
+    return true;
+  }
+  function finishMiniIntro() {
+    if (GS.mode !== 'miniIntro') return;
+    try { showCard('', '', '', '', false); } catch (e) { }
+    try { cap(''); countShow(''); letterbox(false); showSkip(false); fadeTo(0, 0); } catch (e) { }
+    if (MINI.sayT > 0) { MINI.sayT = 0; MINI._sayOn = false; }
+    startMiniCombat(1, { fromIntro: true });
+  }
+  function miniIntroTick(dt) {
+    GS.t += dt; lockKeys(); const T = GS.t, M = MINI, I = MINI_INTRO, rope = AR.ropes && AR.ropes.A, landingX = CX, landingZ = CZ - 8.8;
+    try { UI.fade.style.transition = 'none'; UI.fade.style.background = '#000'; UI.fade.style.opacity = String(1 - sm(clamp01(T / 0.85))); } catch (e) { }
+    if (!M.root) return;
+    M.root.visible = true; M.invuln = 99;
+    if (T < I.SLIDE0) {
+      const q = rope ? ropeLocalAt(rope, 0.02) : { x: 19.9, y: 6.75, z: -13.48 };
+      M.x = CX + q.x; M.z = CZ + q.z; M.y = q.y + 0.06; M.yaw = Math.PI / 2;
+      if (rope) { ropeDeform('A', 0.04, 0.08 + 0.05 * Math.sin(T * 3.2), 0.2); ropeGlowSet('A', 0.18 + 0.1 * Math.sin(T * 4)); }
+      setCineCam(8.6, 3.35, -4.4, 5.0, 5.5, -13.48, 0.01, 44);
+      if (GS.cf < 1 && T >= 0.35) { GS.cf = 1; gsfx('ropeTwang', 0.55); }
+      if (GS.cf < 2 && T >= 0.95) { GS.cf = 2; cap('', 'HIGH ABOVE THE SANDS, THE TIGHTROPE TREMBLES...'); }
+    } else if (T < I.SLIDE1) {
+      const e = sm((T - I.SLIDE0) / (I.SLIDE1 - I.SLIDE0)), u = lerp(0.02, 0.5, e), q = rope ? ropeLocalAt(rope, u) : { x: 20.16 - 20.16 * u, y: 6.98 - 2.0 * 4 * u * (1 - u), z: -13.48 };
+      M.x = CX + q.x; M.z = CZ + q.z; M.y = q.y + 0.06; M.yaw = Math.PI / 2; M.walkPh += dt * 8;
+      if (rope) { ropeDeform('A', u, 0.28 + 0.1 * Math.sin(T * 20), 0.13); ropeGlowSet('A', 0.5 + 0.25 * Math.sin(T * 14)); }
+      setCineCam(lerp(15.5, 6.2, e), 3.25, -4.0, q.x * 0.9, q.y + 1.1, q.z, -0.02, 50);
+      if (GS.cf < 3 && T >= I.SLIDE0 + 0.05) { GS.cf = 3; try { cap('', ''); } catch (e) { } gsfx('ropeZip', 0.78); gsfx('ropeTwang', 0.72); }
+      if (GS.cf < 4 && T >= 1.75) { GS.cf = 4; cap('LUDUS ANNOUNCER', '"WAIT... WHO IS THAT ON THE ROPE?!"'); crowdCheer(0.45, 1.3); }
+      if (GS.cf < 5 && T >= 2.75) { GS.cf = 5; cap('THE KOTELTANCOS', '"Hi, kiddo! Fancy meeting you here."'); try { gaVoice(VOICE.dadIntro1, 0.95); } catch (e) { } }
+    } else if (T < I.HOP0) {
+      const q = rope ? ropeLocalAt(rope, 0.5) : { x: 0, y: 4.98, z: -13.48 };
+      M.x = CX + q.x; M.z = CZ + q.z; M.y = q.y + 0.06 + 0.03 * Math.sin(T * 5); M.yaw = Math.PI / 2;
+      if (rope) { ropeDeform('A', 0.5, 0.22 + 0.06 * Math.sin(T * 16), 0.16); ropeGlowSet('A', 0.55 + 0.2 * Math.sin(T * 12)); }
+      const u = sm(clamp01((T - I.SLIDE1) / Math.max(0.05, I.HOP0 - I.SLIDE1)));
+      setCineCam(lerp(6.2, 4.6, u), lerp(3.25, 2.3, u), lerp(-4.0, -3.0, u), 0, lerp(5.95, 5.1, u), -13.48, -0.02, lerp(50, 52, u));
+    } else if (T < I.HOP1) {
+      const u = clamp01((T - I.HOP0) / (I.HOP1 - I.HOP0)), e = sm(u), q = rope ? ropeLocalAt(rope, 0.5) : { x: 0, y: 4.98, z: -13.48 };
+      M.x = lerp(CX + q.x, landingX, e); M.z = lerp(CZ + q.z, landingZ, e); M.y = lerp(q.y + 0.06, 0, e) + 4 * 1.15 * u * (1 - u);
+      M.yaw = Math.atan2(-(player.x - M.x), -(player.z - M.z));
+      if (rope) { ropeDeform('A', 0.5, 0.3 * (1 - u), 0.16); ropeGlowSet('A', 0.5 * (1 - u)); }
+      if (GS.cf < 6 && T >= I.HOP0 + 0.06) { GS.cf = 6; try { cap('', ''); } catch (e) { } gsfx('leap', 0.65); gsfx('whoosh', 0.45); }
+      const v = sm(clamp01((T - I.HOP0) / (I.HOP1 - I.HOP0)));
+      setCineCam(lerp(4.6, 3.4, v), lerp(2.3, 1.65, v), lerp(-3.0, -1.9, v), 0, lerp(1.4, 1.25, v), lerp(-11.5, -8.9, v), 0, 52);
+    } else {
+      M.x = landingX; M.z = landingZ; M.y = 0;
+      const ty = Math.atan2(-(player.x - M.x), -(player.z - M.z)); M.yaw += angDiff(ty, M.yaw) * Math.min(1, dt * (T < I.HOP1 + 0.5 ? 8 : 30));
+      if (GS.cf < 7 && T >= I.HOP1) {
+        GS.cf = 7; try { cap('', ''); } catch (e) { }
+        GS.shake = Math.max(GS.shake, 0.95); crowdCheer(0.8, 1.7); gsfx('slamHeavy', 0.42); gsfx('land', 0.8);
+        spawnDust(landingX - CX, landingZ - CZ, 16, 1.9, 1.55, 0.3, 0.65); spawnRing(landingX - CX, landingZ - CZ, 0.5, 4.2, 0.55, 0xffe2a0, 0.85);
+        if (rope) { ropeDeform('A', 0, 0, 0.16); ropeGlowSet('A', 0); }
+      }
+      const u = sm(clamp01((T - I.REVEAL0) / 5.2)), ang = lerp(0.35, -0.42, u), rad = lerp(4.5, 3.15, u), ch = lerp(2.0, 1.62, u);
+      setCineCam(landingX - CX + Math.sin(ang) * rad, ch, landingZ - CZ + Math.cos(ang) * rad, landingX - CX, 1.42, landingZ - CZ, 0.008, 43);
+      if (GS.cf < 8 && T >= I.REVEAL0 + 0.15) { GS.cf = 8; cap('LUDUS ANNOUNCER', '"IT\'S... THE KOTELTANCOS!"'); crowdCheer(0.55, 1.4); }
+      if (GS.cf < 9 && T >= 7.25) { GS.cf = 9; cap('THE KOTELTANCOS', '"Yeah... I kinda lost everything at the casino."'); try { gaVoice(VOICE.dadCasino, 0.95); } catch (e) { } }
+      if (GS.cf < 10 && T >= 9.35) { GS.cf = 10; cap('THE KOTELTANCOS', '"They said I could pay up... or fight here. So here I am."'); try { gaVoice(VOICE.dadForced, 0.95); } catch (e) { } }
+      if (GS.cf < 11 && T >= 11.35) { GS.cf = 11; cap('THE KOTELTANCOS', '"No hard feelings, son. Kinda awkward, huh? Meet my big friends!"'); try { gaVoice(VOICE.dadAwkward, 0.92); } catch (e) { } }
+      if (GS.cf < 12 && T >= I.DRAW0) {
+        GS.cf = 12; try { cap('', ''); } catch (e) { }
+        if (M.saber) M.saber.root.visible = true; M.saberTarget = 1; M.saberIgn = 0.05; M.saberFlare = 0.85;
+        gsfx('saberIgnite', 1.0); GS.shake = Math.max(GS.shake, 0.45); crowdCheer(0.65, 1.5);
+        spawnSparks(landingX - CX + 0.4, 1.2, landingZ - CZ, 12, 0x9dff8a, 4.5, 0.45, 6); spawnRing(landingX - CX, landingZ - CZ, 0.4, 3.2, 0.5, 0x7dff86, 0.8);
+      }
+      if (GS.cf < 13 && T >= I.DRAW0 + 0.65) { GS.cf = 13; miniSummonTurtles(1); gsfx('turtleSummon', 0.7); GS.shake = Math.max(GS.shake, 0.35); }
+      if (GS.cf < 14 && T >= I.CARD0) { GS.cf = 14; showCard('ROUND ' + ROUNDS.length + ' / ' + ROUNDS.length, 'THE KOTELTANCOS', 'YOUR DAD · ROPE DANCER', '2 PHASES · GREEN LIGHTSABER · BIG TURTLES · SHELL GUARD', true); gsfx('drum', 0.65); }
+      if (GS.cf < 15 && T >= I.CARD1) { GS.cf = 15; try { showCard('', '', '', '', false); } catch (e) { } }
+      if (GS.cf < 16 && T >= I.CARD1 + 0.1) { GS.cf = 16; letterbox(false); showSkip(false); }
+      for (let i = 0; i < TURTLES.length; i++) { const tt = TURTLES[i]; if (tt && tt.active && tt.rig && tt.rig.root.visible) { if (tt.state === 'spawn') { tt.t += dt; if (tt.t >= 0.7) tt.state = 'chase'; } turtlePose(tt, dt); } }
+    }
+    miniIntroPose(T); miniSaberTick(dt); miniTrailsTick(dt);
+    if (T >= I.END0) finishMiniIntro();
+  }
+  function startMiniCombat(phase, opts) {
+    opts = opts || {};
+    if (antivirusActive()) return false;
+    try { ensureArena(); } catch (e) { }
+    if (!opts.fromIntro) miniClearCommon();
+    else {
+      clearPickups(); cancelThrownAxes(); cancelAirBolts(); clearBleed(); clearBlur(); countShow(''); showCard('', '', '', '', false);
+      despawnOpponent(); bullReset(); resetChampionState(); if (GR.root) GR.root.visible = false; if (AR.champShadow) AR.champShadow.visible = false; if (BR.root) BR.root.visible = false;
+      GS._hpKey = ''; GS._hpAnchor = null; GS.defeatPending = false; GS.defeatShown = false; GS.bossHold = false; GS.bossCutKind = '';
+      try { UI.defeat.classList.remove('on'); UI.victory.classList.remove('on'); UI.vicHint.classList.remove('on'); UI.bleed.classList.remove('on'); } catch (e) { }
+      rootOn(true); fadeTo(0, 0);
+    }
+    const M = MINI;
+    GS.mode = 'miniFight'; GS.modeT = 0; GS.roundFightT = 0; GS.cf = 0; GS.t = 0; GS.cutT = 0; GS.round = ROUNDS.length; GS.phase = 0; GS.lockMove = false; GS.miniHold = false; GS.bossHold = false; GS.bossCutKind = ''; GS.defeatT = 0;
+    GS.pickupsSpawned = false; GS.warnedDrop = false; GS.gateCloseT = 0; GS.miniDropAt = 2.2; GS.miniDropTypes = ['bat', 'katana'];
+    clearPickups(); cancelThrownAxes(); cancelAirBolts(); clearBleed(); clearBlur(); countShow(''); showCard('', '', '', '', false);
+    rootOn(true); setCine(false); letterbox(false); cap(''); showSkip(false); fadeTo(0, 0);
+    try { if (typeof viewG !== 'undefined' && viewG) viewG.visible = true; } catch (e) { }
+    try { UI.defeat.classList.remove('on'); UI.victory.classList.remove('on'); UI.vicHint.classList.remove('on'); UI.bleed.classList.remove('on'); } catch (e) { }
+    hudShow(true); phpShow(true);
+    if (!opts.fromIntro) {
+      try { if (typeof resetSelf === 'function') resetSelf(); } catch (e) { if (FIGHT) { FIGHT.hp = maxHp(); FIGHT.wpn = ''; FIGHT.dead = false; FIGHT.downed = false; } }
+      player.x = CX; player.z = CZ + SPAWN_PZ; player.y = 0; player.vx = 0; player.vz = 0; player.vy = 0; player.yaw = 0; player.pitch = -0.025; player.onGround = true; yVis = 0;
+      try { if (typeof MOVE !== 'undefined' && MOVE) { MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.invuln = 0; MOVE.blocking = false; MOVE.stunT = 0; MOVE.guardBreak = 0; } } catch (e) { }
+    }
+    M.phase = 1; M.state = 'fight'; M.hp = M.maxHp = MINI_P1_HP; M.guardMax = 4; M.guard = 4; M.guardUp = false; M.guardBroken = false; M.guardRegenDelay = 0; M.guardCd = 1.1; M.guardRate = 0.55; M.guardT = 0;
+    M.act = 'idle'; M.actT = 0; M.dur = 0; M.hitT = 0; M.hitDone = false; M.hit2Done = false; M.variant = 0; M.comboLeft = 0; M.staggerT = 0; M.dodgeT = 0; M.dodgeCd = 0; M.counterT = 0; M.reactAc = -1; M.bleedT = 0; M.bleedAcc = 0; M.invuln = 0.9; M.sayT = 0; M._sayOn = false; M._countDone = false;
+    M.cd = 1.3; M.ropeCd = MINI_ROPE_CD; M.finCd = 4.5; M.tauntCd = 6.5; M.ropeStage = ''; M.ropeLandHit = false; M.y = 0; M.speed = 0; M.walkPh = 0; M.deadT = 0; M.deathDone = false; M.shiftT = 0; M.shiftStage = 0; M.phase2Just = false; M._dust = false; M._emitT = 0;
+    M.saberTarget = 1; M.saberIgn = Math.max(M.saberIgn, 0.75); M.saberFlare = 0.35;
+    if (M.saber) M.saber.root.visible = true; if (M.shield) M.shield.visible = true;
+    if (M.root) M.root.visible = true;
+    const skippedInAir = Math.abs(M.x - CX) > 0.25 || Math.abs(M.z - (CZ - 8.8)) > 0.25 || (M.y || 0) > 0.05;
+    if (!opts.fromIntro || skippedInAir) {
+      M.x = CX; M.z = CZ - 8.8; M.y = 0;
+      if (skippedInAir && opts.fromIntro) { try { spawnDust(M.x - CX, M.z - CZ, 12, 1.6, 1.4, 0.3, 0.55); spawnRing(M.x - CX, M.z - CZ, 0.5, 3.8, 0.5, 0xffe2a0, 0.8); ropeDeform('A', 0, 0, 0.16); ropeGlowSet('A', 0); } catch (e) { } }
+    }
+    M.yaw = Math.atan2(-(player.x - M.x), -(player.z - M.z));
+    let aliveN = 0; for (let i = 0; i < TURTLES.length; i++) if (TURTLES[i].active && TURTLES[i].alive) aliveN++;
+    if (aliveN < 2) miniSummonTurtles(1);
+    setGate('N', 0); setGate('E', 0); setGate('S', 0); setGate('W', 0);
+    gaMusicStart('fight');
+    if (!opts.fromIntro) { crowdCheer(0.55, 1.3); gsfx('drum', 0.65); banner('ROUND ' + ROUNDS.length + ' / ' + ROUNDS.length, 'THE KOTELTANCOS · YOUR DAD · ROPE DANCER', 1400); }
+    else crowdCheer(0.45, 1.2);
+    gsfx('go', 0.55);
+    try { if (opts.heal && FIGHT) FIGHT.hp = Math.min(maxHp(), FIGHT.hp + maxHp() * opts.heal); } catch (e) { }
+    miniFightPose(0.016); miniSaberTick(0.016);
+    return true;
+  }
+  function miniBeginPhase2Instant() {
+    if (antivirusActive()) return false;
+    const M = MINI;
+    if (GS.mode !== 'miniFight') { if (!startMiniDirect()) return false; }
+    M.phase = 1; M.state = 'fight'; M.ropeStage = ''; M.act = 'idle'; M.actT = 0; M.staggerT = 0; M.dodgeT = 0; M.guardUp = false; M.bleedT = 0; M.guardBroken = false; M.invuln = 0.3;
+    GS.miniHold = false; GS.lockMove = false;
+    teleArrowSet(false); teleRingSet(false); mtelClearAll(); hideMiniTrails(); ropesResetFx();
+    if (!M.root) { try { buildMiniRig(); } catch (e) { } }
+    if (M.root) M.root.visible = true;
+    finalizeMiniPhase2(true);
+    return true;
+  }
+  function miniCleanupAll(keepFreed) {
+    const M = MINI;
+    M.state = 'hidden'; M.phase = 0; M.hp = 0; M.act = 'idle'; M.actT = 0; M.dur = 0; M.hitT = 0; M.hitDone = false; M.hit2Done = false; M.comboLeft = 0; M.staggerT = 0; M.dodgeT = 0; M.counterT = 0; M.guardUp = false; M.guard = 4; M.guardMax = 4; M.guardBroken = false; M.guardRegenDelay = 0; M.ropeStage = ''; M.ropeT = 0; M.ropeCd = 0; M.finCd = 0; M.tauntCd = 0; M.sayT = 0; M._sayOn = false;
+    M.bleedT = 0; M.bleedAcc = 0; M.invuln = 0; M.y = 0; M.speed = 0; M.walkPh = 0; M.deadT = 0; M.deathDone = false; M.shiftT = 0; M.shiftStage = 0; M.phase2Just = false; M.saberTarget = 0; M.saberIgn = 0; M.saberFlare = 0; M.freeOn = false; M.freeDone = false; M.freeT = 0; M.freeStage = 0; M._free1 = M._free2 = M._free3 = M._freeDone = false; M._freePos = null; M.landT = 0; M._emitT = 0; M._dust = false; M._ropeExitY = null;
+    if (M.root) { M.root.visible = false; M.root.position.set(0, 0, 0); M.root.rotation.set(0, 0, 0, 'YXZ'); }
+    if (M.shadow) M.shadow.visible = false;
+    if (M.saber) { M.saber.root.visible = true; M.saber.blade.visible = false; }
+    if (M.shield) M.shield.visible = true;
+    if (M.humOn || GA_HUM.on) { M.humOn = false; try { gaSaberHumStop(); } catch (e) { } }
+    hideMiniTrails(); mtelClearAll();
+    try { teleArrowSet(false); teleRingSet(false); } catch (e) { }
+    turtlesCleanup(); ropesResetFx();
+    if (AR.lights && AR.lights.mini) AR.lights.mini.intensity = 0;
+    GS.miniHold = false; GS.roundFightT = 0; GS.miniDropAt = 0;
+  }
+  function startMiniDirect() {
+    if (antivirusActive()) return false;
+    if (!GS.active) { if (!startStory({ skipIntro: true, round: ROUNDS.length })) return false; return true; }
+    if (GS.mode === 'miniFight') return true;
+    if (GS.mode === 'miniIntro') { finishMiniIntro(); return true; }
+    startMiniCombat(1, { fromIntro: false });
+    return true;
+  }
+
+  /* ---------- victory freeing beat + per-account persistence / koteltancos-freed event ---------- */
+  let KT_FREED_ALL = {};
+  try { KT_FREED_ALL = JSON.parse(localStorage.getItem(LS_KT_FREED) || '{}') || {}; } catch (e) { KT_FREED_ALL = {}; }
+  function ktAcctKey() { try { return (CS && CS.user) ? ('u:' + CS.user) : 'guest'; } catch (e) { return 'guest'; } }
+  function ktFreedGet() { try { return !!KT_FREED_ALL[ktAcctKey()]; } catch (e) { return false; } }
+  function completeKoteltancosFreeing() {
+    if (GS.ktFreedDone) return;
+    GS.ktFreedDone = true;
+    try { const k = ktAcctKey(); KT_FREED_ALL[k] = true; localStorage.setItem(LS_KT_FREED, JSON.stringify(KT_FREED_ALL)); } catch (e) { }
+    try { W.dispatchEvent(new CustomEvent('koteltancos-freed', { detail: { round: 10, account: ktAcctKey(), at: Date.now() } })); } catch (e) { }
+  }
+  function miniPrepFreed() {
+    const M = MINI;
+    if (!M.root) { try { ensureArena(); } catch (e) { } }
+    GS.ktFreedDone = false; GS.ktFreeStarted = false; GS.miniHold = false;
+    M.freeOn = true; M.freeT = 0; M.freeStage = 0; M.freeDone = false; M._free1 = M._free2 = M._free3 = M._freeDone = false; M.phase = 0; M.state = 'free';
+    M.saberTarget = 0; M.saberIgn = 0; M.saberFlare = 0; M.humOn = false; try { gaSaberHumStop(); } catch (e) { }
+    if (M.saber) { M.saber.root.visible = false; M.saber.blade.visible = false; }
+    if (M.shield) M.shield.visible = false;
+    if (M.root) { M.root.visible = false; M.root.position.set(0, 0, 0); M.root.rotation.set(0, 0, 0, 'YXZ'); }
+    if (M.shadow) M.shadow.visible = false;
+    hideMiniTrails(); mtelClearAll(); for (let i = 0; i < TURTLES.length; i++) turtleHide(TURTLES[i], false); ropesResetFx();
+    if (AR.lights && AR.lights.mini) AR.lights.mini.intensity = 0;
+  }
+  function miniFreeTick(dt, T) {
+    const M = MINI; if (!M.freeOn || !M.root) return;
+    const gateX = 23.05;
+    if (T < VIC_FREED_START) { if (M.root.visible) M.root.visible = false; if (M.shadow) M.shadow.visible = false; return; }
+    const u = T - VIC_FREED_START;
+    if (!GS.ktFreeStarted) {
+      GS.ktFreeStarted = true; completeKoteltancosFreeing(); setGate('E', 1);
+      M.root.visible = true; if (M.shield) M.shield.visible = false; if (M.saber) M.saber.root.visible = false; M.walkPh = 0;
+    }
+    if (u < 1.25) {
+      const e = sm(clamp01(u / 1.25));
+      M.x = CX + lerp(gateX, 17.2, e); M.z = CZ + lerp(0.25, 0.15, e); M.y = 0; M.yaw = Math.PI / 2;
+      M.walkPh += dt * 8.5; miniFreePose(dt, true, 0);
+    } else if (u < 4.0) {
+      M.x = CX + 17.2; M.z = CZ + 0.15; M.y = 0;
+      const ty = Math.atan2(-(player.x - M.x), -(player.z - M.z)); M.yaw += angDiff(ty, M.yaw) * Math.min(1, dt * 5.5);
+      const waveK = Math.max(winPulse(u, 1.32, 2.18), winPulse(u, 2.7, 3.86));
+      miniFreePose(dt, false, waveK);
+      if (!M._free1 && u >= 1.36) { M._free1 = true; cap('THE KOTELTANCOS', '"Thanks, kid. Guess I\'ll go drive back home now."'); try { gaVoice(VOICE.dadThanks, 0.95); } catch (e) { } crowdCheer(0.75, 1.6); }
+      if (!M._free2 && u >= 2.55) { M._free2 = true; cap('THE KOTELTANCOS', '"Tell your mom... actually, don\'t tell your mom."'); try { gaVoice(VOICE.dadThanks2, 0.9); } catch (e) { } }
+    } else if (u < 5.4) {
+      if (!M._free3) { M._free3 = true; try { cap('', ''); } catch (e) { } }
+      const w = clamp01((u - 4.0) / 1.4);
+      M.x = CX + lerp(17.2, gateX, sm(w)); M.z = CZ + 0.15; M.y = 0; M.yaw = -Math.PI / 2;
+      M.walkPh += dt * 8.5;
+      if (w < 0.995) M.root.visible = true; else M.root.visible = false;
+      miniFreePose(dt, true, 0);
+      if (w >= 0.995) { M.root.visible = false; if (M.shadow) M.shadow.visible = false; }
+    } else {
+      if (!M._freeDone) { M._freeDone = true; M.freeDone = true; M.root.visible = false; if (M.shadow) M.shadow.visible = false; setGate('E', 0); }
+    }
+    if (M.root.visible && M.shadow) { M.shadow.visible = true; M.shadow.position.set(M.x - CX, 0.036, M.z - CZ); M.shadow.scale.set(1.8, 1.8, 1); }
+  }
+  function miniFreeAbort() {
+    const M = MINI; if (!M.freeOn) return;
+    if (M.root) M.root.visible = false; if (M.shadow) M.shadow.visible = false;
+    if (!GS.ktFreedDone) completeKoteltancosFreeing();
+    M.freeOn = false; try { setGate('E', 0); } catch (e) { }
+  }
+
+  /* ================================================================================================================
      16. PLAYER COMBAT ROUTING — taking damage (block / roll i-frames), dealing damage to opponents & boss, wrappers
      ================================================================================================================ */
   function lockKeys() {
@@ -3415,7 +5405,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   }
   function playerHurt(amount, o) {
     o = o || {};
-    if ((GS.mode !== 'fight' && GS.mode !== 'bossFight') || GS.defeatPending || !FIGHT) return 'none';
+    if ((GS.mode !== 'fight' && GS.mode !== 'bossFight' && GS.mode !== 'miniFight') || GS.defeatPending || !FIGHT) return 'none';
     if (GS.debugInfinite) { floatNum('IMMUNE', 'info', 50, 60); return 'dodged'; }
     if (!o.pierceRoll && MOVE.invuln > 0) { floatNum('DODGED', 'info', 50, 60); return 'dodged'; }
     let dmg = amount, blocked = false;
@@ -3494,7 +5484,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     return true;
   }
   function tryPlayerHit(def) {
-    if (!def || def.key === 'gun' || def.key === 'holy') return false;
+    if (!def || def.key === 'gun') return false;
     if (!FIGHT) return false;
     let critC = def.heavy ? 0.3 : (def.action === 'kick' ? 0.22 : 0.18); critC += Math.max(0, ((FIGHT.atk.step || 1) - 1)) * 0.05;
     const crit = Math.random() < critC;
@@ -3502,6 +5492,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     const px = player.x, pz = player.z, fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
     const big = GS.mode === 'bossFight';
     if (big) {
+      if (def.key === 'holy') return false;
       if (GS.phase === 2) {
         if (!BULL.alive) return false;
         const dx = BULL.x - px, dz = BULL.z - pz, d = Math.hypot(dx, dz) || 1e-3;
@@ -3520,6 +5511,35 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       if (dmg > 0) hitFeedback(def, crit, BS.x, 1.35, BS.z);
       return dmg > 0;
     }
+    if (GS.mode === 'miniFight') {
+      if (!MINI.root || MINI.state !== 'fight') return false;
+      let best = null, bestScore = 1e9;
+      if ((MINI.y || 0) <= 2.2 && !MINI.ropeStage) {
+        const dx = MINI.x - px, dz = MINI.z - pz, d = Math.hypot(dx, dz) || 1e-3;
+        if (d <= def.range + 1.25) {
+          const dot = (dx * fx + dz * fz) / d;
+          if (dot >= (d < 1.4 ? -0.1 : 0.24)) { const sc = d - 0.25; if (sc < bestScore) { bestScore = sc; best = { kind: 'mini', ti: -1, tx: MINI.x, tz: MINI.z }; } }
+        }
+      }
+      for (let i = 0; i < TURTLES.length; i++) {
+        const t = TURTLES[i]; if (!t.alive || t.state === 'spawn' || t.state === 'hidden' || t.state === 'dead') continue;
+        const dx = t.x - px, dz = t.z - pz, d = Math.hypot(dx, dz) || 1e-3;
+        if (d > def.range + 1.6) continue;
+        const dot = (dx * fx + dz * fz) / d; if (dot < (d < 1.75 ? -0.3 : -0.02)) continue;
+        const sc = d - 0.85; if (sc < bestScore) { bestScore = sc; best = { kind: 'turtle', ti: i, tx: t.x, tz: t.z }; }
+      }
+      if (!best) return false;
+      if (best.kind === 'mini') {
+        const dmg = miniDamage(baseDmg * MINI_DMG_MUL, crit, def);
+        if (dmg > 0) hitFeedback(def, crit, best.tx, 1.35, best.tz);
+        return dmg > 0;
+      }
+      const t = TURTLES[best.ti];
+      const dmg = turtleHurt(t, baseDmg * TURTLE_DMG_MUL, crit, def);
+      if (dmg > 0) hitFeedback(def, crit, best.tx, 1.35, best.tz);
+      return dmg > 0;
+    }
+    if (def.key === 'holy') return false;
     const op = GS.op; if (!op || !op.alive) return false;
     const dx = op.x - px, dz = op.z - pz, d = Math.hypot(dx, dz) || 1e-3;
     if (d > def.range + 0.8) return false;
@@ -3533,7 +5553,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (oDoHit) {
       doHit = function (def) {
         if (GS.active) {
-          if (GS.mode === 'fight' || GS.mode === 'bossFight') { try { return tryPlayerHit(def); } catch (e) { console.warn('[glad] hit', e); return false; } }
+          if (GS.mode === 'fight' || GS.mode === 'bossFight' || GS.mode === 'miniFight') { try { return tryPlayerHit(def); } catch (e) { console.warn('[glad] hit', e); return false; } }
           return false;
         }
         return oDoHit.apply(this, arguments);
@@ -3544,7 +5564,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     const oTA = (typeof triggerAttack === 'function') ? triggerAttack : null;
     if (oTA) {
       triggerAttack = function (action) {
-        if (GS.active) { if (GS.mode !== 'fight' && GS.mode !== 'bossFight') return; if (GS.lockMove || GS.mode === 'defeat') return; if (FIGHT && FIGHT.wpn === 'gun') return; }
+        if (GS.active) { if (GS.mode !== 'fight' && GS.mode !== 'bossFight' && GS.mode !== 'miniFight') return; if (GS.lockMove || GS.mode === 'defeat') return; if (FIGHT && FIGHT.wpn === 'gun') return; }
         return oTA.apply(this, arguments);
       };
       try { if (W.__room) W.__room.attack = triggerAttack; if (W.__fight) W.__fight.attack = triggerAttack; } catch (e) { }
@@ -3553,14 +5573,14 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   try {
     const oRoll = (typeof startRoll === 'function') ? startRoll : null;
     if (oRoll) {
-      startRoll = function () { if (GS.active && (GS.mode !== 'fight' && GS.mode !== 'bossFight' || GS.lockMove)) return; return oRoll.apply(this, arguments); };
+      startRoll = function () { if (GS.active && ((GS.mode !== 'fight' && GS.mode !== 'bossFight' && GS.mode !== 'miniFight') || GS.lockMove)) return; return oRoll.apply(this, arguments); };
       try { if (W.__room) W.__room.roll = startRoll; if (W.__fight) W.__fight.roll = startRoll; } catch (e) { }
     }
   } catch (e) { }
   try {
     const oJump = (typeof doJump === 'function') ? doJump : null;
     if (oJump) {
-      doJump = function () { if (GS.active && ((GS.mode !== 'fight' && GS.mode !== 'bossFight') || GS.lockMove)) return; return oJump.apply(this, arguments); };
+      doJump = function () { if (GS.active && ((GS.mode !== 'fight' && GS.mode !== 'bossFight' && GS.mode !== 'miniFight') || GS.lockMove)) return; return oJump.apply(this, arguments); };
       try { if (W.__room) W.__room.jump = doJump; } catch (e) { }
     }
   } catch (e) { }
@@ -3592,8 +5612,11 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (!AR.group) {
       try {
         buildArena(); buildStoryPools(); buildChampionRig(); buildBullRig();
+        buildMiniPools(); buildMiniRig(); buildTurtles();
         if (!FX.built) buildFxPools();
       } catch (e) { console.warn('[glad] arena build', e); }
+    } else if (!MINI.root) {
+      try { buildStoryPools(); buildMiniPools(); buildMiniRig(); buildTurtles(); if (!FX.built) buildFxPools(); } catch (e) { }
     }
     if (DOG.root && !DOG.npc) { if (!tryAttachSharkDog()) buildSharkFallback(); }
     try { ensureRestAxe(); } catch (e) { }
@@ -3751,6 +5774,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     AMB.goon = null; AMB.char = null; AMB.P = null; AMB.pose = null; AMB.act = null; AMB.on = false;
   }
   function beginAmbush(src) {
+    if (antivirusActive()) return false;   // ANTIVIRUS ending: the house stays ordinary, no ambush / colosseum story
     if (GS.active || AMB.on) return false;
     if (!GS.arenaReady || !AR.group) { try { ensureArena(); } catch (e) { } }
     if (!AR.group) return false;
@@ -3847,6 +5871,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     try { if (typeof seated !== 'undefined' && seated) { seated = false; sitBlend = 0; } } catch (e) { }
     GS.excite = 0.2; GS.shake = 0; GS.hurtVig = 0; GS.bleed.t = 0; GS.bleed.acc = 2; GS.defeatPending = false; GS.defeatShown = false; GS.round = 1; GS.phase = 0;
     resetChampionState(); resetCaches(); resetBreakables(); bullReset(); resetSharkDog();
+    try { miniCleanupAll(true); } catch (e) { }
     if (GR.root) GR.root.visible = false; if (AR.champShadow) AR.champShadow.visible = false; BS.mounted = false;
     despawnOpponent(); setGate('N', 0); setGate('E', 0); setGate('S', 0); setGate('W', 0);
     try { document.body.classList.add('glad-active'); } catch (e) { }
@@ -3874,6 +5899,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
 
   // start the colosseum intro cutscene (fromBlack: fades in from an existing black screen, e.g. after the knockout)
   function beginIntro(fromBlack) {
+    if (antivirusActive()) return;
     rootOn(true); setCine(true); letterbox(true); showSkip(true); cap('', ''); clearFloats(); GS.photo = null;
     GS.mode = 'intro'; GS.modeT = 0; GS.t = 0; GS.cutT = 0; GS.cf = 0; GS.skipArmed = false; GS.lockMove = true;
     fadeTo(1, 0); // start black, the tick fades in
@@ -3915,9 +5941,9 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (T >= 0.9 && GS.cf < 1) { GS.cf = 1; }
     if (T >= 4.0 && GS.cf < 2) { GS.cf = 2; cap('LOAN SHARK', '"Rise and shine, buddy. Welcome to my colosseum ? you\'ve been kidnapped!"'); try { gaVoice(VOICE.sharkIntro, 0.9); } catch (e) { } gsfx('drum', 0.45); }
     if (T >= 7.0 && GS.cf < 3) { GS.cf = 3; cap('LOAN SHARK', '"You said you weren\'t paying me back. So I\'m taking bets on your life instead."'); try { gaVoice(VOICE.sharkBack, 0.95); } catch (e) { } }
-    if (T >= 9.9 && GS.cf < 4) { GS.cf = 4; cap('LOAN SHARK', '"Nine sorry fools want you dead. Beat them all..."'); setGate('N', 1); gsfx('drum', 0.6); crowdCheer(0.55, 1.4); }
+    if (T >= 9.9 && GS.cf < 4) { GS.cf = 4; cap('LOAN SHARK', '"' + ROUNDS.length + ' sorry fools want you dead. Beat them all..."'); setGate('N', 1); gsfx('drum', 0.6); crowdCheer(0.55, 1.4); }
     if (T >= 12.9 && GS.cf < 5) { GS.cf = 5; cap('LOAN SHARK', '"...then you get to meet my champion."'); try { gaVoice(VOICE.sharkIntro, 0.85); } catch (e) { } }
-    if (T >= 15.9 && GS.cf < 6) { GS.cf = 6; cap('', 'SURVIVE 9 ROUNDS ? THEN FACE THE CHAMPION'); }
+    if (T >= 15.9 && GS.cf < 6) { GS.cf = 6; cap('', 'SURVIVE ' + ROUNDS.length + ' ROUNDS ? THEN FACE THE CHAMPION'); }
     if (T >= 18.5 && GS.cf < 7) { GS.cf = 7; cap('', ''); letterbox(false); showSkip(false); }
     if (T >= 18.9) finishIntro();
   }
@@ -3925,11 +5951,18 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
      18c. ROUND LOOP - intro card + countdown, live fight, win transition, defeat overlay + retry
      ================================================================================================================ */
   function startRound(n, skipCount) {
-    n = Math.max(1, Math.min(9, n | 0)); if (!GS.arenaReady) ensureArena();
+    n = Math.max(1, Math.min(ROUNDS.length, n | 0)); if (!GS.arenaReady) ensureArena();
+    if (n >= ROUNDS.length) { // ROUND 9: THE KOTELTANCOS miniboss (entrance cutscene unless skipped / debug / retry)
+      GS.round = ROUNDS.length; GS.phase = 0;
+      if (skipCount) startMiniCombat(1, { fromIntro: false });
+      else startMiniIntro();
+      return;
+    }
     GS._hpKey = ''; GS._hpAnchor = null;
     GS.round = n; GS.phase = 0; GS.defeatPending = false; GS.defeatShown = false; GS.roundFightT = 0; GS.roundEndT = 0; GS.warnedDrop = false;
     GS.mode = 'roundIntro'; GS.modeT = 0; GS.cf = 0; GS.t = 0; GS.cutT = 0; GS.cdShown = -1; GS.lockMove = true; GS.shake = 0; GS.hurtVig = 0; GS.excite = 0.3;
     clearPickups(); cancelThrownAxes(); cancelAirBolts(); cancelThrownAxes(); clearBleed(); clearBlur(); clearPickups();
+    try { miniCleanupAll(true); } catch (e) { }
     bullReset(); resetCaches(); resetBreakables(); resetSharkDog(); resetChampionState(); if (GR.root) GR.root.visible = false; if (AR.champShadow) AR.champShadow.visible = false;
     if (BR.root) BR.root.visible = false;
     try { resetSelf(); } catch (e) { if (FIGHT) { FIGHT.hp = maxHp(); FIGHT.wpn = ''; FIGHT.dead = false; FIGHT.downed = false; } }
@@ -3940,11 +5973,12 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     GS.dmgMul = DMG_MUL_OPP;
     rootOn(true); setCine(false); letterbox(false); cap(''); showSkip(false); fadeTo(0, 0);
     try { UI.defeat.classList.remove('on'); UI.victory.classList.remove('on'); UI.vicHint.classList.remove('on'); } catch (e) { }
+    if (AR.group) AR.group.visible = true;
     hudShow(true); phpShow(true);
-    showCard('ROUND ' + n + ' / 9', op.def.name, op.def.title, op.def.style + ' · ' + op.def.tag, true);
+    showCard('ROUND ' + n + ' / ' + ROUNDS.length, op.def.name, op.def.title, op.def.style + ' · ' + op.def.tag, true);
     gaMusicStart('fight'); crowdCheer(0.35, 1.2); gsfx('drum', 0.7);
     setGate('N', 1); GS.gateCloseT = 1.1;
-    hudSetBoss(op.def.name, op.def.title, 1, { round: 'ROUND ' + n + ' / 9', arrow: '', phase: '', axe: '', foe: '', foeHot: false });
+    hudSetBoss(op.def.name, op.def.title, 1, { round: 'ROUND ' + n + ' / ' + ROUNDS.length, arrow: '', phase: '', axe: '', foe: '', foeHot: false });
     hudSetPlayer();
     if (skipCount) beginFightQuick();
   }
@@ -3972,30 +6006,36 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     oppTick(dt);
     if (GS.mode !== 'fight') { hudSetPlayer(); return; }
     hudSetPlayer();
-    hudSetBoss(op.def.name, op.def.title, op.hp / op.maxHp, { round: 'ROUND ' + GS.round + ' / 9', arrow: '', phase: '', axe: '', foe: op.enraged ? 'ENRAGED' : (op.blocking ? 'GUARDING' : (op.weapon ? 'ARMED' : '')), foeHot: op.enraged });
+    hudSetBoss(op.def.name, op.def.title, op.hp / op.maxHp, { round: 'ROUND ' + GS.round + ' / ' + ROUNDS.length, arrow: '', phase: '', axe: '', foe: op.enraged ? 'ENRAGED' : (op.blocking ? 'GUARDING' : (op.weapon ? 'ARMED' : '')), foeHot: op.enraged });
   }
   function winRound() {
-    if (GS.mode !== 'fight') return;
+    if (GS.mode !== 'fight' && GS.mode !== 'miniFight') return;
+    const wasMini = GS.mode === 'miniFight';
     GS.mode = 'roundWin'; GS.modeT = 0; GS.cutT = 0; GS.cf = 0; GS.lockMove = true; GS.roundEndReason = 'win';
     clearPickups(); countShow(''); showCard('', '', '', '', false);
-    const last = GS.round >= 9;
+    if (wasMini) { try { cap(''); letterbox(false); showSkip(false); setCine(false); } catch (e) { } try { teleArrowSet(false); teleRingSet(false); mtelClearAll(); } catch (e) { } try { ropeGlowSet('B', 0); ropeDeform('B', 0, 0, 0.16); } catch (e) { } }
+    const last = GS.round >= ROUNDS.length;
     banner('ROUND ' + GS.round + ' CLEAR', last ? 'THE CHAMPION AWAITS' : 'NEXT · ' + ROUNDS[GS.round].name + ' — ' + ROUNDS[GS.round].title, 1700);
-    gsfx('horn', 0.85); crowdCheer(0.9, 1.8);
-    spawnRing(GS.op.x - CX, GS.op.z - CZ, 0.6, 5.0, 0.6, 0xffe2a0, 0.85);
+    gsfx('horn', 0.85); crowdCheer(wasMini ? 1.0 : 0.9, 1.8);
+    if (wasMini && MINI.root) spawnRing(MINI.x - CX, MINI.z - CZ, 0.6, 5.0, 0.6, 0xffe2a0, 0.85);
+    else if (GS.op) spawnRing(GS.op.x - CX, GS.op.z - CZ, 0.6, 5.0, 0.6, 0xffe2a0, 0.85);
     try { if (typeof FIGHT !== 'undefined' && FIGHT) { FIGHT.hp = Math.min(maxHp(), FIGHT.hp + maxHp() * 0.15); } } catch (e) { }
   }
   function roundWinTick(dt) {
     GS.cutT += dt; lockKeys(); if (GS.op) oppTick(dt);
-    if (GS.cutT >= 2.7) { if (GS.round >= 9) startBossIntro(); else startRound(GS.round + 1); }
+    else if (GS.round >= ROUNDS.length && MINI.state === 'dead' && MINI.root) { MINI.deadT += dt; miniPoseDeath(Math.min(3.2, MINI.deadT)); miniSaberTick(dt); miniTrailsTick(dt); }
+    if (GS.cutT >= 2.7) { if (GS.round >= ROUNDS.length) startBossIntro(); else startRound(GS.round + 1); }
   }
   function onPlayerDefeated() {
     if (GS.defeatPending) return;
     GS.defeatPending = true; GS.lockMove = true;
     if (FIGHT) { FIGHT.hp = 0; FIGHT.atk.on = false; FIGHT.buffer = null; }
     try { if (typeof vmPlay === 'function') vmPlay('flinch', 999, 1); } catch (e) { }
+    const wasMini = GS.mode === 'miniFight';
     clearPickups(); countShow(''); showCard('', '', '', '', false); clearBleed(); clearAirBoltsSoft();
     GS.mode = 'defeat'; GS.modeT = 0; GS.defeatT = 0; GS.defeatShown = false; GS.cf = 0; GS.lockMove = true;
     GS.retryPhase = Math.max(1, GS.phase || 1);
+    if (wasMini) { try { miniCleanupAll(true); } catch (e) { } }
     gaMusicStop(0.7); try { gsfx('lose', 0.95); } catch (e) { }
     setCine(true); letterbox(false); showSkip(false); cap('', ''); hudHideAll(); clearFloats();
     try { UI.bleed.classList.remove('on'); } catch (e) { }
@@ -4007,7 +6047,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     let k, s, prim, alt;
     if (!isBoss) {
       const op = GS.op, def = op ? op.def : ROUNDS[GS.round - 1];
-      k = 'ROUND ' + GS.round + ' OF 9';
+      k = 'ROUND ' + GS.round + ' OF ' + ROUNDS.length;
       s = '"' + def.name + ' - ' + def.title + '" stands over you.';
       prim = 'RETRY ROUND ' + GS.round; alt = 'RESTART GAUNTLET';
     } else {
@@ -4030,7 +6070,11 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     try { if (typeof resetSelf === 'function') resetSelf(); } catch (e) { if (FIGHT) { FIGHT.hp = maxHp(); FIGHT.dead = false; FIGHT.downed = false; } }
     try { if (typeof vmPlay === 'function') vmPlay('ready', 0.34, 1); } catch (e) { }
     if (GS.phase >= 1) { startBossPhase(kind === 'full' ? 1 : GS.retryPhase, true); }
-    else { startRound(kind === 'full' ? 1 : GS.round); }
+    else {
+      const full = kind === 'full', n = full ? 1 : GS.round;
+      if (n >= ROUNDS.length) startRound(n, true);   // retry round 9 -> clean phase-1 miniboss without replaying the intro
+      else startRound(n);
+    }
     return true;
   }
   function defeatTick(dt) {
@@ -4051,7 +6095,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   function ensureRestAxe() {
     if (AR.restAxe || !AR.group) return;
     try {
-      const a = buildBattleaxe(); a.position.set(BLADE_REST[0], 0.1, BLADE_REST[1]); a.rotation.set(0.25, 0.4, 0.42); a.visible = false; a.scale.setScalar(0.92); AR.group.add(a); AR.restAxe = a;
+      const a = buildBattleaxe(); a.position.set(BLADE_REST[0], 0.1, BLADE_REST[1]); a.rotation.set(0.25, 0.4, 0.42); a.visible = false; a.scale.setScalar(0.92); AR.group.add(a); AR.restAxe = a; gladNoCull(a);
     } catch (e) { }
   }
 
@@ -4066,7 +6110,11 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     try { if (typeof screenFxPulse === 'function') { screenFxPulse('glitch', 0.5); screenFxPulse('flash', 0.55); } } catch (e) { }
   }
   function startBossIntro() {
+    if (antivirusActive()) return;
     ensureArena(); ensureRestAxe();
+    try { miniCleanupAll(true); } catch (e) { }
+    try { miniFreeAbort(); } catch (e) { }
+    if (AR.group) AR.group.visible = true;
     GS.mode = 'bossIntro'; GS.t = 0; GS.cutT = 0; GS.cf = 0; GS.phase = 0; GS.round = 10; GS.lockMove = true; GS.bossHold = true; BS.hold = true;
     GS.fearT = 0; GS.fearMax = 4.8;
     clearPickups(); cancelThrownAxes(); cancelAirBolts(); cancelThrownAxes(); clearBleed(); clearBlur(); despawnOpponent(); bullReset(); resetSharkDog(); resetCaches(); resetBreakables();
@@ -4124,6 +6172,8 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   /* ---------- start live boss combat for a phase (phase 1: leap slam opening; 2: bull; 3: battleaxe) ---------- */
   function beginBossCombat(phase, opts) {
     opts = opts || {};
+    try { miniCleanupAll(true); } catch (e) { }
+    try { miniFreeAbort(); } catch (e) { }
     GS._hpKey = ''; GS._hpAnchor = null;
     hideDefeatOverlay(); GS.defeatPending = false; GS.defeatShown = false;
     GS.phase = phase; GS.round = 10; GS.mode = 'bossFight'; GS.modeT = 0; GS.cutT = 0; GS.roundFightT = 0; GS.cf = 0; GS.bossHold = false; BS.hold = false; GS.lockMove = false;
@@ -4373,12 +6423,15 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     BS.atkDX = 0; BS.atkDZ = 1; bsSetAct('stagger', 0.62);
     const dx = player.x - BS.x, dz = player.z - BS.z; BS.yaw = Math.atan2(-dx, -dz);
     if (BS.y > 2) BS.y = 0;
+    try { miniPrepFreed(); } catch (e) { }
+    try { if (AR.group) AR.group.visible = true; } catch (e) { }
     awardRedTrophy();
     gaBossOstStop(); gaMusicStop(0.8); crowdCheer(1.0, 2.4); gsfx('roar', 0.6); gsfx('horn', 0.7);
     GS.excite = 0.95;
   }
   function victoryTick(dt) {
     GS.t += dt; const T = GS.t; lockKeys();
+    try { miniFreeTick(dt, T); } catch (e) { }
     // champion death animation: stagger -> drop axe -> topple backwards -> dust
     if (T < 6.5) {
       BS.actT += dt;
@@ -4428,21 +6481,26 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         setCineCam(BS.x - CX + Math.sin(a) * r, lerp(1.95, 1.35, u), BS.z - CZ + Math.cos(a) * r, BS.x - CX, lerp(1.15, 0.62, Math.min(1, T / 1.5)), BS.z - CZ + 0.35, 0.015, 50);
       }
     }
-    // camera B: VIP box — the Loan Shark shrugs, says his line and walks off
-    if (T >= 3.0 && T < 9.9) {
-      const u = sm(Math.min(1, (T - 3.0) / 6.9));
+    // camera B: VIP box — the Loan Shark shrugs, says his lines and walks off
+    if (T >= 3.0 && T < VIC_FREED_START) {
+      const u = sm(Math.min(1, (T - 3.0) / (VIC_FREED_START - 3.0)));
       setCineCam(lerp(-14.7, -17.2, u), lerp(7.45, 6.95, u), lerp(2.7, -1.8, u), -21.95, 6.72, 0.45, 0, 39);
       if (T >= 3.15 && GS.cf < 1) { GS.cf = 1; cap('LOAN SHARK', '"shi i dont care i made my money"'); try { gaVoice(VOICE.sharkRefuse, 1.0); } catch (e) { } }
       if (T >= 3.95 && GS.cf < 2) { GS.cf = 2; dogWalkOut(); try { if (typeof sfx === 'function') sfx('woof', 0.4); } catch (e) { } }
-      if (T >= 6.25 && GS.cf < 3) { GS.cf = 3; cap('LOAN SHARK', '"pleasure doing business, buddy."'); try { gaVoice(VOICE.sharkIntro, 0.8); } catch (e) { } }
-      if (T >= 9.35 && GS.cf < 4) { GS.cf = 4; cap('', ''); }
+      if (T >= 5.55 && GS.cf < 3) { GS.cf = 3; cap('LOAN SHARK', '"pleasure doing business, buddy."'); try { gaVoice(VOICE.sharkIntro, 0.8); } catch (e) { } }
+      if (T >= 6.85 && GS.cf < 4) { GS.cf = 4; cap('', ''); }
+    }
+    // camera B2: freeing beat — the east gate lifts and THE KOTELTANCOS steps out, no longer hostile
+    if (T >= VIC_FREED_START && T < VIC_CARD_T - 0.3) {
+      const u = sm(clamp01((T - VIC_FREED_START) / 5.25));
+      setCineCam(lerp(12.3, 13.4, u), lerp(2.3, 2.15, u), lerp(6.9, 5.5, u), lerp(19.4, 17.9, u), 1.32, 0.15, 0, 44);
     }
     // camera C: back to first person, title card
-    if (T >= 9.95 && GS.cf < 5) { GS.cf = 5; flashFx('rgba(255,240,220,.7)', 150, 0.3); }
-    if (T >= 10.2 && GS.cf < 6) { GS.cf = 6; try { UI.victory.classList.add('on'); } catch (e) { } }
-    if (T >= 10.6 && GS.cf < 7) { GS.cf = 7; letterbox(false); }
-    if (T >= 11.4 && GS.cf < 8) { GS.cf = 8; GS.victoryHintOn = true; try { UI.vicHint.classList.add('on'); } catch (e) { } }
-    if (T >= 19.0) endStoryAndReturn();
+    if (T >= VIC_CARD_T - 0.25 && GS.cf < 5) { GS.cf = 5; try { cap(''); } catch (e) { } flashFx('rgba(255,240,220,.7)', 150, 0.3); }
+    if (T >= VIC_CARD_T && GS.cf < 6) { GS.cf = 6; try { UI.victory.classList.add('on'); } catch (e) { } }
+    if (T >= VIC_DONE_T && GS.cf < 7) { GS.cf = 7; letterbox(false); }
+    if (T >= VIC_DONE_T + 0.8 && GS.cf < 8) { GS.cf = 8; GS.victoryHintOn = true; try { UI.vicHint.classList.add('on'); } catch (e) { } }
+    if (T >= VIC_END_T) endStoryAndReturn();
   }
 
   /* ---------- leave the story: restore world / env / player, clear everything ---------- */
@@ -4450,11 +6508,15 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     if (!GS.active) return false;
     GS._hpKey = ''; GS._hpAnchor = null;
     try { awardRedTrophy(); } catch (e) { }
+    try { if (GS.mode === 'victory' && GS.victoryAwarded && !GS.ktFreedDone) completeKoteltancosFreeing(); } catch (e) { }
     clearPickups(); cancelAirBolts(); cancelThrownAxes(); clearBleed(); clearBlur(); hideDefeatOverlay();
+    try { miniCleanupAll(true); } catch (e) { }
+    try { miniFreeAbort(); } catch (e) { }
     despawnOpponent(); bullReset(); hideChampRider(); champVis(false); setChampWeapon('none'); BS.mounted = false; BS.hold = false; GS.bossHold = false; GS.phase = 0; GS.round = 0; GS.bossCutKind = '';
     if (AR.restAxe) AR.restAxe.visible = false;
     if (AR.opShadow) AR.opShadow.visible = false; if (AR.champShadow) AR.champShadow.visible = false; if (AR.bullShadow) AR.bullShadow.visible = false;
     hideAmbushGoon(); AMB.on = false;
+    GS.miniHold = false; GS.roundFightT = 0;
     try { gaBossOstStop(); gaMusicStop(0.7); gaCrowdStop(0.8); } catch (e) { }
     try { if (MOVE) { MOVE.blocking = false; MOVE.rollT = 0; MOVE.rollCd = 0; MOVE.stunT = 0; MOVE.guardBreak = 0; MOVE.invuln = 0; } } catch (e) { }
     try { if (typeof resetSelf === 'function') resetSelf(); } catch (e) { if (FIGHT) { FIGHT.hp = maxHp(); FIGHT.wpn = ''; FIGHT.dead = false; FIGHT.downed = false; } }
@@ -4507,19 +6569,30 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   function finishIntro() {
     try { showCard('', '', '', '', false); } catch (e) { }
     countShow(''); cap(''); letterbox(false); showSkip(false); setGate('N', 0); fadeTo(0, 0);
-    startRound(GS.round >= 1 && GS.round <= 9 ? GS.round : 1);
+    startRound(GS.round >= 1 && GS.round <= ROUNDS.length ? GS.round : 1);
   }
   function skipCutscene() {
     if (!GS.active) return false;
     const m = GS.mode;
     if (m === 'intro') { if (GS.t < 0.35) return false; finishIntro(); return true; }
+    if (m === 'miniIntro') { if (GS.t < 0.35) return false; finishMiniIntro(); return true; }
     if (m === 'bossIntro') { if (GS.t < 0.35) return false; finishBossIntro(); return true; }
     if (m === 'bossCut') { if (GS.t < 0.45) return false; finishBossCut(); return true; }
-    if (m === 'victory') { if (GS.t >= 10.5) { endStoryAndReturn(); return true; } if (GS.t >= 1.6) { GS.t = Math.max(GS.t, 9.95); } return false; }
+    if (m === 'miniFight') {
+      if (MINI.state === 'phaseShift') { if (MINI.shiftT < 0.25) return false; finalizeMiniPhase2(false); return true; }
+      if (MINI.state === 'dead') { if (MINI.deadT < 0.25) return false; finishMiniDefeat(); return true; }
+      return false;
+    }
+    if (m === 'victory') {
+      if (GS.t >= VIC_DONE_T) { endStoryAndReturn(); return true; }
+      if (GS.t >= 1.6) { if (!GS.ktFreedDone) completeKoteltancosFreeing(); try { miniFreeAbort(); } catch (e) { } GS.t = Math.max(GS.t, VIC_CARD_T - 0.15); }
+      return false;
+    }
     if (m === 'defeat') { if (GS.defeatShown) { retryDefeat('current'); return true; } return false; }
     return false;
   }
   function debugStartBoss(phase, leap) {
+    if (antivirusActive()) return false;
     phase = Math.max(1, Math.min(3, (phase | 0) || 1));
     hideDefeatOverlay(); GS.defeatPending = false; GS.defeatShown = false;
     GS.bossCutKind = ''; GS.cutSpawned = false; GS.cutLanded = false; GS.cutFlashed = false; GS.cutFlashed2 = false;
@@ -4529,6 +6602,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     return true;
   }
   function startBossPhase(phase, fast, opts) {
+    if (antivirusActive()) return false;
     phase = Math.max(1, Math.min(3, (phase | 0) || 1));
     if (!GS.active) return startStory({ skipIntro: true, boss: true, phase: phase });
     hideDefeatOverlay(); GS.defeatPending = false; GS.defeatShown = false;
@@ -4542,6 +6616,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   }
   function startStory(opts) {
     opts = opts || {};
+    if (antivirusActive()) return false;   // ordinary house in ANTIVIRUS ending: no colosseum story / no boss encounters
     if (GS.active) { if (!opts.force) return false; endStoryAndReturn(); }
     let playingOk = true; try { playingOk = (typeof playing !== 'undefined') && !!playing; } catch (e) { playingOk = true; }
     if (!playingOk) return false;
@@ -4553,19 +6628,27 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     GS.active = true; GS.victoryAwarded = false; GS.wasThird = false; GS.phase = 0; GS.round = 1; GS.bossCutKind = '';
     GS.defeatPending = false; GS.defeatShown = false; GS.victoryHintOn = false; GS.skipRoundTarget = 0;
     try { enterArenaStage(); } catch (e) { console.warn('[glad] enter', e); }
-    const wantBoss = !!(opts.boss || opts.round === 10 || (opts.round | 0) > 9);
+    const wantBoss = !!(opts.boss || opts.round === 10 || (opts.round | 0) > ROUNDS.length);
     if (opts.skipIntro) {
       if (wantBoss) { debugStartBoss(opts.phase || 1, opts.leap); }
-      else { const n = Math.max(1, Math.min(9, (opts.round | 0) || 1)); startRound(n, opts.skipCountdown !== false); }
+      else if (opts.miniIntro) { startMiniIntro(); }
+      else { const n = Math.max(1, Math.min(ROUNDS.length, (opts.round | 0) || 1)); startRound(n, opts.skipCountdown !== false); }
     } else {
       beginIntro(false);
-      const want = (opts.round >= 1 && opts.round <= 9) ? (opts.round | 0) : 1; GS.skipRoundTarget = want; GS.round = want;
+      const want = (opts.round >= 1 && opts.round <= ROUNDS.length) ? (opts.round | 0) : 1; GS.skipRoundTarget = want; GS.round = want;
     }
     return true;
   }
   function skipRoundApi() {
     if (GS.mode === 'fight' && GS.op && GS.op.alive) { killOpponent(GS.op); return true; }
     if (GS.mode === 'roundIntro' && GS.op) { GS.op.alive = false; GS.mode = 'roundWin'; GS.cutT = 0; GS.lockMove = true; clearPickups(); showCard('', '', '', '', false); countShow(''); return true; }
+    if (GS.mode === 'miniFight') {
+      try { miniCleanupAll(true); } catch (e) { }
+      GS.miniHold = false; GS.lockMove = false; try { setCine(false); letterbox(false); showSkip(false); cap(''); } catch (e) { }
+      MINI.state = 'dead';
+      winRound(); return true;
+    }
+    if (GS.mode === 'miniIntro') { finishMiniIntro(); return true; }
     return false;
   }
   function state() {
@@ -4581,6 +6664,9 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       airBolts: (GS.airBolts || []).filter(x => x.on).map(x => ({ x: +(x.x - CX).toFixed(2), z: +(x.z - CZ).toFixed(2), hit: !!x.hit })),
       thrown: (GS.thrown || []).filter(x => x.on).map(x => ({ x: +(x.x - CX).toFixed(2), z: +(x.z - CZ).toFixed(2), hit: !!x.hit, stuck: !!x.stuck })),
       breaks: (AR.breaks || []).map(x => ({ type: x.type, broken: !!x.broken })),
+      mini: { phase: MINI.phase, state: MINI.state, hp: Math.round(MINI.hp), maxHp: MINI.maxHp, x: +(MINI.x - CX).toFixed(2), z: +(MINI.z - CZ).toFixed(2), y: +(MINI.y || 0).toFixed(2), act: MINI.act, guard: +MINI.guard.toFixed(1), guardMax: MINI.guardMax, guardUp: !!MINI.guardUp, guardBroken: !!MINI.guardBroken, staggerT: +MINI.staggerT.toFixed(2), bleedT: +MINI.bleedT.toFixed(2), ropeStage: MINI.ropeStage, invuln: +MINI.invuln.toFixed(2), visible: !!(MINI.root && MINI.root.visible), freeOn: !!MINI.freeOn, freeDone: !!MINI.freeDone },
+      turtles: TURTLES.map(t => ({ i: t.i, alive: !!t.alive, active: !!t.active, state: t.state, hp: Math.round(t.hp), maxHp: t.maxHp, x: +(t.x - CX).toFixed(2), z: +(t.z - CZ).toFixed(2), respawnT: +t.respawnT.toFixed(1) })),
+      ktFreed: ktFreedGet(),
       arenaOn: !!GS.arenaOn, envOn: !!GS.envOn, cine: !!GS.cineOn, music: GS.music, crowd: CROWD.n, excite: +GS.excite.toFixed(2), dog: DOG.state,
       saved: GS.saved ? { x: +GS.saved.x.toFixed(2), z: +GS.saved.z.toFixed(2) } : null
     };
@@ -4588,7 +6674,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   W.__gladiatorStory = {
     state, isBusy, busy: isBusy, ensureArena, arenaGroup: () => AR.group, setArenaEnv,
     beginAmbush, start: startStory, startStory,
-    startRound: (n, skip) => { if (!GS.active) { if (!startStory({ skipIntro: true })) return false; } startRound(n, skip !== false); return true; },
+    startRound: (n, skip) => { if (antivirusActive()) return false; if (!GS.active) { if (!startStory({ skipIntro: true })) return false; } startRound(n, skip !== false); return true; },
     skipRound: skipRoundApi,
     skipToBoss: () => { if (!GS.active) return startStory({ skipIntro: true, boss: true, phase: 1 }); return startBossPhase(1, true, { skipIntro: true }); },
     startBoss: (phase) => startBossPhase(phase || 1, true), startBossPhase, setPhase: (p) => startBossPhase(p, true),
@@ -4600,17 +6686,36 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     killBoss: () => { if (GS.mode !== 'bossFight' || GS.bossHold) return false; if (GS.phase === 2) { if (BULL.alive) { BULL.hp = 1; bullDamage(99999, true); } return true; } BS.hp = 1; champDamage(99999, true); return true; },
     win: () => {
       if (!GS.active) return false;
-      if (GS.mode === 'fight') return skipRoundApi();
+      if (GS.mode === 'miniIntro') { finishMiniIntro(); if (GS.mode === 'miniFight') return skipRoundApi(); return true; }
+      if (GS.mode === 'fight' || GS.mode === 'miniFight') return skipRoundApi();
       if (GS.mode === 'bossFight') { if (!(GS.phase === 3 && !GS.bossHold)) { if (!GS.bossHold) { startBossPhase(3, true); } } }
       if (GS.victoryAwarded) return true;
       startVictory(); return true;
     },
+    /* ---- ROUND 9 THE KOTELTANCOS mini-boss debug hooks ---- */
+    startMini: () => startMiniDirect(),
+    startMiniIntro: () => { if (antivirusActive()) return false; if (!GS.active) { if (!startStory({ skipIntro: true, miniIntro: true })) return false; return true; } return startMiniIntro() !== false; },
+    finishMiniIntro, skipMiniIntro: () => { if (GS.mode === 'miniIntro') { finishMiniIntro(); return true; } return false; },
+    startMiniPhase2: () => miniBeginPhase2Instant(),
+    miniPhase2: () => miniBeginPhase2Instant(),
+    killMini: () => {
+      if (GS.mode !== 'miniFight' || GS.miniHold || MINI.state !== 'fight') return false;
+      MINI.invuln = 0; MINI.y = 0; if (MINI.ropeStage) { MINI.ropeStage = ''; MINI.act = 'idle'; MINI.actT = 0; teleArrowSet(false); teleRingSet(false); ropeGlowSet('B', 0); }
+      if (MINI.phase === 1) { miniDamage(99999, true, null); return MINI.state === 'phaseShift'; }
+      miniDamage(99999, true, null); return MINI.state === 'dead';
+    },
+    damageMini: (n) => { if (GS.mode !== 'miniFight' || MINI.state !== 'fight') return 0; return miniDamage(n == null ? 100 : +n, false, null); },
+    setMiniHp: (n) => { if (GS.mode !== 'miniFight' || MINI.state !== 'fight') return 0; MINI.hp = Math.max(1, Math.min(MINI.maxHp, +n || 1)); return MINI.hp; },
+    miniSummon: () => { if (GS.mode !== 'miniFight' || MINI.state !== 'fight') return false; miniSummonTurtles(MINI.phase >= 2 ? 3 : 2); return true; },
+    miniRope: () => { if (GS.mode === 'miniFight' && MINI.state === 'fight' && MINI.phase >= 2 && !GS.miniHold) return startMiniRopeMove(); return false; },
+    miniTurtles: () => TURTLES.map(t => ({ alive: !!t.alive, active: !!t.active, state: t.state, hp: t.hp, x: +(t.x - CX).toFixed(2), z: +(t.z - CZ).toFixed(2) })),
+    isKoteltancosFreed: ktFreedGet,
     throwAxe: () => { if (GS.mode !== 'bossFight' || GS.phase !== 1 || GS.bossHold) return false; const dx = player.x - BS.x, dz = player.z - BS.z, d = Math.hypot(dx, dz) || 1; spawnThrownAxe(BS.x + dx / d * 1.1, BS.z + dz / d * 1.1, dx / d, dz / d, 26); gsfx('axeThrow', 0.9); return true; },
     bullCharge: () => { if (GS.mode === 'bossFight' && GS.phase === 2 && BULL.alive) { bullCharge(); return true; } return false; },
     bullStun: (sec) => { if (GS.mode === 'bossFight' && GS.phase === 2 && BULL.alive) { bullStun(sec); return true; } return false; },
     castAirCut: (dx, dz) => { if (GS.mode !== 'bossFight' || GS.phase !== 3 || GS.bossHold) return false; let ux = dx, uz = dz; if (typeof ux !== 'number' || typeof uz !== 'number') { ux = player.x - BS.x; uz = player.z - BS.z; } const l = Math.hypot(ux, uz) || 1; ux /= l; uz /= l; const b = spawnAirBolt(BS.x + ux * 1.35, BS.z + uz * 1.35, ux, uz); gsfx('airCut', 1.0); return !!b; },
-    hurtPlayer: (n) => { if (GS.mode !== 'fight' && GS.mode !== 'bossFight') return 0; return playerHurt(n == null ? 20 : +n, { blockable: false, pierceRoll: true, shake: 0.4 }); },
-    killPlayer: () => { if (GS.mode !== 'fight' && GS.mode !== 'bossFight') return false; if (FIGHT) FIGHT.hp = 1; playerHurt(99999, { blockable: false, pierceRoll: true, shake: 0.4 }); return true; },
+    hurtPlayer: (n) => { if (GS.mode !== 'fight' && GS.mode !== 'bossFight' && GS.mode !== 'miniFight') return 0; return playerHurt(n == null ? 20 : +n, { blockable: false, pierceRoll: true, shake: 0.4 }); },
+    killPlayer: () => { if (GS.mode !== 'fight' && GS.mode !== 'bossFight' && GS.mode !== 'miniFight') return false; if (FIGHT) FIGHT.hp = 1; playerHurt(99999, { blockable: false, pierceRoll: true, shake: 0.4 }); return true; },
     applyBleed: () => { applyBleed(); return GS.bleed.t; },
     debug: {
       setInfinite: (v) => { GS.debugInfinite = !!v; return GS.debugInfinite; },
@@ -4623,11 +6728,28 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       haki: () => { hakiBlast(); return GS.fearT; },
       setBleed: (sec) => { applyBleed(); if (sec != null) GS.bleed.t = Math.max(0, +sec); return GS.bleed.t; },
       skipCutFlag: (v) => { GS.debugNoCut = !!v; return GS.debugNoCut; },
-      jumpCut: (t) => { if (GS.mode === 'intro' || GS.mode === 'bossIntro' || GS.mode === 'bossCut' || GS.mode === 'victory') { GS.t = Math.max(0, +t || 0); return GS.t; } return -1; },
+      jumpCut: (t) => {
+        if (GS.mode === 'intro' || GS.mode === 'miniIntro' || GS.mode === 'bossIntro' || GS.mode === 'bossCut' || GS.mode === 'victory') { GS.t = Math.max(0, +t || 0); return GS.t; }
+        if (GS.mode === 'miniFight' && MINI.state === 'phaseShift') { MINI.shiftT = Math.max(0, +t || 0); return MINI.shiftT; }
+        return -1;
+      },
       photo: (lx, ly, lz, tx, ty, tz, fov) => { GS.photo = { lx: +lx, ly: +ly, lz: +lz, tx: +tx, ty: +ty, tz: +tz, fov: +fov || 44 }; return true; },
       unphoto: () => { GS.photo = null; return true; },
       setExcite: (v) => { GS.excite = Math.max(0, Math.min(1.25, +v || 0)); return GS.excite; },
-      forceDogOut: () => { dogWalkOut(); return DOG.state; }
+      forceDogOut: () => { dogWalkOut(); return DOG.state; },
+      /* ---- ROUND 9 THE KOTELTANCOS hooks ---- */
+      startMini: () => startMiniDirect(),
+      startMiniIntro: () => { if (antivirusActive()) return false; if (!GS.active) { if (!startStory({ skipIntro: true, miniIntro: true })) return false; return true; } return startMiniIntro() !== false; },
+      skipMiniIntro: () => { if (GS.mode === 'miniIntro') { finishMiniIntro(); return true; } return false; },
+      miniPhase2: () => miniBeginPhase2Instant(),
+      miniRope: () => { if (GS.mode === 'miniFight' && MINI.state === 'fight' && MINI.phase >= 2 && !GS.miniHold) return startMiniRopeMove(); return false; },
+      miniFinisher: () => { if (GS.mode === 'miniFight' && MINI.state === 'fight' && !GS.miniHold && !MINI.ropeStage) { MINI.act = 'idle'; miniStartFinisher(); return true; } return false; },
+      miniLeap: () => { if (GS.mode === 'miniFight' && MINI.state === 'fight' && !GS.miniHold && !MINI.ropeStage) { MINI.act = 'idle'; miniStartLeapCleave(); return true; } return false; },
+      miniShellBash: () => { if (GS.mode === 'miniFight' && MINI.state === 'fight' && !GS.miniHold && !MINI.ropeStage) { MINI.act = 'idle'; miniStartShellBash(); return true; } return false; },
+      miniGuard: (v) => { if (GS.mode === 'miniFight' && MINI.state === 'fight') { MINI.guardUp = v !== false; MINI.act = MINI.guardUp ? 'guard' : 'idle'; MINI.guardT = 3; MINI.guard = MINI.guardUp ? 1 : MINI.guardMax; return true; } return false; },
+      summonTurtles: (phase) => { if (GS.mode === 'miniFight' && MINI.state === 'fight') { miniSummonTurtles(phase === 2 || MINI.phase >= 2 ? 3 : 2); return true; } return false; },
+      killMini: () => W.__gladiatorStory.killMini(),
+      miniKillTurtle: (i) => { const t = TURTLES[i | 0]; if (t && t.alive) { killTurtle(t); return true; } return false; }
     }
   };
   try { if (W.__colosseum) W.__colosseum.story = W.__gladiatorStory; } catch (e) { }
@@ -4639,14 +6761,15 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   } catch (e) { }
   W.addEventListener('keydown', (e) => {
     if (!GS.active) return;
+    if (window.__uiTyping && window.__uiTyping(e)) return;
     const tag = (e.target && e.target.tagName) || ''; if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
     const code = e.code || e.key;
     if (code === 'Space' || code === 'Enter' || code === 'NumpadEnter') {
       const m = GS.mode;
-      if (m === 'intro' || m === 'bossIntro' || m === 'bossCut') {
+      if (m === 'intro' || m === 'miniIntro' || m === 'bossIntro' || m === 'bossCut' || (m === 'miniFight' && (MINI.state === 'phaseShift' || MINI.state === 'dead'))) {
         if (skipCutscene()) { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } }
       } else if (m === 'victory') {
-        if (GS.t >= 10.5) { endStoryAndReturn(); try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } }
+        if (GS.t >= VIC_DONE_T) { endStoryAndReturn(); try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } }
         else if (GS.t >= 1.6) { skipCutscene(); try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } }
       } else if (m === 'defeat' && GS.defeatShown) {
         retryDefeat('current'); try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { }
@@ -4654,7 +6777,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     }
   }, true);
   W.addEventListener('pointerdown', (e) => {
-    if (!GS.active || GS.mode !== 'victory' || !GS.victoryHintOn || GS.t < 10.5) return;
+    if (!GS.active || GS.mode !== 'victory' || !GS.victoryHintOn || GS.t < VIC_DONE_T) return;
     const t = e.target; if (t && t.closest && t.closest('button')) return;
     endStoryAndReturn();
   }, true);
@@ -4668,6 +6791,8 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       return;
     }
     const m = GS.mode;
+    // visibility guard: the arena group must stay visible for every in-arena mode (prevents fighters vanishing for a frame)
+    if (GS.arenaOn && AR.group && !AR.group.visible) AR.group.visible = true;
     // the story owns the HP pool while active: undo any passive heal the base game's regen/pet hooks applied this
     // frame before our tick runs (our own win / phase-transition heals happen inside this hook and stick)
     if (typeof FIGHT !== 'undefined' && FIGHT) {
@@ -4680,6 +6805,8 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     else if (m === 'intro') { try { introTick(dt); } catch (e) { console.warn('[glad] intro', e); } }
     else if (m === 'roundIntro') { GS.t += dt; try { roundIntroTick(dt); } catch (e) { console.warn('[glad] roundIntro', e); } }
     else if (m === 'fight') { GS.t += dt; try { fightTick(dt); } catch (e) { console.warn('[glad] fight', e); } }
+    else if (m === 'miniIntro') { try { miniIntroTick(dt); } catch (e) { console.warn('[glad] miniIntro', e); } }
+    else if (m === 'miniFight') { GS.t += dt; try { miniFightTick(dt); } catch (e) { console.warn('[glad] miniFight', e); } }
     else if (m === 'roundWin') { GS.t += dt; try { roundWinTick(dt); } catch (e) { console.warn('[glad] roundWin', e); } }
     else if (m === 'defeat') { GS.t += dt; try { defeatTick(dt); } catch (e) { console.warn('[glad] defeat', e); } }
     else if (m === 'bossIntro') { try { bossIntroTick(dt); } catch (e) { console.warn('[glad] bossIntro', e); } }
@@ -4693,7 +6820,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     try { floatsTick(dt); } catch (e) { }
     try { if (AR.group && AR.group.visible) { fxTick(dt); arenaTick(dt); } } catch (e) { }
     // hurt vignette
-    const fighting = (GS.mode === 'fight' || GS.mode === 'bossFight');
+    const fighting = (GS.mode === 'fight' || GS.mode === 'bossFight' || GS.mode === 'miniFight');
     if (GS.hurtVig > 0.001 || GS.bleed.t > 0) {
       if (fighting) GS.hurtVig = Math.max(0, GS.hurtVig - dt * 1.9);
       else if (GS.mode !== 'defeat' && GS.mode !== 'ambush') GS.hurtVig = Math.max(0, GS.hurtVig - dt * 2.6);
@@ -4724,7 +6851,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     } else if (GS._fearWasOn) { try { if (UI.haki) UI.haki.style.opacity = '0'; } catch (e) { } }
     GS._fearWasOn = GS.fearT > 0;
     // keep the arena floating-dust/motes clock & viewmodel consistent with first person
-    if (GS.mode === 'fight' || GS.mode === 'bossFight' || GS.mode === 'roundIntro' || GS.mode === 'roundWin') {
+    if (GS.mode === 'fight' || GS.mode === 'bossFight' || GS.mode === 'miniFight' || GS.mode === 'roundIntro' || GS.mode === 'roundWin') {
       try { if (typeof viewG !== 'undefined' && viewG && !viewG.visible) viewG.visible = true; } catch (e) { }
     }
     if (typeof FIGHT !== 'undefined' && FIGHT && GS.active) { GS._hpKey = GS.mode + '|' + GS.round + '|' + GS.phase; GS._hpAnchor = FIGHT.hp; }

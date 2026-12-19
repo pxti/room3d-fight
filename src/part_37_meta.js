@@ -47,7 +47,8 @@
   function toast(txt, rare) {
     try { if (typeof showToast === 'function') showToast(txt, !!rare, !!rare); } catch (e) { }
   }
-  function isReTheme(meta) { return !!(meta.simDone && !meta.classicUI); }
+  // antivirus ending = ordinary classic house sim: never re-theme / corrupt even if stale simDone flags linger
+  function isReTheme(meta) { return !!(meta.simDone && !meta.classicUI && meta.ending !== 'antivirus'); }
   function allTrophies(meta) { return !!(meta.trophies.d4 && meta.trophies.prophet && meta.trophies.sim && meta.trophies.jazzy && meta.trophies.red); }
 
   /* ---------------- ROOM desk trophies (account-tied) ---------------- */

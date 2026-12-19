@@ -916,6 +916,7 @@
     return true;
   }
   function simDoorHit(action) {
+    if (window.__antivirusMode && window.__antivirusMode()) return false;   // ordinary house sim: glass never cracks
     if (S.phase !== 'off' || S.crackCd > 0) return false;
     if (simInOtherStage()) return false;
     if (!simNearDoor(true)) return false;
@@ -1016,6 +1017,7 @@
   }
   const simClamp01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x);
   function simStartCutscene() {
+    if (window.__antivirusMode && window.__antivirusMode()) return false;
     if (S.cutActive || S.cutDone || S.mgActive) return false;
     S.cutActive = true; S.cutT = 0; S.lidLift = 0; S.cutShrug = 0; S.cutSpace = false;
     try { document.body.classList.add('sim-cutscene'); } catch (e) { }
@@ -1141,6 +1143,7 @@
 
   /* ---------------- enter / idle / exit phase ticks ---------------- */
   function simEnter(role) {
+    if (window.__antivirusMode && window.__antivirusMode()) return false;   // ordinary house sim: no SIM encounter
     if (S.phase !== 'off') return false;
     if ((role == null || role === 1) && !simPrereqMet()) { simPrereqDenied(); return false; }
     buildSim(); buildLights(); buildDoorCracks(); simUpgradeDog();

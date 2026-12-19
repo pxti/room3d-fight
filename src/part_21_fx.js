@@ -321,7 +321,7 @@
       const rmesh = new THREE.Mesh(FX.geo, rm);
       rmesh.visible = false; rmesh.renderOrder = 10; rmesh.frustumCulled = false;
       camera.add(rmesh);
-      FX.shockRing.push({ mesh: rmesh, mat: rm, on: false, t: 0, dur: 0.22, x: 0, y: 0, z: 0, s0: 0.12, s1: 0.6, op: 0.3, rot: 0, spin: 0 });
+      FX.shockRing.push({ mesh: rmesh, mat: rm, on: false, t: 0, dur: 0.22, x: 0, y: 0, z: 0, s0: 0.12, s1: 0.6, op: 0.3, rot: 0, spin: 0, fx: 1, fy: 1 });
     }
     const coneGeo = new THREE.CylinderGeometry(1, 0.16, 1, 20, 1, true);
     coneGeo.rotateX(-Math.PI / 2);      // wide end at -Z (forward), narrow end at +Z (fist)
@@ -333,7 +333,7 @@
       const cmesh = new THREE.Mesh(coneGeo, cm);
       cmesh.visible = false; cmesh.renderOrder = 9; cmesh.frustumCulled = false;
       camera.add(cmesh);
-      FX.shockCone.push({ mesh: cmesh, mat: cm, on: false, t: 0, dur: 0.18, x: 0, y: 0, z: 0, rad: 0.24, len: 0.55, op: 0.1 });
+      FX.shockCone.push({ mesh: cmesh, mat: cm, on: false, t: 0, dur: 0.18, x: 0, y: 0, z: 0, rad: 0.24, len: 0.55, op: 0.1, wx: 1, wy: 1 });
     }
     for (let i = 0; i < 14; i++) {
       const sm = new THREE.MeshBasicMaterial({
@@ -676,8 +676,8 @@
       if (k > 0 && k < 1) {
         heavy = !!def.heavy;
         weapon = def.key !== 'punch' && def.key !== 'kick';
-        // bare-hand punches use the air-pressure shockwave below instead of this crescent "wind" slash
-        show = def.key !== 'punch';
+        // bare-hand punches and kicks use the air-pressure shockwave below instead of this crescent "wind" slash
+        show = def.key !== 'punch' && def.key !== 'kick';
       }
     }
     if (!show) {
@@ -720,36 +720,47 @@
   }
 
   /* ================================================================================================
-     PUNCH AIR-PRESSURE SHOCKWAVE (replaces the old crescent "wind" slash on bare-hand punches)
+     AIR-PRESSURE SHOCKWAVE (replaces the old crescent "wind" slash on bare-hand punches AND kicks)
      Fires once on the strike frame (atk.hitDone rising edge): a subtle expanding translucent pressure ring,
-     a short forward pressure cone and a few thin air streaks emitted from the punching fist. Heavier punches
-     get a larger/stronger wave. Everything is pooled and updated allocation-free.
+     a short forward pressure cone and a few thin air streaks emitted from the fist/foot. Heavier punches
+     get a larger/stronger wave; kicks fire a wider, flatter, lower wave from foot level. Everything is
+     pooled and updated allocation-free.
      ================================================================================================ */
   function fireShock(atk) {
-    const heavy = !!(atk && atk.def && atk.def.heavy);
-    const left = !heavy && (((atk ? atk.ac : 0) & 1) !== 0);
-    const ox = left ? -0.15 : 0.16, oy = -0.145, oz = -0.58, dx = left ? -1 : 1;
+    const def = (atk && atk.def) || null;
+    const kick = !!(def && def.key === 'kick');
+    const heavy = !!(def && def.heavy) && !kick;
+    const left = !heavy && !kick && (((atk ? atk.ac : 0) & 1) !== 0);
+    const ox = kick ? 0.02 : (left ? -0.15 : 0.16);
+    const oy = kick ? -0.34 : -0.145;        // kicks emit from foot level (lower than the fist)
+    const oz = kick ? -0.46 : -0.58;
+    const dx = left ? -1 : 1;
     const stepSeed = ((atk && atk.step) || 1) + ((atk && atk.ac) || 0);
     if (FX.shockRing.length) {
       const r = FX.shockRing[ST.shockRingN = (ST.shockRingN + 1) % FX.shockRing.length];
-      r.on = true; r.t = 0; r.dur = heavy ? 0.30 : 0.22;
+      r.on = true; r.t = 0; r.dur = kick ? 0.25 : (heavy ? 0.30 : 0.22);
       r.x = ox + dx * 0.015; r.y = oy; r.z = oz - 0.02;
-      r.s0 = heavy ? 0.15 : 0.10; r.s1 = heavy ? 0.98 : 0.56;
-      r.op = heavy ? 0.42 : 0.22;
-      r.rot = dx * 0.25 + (stepSeed % 3) * 0.16; r.spin = dx * (heavy ? 0.55 : 0.42);
+      r.s0 = kick ? 0.12 : (heavy ? 0.15 : 0.10);
+      r.s1 = kick ? 0.80 : (heavy ? 0.98 : 0.56);
+      r.op = kick ? 0.28 : (heavy ? 0.42 : 0.22);
+      r.fx = kick ? 1.48 : 1; r.fy = kick ? 0.60 : 1;   // kick: wide, flat horizontal pressure ring
+      r.rot = kick ? 0.06 + (stepSeed % 3) * 0.05 : (dx * 0.25 + (stepSeed % 3) * 0.16);
+      r.spin = kick ? (stepSeed & 1 ? 0.22 : -0.22) : (dx * (heavy ? 0.55 : 0.42));
       r.mesh.visible = true; r.mesh.position.set(r.x, r.y, r.z); r.mesh.rotation.set(0, 0, r.rot);
-      r.mesh.scale.set(r.s0, r.s0, 1); r.mat.opacity = 0;
+      r.mesh.scale.set(r.s0 * r.fx, r.s0 * r.fy, 1); r.mat.opacity = 0;
     }
     if (FX.shockCone.length) {
       const c = FX.shockCone[ST.shockConeN = (ST.shockConeN + 1) % FX.shockCone.length];
-      c.on = true; c.t = 0; c.dur = heavy ? 0.22 : 0.16;
+      c.on = true; c.t = 0; c.dur = kick ? 0.19 : (heavy ? 0.22 : 0.16);
       c.x = ox; c.y = oy + 0.005; c.z = oz + 0.02;
-      c.rad = heavy ? 0.34 : 0.20; c.len = heavy ? 0.78 : 0.48;
-      c.op = heavy ? 0.13 : 0.065;
+      c.rad = kick ? 0.30 : (heavy ? 0.34 : 0.20);
+      c.len = kick ? 0.66 : (heavy ? 0.78 : 0.48);
+      c.op = kick ? 0.09 : (heavy ? 0.13 : 0.065);
+      c.wx = kick ? 1.32 : 1; c.wy = kick ? 0.66 : 1;   // kick: wider, flatter low cone
       c.mesh.visible = true; c.mesh.position.set(c.x, c.y, c.z - c.len * 0.5);
-      c.mesh.scale.set(c.rad, c.rad, c.len); c.mat.opacity = 0;
+      c.mesh.scale.set(c.rad * c.wx, c.rad * c.wy, c.len); c.mat.opacity = 0;
     }
-    const n = heavy ? 8 : 4;
+    const n = heavy ? 8 : (kick ? 6 : 4);
     if (FX.shockStreak.length) {
       for (let j = 0; j < n; j++) {
         const s = FX.shockStreak[ST.shockStreakN = (ST.shockStreakN + 1) % FX.shockStreak.length];
@@ -757,17 +768,17 @@
         const q2 = ((j * 5 + stepSeed * 3) % 9) / 9;
         const q3 = ((j * 3 + stepSeed * 7) % 13) / 13;
         const sx = ox + dx * (0.01 + q1 * 0.03);
-        const sy = oy + (q2 - 0.5) * 0.08;
+        const sy = oy + (q2 - 0.5) * (kick ? 0.12 : 0.08);
         const sz = oz - 0.02 - q3 * 0.05;
-        const lat = dx * (0.30 + q1 * 0.42) + (q2 - 0.5) * 0.24;
-        const vy = (q3 - 0.5) * 0.62;
-        const vz = -(heavy ? 1.25 : 0.85) - q3 * (heavy ? 0.6 : 0.35);
-        s.on = true; s.t = 0; s.dur = heavy ? (0.20 + q1 * 0.09) : (0.13 + q1 * 0.06);
+        const lat = dx * ((kick ? 0.46 : 0.30) + q1 * (kick ? 0.50 : 0.42)) + (q2 - 0.5) * (kick ? 0.34 : 0.24);
+        const vy = (q3 - 0.5) * (kick ? 0.22 : 0.62);
+        const vz = -(kick ? 1.0 : (heavy ? 1.25 : 0.85)) - q3 * (heavy ? 0.6 : 0.35);
+        s.on = true; s.t = 0; s.dur = kick ? (0.15 + q1 * 0.07) : (heavy ? (0.20 + q1 * 0.09) : (0.13 + q1 * 0.06));
         s.x = sx; s.y = sy; s.z = sz; s.vx = lat; s.vy = vy; s.vz = vz;
         s.rot = Math.atan2(-lat, Math.abs(vy) < 0.001 ? 0.001 : vy);
-        s.wid = (heavy ? 0.016 : 0.011) * (0.7 + q2 * 0.6);
-        s.len = (heavy ? 0.20 : 0.12) * (0.75 + q3 * 0.5);
-        s.op = (heavy ? 0.34 : 0.18) * (0.7 + q1 * 0.4);
+        s.wid = (kick ? 0.013 : (heavy ? 0.016 : 0.011)) * (0.7 + q2 * 0.6);
+        s.len = (kick ? 0.16 : (heavy ? 0.20 : 0.12)) * (0.75 + q3 * 0.5);
+        s.op = (kick ? 0.22 : (heavy ? 0.34 : 0.18)) * (0.7 + q1 * 0.4);
         s.mesh.visible = true; s.mesh.position.set(s.x, s.y, s.z);
         s.mesh.rotation.set(0, 0, s.rot); s.mesh.scale.set(s.wid, s.len, 1); s.mat.opacity = 0;
       }
@@ -776,7 +787,7 @@
   function updateShock(dt) {
     const F = (typeof FIGHT !== 'undefined') ? FIGHT : null;
     const atk = (F && F.atk) ? F.atk : null;
-    if (atk && atk.on && atk.def && atk.def.key === 'punch' && (typeof playing === 'undefined' || playing) && !(F.dead || F.downed)) {
+    if (atk && atk.on && atk.def && (atk.def.key === 'punch' || atk.def.key === 'kick') && (typeof playing === 'undefined' || playing) && !(F.dead || F.downed)) {
       if (atk.hitDone && !ST.shockArmed) { ST.shockArmed = true; fireShock(atk); }
     } else ST.shockArmed = false;
     for (let i = 0; i < FX.shockRing.length; i++) {
@@ -786,7 +797,7 @@
       const e = 1 - Math.pow(1 - k, 3), s = r.s0 + (r.s1 - r.s0) * e;
       r.mesh.position.set(r.x, r.y, r.z);
       r.mesh.rotation.z = r.rot + r.spin * k;
-      r.mesh.scale.set(s, s, 1);
+      r.mesh.scale.set(s * r.fx, s * r.fy, 1);
       r.mat.opacity = r.op * Math.pow(1 - k, 1.7) * (k < 0.12 ? k / 0.12 : 1);
     }
     for (let i = 0; i < FX.shockCone.length; i++) {
@@ -796,7 +807,7 @@
       const e = 1 - Math.pow(1 - k, 2);
       const rr2 = c.rad * (0.72 + 0.30 * e), ll = c.len * (0.72 + 0.34 * e);
       c.mesh.position.set(c.x, c.y, c.z - ll * 0.5 - 0.05 * e);
-      c.mesh.scale.set(rr2, rr2, ll);
+      c.mesh.scale.set(rr2 * c.wx, rr2 * c.wy, ll);
       c.mat.opacity = c.op * Math.pow(1 - k, 1.25) * (k < 0.16 ? k / 0.16 : 1);
     }
     for (let i = 0; i < FX.shockStreak.length; i++) {
@@ -1073,12 +1084,17 @@
         if (s.state === 1) live++; else fading++;
         decals.push({ kind: s.kind, x: +s.mesh.position.x.toFixed(2), y: +s.mesh.position.y.toFixed(3), z: +s.mesh.position.z.toFixed(2), op: +s.mat.opacity.toFixed(2), st: s.state });
       }
+      let shockRingOn = 0, shockConeOn = 0, shockStreakOn = 0;
+      for (let i = 0; i < FX.shockRing.length; i++) if (FX.shockRing[i].on) shockRingOn++;
+      for (let i = 0; i < FX.shockCone.length; i++) if (FX.shockCone[i].on) shockConeOn++;
+      for (let i = 0; i < FX.shockStreak.length; i++) if (FX.shockStreak[i].on) shockStreakOn++;
       return {
         built: FX.built, pool: DECAL_N, live, fading, decals,
         reticle: { visible: FX.reticle.mesh.visible, x: +ST.landX.toFixed(2), y: +ST.landY.toFixed(2), z: +ST.landZ.toFixed(2), k: +ST.retK.toFixed(2), opacity: +FX.reticle.mat.opacity.toFixed(2) },
         rim: { visible: FX.rimRing.mesh.visible, k: +ST.rimK.toFixed(2), opacity: +FX.rimRing.mat.opacity.toFixed(2), hasTarget: !!PICK.rimR },
         chev: { on: ST.chevOn, x: ST.chevPx, y: ST.chevPy, rot: ST.chevRot, el: !!FX.chev, target: !!PICK.nearR },
         slash: { on: !!ST.slashOn, visible: !!(FX.slash && FX.slash.visible), opacity: FX.slashMat ? +FX.slashMat.opacity.toFixed(2) : 0 },
+        shock: { armed: !!ST.shockArmed, rings: shockRingOn, cones: shockConeOn, streaks: shockStreakOn },
         carrying: typeof window.__carryK === 'number' ? window.__carryK : 0
       };
     },

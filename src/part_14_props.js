@@ -1,5 +1,5 @@
 /* ================= DYNAMIC PROPS: FIXED-STEP PHYSICS · GRAB/CARRY/THROW · TOPPLE · THROWN HITS · MP SYNC =================
-   Loose props (bottles, cans, cups, plates, box, dumbbell) live in SCALED world coordinates and run through a
+   Loose props (bottles, cans, cups, breakable plates, dumbbell) live in SCALED world coordinates and run through a
    clamped fixed-timestep accumulator (FIXED_DT = 1/120, FIXED_MAX_STEPS = 8, same pattern as part_03's movement
    loop) so physics is frame-rate independent. Each prop has velocity, yaw spin, tilt spring + topple state,
    ground/surface contact via supportAt, friction/restitution, sleeping, prop-prop and prop-wall (slider)
@@ -28,7 +28,6 @@
     can: { h: 0.13, rad: 0.036, lift: 0.036, rest: 0.30, mu: 3.0, rollMu: 0.50, round: true, canTopple: true, mass: 0.55 },
     cup: { h: 0.11, rad: 0.048, lift: 0.044, rest: 0.16, mu: 3.6, rollMu: 0.75, round: true, canTopple: true, mass: 0.5 },
     plate: { h: 0.028, rad: 0.105, lift: 0.0, rest: 0.12, mu: 4.5, rollMu: 4.5, round: false, canTopple: false, mass: 0.6 },
-    box: { h: 0.14, rad: 0.08, lift: 0.08, rest: 0.05, mu: 4.2, rollMu: 4.2, round: false, canTopple: true, mass: 1.5 },
     dumbbell: { h: 0.17, rad: 0.06, lift: 0.06, rest: 0.03, mu: 5.5, rollMu: 5.5, round: false, canTopple: true, mass: 3.2 }
   };
 
@@ -51,8 +50,6 @@
     } else if (kind === 'plate') {
       // y = half the cylinder height so the mesh base sits exactly at the group origin (touches the surface)
       cyl(0.115, 0.1, 0.014, mat({ color: 0xf2efe8, roughness: 0.7 }), 0, 0.007, 0, { parent: g });
-    } else if (kind === 'box') {
-      rbox(0.2, 0.14, 0.16, 0.02, mat({ color: opts.color || 0xb89a6a, roughness: 0.9 }), 0, 0.07, 0, { parent: g });
     } else if (kind === 'dumbbell') {
       // plate radius 0.06 -> centre at y 0.06 so the lowest point of the weights sits at the group origin (base)
       cyl(0.016, 0.016, 0.3, mat({ color: 0xcfd4de, roughness: 0.2, metalness: 0.94 }), 0, 0.06, 0, { rz: Math.PI / 2, parent: g });
@@ -66,6 +63,7 @@
       yaw: 0, ay: 0, rx: 0, rz: 0, rvx: 0, rvz: 0,
       toppled: false, tdx: 0, tdz: 1, tx: 0, tz: 0,
       held: false, heldBy: '', owner: '', thrower: '', rest: true, needFinal: false, hitCd: 0, age: 0,
+      broken: false, thrown: false,
       onGround: true, ix: lx * K, iy: ly * K, iz: lz * K,
       // authored placement anchor (scaled world) + intent: ly > 0.05 means "belongs on a table/counter top",
       // everything else is a floor prop. hx/hz are the validated home spot (may be relocated from the anchor).
@@ -84,29 +82,26 @@
      below), so if furniture moves the props follow the real collider tops or relocate to a valid surface.
      Living/kitchen props sit on the current dining table (TX 0.75 / TZ 4.55, collider x 0.02..1.48 z 3.70..5.40),
      the kitchen far-wall counter and the sink-run counter (both top 0.93) — clear of the static table clutter/appliances. */
-  // bedroom
+  // bedroom (ids stay compact 0..13 after removing the old cream box props; network lookups bounds-check ids)
   addProp(0, 'bottle', -0.42, 0.0, -1.03, { rad: 0.075 });
   addProp(1, 'bottle', 0.15, 0.0, 0.10, { rad: 0.075 });
   addProp(2, 'can', 0.52, 0.0, 0.72, { rad: 0.07 });
   addProp(3, 'cup', -1.08, 0.0, 0.24, { rad: 0.07 });
   addProp(4, 'plate', 0.78, 0.0, 0.76, { rad: 0.1, big: true });
-  addProp(5, 'box', -0.62, 0.0, 1.32, { rad: 0.11, big: true });
-  addProp(6, 'dumbbell', 0.02, 0.0, -0.82, { rad: 0.12, big: true });
-  addProp(7, 'can', -0.55, 0.0, -0.52, { color: 0x2a6fb0, rad: 0.07 });
+  addProp(5, 'dumbbell', 0.02, 0.0, -0.82, { rad: 0.12, big: true });
+  addProp(6, 'can', -0.55, 0.0, -0.52, { color: 0x2a6fb0, rad: 0.07 });
   // living / dining (on the dining table top, clear of the static plates/bowls/laptop clutter)
-  addProp(8, 'cup', 0.46, 0.78, 3.92, { rad: 0.07, color: 0x35406b });
-  addProp(9, 'can', 0.80, 0.78, 3.93, { rad: 0.07, color: 0xd9a441 });
+  addProp(7, 'cup', 0.46, 0.78, 3.92, { rad: 0.07, color: 0x35406b });
+  addProp(8, 'can', 0.80, 0.78, 3.93, { rad: 0.07, color: 0xd9a441 });
   // kitchen: sink-run counter south of the basin
-  addProp(10, 'plate', -2.70, 0.93, 5.72, { rad: 0.1, big: true });
-  // living room floor: box under the east window
-  addProp(11, 'box', 2.46, 0.0, 6.05, { rad: 0.11, big: true, color: 0x9a6a3f });
+  addProp(9, 'plate', -2.70, 0.93, 5.72, { rad: 0.1, big: true });
   // kitchen: far-wall counter (between toaster/oven/kettle)
-  addProp(12, 'bottle', -1.57, 0.93, 6.84, { rad: 0.075 });
-  addProp(13, 'can', -0.86, 0.93, 6.78, { rad: 0.07, color: 0x2f8f4a });
+  addProp(10, 'bottle', -1.57, 0.93, 6.84, { rad: 0.075 });
+  addProp(11, 'can', -0.86, 0.93, 6.78, { rad: 0.07, color: 0x2f8f4a });
   // living / dining: second cup on the dining table top (south end)
-  addProp(14, 'cup', 0.50, 0.78, 5.18, { rad: 0.07, color: 0xe0c040 });
+  addProp(12, 'cup', 0.50, 0.78, 5.18, { rad: 0.07, color: 0xe0c040 });
   // hall doormat area
-  addProp(15, 'can', 5.0, 0.0, 3.1, { rad: 0.07, color: 0xc0504d });
+  addProp(13, 'can', 5.0, 0.0, 3.1, { rad: 0.07, color: 0xc0504d });
 
   /* ---------- support-surface placement: snap every prop onto the real surface under it ----------
      Colliders from part_02/02b/02c already exist here. Each prop keeps an authored anchor (ax, az) and an
@@ -237,6 +232,157 @@
     for (let i = 0; i < PROPS.length; i++) groundProp(PROPS[i]);
   }
   placeAllProps();
+
+  /* ---------- ceramic plate shards (thrown plates shatter on first impact; broken plates disappear + reset with props) ---------- */
+  const SHARDS = [];
+  const SHARD_GEO = (() => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-0.018, 0, 0, 0.020, 0, 0.006, 0.004, 0.002, 0.026], 3));
+    g.computeVertexNormals();
+    return g;
+  })();
+  const SHARD_MAT = new THREE.MeshStandardMaterial({ color: 0xf2efe8, roughness: 0.52, metalness: 0.02, side: THREE.DoubleSide });
+  function spawnShards(x, y, z, vx, vy, vz) {
+    try {
+      const n = 11;
+      for (let i = 0; i < n; i++) {
+        const m = new THREE.Mesh(SHARD_GEO, SHARD_MAT);
+        m.castShadow = false; m.receiveShadow = true;
+        m.position.set(x + (Math.random() - 0.5) * 0.06, Math.max(0.03, y + Math.random() * 0.03), z + (Math.random() - 0.5) * 0.06);
+        const s = 0.55 + Math.random() * 0.95; m.scale.setScalar(s);
+        m.rotation.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28);
+        scene.add(m);
+        SHARDS.push({
+          m, s,
+          vx: (vx || 0) * 0.16 + (Math.random() - 0.5) * 2.2,
+          vy: 0.9 + Math.random() * 1.7 + Math.max(0, vy || 0) * 0.10,
+          vz: (vz || 0) * 0.16 + (Math.random() - 0.5) * 2.2,
+          wx: (Math.random() - 0.5) * 16, wy: (Math.random() - 0.5) * 12, wz: (Math.random() - 0.5) * 16,
+          life: 0.85 + Math.random() * 0.55, max: 1.0
+        });
+      }
+    } catch (e) { }
+  }
+  function updateShards(dt) {
+    if (!SHARDS.length) return;
+    for (let i = SHARDS.length - 1; i >= 0; i--) {
+      const s = SHARDS[i], m = s.m;
+      s.life -= dt;
+      if (s.life <= 0) { try { scene.remove(m); } catch (e) { } SHARDS.splice(i, 1); continue; }
+      s.vy -= 10.5 * dt;
+      m.position.x += s.vx * dt; m.position.z += s.vz * dt; m.position.y += s.vy * dt;
+      const fl = supportAt(m.position.x, m.position.z) + 0.006;
+      if (m.position.y <= fl) {
+        m.position.y = fl;
+        if (s.vy < -0.35) { s.vy = -s.vy * 0.28; s.vx *= 0.62; s.vz *= 0.62; s.wx *= 0.5; s.wy *= 0.5; s.wz *= 0.5; }
+        else { s.vy = 0; s.vx *= Math.exp(-dt * 5); s.vz *= Math.exp(-dt * 5); s.wx *= Math.exp(-dt * 4); s.wy *= Math.exp(-dt * 4); s.wz *= Math.exp(-dt * 4); }
+      }
+      m.rotation.x += s.wx * dt; m.rotation.y += s.wy * dt; m.rotation.z += s.wz * dt;
+      const k = s.life < 0.25 ? Math.max(0.05, s.life / 0.25) : 1;
+      m.scale.setScalar(s.s * k);
+    }
+  }
+  function clearShards() {
+    for (let i = 0; i < SHARDS.length; i++) { try { scene.remove(SHARDS[i].m); } catch (e) { } }
+    SHARDS.length = 0;
+  }
+  function breakPlate(p, x, y, z, vx, vy, vz, silent) {
+    if (!p || p.kind !== 'plate' || p.broken) return false;
+    if (CARRY.id === p.id) { CARRY.id = -1; window.__carryK = 0; }
+    p.broken = true; p.thrown = false; p.held = false; p.heldBy = ''; p.rest = true; p.needFinal = false;
+    p.vx = p.vy = p.vz = 0; p.rvx = p.rvz = 0; p.ay = 0; p.owner = ''; p.thrower = '';
+    try { p.g.visible = false; } catch (e) { }
+    REMOTE_TGT.delete(p.id);
+    spawnShards(x == null ? p.x : x, y == null ? (p.y + 0.03) : y, z == null ? p.z : z, vx || 0, vy || 0, vz || 0);
+    try {
+      if (typeof sfx === 'function') { sfx('clat_ceramic', 0.95, 1.04); sfx('clat_ceramic', 0.55, 1.48); }
+    } catch (e) { }
+    if (!silent) { try { propNetSend({ t: 'propBreak', id: p.id, by: myTag() }); } catch (e) { } }
+    return true;
+  }
+
+  /* ---------- collectible red plastic drink bottles (E collects into inventory; consumed with key 7 / stash slot) ----------
+     Rounded translucent pink-red plastic bottle + darker filled liquid + white cap + printed label, sitting on real surfaces.
+     Uses plastic clink/pickup cues only (no glass sounds). */
+  const RED_DRINKS = [];
+  function buildRedDrink(idx, lx, lz) {
+    const K2 = WORLD_SCALE;
+    const wx = lx * K2, wz = lz * K2;
+    const wy = (typeof supportAt === 'function' ? supportAt(wx, wz) : 0) + 0.002;
+    const g = new THREE.Group(); g.name = 'redDrink' + idx; g.position.set(wx, wy, wz); g.rotation.y = 0.35 + idx * 0.8; scene.add(g);
+    // rounded plastic body profile (lathe: base -> bulged belly -> shoulder -> neck)
+    const prof = [[0.0, 0.0], [0.030, 0.0], [0.040, 0.012], [0.044, 0.045], [0.045, 0.085], [0.042, 0.125], [0.035, 0.155], [0.024, 0.174], [0.020, 0.186]];
+    const lathe = (pts, seg) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), seg || 20);
+    const liquidMat = new THREE.MeshStandardMaterial({ color: 0xe51f4d, roughness: 0.24, metalness: 0.02, transparent: true, opacity: 0.92, emissive: 0x5a0618, emissiveIntensity: 0.22 });
+    const liquid = new THREE.Mesh(lathe(prof.map(p => [p[0] * 0.90, Math.min(p[1], 0.165)]), 18), liquidMat); liquid.position.y = 0.004; liquid.castShadow = false; g.add(liquid);
+    const plasticMat = new THREE.MeshPhysicalMaterial({ color: 0xff6f8f, roughness: 0.16, metalness: 0.0, transparent: true, opacity: 0.56, clearcoat: 0.85, clearcoatRoughness: 0.12, side: THREE.DoubleSide });
+    const body = new THREE.Mesh(lathe(prof, 22), plasticMat); body.castShadow = true; body.receiveShadow = false; g.add(body);
+    // moulded base foot ring + shoulder seam band
+    const ringM = new THREE.MeshStandardMaterial({ color: 0xffd7e1, roughness: 0.3, metalness: 0.0, transparent: true, opacity: 0.62 });
+    const foot = new THREE.Mesh(new THREE.TorusGeometry(0.030, 0.0035, 6, 20), ringM); foot.rotation.x = Math.PI / 2; foot.position.y = 0.006; g.add(foot);
+    // wrap-around printed label (cream + pink band + berry/heart motif + RED text)
+    const labelTex = canvasTex(256, 128, (c, w, h) => {
+      c.fillStyle = '#fff3f4'; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#ff2f5e'; c.fillRect(0, 0, w, 18); c.fillRect(0, h - 18, w, 18);
+      c.fillStyle = '#ff5c7c'; c.beginPath(); c.arc(52, h / 2, 30, 0, 7); c.fill();
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(52, h / 2, 18, 0, 7); c.fill();
+      c.fillStyle = '#ff2f5e'; c.beginPath(); c.arc(46, h / 2 - 5, 8, 0, 7); c.arc(58, h / 2 - 5, 8, 0, 7); c.moveTo(37, h / 2); c.lineTo(52, h / 2 + 18); c.lineTo(67, h / 2); c.fill();
+      c.fillStyle = '#c9123a'; c.font = '900 46px Arial'; c.textAlign = 'center'; c.fillText('RED', w / 2 + 38, h / 2 + 4);
+      c.font = '700 16px Arial'; c.fillStyle = '#ff3d68'; c.fillText('BERRY DRINK', w / 2 + 38, h / 2 + 26);
+      c.font = '600 10px Arial'; c.fillStyle = '#a55'; c.fillText('+20% HP', w / 2 + 38, h / 2 - 26);
+    });
+    const labelMat = new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.42, metalness: 0.0, emissive: 0xffffff, emissiveMap: labelTex, emissiveIntensity: 0.12 });
+    const label = new THREE.Mesh(new THREE.CylinderGeometry(0.0448, 0.0456, 0.072, 22, 1, true), labelMat); label.position.y = 0.090; g.add(label);
+    // white ridged screw cap + tamper ring
+    const capMat = new THREE.MeshStandardMaterial({ color: 0xf7f5f2, roughness: 0.34, metalness: 0.02 });
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.024, 0.024, 18), capMat); cap.position.y = 0.198; cap.castShadow = true; g.add(cap);
+    const capRing = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0025, 6, 18), capMat); capRing.rotation.x = Math.PI / 2; capRing.position.y = 0.186; g.add(capRing);
+    for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; const rib = new THREE.Mesh(new THREE.BoxGeometry(0.0022, 0.018, 0.0022), capMat); rib.position.set(Math.cos(a) * 0.0236, 0.198, Math.sin(a) * 0.0236); rib.rotation.y = -a; g.add(rib); }
+    // soft visibility glow sprite (no extra light: light count stays constant)
+    try {
+      const gc = document.createElement('canvas'); gc.width = gc.height = 64; const gx = gc.getContext('2d');
+      const gr = gx.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,110,145,.55)'); gr.addColorStop(1, 'rgba(255,80,120,0)');
+      gx.fillStyle = gr; gx.fillRect(0, 0, 64, 64);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(gc), transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      sp.scale.set(0.42, 0.42, 1); sp.position.y = 0.10; g.add(sp);
+    } catch (e) { }
+    const c = { idx, g, x: wx, y: wy, z: wz, collected: false, name: 'redDrink' + idx };
+    RED_DRINKS.push(c);
+    try {
+      if (window.__interact && typeof window.__interact.add === 'function') window.__interact.add({
+        id: 'reddrink_' + idx, owner: 'props',
+        pos: () => (c.collected ? null : [[c.x, c.y + 0.105, c.z]]),
+        reach: 1.5, dot: 0.76,
+        can: () => !c.collected && canInteractProps(),
+        prompt: () => (c.collected ? '' : (IS_MOBILE ? 'TAP USE — TAKE RED DRINK' : 'E — take red drink')),
+        use: () => collectRedDrink(c)
+      });
+    } catch (e) { }
+    return c;
+  }
+  function collectRedDrink(c) {
+    if (!c || c.collected) return false;
+    c.collected = true;
+    try { if (c.g) c.g.visible = false; } catch (e) { }
+    try {
+      if (window.__consumables && typeof window.__consumables.addRedDrink === 'function') window.__consumables.addRedDrink(1);
+      else window.__pendingRedDrinks = (window.__pendingRedDrinks || 0) + 1;
+    } catch (e) { }
+    try { if (typeof sfx === 'function') { sfx('clat_plastic', 0.6, 1.18); sfx('pickup', 0.85); } } catch (e) { }
+    try { if (typeof poseAct === 'function') poseAct('use', 0.45); } catch (e) { }
+    try { if (typeof showToast === 'function') showToast('RED DRINK COLLECTED — PRESS 7 / TAP STASH TO DRINK', true); } catch (e) { }
+    return true;
+  }
+  // three collectibles: bedroom floor near spawn, living dining table, kitchen sink counter
+  buildRedDrink(0, -0.92, 0.36);
+  buildRedDrink(1, 1.22, 5.12);
+  buildRedDrink(2, -2.60, 5.58);
+  window.__redDrinks = {
+    list: RED_DRINKS,
+    collect: (i) => collectRedDrink(RED_DRINKS[i | 0]),
+    reset: () => { for (let i = 0; i < RED_DRINKS.length; i++) { const c = RED_DRINKS[i]; c.collected = false; if (c.g) c.g.visible = true; } return RED_DRINKS.length; },
+    state: () => RED_DRINKS.map(c => ({ idx: c.idx, x: +c.x.toFixed(2), y: +c.y.toFixed(2), z: +c.z.toFixed(2), collected: c.collected, visible: !!(c.g && c.g.visible) }))
+  };
 
   /* ---------- pedestal fan: toppleable — ONLY the blade cage/head detaches; X-stand + pole stay upright ---------- */
   const FAN = {
@@ -395,6 +541,12 @@
     if (MP.isHost) { if (typeof mpRelay === 'function') mpRelay(msg, null); }
     else if (MP.hostConn && MP.hostConn.open) { try { MP.hostConn.send(msg); } catch (e) { } }
   }
+  function propById(raw) {
+    const id = (typeof raw === 'number') ? (raw | 0) : parseInt(raw, 10);
+    if (!(id >= 0) || id >= PROPS.length) return null;
+    const p = PROPS[id];
+    return (p && p.id === id) ? p : null;
+  }
   function applyPropMsg(d) {
     if (!d || !d.t) return false;
     const me = myTag();
@@ -402,22 +554,25 @@
       if (Array.isArray(d.u) && (!d.i || d.i !== me)) {
         for (let k = 0; k < d.u.length; k++) {
           const row = d.u[k]; if (!row) continue;
-          const id = row[0];
-          if (typeof id === 'number') {
-            const p = PROPS[id];
-            if (p && !p.held && !(p.heldBy && p.heldBy === me)) {
-              p.owner = d.i || ''; p.rest = false; REMOTE_TGT.set(id, row);
-            }
+          const p = propById(row[0]);
+          if (p && !p.broken && !p.held && !(p.heldBy && p.heldBy === me)) {
+            p.owner = d.i || ''; p.rest = false; REMOTE_TGT.set(p.id, row);
           }
         }
       }
       return true;
     }
+    if (d.t === 'propBreak') {
+      const p = propById(d.id); if (!p) return true;   // removed / out-of-range ids are ignored safely
+      if (!p.broken) breakPlate(p, p.x, p.y + p.hy, p.z, 0, 0, 0, true);
+      return true;
+    }
     if (d.t === 'propThrow') {
-      const p = PROPS[d.id | 0]; if (!p) return true;
+      const p = propById(d.id); if (!p || p.broken) return true;
       if (d.by && d.by === me) return true;
       REMOTE_TGT.delete(p.id);
       p.held = false; p.heldBy = ''; p.rest = false; p.owner = d.by || ''; p.thrower = d.by || '';
+      p.thrown = true;
       p.x = +d.x || 0; p.y = +d.y || 0; p.z = +d.z || 0;
       p.vx = +d.vx || 0; p.vy = +d.vy || 0; p.vz = +d.vz || 0;
       p.yaw = +d.yaw || 0; p.ay = +d.ay || 0;
@@ -433,7 +588,7 @@
       return true;
     }
     if (d.t === 'propGrab') {
-      const p = PROPS[d.id | 0]; if (!p) return true;
+      const p = propById(d.id); if (!p || p.broken) return true;
       if (d.by && d.by === me) return true;
       if (d.by) {
         p.held = false; p.heldBy = d.by; p.rest = false; p.owner = d.by; p.vx = p.vy = p.vz = 0;
@@ -512,7 +667,7 @@
     let best = null, bestDot = -1, bestD = 1e9;
     for (let i = 0; i < PROPS.length; i++) {
       const p = PROPS[i];
-      if (p.held || p.heldBy) continue;
+      if (p.broken || p.held || p.heldBy) continue;
       const hd = propSurfaceDist(p);
       if (hd > reach) continue;
       const chestY = player.y + 1.05, cy = p.y + p.hy;
@@ -557,11 +712,11 @@
 
   /* ---------- grab / carry / throw ---------- */
   function grab(p) {
-    if (CARRY.id >= 0 || !p || p.held || p.heldBy) return false;
+    if (CARRY.id >= 0 || !p || p.broken || p.held || p.heldBy) return false;
     if (!propInReach(p) || !propAimed(p)) return false;   // must be right next to it AND aimed at it
     CARRY.id = p.id; window.__carryK = 1;
     p.held = true; p.heldBy = myTag(); p.owner = myTag(); p.thrower = '';
-    p.rest = false; p.needFinal = true;
+    p.thrown = false; p.rest = false; p.needFinal = true;
     p.vx = p.vy = p.vz = 0; p.ay = 0; p.rvx = p.rvz = 0;
     p.toppled = false; p.tx = 0; p.tz = 0; p.rx = 0; p.rz = 0;
     p.hitCd = 0; p.age = 0;
@@ -576,7 +731,7 @@
     if (!p) return null;
     p.held = false; p.heldBy = '';
     if (drop) {
-      p.owner = myTag(); p.thrower = ''; p.rest = false; p.needFinal = true;
+      p.owner = myTag(); p.thrower = ''; p.thrown = false; p.rest = false; p.needFinal = true;
       p.toppled = false; p.tx = 0; p.tz = 0; p.rx = 0; p.rz = 0; p.rvx = p.rvz = 0; p.ay = 0;
       p.y = supportAt(p.x, p.z) + 0.03;
       p.vx = 0; p.vz = 0; p.vy = 0;
@@ -588,14 +743,14 @@
   }
   function throwHeld() {
     if (CARRY.id < 0) return false;
-    const p = PROPS[CARRY.id]; if (!p) return false;
+    const p = PROPS[CARRY.id]; if (!p || p.broken) return false;
     eyeForward(TMP);
     const fx = TMP.fx, fy = TMP.fy, fz = TMP.fz;
     releaseCarry(false);
     const me = myTag();
     const hs = Math.hypot(fx, fz) || 1;
     const nx = fx / hs, nz = fz / hs;
-    p.owner = me; p.thrower = me; p.rest = false; p.needFinal = true; p.hitCd = 0; p.age = 0;
+    p.owner = me; p.thrower = me; p.thrown = true; p.rest = false; p.needFinal = true; p.hitCd = 0; p.age = 0;
     p.vx = fx * 8.6 + player.vx * 0.4; p.vy = fy * 8.6 + 0.9; p.vz = fz * 8.6 + player.vz * 0.4;
     p.yaw = player.yaw + Math.PI; p.ay = (Math.random() - 0.5) * 16 + (p.cfg.round ? -9 : 0);
     p.toppled = !!p.cfg.canTopple;
@@ -629,6 +784,7 @@
   // to props (tryUse/grab) when nothing else applies. Grabbing/dropping in this capture listener used to
   // steal E from sitting and every other interaction whenever a prop happened to be nearby.
   addEventListener('keydown', e => {
+    if (typeof window.__uiTyping === 'function' && window.__uiTyping(e)) return;
     if (e.repeat) return;
     if (e.code === 'KeyG' && CARRY.id >= 0 && canInteractProps()) {
       if (throwHeld()) { e.stopImmediatePropagation(); e.preventDefault(); }
@@ -651,6 +807,8 @@
       const dx = p.x - cx, dz = p.z - cz;
       const d2 = dx * dx + dz * dz;
       if (d2 >= rad * rad) continue;
+      // a thrown plate shatters on its first wall/furniture impact
+      if (p.kind === 'plate' && p.thrown && !p.broken) { breakPlate(p, p.x, Math.max(p.y + 0.03, 0.08), p.z, p.vx, p.vy, p.vz); return; }
       let nx, nz, push;
       if (d2 > 1e-9) {
         const d = Math.sqrt(d2); nx = dx / d; nz = dz / d; push = rad - d;
@@ -695,14 +853,17 @@
       if (inWorld(px0, p.z, m)) { p.x = px0; p.vx = -p.vx * 0.3; }
       else if (inWorld(p.x, pz0, m)) { p.z = pz0; p.vz = -p.vz * 0.3; }
       else { p.x = px0; p.z = pz0; p.vx = -p.vx * 0.3; p.vz = -p.vz * 0.3; }
+      if (p.kind === 'plate' && p.thrown && !p.broken) { breakPlate(p, p.x, Math.max(p.y, 0.1), p.z, p.vx, p.vy, p.vz); return; }
     }
     resolveColliders(p);
+    if (p.broken) return;
     // vertical integration + surface contact
     p.y += p.vy * dt;
     const sup = supportAt(p.x, p.z);
     const floorY = sup + (p.toppled ? p.lift : 0) + REST_EPS;
     let onGround = false;
     if (p.y <= floorY) {
+      if (p.kind === 'plate' && p.thrown && !p.broken) { breakPlate(p, p.x, Math.max(sup + 0.03, p.y + 0.02), p.z, p.vx, p.vy, p.vz); return; }
       const iv = -p.vy;
       p.y = floorY;
       if (p.vy < 0) {
@@ -774,10 +935,10 @@
     const n = PROPS.length;
     for (let i = 0; i < n; i++) {
       const a = PROPS[i];
-      if (a.held || a.heldBy) continue;
+      if (a.broken || a.held || a.heldBy) continue;
       for (let j = i + 1; j < n; j++) {
         const b = PROPS[j];
-        if (b.held || b.heldBy) continue;
+        if (b.broken || b.held || b.heldBy) continue;
         if (a.rest && b.rest) continue;
         const dyy = a.y - b.y;
         if (dyy > 0.34 || dyy < -0.34) continue;
@@ -785,6 +946,15 @@
         const minD = a.rad2 + b.rad2;
         const d2 = dx * dx + dz * dz;
         if (d2 >= minD * minD) continue;
+        // thrown plate -> shatters on impact; any thrown prop hitting a resting (or thrown) plate shatters that plate
+        {
+          const aThrown = a.thrown && !a.rest, bThrown = b.thrown && !b.rest;
+          let aGone = false, bGone = false;
+          if (a.kind === 'plate' && aThrown && !a.broken) { breakPlate(a, a.x, a.y + 0.03, a.z, b.vx, b.vy, b.vz); aGone = true; }
+          if (b.kind === 'plate' && !b.broken && (bThrown || aThrown)) { breakPlate(b, b.x, b.y + 0.03, b.z, a.vx, a.vy, a.vz); bGone = true; }
+          if (aGone || bGone) continue;
+        }
+        if (a.broken) break;
         let d = Math.sqrt(d2);
         const aRt = REMOTE_TGT.has(a.id), bRt = REMOTE_TGT.has(b.id);
         if (aRt && bRt) continue;
@@ -837,7 +1007,7 @@
     const fast = sp > 1.6 || MOVE.rollT > 0;
     for (let i = 0; i < PROPS.length; i++) {
       const p = PROPS[i];
-      if (p.held || p.heldBy) continue;
+      if (p.broken || p.held || p.heldBy) continue;
       if (p.y < player.y - 0.25 || p.y > player.y + 0.65) continue;
       let dx = p.x - player.x, dz = p.z - player.z;
       let d = Math.hypot(dx, dz);
@@ -882,7 +1052,7 @@
     }
     for (let i = 0; i < PROPS.length; i++) {
       const p = PROPS[i];
-      if (p.held || p.heldBy) continue;
+      if (p.broken || p.held || p.heldBy) continue;
       if (p.y < feet - 0.25 || p.y > feet + 0.65) continue;
       let dx = p.x - c.x, dz = p.z - c.z;
       let d = Math.hypot(dx, dz);
@@ -918,7 +1088,7 @@
     if (FAN.toppled) return;
     for (let i = 0; i < PROPS.length; i++) {
       const p = PROPS[i];
-      if (p.held || p.heldBy || p.age < 0.05) continue;
+      if (p.broken || p.held || p.heldBy || p.age < 0.05) continue;
       if (p.vx * p.vx + p.vz * p.vz < 4.84) continue;
       const dx = p.x - FAN.x, dz = p.z - FAN.z;
       const rr = FAN.rad * 0.78;
@@ -926,6 +1096,7 @@
       if (p.y > 1.7 * K) continue;
       fanTopple(p.vx, p.vz, false);
       p.vx = -p.vx * 0.32; p.vz = -p.vz * 0.32; p.vy = Math.max(p.vy, 1.0);
+      if (p.kind === 'plate' && p.thrown && !p.broken) breakPlate(p, p.x, p.y + 0.03, p.z, p.vx, p.vy, p.vz);
       p.rest = false; p.needFinal = true;
       break;
     }
@@ -935,7 +1106,7 @@
   let HP_P = null;
   function remoteHitVisit(r, id) {
     const p = HP_P;
-    if (!p || p.hitCd > 0 || !r || !r.cur) return;
+    if (!p || p.broken || p.hitCd > 0 || !r || !r.cur) return;
     if (id === p.owner || id === p.thrower) return;
     if (r.tgt && (r.tgt.dead || r.tgt.dn)) return;
     const c = r.cur;
@@ -968,12 +1139,13 @@
       }
     }
     try { propNetSend(msg); } catch (e) { }
+    if (p.kind === 'plate' && p.thrown && !p.broken) breakPlate(p, p.x, py, p.z, vx0, 0, vz0);
   }
   function propHits() {
     const me = myTag();
     for (let i = 0; i < PROPS.length; i++) {
       const p = PROPS[i];
-      if (p.held || p.heldBy || p.rest || p.hitCd > 0) continue;
+      if (p.broken || p.held || p.heldBy || p.rest || p.hitCd > 0) continue;
       if (p.vx * p.vx + p.vy * p.vy + p.vz * p.vz < 20.25) continue;
       const py = p.y + p.hy;
       const own = p.thrower || p.owner || '';
@@ -994,6 +1166,7 @@
           const L = Math.hypot(vx0, vz0) || 1;
           player.vx += vx0 / L * 2.8; player.vz += vz0 / L * 2.8;
         }
+        if (p.kind === 'plate' && p.thrown && !p.broken) breakPlate(p, p.x, py, p.z, vx0, 0, vz0);
         continue;
       }
       if (MP.remotes.size) { HP_P = p; MP.remotes.forEach(remoteHitVisit); HP_P = null; }
@@ -1028,7 +1201,7 @@
     let hits = 0;
     for (let i = 0; i < PROPS.length; i++) {
       const p = PROPS[i];
-      if (p.held || p.heldBy) continue;
+      if (p.broken || p.held || p.heldBy) continue;
       const cy = p.y + p.hy;
       // only props around hand/torso height relative to the player (no shelf/floor reach-through)
       if (cy < chestY - 0.95 || cy > chestY + 0.85) continue;
@@ -1101,6 +1274,7 @@
   function stepProps(dt) {
     for (let i = 0; i < PROPS.length; i++) {
       const p = PROPS[i];
+      if (p.broken) continue;
       if (p.hitCd > 0) p.hitCd -= dt;
       if (p.age < 1000) p.age += dt;
       if (p.held) continue;
@@ -1120,6 +1294,7 @@
 
   function resetAll() {
     CARRY.id = -1; window.__carryK = 0; REMOTE_TGT.clear(); propAcc = 0; placementLog.length = 0;
+    clearShards();
     // start every prop from its authored anchor again so a layout that was fixed since the last reset wins back
     for (let i = 0; i < PROPS.length; i++) { const p = PROPS[i]; p.hx = p.ax; p.hz = p.az; }
     for (let i = 0; i < PROPS.length; i++) {
@@ -1127,6 +1302,7 @@
       p.vx = p.vy = p.vz = 0; p.yaw = 0; p.ay = 0; p.rx = 0; p.rz = 0; p.rvx = 0; p.rvz = 0;
       p.toppled = false; p.tx = 0; p.tz = 0; p.tdx = 0; p.tdz = 1;
       p.held = false; p.heldBy = ''; p.owner = ''; p.thrower = '';
+      p.broken = false; p.thrown = false; p.g.visible = true;
       p.rest = true; p.needFinal = false; p.hitCd = 0; p.age = 0; p.onGround = true;
       groundProp(p);   // re-validate the anchor against the current colliders and snap y onto the real surface
       p.g.position.set(p.x, p.y, p.z); p.g.rotation.set(0, 0, 0);
@@ -1137,6 +1313,7 @@
   /* ---------- per-frame hook: fixed-step physics, carry follow, fan anim, prompts, sync, round reset ---------- */
   frameHooks.push((dt) => {
     if (CARRY.dropCd > 0) CARRY.dropCd -= dt;
+    updateShards(dt);
     // shared carry blend for part_05 pose evaluator: 1 while a prop is carried, 0 otherwise
     { const ck = CARRY.id >= 0 ? 1 : 0; if (window.__carryK !== ck) window.__carryK = ck; }
 
@@ -1255,7 +1432,7 @@
       let u = null;
       for (let i = 0; i < PROPS.length; i++) {
         const p = PROPS[i];
-        if (p.owner !== me) continue;
+        if (p.broken || p.owner !== me) continue;
         if (p.heldBy && p.heldBy !== me) continue;
         if (p.rest && !p.held && !p.needFinal) continue;
         if (!u) u = [];
@@ -1266,13 +1443,32 @@
     }
   });
 
+  /* ---------- focused prop pickup target (part_03 gets ONE target prompt + E action for aimed props) ---------- */
+  let propsFocusProp = null;
+  try {
+    if (window.__interact && typeof window.__interact.add === 'function') window.__interact.add({
+      id: 'prop', owner: 'props',
+      pos: () => {
+        propsFocusProp = null;
+        if (!canInteractProps() || CARRY.id >= 0) return null;
+        const p = nearestProp(GRAB_REACH, true);
+        if (!p || p.broken) return null;
+        propsFocusProp = p;
+        return [[p.x, p.y + p.hy, p.z]];
+      },
+      reach: 999, dot: -1.1,
+      can: () => !!propsFocusProp && CARRY.id < 0 && canInteractProps(),
+      prompt: () => propsFocusProp ? (IS_MOBILE ? 'TAP USE — PICK UP' : 'E — pick up ' + propsFocusProp.kind) : '',
+      use: () => { const p = propsFocusProp; return p ? grab(p) : false; }
+    });
+  } catch (e) { }
+
   /* ---------- debug / test API ---------- */
   window.__props = {
     list: PROPS, FAN,
     grab: (what) => {
       if (what && typeof what === 'object') return grab(what);
-      if (typeof what === 'number' && PROPS[what]) return grab(PROPS[what]);
-      const p = nearestProp(GRAB_REACH, true);
+      const p = (typeof what === 'number') ? propById(what) : nearestProp(GRAB_REACH, true);
       return p ? grab(p) : false;
     },
     drop: () => !!releaseCarry(true),
@@ -1280,10 +1476,15 @@
     tryUse: () => tryUse(),
     strikeSweep: (x, y, z, yaw, range, power) => strikeSweep(x, y, z, yaw, range, power),
     wake: (id) => {
-      const p = (typeof id === 'number') ? PROPS[id] : PROPS.find(q => q.id === id);
+      const p = (typeof id === 'number') ? propById(id) : PROPS.find(q => q.id === id);
       if (!p) return false;
       wake(p); p.owner = myTag();
       return true;
+    },
+    breakPlate: (id) => {
+      const p = propById(id);
+      if (!p || p.kind !== 'plate') return false;
+      return breakPlate(p, p.x, p.y + 0.03, p.z, 0, 0, 0, false);
     },
     reset: () => resetAll(),
     toppleFan: () => fanTopple(0, 1, false),
@@ -1305,7 +1506,8 @@
     }),
     relocated: () => placementLog.slice(),
     state: () => ({
-      count: PROPS.length, carry: CARRY.id, moving: PROPS.filter(p => !p.rest || p.held).length,
+      count: PROPS.length, carry: CARRY.id, moving: PROPS.filter(p => !p.broken && (!p.rest || p.held)).length,
+      broken: PROPS.filter(p => p.broken).map(p => p.id),
       acc: +propAcc.toFixed(4), steps: lastPropSteps,
       fan: {
         toppled: FAN.toppled, ang: +FAN.ang.toFixed(2), colOff: FAN.col ? !!FAN.col.off : null,

@@ -794,7 +794,7 @@ function updateLivingDust(t) {
       rbox(0.016, 0.016, 0.11, 0.004, levM, 0.052, 1.0, hs * 0.70, { parent: pivot, cast: false });
       for (const hy of [0.35, 1.65]) cyl(0.01, 0.01, 0.09, levM, 0.01, hy, 0, { parent: pivot, cast: false, seg: 8 });
       P2.soft(0.26, 0.98, -2.90, zc, 0.5, 0.0042, livingG);
-      // short dark passage behind the opening (the Lucky Room takes over as you cross the threshold)
+      // short dark passage behind the opening (part_29 fades into the Lucky Room entrance while walking through the doorway)
       const voidM = P2.rubber('casinopassagevoid', 0x08060d, { roughness: 0.96 });
       const passFloorM = P2.wood('casinopassagefloor', 0x3a2a20, { bumpScale: 0.003 });
       plane(0.9, 2.04, new THREE.MeshBasicMaterial({ color: 0x09060e, fog: false, toneMapped: false }), -3.58, 1.02, zc, { ry: Math.PI / 2, parent: livingG, cast: false, recv: false });
@@ -804,7 +804,8 @@ function updateLivingDust(t) {
       box(0.5, 0.03, 0.9, passFloorM, -3.35, 0.012, zc, { parent: livingG, cast: false });
       plane(0.78, 1.9, new THREE.MeshBasicMaterial({ color: 0xffcf7a, transparent: true, opacity: 0.085, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }), -3.565, 1.02, zc, { ry: Math.PI / 2, parent: livingG, cast: false, recv: false });
       rbox(0.13, 0.016, 0.88, 0.004, passFloorM, -3.03, 0.008, zc, { parent: livingG, cast: false });
-      return { open: false, k: 0, vel: 0, pivot, zc: zc, openAngle: -1.32 };
+      // metadata shared with part_29: door hinge spring state + doorway centre for aligned portal transitions
+      return { open: false, k: 0, vel: 0, pivot, zc: zc, openAngle: -1.32, hinge: true, center: { x: X, z: zc }, width: 0.84 };
     }
     // door slab (recessed 2 mm behind the casing face)
     rbox(0.04, 1.99, 0.84, 0.006, slabM, X + 0.028, 1.0, zc, { parent: livingG, cast: false });
@@ -1266,5 +1267,6 @@ window.__bath = {
 };
 window.__living = {
   LIVING, DOOR, BATH, doorOpen: () => DOOR.open, toggleDoor: interactDoor, doorPrompt, nearDoor,
-  state: () => ({ open: DOOR.open, k: +DOOR.k.toFixed(2), closed: DOOR.collider ? !DOOR.collider.off : null })
+  pantryDoor: () => window.__livingPantryDoor || null,
+  state: () => ({ open: DOOR.open, k: +DOOR.k.toFixed(2), closed: DOOR.collider ? !DOOR.collider.off : null, pantryOpen: !!(window.__livingPantryDoor && window.__livingPantryDoor.open), pantryK: window.__livingPantryDoor ? +window.__livingPantryDoor.k.toFixed(2) : 0 })
 };

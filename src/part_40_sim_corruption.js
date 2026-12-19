@@ -16,7 +16,7 @@
   const TROPHY_SIDE = ['prophet', 'd4', 'jazzy', 'red'];
 
   function meta() { try { return (W.__casino && W.__casino.M && W.__casino.M.meta) || null; } catch (e) { return null; } }
-  function isSimDone() { const m = meta(); return !!(m && m.simDone); }
+  function isSimDone() { const m = meta(); return !!(m && m.simDone) && !(W.__antivirusMode && W.__antivirusMode()); }
   function ending() { const m = meta(); return (m && m.ending) || ''; }
   function isInWorld() {
     try {
@@ -36,7 +36,7 @@
     } catch (e) { return false; }
   }
   function computeStage() {
-    const m = meta(); if (!m || !m.simDone) return 0;
+    const m = meta(); if (!m || !m.simDone || (W.__antivirusMode && W.__antivirusMode())) return 0;
     let count = 0; for (const k of TROPHY_SIDE) if (m.trophies && m.trophies[k]) count++;
     const mins = SC.t / 60;
     let s = 1;

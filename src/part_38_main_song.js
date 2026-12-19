@@ -4,14 +4,19 @@
        quiet seamless loop (WebAudio buffer loop through its own gain chain -> AUDIO.master so volume/mute settings apply,
        without touching the boss / D4 / casino / music buses);
      · accounts that completed the SIM event (window.__casino.M.meta.simDone === true, account-tied + persisted): the
-       song NEVER plays again; the normal world instead gets a quiet low-Hz filtered sine/triangle hum (the SIM-room
-       style room tone). Switching to a non-simDone account / guest restores the song; switching to simDone stops it.
+       song NEVER plays again; the normal world instead gets a quiet low-Hz filtered loop buffer hum (the SIM-room
+       style room tone). The hum is routed through its own smooth gain node DIRECTLY to the AudioContext destination
+       (post-compressor, isolated from master SFX compressor pumping) and mirrors the player's volume/mute setting
+       so footsteps / hits / loud SFX never duck or pop it. Switching to a non-simDone account / guest restores the song;
+       switching to simDone stops it. Mode changes use smooth ramps + hysteresis so brief stage transitions never flap/pop.
      · plays only while playing/free-roaming the house rooms and fades out in any encounter / cutscene / casino / arena:
        Prophet (__bossStage.active), D4 (__d4Stage.active or its cutscene), Jazzy (__jazzyBoss.state().active), PETA
-       (__peta.state().active), SIM (__sim.S.phase !== 'off'), active cutscene (__cutscene.active), colosseum arena,
-       casino / coal mine (__casino.CS.inCasino || inMine), paused/menu (playing === false), hidden tab.
+       (__peta.state().active), SIM (__sim.S.phase !== 'off'), active cutscene (__cutscene.active), final boss
+       (body.theone-active), colosseum arena, gladiator story, casino / coal mine (__casino.CS.inCasino || inMine),
+       endings (body.ending-cine / one-letbe-space / unplugged), paused/menu (playing === false), hidden tab.
      · fades in/out smoothly on context changes, resumes the AudioContext on user gestures, stops when hidden/paused,
-       and stays silent (no throws) when WebAudio / the asset is unavailable. */
+       and stays silent (no throws) when WebAudio / the asset is unavailable.
+     · API: window.__mainSong { refresh, setVolume, state, resume, stopNow } */
 (function () {
   'use strict';
   const W = (typeof window !== 'undefined') ? window : null;
@@ -21,8 +26,10 @@
     songVol: 0.055,          // deliberately very quiet vs the boss/D4 tracks (own gain into AUDIO.master)
     humVol: 0.028,           // post-SIM low hum level (SIM room hum is ~0.04-0.05)
     fadeInTc: 0.85,          // setTargetAtTime time constants (s)
-    fadeOutTc: 0.28,
-    stopDelayMs: 700
+    songOutTc: 0.12,         // song fades down fast but smoothly before its source is stopped
+    humTc: 0.45,             // hum always glides (no abrupt handoff)
+    fadeOutTc: 0.28,         // generic off ramp
+    stopDelayMs: 800
   };
 
   const S = {
@@ -30,8 +37,10 @@
     desired: '',
     simDone: null,
     hidden: false,
+    pendingMode: 'off', pendingSince: 0, lastChange: 0,
+    hardOff: false,
     url: '', preloadStarted: false, bytes: null, bytesLoading: false,
-    ctx: null, bus: null, songGain: null, humGain: null, humLP: null, humOsc: null,
+    ctx: null, bus: null, songGain: null, humGain: null, humPost: null, humPostTarget: -1, humLP: null, humOsc: null,
     buffer: null, bufferLoading: false,
     songSrc: null, songStopTimer: 0,
     err: ''
@@ -39,17 +48,23 @@
 
   /* ---------- helpers ---------- */
   function safe(fn) { try { return fn(); } catch (e) { return undefined; } }
+  function nowMs() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
 
   function isGamePlaying() {
     try { return (typeof playing !== 'undefined') ? !!playing : true; } catch (e) { return false; }
   }
   function isSimDone() {
-    try { const c = W.__casino; const m = c && c.M && c.M.meta; return !!(m && m.simDone === true); } catch (e) { return false; }
+    try { const c = W.__casino; const m = c && c.M && c.M.meta; return !!(m && m.simDone === true && m.ending !== 'antivirus'); } catch (e) { return false; }
   }
+  function bodyHas(cls) { try { return !!(document && document.body && document.body.classList && document.body.classList.contains(cls)); } catch (e) { return false; } }
   function inNormalWorld() {
     try {
+      if (S.hardOff) return false;
       if (document && document.hidden) return false;
       if (!isGamePlaying()) return false;
+      if (bodyHas('ending-cine') || bodyHas('unplugged') || bodyHas('theone-active') || bodyHas('one-letbe-space')) return false;
+      try { const m = W.__casino && W.__casino.M && W.__casino.M.meta; if (m && m.ending === 'unplugged') return false; } catch (e) { }
+      try { if (W.__ending && typeof W.__ending.state === 'function' && W.__ending.state().active) return false; } catch (e) { }
       const bs = W.__bossStage; if (bs && bs.active) return false;
       const d4 = W.__d4Stage;
       if (d4) {
@@ -65,7 +80,12 @@
       if (pt && typeof pt.state === 'function') { const ps = pt.state(); if (ps && ps.active) return false; }
       const sm = W.__sim;
       if (sm && sm.S && sm.S.phase && sm.S.phase !== 'off') return false;
+      try {
+        const gs = W.__gladiatorStory;
+        if (gs && typeof gs.state === 'function') { const gst = gs.state(); if (gst && gst.active) return false; }
+      } catch (e) { }
       if (W.__cutscene && W.__cutscene.active) return false;
+      if (W.__theOne && typeof W.__theOne.active === 'function') { if (W.__theOne.active()) return false; }
       const ca = W.__casino;
       if (ca && ca.CS && (ca.CS.inCasino || ca.CS.inMine)) return false;
       // colosseum arena: its stage lives at (0, -2000); entering teleports the player there (exit restores position)
@@ -79,14 +99,15 @@
     return isSimDone() ? 'hum' : 'song';
   }
 
-  /* ---------- audio graph (own quiet chain -> AUDIO.master; never touches music/sfx boss/D4/casino buses) ---------- */
-  function ramp(param, target, tc) {
-    if (!param || !S.ctx) return;
+  /* ---------- audio graph: song -> bus -> AUDIO.master(comp); hum -> humGain -> humPost -> destination (isolated) ---------- */
+  function ramp(param, target, tc, ctx) {
+    const c = ctx || S.ctx;
+    if (!param || !c) return;
     try {
-      const t = S.ctx.currentTime, cur = param.value;
+      const t = c.currentTime, cur = param.value;
       param.cancelScheduledValues(t);
       param.setValueAtTime(cur, t);
-      param.setTargetAtTime(Math.max(0, target), t, Math.max(0.05, tc));
+      param.setTargetAtTime(Math.max(0, target), t, Math.max(0.04, tc));
     } catch (e) { try { param.value = Math.max(0, target); } catch (e2) { } }
   }
   function cancelSongStop() {
@@ -107,16 +128,33 @@
     if (!src) return;
     try {
       if (immediate) src.stop(0);
-      else setTimeout(function () { try { src.stop(0); } catch (e) { } }, 650);
+      else setTimeout(function () { try { src.stop(0); } catch (e) { } }, 750);
     } catch (e) { }
   }
   function scheduleSongStop() {
-    cancelSongStop();
+    if (S.songStopTimer) return;
     S.songStopTimer = setTimeout(function () {
       S.songStopTimer = 0;
       if (S.mode === 'song' && !S.hidden && document && !document.hidden) return;
       stopSongSource(true);
     }, CFG.stopDelayMs);
+  }
+  function desiredHumPostGain() {
+    try {
+      const st = W.__settings;
+      if (st && st.SET && st.SET.v) {
+        const v = st.SET.v;
+        return v.muted ? 0 : Math.max(0, Math.min(1, +v.vol || 0)) * 0.9;
+      }
+    } catch (e) { }
+    return 0.81;
+  }
+  function updateHumPost() {
+    if (!S.ctx || !S.humPost) return;
+    const target = desiredHumPostGain();
+    if (S.humPostTarget >= 0 && Math.abs(target - S.humPostTarget) < 0.002) return;
+    S.humPostTarget = target;
+    ramp(S.humPost.gain, target, 0.1);
   }
   function applyGains(mode) {
     if (!S.ctx || !S.songGain || !S.humGain) return;
@@ -124,25 +162,27 @@
       cancelSongStop();
       startSongSource();
       ramp(S.songGain.gain, CFG.songVol, CFG.fadeInTc);
-      ramp(S.humGain.gain, 0, CFG.fadeOutTc);
+      ramp(S.humGain.gain, 0, CFG.humTc);
     } else if (mode === 'hum') {
-      ramp(S.songGain.gain, 0, CFG.fadeOutTc);
-      ramp(S.humGain.gain, CFG.humVol, CFG.fadeInTc);
+      ramp(S.songGain.gain, 0, CFG.songOutTc);
+      ramp(S.humGain.gain, CFG.humVol, CFG.humTc);
       scheduleSongStop();
     } else {
-      ramp(S.songGain.gain, 0, CFG.fadeOutTc);
-      ramp(S.humGain.gain, 0, Math.max(0.18, CFG.fadeOutTc));
+      ramp(S.songGain.gain, 0, CFG.songOutTc);
+      ramp(S.humGain.gain, 0, CFG.humTc);
       scheduleSongStop();
     }
+    updateHumPost();
   }
-  function silenceNow() {
+  function silenceNow(immediate) {
     cancelSongStop();
     if (S.ctx) {
-      if (S.songGain) {
-        try { const t = S.ctx.currentTime; S.songGain.gain.cancelScheduledValues(t); S.songGain.gain.setTargetAtTime(0, t, 0.02); } catch (e) { }
-      }
-      if (S.humGain) {
-        try { const t = S.ctx.currentTime, g = S.humGain.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t + 0.22); } catch (e) { }
+      if (immediate) {
+        try { const t = S.ctx.currentTime; if (S.songGain) { S.songGain.gain.cancelScheduledValues(t); S.songGain.gain.setValueAtTime(0, t); } } catch (e) { }
+        try { const t = S.ctx.currentTime; if (S.humGain) { S.humGain.gain.cancelScheduledValues(t); S.humGain.gain.setValueAtTime(0, t); } } catch (e) { }
+      } else {
+        if (S.songGain) { try { ramp(S.songGain.gain, 0, 0.04); } catch (e) { } }
+        if (S.humGain) { try { ramp(S.humGain.gain, 0, 0.08); } catch (e) { } }
       }
     }
     stopSongSource(true);
@@ -170,7 +210,11 @@
       bus.connect(master);
       S.bus = bus;
       const songGain = ctx.createGain(); songGain.gain.value = 0; songGain.connect(bus); S.songGain = songGain;
-      const humGain = ctx.createGain(); humGain.gain.value = 0; humGain.connect(bus); S.humGain = humGain;
+      // hum: own smooth output gain routed DIRECTLY to destination (post-compressor) so loud SFX compressor pumping never ducks it;
+      // gain mirrors the player's volume / mute setting smoothly.
+      const humPost = ctx.createGain(); humPost.gain.value = desiredHumPostGain(); humPost.connect(ctx.destination);
+      S.humPost = humPost; S.humPostTarget = desiredHumPostGain();
+      const humGain = ctx.createGain(); humGain.gain.value = 0; humGain.connect(humPost); S.humGain = humGain;
       // gentle low-Hz room hum rendered into a seamless integer-cycle loop buffer (zero-crossing loop, no live
       // oscillators or fast gain jumps -> no clicks/pops when fading in/out or switching accounts/tabs)
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 190; lp.Q.value = 0.5; lp.connect(humGain);
@@ -264,18 +308,22 @@
     }
   }
 
-  /* ---------- state machine ---------- */
+  /* ---------- state machine (smooth ramps + hysteresis) ---------- */
   function setMode(mode) {
     if (mode === S.mode) return;
-    S.mode = mode;
+    S.mode = mode; S.lastChange = nowMs();
     applyGains(mode);
   }
-  function updateMode() {
+  function updateMode(immediate) {
+    if (S.hardOff) return;
     const sd = isSimDone();
     S.simDone = sd;
     const hidden = !!(document && document.hidden);
     if (hidden !== S.hidden) S.hidden = hidden;
-    if (hidden) { if (S.mode !== 'off' || S.songSrc) { S.mode = 'off'; S.desired = 'off'; silenceNow(); } return; }
+    if (hidden) {
+      if (S.mode !== 'off') { S.desired = 'off'; S.pendingMode = 'off'; S.pendingSince = nowMs(); S.mode = 'off'; applyGains('off'); }
+      return;
+    }
     const want = computeMode();
     S.desired = want;
     if (S.ctx) {
@@ -287,14 +335,23 @@
       // audio context already exists (created by part_09 on a previous gesture): attach our chain
       if (ensureAudio()) applyGains(S.mode);
     }
-    if (want !== S.mode) setMode(want);
-    else if (want === 'song') { cancelSongStop(); startSongSourceIfNeeded(); }
-    else if (want === 'hum') { if (S.songSrc && !S.songStopTimer) scheduleSongStop(); }
+    if (S.ctx) updateHumPost();
+    const now = nowMs();
+    if (want === S.mode) {
+      S.pendingMode = want; S.pendingSince = now;
+      if (want === 'song') { cancelSongStop(); startSongSourceIfNeeded(); }
+      else if (want === 'hum') { if (S.songSrc && !S.songStopTimer) scheduleSongStop(); }
+      return;
+    }
+    if (want !== S.pendingMode) { S.pendingMode = want; S.pendingSince = now; }
+    // hysteresis: entering from off is immediate; dropping to off / flipping song<->hum requires the new state to stay stable
+    const hold = (S.mode === 'off') ? 0 : (want === 'off' ? 180 : 220);
+    if (immediate || now - S.pendingSince >= hold) setMode(want);
   }
 
   /* ---------- user gesture unlock + tab lifecycle + meta reactions ---------- */
   function onGesture() {
-    try { ensureAudio(); updateMode(); } catch (e) { }
+    try { ensureAudio(); updateMode(false); } catch (e) { }
   }
   try {
     W.addEventListener('pointerdown', onGesture, { passive: true, capture: true });
@@ -305,17 +362,17 @@
     document.addEventListener('visibilitychange', function () {
       const hidden = !!document.hidden;
       S.hidden = hidden;
-      if (hidden) { S.mode = 'off'; S.desired = 'off'; silenceNow(); }
-      else updateMode();
+      if (hidden) { S.desired = 'off'; S.pendingMode = 'off'; S.pendingSince = nowMs(); if (S.mode !== 'off') { S.mode = 'off'; applyGains('off'); } }
+      else updateMode(true);
     });
-    W.addEventListener('pagehide', function () { silenceNow(); });
-    W.addEventListener('beforeunload', function () { silenceNow(); });
+    W.addEventListener('pagehide', function () { silenceNow(true); });
+    W.addEventListener('beforeunload', function () { silenceNow(true); });
   } catch (e) { }
   // chain any existing account-meta hook (part_37 defines window.__metaChanged; part_28 calls it on login/switch)
   try {
     const prevMeta = W.__metaChanged;
     W.__metaChanged = function () {
-      try { updateMode(); } catch (e) { }
+      try { updateMode(true); } catch (e) { }
       if (typeof prevMeta === 'function') { try { return prevMeta.apply(this, arguments); } catch (e2) { } }
     };
   } catch (e) { }
@@ -328,18 +385,24 @@
         acc += (dt > 0 ? dt : 0.016);
         if (acc < 0.12) return;
         acc = 0;
-        try { updateMode(); } catch (e) { }
+        try { updateMode(false); } catch (e) { }
       });
     }
   } catch (e) { }
-  try { setInterval(function () { try { updateMode(); } catch (e) { } }, 300); } catch (e) { }
+  try { setInterval(function () { try { updateMode(false); } catch (e) { } }, 300); } catch (e) { }
   // start the async data-URL preload at boot (never blocks the loader)
   try { setTimeout(preload, 0); } catch (e) { preload(); }
 
   W.__mainSong = {
     cfg: CFG,
-    refresh: function () { try { updateMode(); } catch (e) { } },
+    refresh: function () { try { updateMode(true); } catch (e) { } },
     setVolume: function (v) { try { if (typeof v === 'number' && isFinite(v)) CFG.songVol = Math.max(0, Math.min(0.3, v)); } catch (e) { } },
+    // hard-stop for the UNPLUG ending (instant silence, no fade) + resume for abort/unban
+    stopNow: function () {
+      try { S.hardOff = true; S.mode = 'off'; S.desired = 'off'; S.pendingMode = 'off'; S.pendingSince = nowMs(); cancelSongStop(); silenceNow(true); } catch (e) { }
+    },
+    hardStop: function () { try { this.stopNow(); } catch (e) { } },
+    resume: function () { try { S.hardOff = false; S.hidden = !!(document && document.hidden); updateMode(true); } catch (e) { } },
     state: function () {
       return {
         mode: S.mode, desired: S.desired, simDone: !!S.simDone,
@@ -348,6 +411,8 @@
         source: !!S.songSrc, playing: isGamePlaying(), hidden: !!(document && document.hidden),
         songGain: (S.songGain && S.songGain.gain) ? +S.songGain.gain.value.toFixed(4) : 0,
         humGain: (S.humGain && S.humGain.gain) ? +S.humGain.gain.value.toFixed(4) : 0,
+        humPost: (S.humPost && S.humPost.gain) ? +S.humPost.gain.value.toFixed(4) : 0,
+        humIsolated: !!S.humPost, hardOff: !!S.hardOff,
         songVol: CFG.songVol, humVol: CFG.humVol, err: S.err || ''
       };
     }

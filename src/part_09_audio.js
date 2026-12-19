@@ -241,11 +241,15 @@ function sfx(name, vol = 1, pitch = 1, far = 0) {
       burst(d, t, 0.11, 0.13 * v * vr, 'lowpass', 520 * pm, 150 * pm, 0.8);
       break;
     case 'swing_light':
-      burst(d, t, 0.15, 0.10 * v, 'bandpass', 700, 1900, 1.5);
+      // clean short airy punch whoosh: falling band-passed air puff + tiny low thump (no rising chirp / tone sweep)
+      burst(d, t, 0.11, 0.095 * v, 'bandpass', 1250, 520, 0.9);
+      burst(d, t + 0.012, 0.055, 0.045 * v, 'lowpass', 420, 190, 0.8);
       break;
     case 'swing_heavy':
-      burst(d, t, 0.24, 0.15 * v, 'bandpass', 430, 1500, 1.2);
-      blip(d, t, 'sine', 140, 70, 0.14, 0.05 * v);
+      // heavier airy whoosh + weighty low thump (no rising tone sweep)
+      burst(d, t, 0.21, 0.14 * v, 'bandpass', 950, 250, 0.9);
+      burst(d, t + 0.02, 0.13, 0.085 * v, 'lowpass', 330, 120, 0.8);
+      blip(d, t + 0.03, 'sine', 112, 56, 0.12, 0.055 * v, 0.004);
       break;
     case 'swing_kick':
       burst(d, t, 0.19, 0.12 * v, 'bandpass', 360, 1100, 1.2);

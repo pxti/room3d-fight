@@ -2,6 +2,8 @@
 
 const BOTTLE_PROPS = [];
 const BOOMBOX = { group: null, led: null, ledMat: null };
+const LED_REMOTE = { lx: 0, ly: 0, lz: 0, wx: 0, wy: 0, wz: 0, g: null };
+try { window.__ledRemote = LED_REMOTE; } catch (e) { }
 
 /* ================= P2 SURFACE KIT (phase-2 polish) =================
    Shared clean procedural detail maps + calibrated material families (one cached instance per
@@ -118,6 +120,70 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
   return g;
 }
 
+/* handheld LED-strip controller remote: white slim body, dark button field, labeled ON/OFF, R/G/B/W/FLASH
+   colour dots + mode buttons (matches mirrored reference photo 9). Parent is either scene or a room group. */
+function buildLedRemote(x, y, z, ry, parent) {
+  const g = new THREE.Group(); g.name = 'ledStripRemote';
+  g.position.set(x, y, z); g.rotation.y = ry || 0; (parent || scene).add(g);
+  const bodyM = P2.plastic('ledremotebody', 0xf3f1ec, { roughness: 0.38 });
+  const fieldM = P2.lam('ledremotefield', 0x17181d, { roughness: 0.42, metalness: 0.08 });
+  const W = 0.052, H = 0.016, L = 0.172;
+  rbox(W, H, L, 0.011, bodyM, 0, H / 2, 0, { parent: g, cast: true });
+  // slim dark button field patch on top
+  rbox(0.041, 0.002, 0.134, 0.006, fieldM, 0, H + 0.0008, 0.008, { parent: g, cast: false });
+  // printed face artwork (crisp labels + coloured dots) laid into the field
+  const faceTex = canvasTex(168, 512, (c, w, h) => {
+    c.fillStyle = '#17181d'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#2a2c33'; c.beginPath(); c.roundRect(10, 8, w - 20, 38, 8); c.fill();
+    c.fillStyle = '#f2f4f8'; c.font = '900 24px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('LED STRIP', w / 2, 28);
+    // ON / OFF pill buttons
+    const pill = (px, py, pw, ph, txt, bg, fg) => {
+      c.fillStyle = bg; c.beginPath(); c.roundRect(px, py, pw, ph, ph / 2); c.fill();
+      c.fillStyle = fg; c.font = '900 19px Arial'; c.fillText(txt, px + pw / 2, py + ph / 2 + 1);
+    };
+    pill(16, 62, 62, 42, 'ON', '#f2f2f2', '#14151a');
+    pill(90, 62, 62, 42, 'OFF', '#2d3038', '#e8ebf0');
+    // colour buttons R G B W + FLASH
+    const dots = [['R', '#ff3a2e', 16, 132], ['G', '#35d05a', 50, 132], ['B', '#3b7cff', 84, 132], ['W', '#f4f6ff', 118, 132]];
+    for (const [ch, col, dx, dy] of dots) {
+      c.fillStyle = col; c.beginPath(); c.arc(dx + 10, dy + 14, 14, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = 'rgba(0,0,0,.35)'; c.lineWidth = 2; c.stroke();
+      c.fillStyle = '#f2f4f8'; c.font = '900 20px Arial'; c.fillText(ch, dx + 10, dy + 46);
+    }
+    pill(42, 196, 86, 38, 'FLASH', '#e0b03c', '#1a1408');
+    // dimmer / mode rows
+    pill(16, 252, 62, 36, '− DIM', '#2d3038', '#e8ebf0');
+    pill(90, 252, 62, 36, '+ DIM', '#2d3038', '#e8ebf0');
+    c.fillStyle = '#9aa0ad'; c.font = '700 15px Arial'; c.fillText('MODE', w / 2, 316);
+    for (let i = 0; i < 4; i++) {
+      c.fillStyle = i === 0 ? '#6fe08a' : '#2d3038'; c.beginPath(); c.roundRect(14 + i * 36, 334, 30, 28, 6); c.fill();
+      c.fillStyle = '#f2f4f8'; c.font = '800 14px Arial'; c.fillText(String(i + 1), 29 + i * 36, 349);
+    }
+    // brightness / speed bar
+    c.fillStyle = '#2d3038'; c.beginPath(); c.roundRect(16, 386, w - 32, 14, 7); c.fill();
+    c.fillStyle = '#6f7684'; c.beginPath(); c.roundRect(16, 386, 84, 14, 7); c.fill();
+    c.fillStyle = '#9aa0ad'; c.font = '700 14px Arial'; c.fillText('SPEED', w / 2, 420);
+    for (let i = 0; i < 8; i++) { c.fillStyle = i < 5 ? '#e0b03c' : '#2d3038'; c.beginPath(); c.arc(20 + i * 18, 446, 5.5, 0, Math.PI * 2); c.fill(); }
+    c.fillStyle = '#b9bdc7'; c.font = '700 13px Arial'; c.fillText('IR · 24 KEY', w / 2, 482);
+  });
+  plane(0.037, 0.129, P2.M('ledremoteface', { map: faceTex, roughness: 0.5, metalness: 0.04, emissive: 0xffffff, emissiveMap: faceTex, emissiveIntensity: 0.08 }), 0, H + 0.0021, 0.008, { rx: -Math.PI / 2, parent: g, cast: false });
+  // tiny physical relief buttons (ON/OFF, colour row, mode row) so the remote reads as a real 3D controller
+  const btnWhite = P2.plastic('ledbtnwhite', 0xf2f0ea, { roughness: 0.4 });
+  const btnDark = P2.rubber('ledbtndark', 0x2a2c33, { roughness: 0.7 });
+  rbox(0.011, 0.0025, 0.008, 0.002, btnWhite, -0.008, H + 0.0026, -0.036, { parent: g, cast: false });
+  rbox(0.011, 0.0025, 0.008, 0.002, btnDark, 0.009, H + 0.0026, -0.036, { parent: g, cast: false });
+  const colBtns = [[0xff3a2e, -0.0128], [0x35d05a, -0.0053], [0x3b7cff, 0.0022], [0xf4f6ff, 0.0097]];
+  for (const [col, dx] of colBtns) cyl(0.0040, 0.0040, 0.0022, P2.plastic('ledbtn' + col, col, { roughness: 0.45, emissive: col, emissiveIntensity: 0.22 }), dx, H + 0.0022, -0.0195, { parent: g, seg: 12, cast: false });
+  rbox(0.010, 0.0024, 0.0065, 0.0018, P2.plastic('ledbtnflash', 0xe0b03c, { roughness: 0.5 }), 0.0004, H + 0.0024, -0.0023, { parent: g, cast: false });
+  for (let i = 0; i < 4; i++) rbox(0.007, 0.0022, 0.006, 0.0015, i === 0 ? P2.plastic('ledbtnmode', 0x6fe08a, { roughness: 0.5 }) : btnDark, -0.0121 + i * 0.0079, H + 0.0022, 0.031, { parent: g, cast: false });
+  // small IR window at the tip
+  sph(0.0035, P2.M('ledir', { color: 0x2a1212, roughness: 0.25, emissive: 0x220808, emissiveIntensity: 0.4 }), 0, H * 0.55, -0.087, { parent: g, cast: false, ws: 8, hs: 6 });
+  LED_REMOTE.lx = x; LED_REMOTE.ly = y; LED_REMOTE.lz = z;
+  LED_REMOTE.wx = x * WORLD_SCALE; LED_REMOTE.wy = (y + 0.012) * WORLD_SCALE; LED_REMOTE.wz = z * WORLD_SCALE;
+  LED_REMOTE.g = g;
+  return g;
+}
+
 /* ---------- BED (NE corner: dark frame, visible mattress edge, slate sheet, rumpled sage duvet, pillows) ---------- */
 (() => {
   const frameM = P2.lam('bedframe', 0x161518, { roughness: 0.6 });
@@ -183,9 +249,51 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
   rbox(0.56, 0.144, 0.34, 0.070, pilA, 0.90, 0.578, -1.56, { ry: 0.08, rx: 0.05 });
   rbox(0.475, 0.142, 0.375, 0.070, welt, 1.54, 0.572, -1.54, { ry: -0.18, rx: 0.04 });
   rbox(0.46, 0.134, 0.36, 0.066, pilB, 1.54, 0.578, -1.54, { ry: -0.18, rx: 0.04 });
-  // tablet + small white earbuds case on the bed (calibrated glossy glass / rubber case)
-  rbox(0.24, 0.011, 0.17, 0.004, P2.lam('tablet', 0x15161a, { roughness: 0.26, metalness: 0.2 }), 0.62, 0.511, -1.36, { ry: 0.42 });
-  plane(0.215, 0.145, mat({ color: 0x1d232e, roughness: 0.09, metalness: 0.3, emissive: 0x141c30, emissiveIntensity: 0.15 }), 0.62, 0.518, -1.36, { rx: -Math.PI / 2, rz: -0.42, cast: false });
+  // detailed space-grey iPad lying face-down on the bed (back/camera bump/logo readable; dark glass rim peeks out below)
+  (() => {
+    const ip = new THREE.Group(); ip.name = 'bedIpad'; ip.position.set(0.62, 0.513, -1.36); ip.rotation.y = 0.42; ip.rotation.x = -0.025; scene.add(ip);
+    // dark glass front + thin anodised bezel rim touching the sheet
+    rbox(0.250, 0.0032, 0.178, 0.021, P2.lam('ipadglass', 0x090a0d, { roughness: 0.10, metalness: 0.28 }), 0, 0.0018, 0, { parent: ip, cast: false });
+    // rounded aluminium unibody back (space grey, satin bead-blasted finish)
+    const alu = P2.metal('ipadalu', 0x737b87, { roughness: 0.38, metalness: 0.78 });
+    rbox(0.244, 0.0082, 0.172, 0.020, alu, 0, 0.0074, 0, { parent: ip });
+    // rounded edge highlight + antenna bands (thin dark pinstripe inserts across the back)
+    const edgeHi = P2.metal('ipadedge', 0x8b94a1, { roughness: 0.28, metalness: 0.86 });
+    for (const sz of [-1, 1]) rbox(0.236, 0.0012, 0.006, 0.004, edgeHi, 0, 0.0118, sz * 0.082, { parent: ip, cast: false });
+    // camera bump in the top-left corner of the back: rounded plateau, lens ring, glass, flash + mic
+    const bumpM = P2.metal('ipadbump', 0x69717c, { roughness: 0.32, metalness: 0.82 });
+    rbox(0.041, 0.0034, 0.041, 0.010, bumpM, -0.083, 0.0131, -0.054, { parent: ip });
+    const lensRingM = P2.metal('ipadlensring', 0x434a54, { roughness: 0.22, metalness: 0.86 });
+    cyl(0.013, 0.013, 0.0028, lensRingM, -0.091, 0.0158, -0.053, { parent: ip, seg: 20, cast: false });
+    cyl(0.0105, 0.0105, 0.0026, new THREE.MeshPhysicalMaterial({ color: 0x101a2a, roughness: 0.05, metalness: 0.45, clearcoat: 1.0, clearcoatRoughness: 0.04 }), -0.091, 0.0161, -0.053, { parent: ip, seg: 20, cast: false });
+    cyl(0.0042, 0.0042, 0.0016, new THREE.MeshStandardMaterial({ color: 0xfff0c8, roughness: 0.3, emissive: 0xffe2a0, emissiveIntensity: 0.35 }), -0.074, 0.0152, -0.066, { parent: ip, seg: 12, cast: false });
+    cyl(0.0018, 0.0018, 0.0012, P2.lam('ipadmic', 0x1c1d22, { roughness: 0.4 }), -0.075, 0.0151, -0.047, { parent: ip, seg: 8, cast: false });
+    // centred Apple-style logo (subtle mirror-grey silhouette on the back)
+    const logoTex = canvasTex(128, 128, (c, w, h) => {
+      c.clearRect(0, 0, w, h);
+      c.save(); c.translate(w / 2, h / 2 + 4);
+      c.fillStyle = '#e8ebf0';
+      // apple body silhouette from two bezier lobes + bottom taper
+      c.beginPath();
+      c.moveTo(0, -18);
+      c.bezierCurveTo(-14, -34, -40, -26, -40, 4);
+      c.bezierCurveTo(-40, 30, -22, 48, -8, 44);
+      c.bezierCurveTo(-3, 42, 3, 42, 8, 44);
+      c.bezierCurveTo(22, 48, 40, 30, 40, 4);
+      c.bezierCurveTo(40, -26, 14, -34, 0, -18);
+      c.closePath(); c.fill();
+      // bite on the right
+      c.globalCompositeOperation = 'destination-out'; c.beginPath(); c.arc(42, -4, 17, 0, Math.PI * 2); c.fill();
+      c.globalCompositeOperation = 'source-over';
+      // leaf
+      c.save(); c.translate(8, -37); c.rotate(0.55); c.beginPath(); c.ellipse(0, 0, 15, 6, 0, 0, Math.PI * 2); c.fill(); c.restore();
+      c.restore();
+    });
+    plane(0.036, 0.044, P2.M('ipadlogo', { map: logoTex, transparent: true, alphaTest: 0.08, roughness: 0.26, metalness: 0.72, color: 0xc8ced8 }), 0, 0.0118, 0.012, { rx: -Math.PI / 2, parent: ip, cast: false });
+    // tiny smart-connector strip on the bottom edge
+    rbox(0.036, 0.002, 0.004, 0.002, P2.lam('ipadconnector', 0x2a2c32, { roughness: 0.5 }), 0, 0.006, 0.086, { parent: ip, cast: false });
+  })();
+  // small white earbuds case beside the iPad
   rbox(0.055, 0.022, 0.044, 0.01, P2.plastic('earbuds', 0xf0eee8, { roughness: 0.4 }), 0.86, 0.518, -1.16, { ry: 0.25 });
   addCol(0.31, -1.78, 1.80, 0.36, 0.57);
 })();
@@ -214,9 +322,6 @@ function zeroBottle(x, y, z, s = 1, parent = scene) {
   zeroBottle(cx + 0.16, ty, cz - 0.10, 0.88, g);
   cyl(0.026, 0.028, 0.15, P2.plastic('pumpbottle', 0xe9e7e1, { roughness: 0.36 }), cx + 0.18, ty + 0.075, cz + 0.10, { parent: g });  // pump bottle
   cyl(0.011, 0.011, 0.045, P2.plastic('pumpnozzle', 0xe9e7e1, { roughness: 0.36 }), cx + 0.18, ty + 0.17, cz + 0.10, { parent: g });
-  rbox(0.05, 0.018, 0.16, 0.006, P2.plastic('remote', 0xdcdad4, { roughness: 0.5 }), cx - 0.16, ty + 0.01, cz + 0.10, { parent: g, ry: 0.35 }); // remote
-  // tiny keypad buttons on the remote
-  for (let i = 0; i < 4; i++) box(0.008, 0.004, 0.008, P2.rubber('btn', 0x2a2b30, { roughness: 0.7 }), cx - 0.16 - (0.02 - i * 0.006) * Math.sin(0.35), ty + 0.0205, cz + 0.10 + (i - 1.5) * 0.032, { parent: g, ry: 0.35, cast: false });
   box(0.22, 0.16, 0.26, P2.fabric('cartclutter', 0x1d1c20), cx - 0.05, 0.37, cz + 0.02, { parent: g, ry: 0.15 }); // shelf 2 clutter
   cyl(0.04, 0.04, 0.15, P2.plastic('cartcup', 0xdcdad4, { roughness: 0.4 }), cx - 0.13, 0.13, cz + 0.06, { parent: g });
   // two bottles standing on the floor beside cart
@@ -758,7 +863,7 @@ framedPoster('nwts', 1.335, 1.74, 0.51, 0.73, 0.57, 0.795);
   zeroBottle(-0.34, TY, 1.48, 0.96);
   cyl(0.028, 0.030, 0.155, P2.plastic('deskbottle', 0xe9e7e1, { roughness: 0.36 }), -0.29, TY + 0.078, 1.54);
   cyl(0.014, 0.014, 0.024, P2.plastic('deskcap', 0xc83a28, { roughness: 0.42 }), -0.29, TY + 0.165, 1.54);
-  rbox(0.046, 0.016, 0.145, 0.006, P2.plastic('deskremote', 0xdcdad4, { roughness: 0.5 }), -0.27, TY + 0.010, 1.40, { ry: -0.35 });
+  buildLedRemote(-0.27, TY + 0.010, 1.40, -0.35, scene);   // interactive LED strip controller remote (near the wall LED switch)
   // copper/amber geometric cup/vase + dark plant
   cyl(0.046, 0.034, 0.15, P2.metal('coppervase', 0xc27a48, { metalness: 0.62 }), -0.38, TY + 0.075, 1.66, { seg: 8 });
   const plantM = P2.M('deskplant', { color: 0x1e251c, roughness: 0.86, metalness: 0, side: THREE.DoubleSide, bumpMap: P2.weaveB, bumpScale: 0.002 });

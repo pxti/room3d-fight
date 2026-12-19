@@ -58,8 +58,33 @@ const RETRO = {
   grade: 'natural', gradeParams: cloneGrade(GRADE_PRESETS['natural']),
   // derived / runtime (underscore-prefixed)
   _fw: 1, _fh: 1, _lw: 1, _lh: 1, _pixelOn: false, _block: 1, _lowResScale: 1, _levels: 19,
-  _ready: false, _pixelAvail: true, _bloomStyle: 'base'
+  _ready: false, _pixelAvail: true, _bloomStyle: 'base',
+  _reThemeK: null, _reThemeT: null
 };
+/* non-persisted dynamic post inputs:
+   - __oneDither (0..1) is set by the final boss while a fight is active (strong ordered dither/posterize boost)
+   - REALITY.ENGINE mode (meta.simDone && !meta.classicUI && ending != antivirus) adds subtle CA + softness/fuzz */
+function oneDitherAmt() { try { const v = (typeof window !== 'undefined') ? window.__oneDither : 0; return (typeof v === 'number' && isFinite(v)) ? Math.max(0, Math.min(1, v)) : 0; } catch (e) { return 0; } }
+function reThemeNow() {
+  try {
+    if (typeof window === 'undefined') return 0;
+    const m = window.__casino && window.__casino.M && window.__casino.M.meta;
+    if (m) return (m.simDone && !m.classicUI && m.ending !== 'antivirus') ? 1 : 0;
+    if (window.__meta && typeof window.__meta.state === 'function') { const st = window.__meta.state(); return (st && st.reTheme) ? 1 : 0; }
+  } catch (e) { }
+  return 0;
+}
+function applyOneDitherUniforms(fu) {
+  if (!fu) return;
+  const od = oneDitherAmt();
+  if (fu.uFightDither) fu.uFightDither.value = od;
+  if (fu.uDither) fu.uDither.value = (RETRO.dither || od > 0.02) ? 1 : 0;
+  if (fu.uPoster) fu.uPoster.value = (RETRO.posterize || od > 0.02) ? 1 : 0;
+  if (fu.uLevels) {
+    const baseLv = RETRO._levels;
+    fu.uLevels.value = od > 0.02 ? Math.max(4, Math.round(baseLv + (Math.min(baseLv, 5) - baseLv) * Math.min(1, od) * 0.88)) : baseLv;
+  }
+}
 /* apply persisted retro/dither/grade before the first frame (part_17 loads later and re-syncs from the same SET store) */
 (function retroBootSettings() {
   try {
@@ -170,6 +195,7 @@ if (typeof window !== 'undefined') {
         lens: RETRO.lens, wobble: RETRO.wobble, rotate: RETRO.rotate, bloom: RETRO.bloom, volumetric: RETRO.volumetric, fovKick: RETRO.fovKick,
         grade: RETRO.grade, gradeLabel: GRADE_PRESETS[RETRO.grade] ? GRADE_PRESETS[RETRO.grade].label : String(RETRO.grade).toUpperCase(),
         gradeParams: cloneGrade(RETRO.gradeParams), gradeNames: GRADE_NAMES.slice(),
+        fightDither: +(oneDitherAmt()).toFixed(3), reTheme: +((RETRO._reThemeK == null ? reThemeNow() : RETRO._reThemeK)).toFixed(3),
         postOn: !!(POST.on && composer), postAvailable: !!POST.available,
         ultra: !!(window.__ultra && window.__ultra.on)
       };
@@ -213,7 +239,8 @@ if (typeof window !== 'undefined') {
         uniforms: fu ? {
           uDither: fu.uDither.value, uPoster: fu.uPoster.value, uLevels: fu.uLevels.value, uLens: fu.uLens.value, uRetroCA: fu.uRetroCA.value,
           uWobble: fu.uWobble.value, uRotate: fu.uRotate.value, uShift: [fu.uShift.value.x, fu.uShift.value.y], uRetroVig: fu.uRetroVig.value,
-          uPixelOn: fu.uPixelOn.value, uLowRes: [fu.uLowRes.value.x, fu.uLowRes.value.y], uDitherRes: [fu.uDitherRes.value.x, fu.uDitherRes.value.y]
+          uPixelOn: fu.uPixelOn.value, uLowRes: [fu.uLowRes.value.x, fu.uLowRes.value.y], uDitherRes: [fu.uDitherRes.value.x, fu.uDitherRes.value.y],
+          uReTheme: fu.uReTheme ? fu.uReTheme.value : 0, uFightDither: fu.uFightDither ? fu.uFightDither.value : 0
         } : null,
         bloom: bloomPass ? { enabled: !!bloomPass.enabled, strength: +bloomPass.strength.toFixed(3), radius: +bloomPass.radius.toFixed(3), threshold: +bloomPass.threshold.toFixed(3) } : null,
         god: gu ? { enabled: !!(godPass && godPass.enabled), intensity: +gu.uIntensity.value.toFixed(3), intensity2: +gu.uIntensity2.value.toFixed(3), vol: gu.uVol.value, light: [+gu.uLight.value.x.toFixed(3), +gu.uLight.value.y.toFixed(3)] } : null,
@@ -478,6 +505,7 @@ const FinalGradeShader = {
     tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) },
     uGrain: { value: 0.0026 }, uVig: { value: 0.24 }, uCA: { value: 0.00045 }, uSat: { value: 1.08 }, uVib: { value: 0.12 }, uCon: { value: 1.10 }, uExp: { value: 1.0 }, uSharp: { value: 0.22 }, uSatMul: { value: 1 },
     uFxCA: { value: 0 }, uFxZoom: { value: 0 }, uFxVig: { value: 0 }, uFxHurt: { value: 0 }, uFxFlash: { value: 0 }, uFxGlitch: { value: 0 }, uFxPulse: { value: 0 },
+    uReTheme: { value: 0 }, uFightDither: { value: 0 },
     // retro stack (all zero/off defaults keep the clean grade if the retro pass is disabled)
     uPixelOn: { value: 0 }, uLowRes: { value: new THREE.Vector2(1, 1) }, uDitherRes: { value: new THREE.Vector2(1, 1) },
     uDither: { value: 0 }, uPoster: { value: 0 }, uLevels: { value: 19 }, uRetro: { value: 0 },
@@ -491,7 +519,7 @@ const FinalGradeShader = {
   fragmentShader: `
     uniform sampler2D tDiffuse;
     uniform float uTime, uGrain, uVig, uCA, uSat, uVib, uCon, uExp, uSharp, uSatMul;
-    uniform float uFxCA, uFxZoom, uFxVig, uFxHurt, uFxFlash, uFxGlitch, uFxPulse;
+    uniform float uFxCA, uFxZoom, uFxVig, uFxHurt, uFxFlash, uFxGlitch, uFxPulse, uReTheme, uFightDither;
     uniform float uPixelOn, uDither, uPoster, uLevels, uRetro, uLens, uRetroCA, uWobble, uRotate, uRetroVig;
     uniform vec2 uRes, uLowRes, uDitherRes, uShift;
     uniform float uGTemp, uGTintAmt, uGCon, uGSat, uGVib, uGFade, uGBleach, uGHue, uGGrain;
@@ -545,11 +573,17 @@ const FinalGradeShader = {
       }
       uv = clamp(uv, 0.0, 1.0);
       float r2 = dot(sd, sd);
-      float ca = (uCA + uFxCA + uRetroCA) * (0.35 + r2 * 2.5);
+      float ca = (uCA + uFxCA + uRetroCA + uReTheme * 0.0014) * (0.35 + r2 * 2.5);
       vec3 col;
       col.r = samplePost(uv + sd * ca).r;
       col.g = samplePost(uv).g;
       col.b = samplePost(uv - sd * ca).b;
+      // REALITY.ENGINE mode: very slight softness / fuzz in the final grade (classic UI stays crisp)
+      if (uReTheme > 0.001) {
+        vec2 bpx = 1.0 / uRes;
+        vec3 blur4 = (samplePost(uv + vec2(bpx.x * 1.4, 0.0)) + samplePost(uv - vec2(bpx.x * 1.4, 0.0)) + samplePost(uv + vec2(0.0, bpx.y * 1.4)) + samplePost(uv - vec2(0.0, bpx.y * 1.4))) * 0.25;
+        col = mix(col, mix(col, blur4, 0.55), clamp(uReTheme * 0.46, 0.0, 0.46));
+      }
       // subtle unsharp mask before tone mapping on the clean (non-pixelated) path
       if (uPixelOn < 0.5) {
         vec2 px = 1.0 / uRes;
@@ -626,22 +660,25 @@ const FinalGradeShader = {
         float pe = smoothstep(0.34, 0.78, sqrt(r2) * 1.35);
         col += vec3(0.55, 0.50, 0.42) * uFxPulse * pe * 0.20;
       }
-      // --- retro dither + posterization (display space, quantized on the low-res pixel grid) ---
-      if (uDither > 0.5 || uPoster > 0.5) {
+      // --- retro dither + posterization (display space, quantized on the low-res pixel grid; boss fight boost via uFightDither) ---
+      if (uDither > 0.5 || uPoster > 0.5 || uFightDither > 0.01) {
         vec2 dcell = floor(vUv * uDitherRes);
         float bth = bayerM(dcell);
         vec3 q = clamp(col, 0.0, 1.0);
         if (uPoster > 0.5) {
           float lv = max(2.0, uLevels);
-          float dth = (uDither > 0.5) ? bth * 0.82 : 0.0;
+          float dth = (uDither > 0.5 || uFightDither > 0.01) ? bth * (0.82 + 0.65 * uFightDither) : 0.0;
           q = clamp(floor(q * (lv - 1.0) + 0.5 + dth), 0.0, lv - 1.0) / (lv - 1.0);
-        } else if (uDither > 0.5) {
-          q = clamp(q + bth / 180.0, 0.0, 1.0);
+        } else if (uDither > 0.5 || uFightDither > 0.01) {
+          q = clamp(q + bth * (1.0 + 2.4 * uFightDither) / 180.0, 0.0, 1.0);
         }
         col = q;
       }
       float g = hash(floor(vUv * uDitherRes) + fract(uTime * 7.3) * 91.7) - 0.5;
       col += g * uGrain * uGGrain * (0.4 + 0.6 * (1.0 - l));
+      col += (hash(floor(vUv * uDitherRes) + 41.7) - 0.5) * 0.026 * uFightDither;
+      col += (hash(floor(vUv * uRes) + 17.3 + fract(uTime * 5.1) * 37.1) - 0.5) * 0.020 * uReTheme;
+      col += (hash(vec2(floor(vUv.y * 180.0), floor(uTime * 24.0))) - 0.5) * 0.008 * uReTheme;
       col += (hash(floor(vUv * uRes) + 17.3) - 0.5) / 255.0;
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }`
@@ -1396,9 +1433,8 @@ function applyRetroState() {
   if (fu) {
     const r = RETRO.retro;
     fu.uRetro.value = r;
-    fu.uDither.value = RETRO.dither ? 1 : 0;
-    fu.uPoster.value = RETRO.posterize ? 1 : 0;
-    fu.uLevels.value = RETRO._levels;
+    applyOneDitherUniforms(fu);
+    if (fu.uReTheme) { if (RETRO._reThemeK == null) RETRO._reThemeK = reThemeNow(); fu.uReTheme.value = RETRO._reThemeK; }
     fu.uLens.value = r * RETRO.lens;
     fu.uRetroCA.value = r * RETRO.lens * 0.0011;
     fu.uRetroVig.value = r * 0.075;
@@ -1425,6 +1461,17 @@ function retroTick() {
   if (!fu) return;
   const rc = (typeof window !== 'undefined' && window.__retroCam) ? window.__retroCam : null;
   const T = (typeof totalT === 'number') ? totalT : 0;
+  // dynamic non-persisted post inputs: fight dither boost + REALITY.ENGINE subtle CA/softness/fuzz
+  applyOneDitherUniforms(fu);
+  {
+    const rtTarget = reThemeNow();
+    if (RETRO._reThemeK == null) RETRO._reThemeK = rtTarget;
+    const rtLast = (RETRO._reThemeT == null) ? T : RETRO._reThemeT; RETRO._reThemeT = T;
+    const rdt = Math.max(0, Math.min(0.1, T - rtLast));
+    RETRO._reThemeK += (rtTarget - RETRO._reThemeK) * (1 - Math.exp(-rdt * 5.0));
+    if (Math.abs(rtTarget - RETRO._reThemeK) < 0.002) RETRO._reThemeK = rtTarget;
+    if (fu.uReTheme) fu.uReTheme.value = RETRO._reThemeK;
+  }
   const r = RETRO.retro, wk = RETRO.wobble, rk = RETRO.rotate;
   const move = rc ? (+rc.move || 0) : 0, bobS = rc ? (+rc.bob || 0) : 0, bobA = rc ? (+rc.bobAmp || 0) : 0;
   const turn = rc ? (+rc.turn || 0) : 0, strafe = rc ? (+rc.strafe || 0) : 0;

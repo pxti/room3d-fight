@@ -344,6 +344,7 @@
 
   /* ------------------------------ cutscene lifecycle ------------------------------ */
   function petaBegin(reason) {
+    if (window.__antivirusMode && window.__antivirusMode()) return false;   // ordinary house sim: no PETA / no boss encounters
     if (P.active || !PETA_READY) return false;
     if (typeof player === 'undefined' || typeof camera === 'undefined' || typeof FIGHT === 'undefined') return false;
     P.active = true;
@@ -816,6 +817,7 @@
 
   /* ------------------------------ hurt detection ------------------------------ */
   function petaCheckHurt() {
+    if (window.__antivirusMode && window.__antivirusMode()) return;
     if (P.active || !PETA_READY || typeof FIGHT === 'undefined' || !FIGHT) return;
     if (typeof DOG === 'undefined' || !DOG.g) return;
     if (typeof playing === 'undefined' || !playing) return;

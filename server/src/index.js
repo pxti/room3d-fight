@@ -17,7 +17,11 @@
      GET  /admin/users                                  (admin)
      POST /admin/grant {username,role}                  (admin)
      POST /admin/money {amount,username?}               (admin)
-     POST /admin/user  {username, action, ...}          (admin: unban/lock/trophies/ending/meta/reset/xp/money/role)
+     POST /admin/user  {username, action, ...}          (admin: unban/clearlock/unplugoff/lock/unplug/ban/trophies/ending/meta/reset/xp/money/role/clearip)
+     POST /unplug/commit { }                             (auth optional: permanently lock account (if signed in) + client IP)
+     GET  /unplug/status                                 (auth optional: account / IP lock state + role/username)
+     GET  /admin/unplug-ips                              (admin: active IP locks)
+     POST /admin/unplug-ip {hash?|all?|username?|userId?} (admin: deactivate IP lock(s))
 */
 const SESSION_DAYS = 30;
 const USERNAME_RE = /^[A-Za-z0-9_]{2,16}$/;
@@ -58,9 +62,9 @@ function normMeta(o) {
     resetAt: Math.max(0, int(o.resetAt, 0))
   };
 }
-function mergeMetaSticky(wm, bm, classicOverride) {
+function mergeMetaSticky(wm, bm, classicOverride, forceUnplug) {
   wm = normMeta(wm); bm = normMeta(bm);
-  if (wm.ending === 'unplugged') return Object.assign({}, wm, { star: !!(wm.star || bm.star) });
+  if (wm.ending === 'unplugged' || forceUnplug) return Object.assign({}, wm, { ending: 'unplugged', star: !!(wm.star || bm.star) });
   if (bm.resetAt > wm.resetAt) {
     return Object.assign({}, bm, { star: !!(bm.star || wm.star), classicUI: (classicOverride !== undefined) ? !!classicOverride : bm.classicUI });
   }
@@ -110,6 +114,92 @@ const num = (v, d = 0) => { const n = Number(v); return isFinite(n) ? n : d; };
 const int = (v, d = 0) => Math.round(num(v, d));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const parseJson = (s, d) => { try { const v = JSON.parse(s); return v == null ? d : v; } catch (e) { return d; } };
+
+/* ---------------- unplug lock helpers (account flag + IP backup) ---------------- */
+function clientIp(req) {
+  try {
+    const cf = req.headers.get('CF-Connecting-IP');
+    if (cf && cf.trim()) return cf.trim();
+    const xff = req.headers.get('X-Forwarded-For') || '';
+    const first = xff.split(',')[0].trim();
+    if (first) return first;
+  } catch (e) { }
+  return '';
+}
+function maskIp(ip) {
+  ip = String(ip || '').trim();
+  if (!ip) return 'unknown';
+  if (ip.indexOf(':') >= 0) {
+    const parts = ip.split(':').filter(Boolean);
+    return (parts.slice(0, 4).join(':') || 'v6') + ':…';
+  }
+  const p = ip.split('.');
+  if (p.length === 4) return p[0] + '.' + p[1] + '.' + p[2] + '.x';
+  return ip.slice(0, 3) + '…';
+}
+async function ipHashFor(req) { return sha256Hex(clientIp(req)); }
+function accountFlagLocked(u) { return !!(u && int(u.unplugged, 0) === 1); }
+const lockedJson = () => json({ ok: false, locked: true, err: 'UNPLUGGED' }, 423);
+async function ipActive(env, hash) {
+  if (!hash) return false;
+  try {
+    const r = await env.DB.prepare('SELECT 1 AS x FROM unplug_ips WHERE ip_hash = ? AND active = 1').bind(hash).first();
+    return !!r;
+  } catch (e) { return false; }
+}
+async function accountLocked(env, user) {
+  if (!user) return false;
+  if (accountFlagLocked(user)) return true;
+  try {
+    const row = await env.DB.prepare('SELECT meta_json FROM wallets WHERE user_id = ?').bind(user.id).first();
+    if (!row) return false;
+    return normMeta(parseJson(row.meta_json, {})).ending === 'unplugged';
+  } catch (e) { return false; }
+}
+async function lockState(env, req, auth) {
+  const hash = await ipHashFor(req);
+  let acc = false;
+  if (auth && auth.user) acc = await accountLocked(env, auth.user);
+  let ip = false;
+  if (!acc) ip = await ipActive(env, hash);
+  return { locked: !!(acc || ip), source: acc ? 'account' : (ip ? 'ip' : null), accountLocked: acc, ipLocked: ip, ipHash: hash };
+}
+async function markAccountUnplugged(env, user, ipMasked, now) {
+  const t = now || nowMs();
+  try {
+    await env.DB.prepare('UPDATE users SET unplugged = 1, unplugged_at = ?, unplugged_ip = ? WHERE id = ?')
+      .bind(t, ipMasked || '', user.id).run();
+  } catch (e) { console.warn('unplug user flag', e); }
+  const w = await getWallet(env, user.id);
+  const wm = normMeta(w.meta);
+  wm.ending = 'unplugged';
+  wm.resetAt = Math.max(t, wm.resetAt + 1);
+  w.meta = wm;
+  await putWallet(env, user.id, w);
+  return w;
+}
+async function releaseAccountIpLocks(env, userId, extraHash) {
+  try { await env.DB.prepare('UPDATE unplug_ips SET active = 0 WHERE user_id = ? AND active = 1').bind(userId).run(); } catch (e) { }
+  if (extraHash) {
+    try { await env.DB.prepare('UPDATE unplug_ips SET active = 0 WHERE ip_hash = ? AND active = 1').bind(extraHash).run(); } catch (e) { }
+  }
+}
+async function clearAccountUnplugFlag(env, userId) {
+  try { await env.DB.prepare('UPDATE users SET unplugged = 0, unplugged_at = 0, unplugged_ip = ? WHERE id = ?').bind('', userId).run(); } catch (e) { }
+}
+async function storeIpLock(env, req, userId, now) {
+  const ip = clientIp(req);
+  const hash = await sha256Hex(ip);
+  const masked = maskIp(ip);
+  const t = now || nowMs();
+  try {
+    await env.DB.prepare(
+      'INSERT INTO unplug_ips (ip_hash, ip_masked, user_id, created_at, active) VALUES (?,?,?,?,1) ' +
+      'ON CONFLICT(ip_hash) DO UPDATE SET ip_masked=excluded.ip_masked, user_id=COALESCE(excluded.user_id, unplug_ips.user_id), created_at=excluded.created_at, active=1'
+    ).bind(hash, masked, (userId == null ? null : userId), t).run();
+  } catch (e) { console.warn('unplug ip store', e); }
+  return { hash, masked, ip };
+}
 
 function corsHeaders(req, env) {
   const allow = (env.ALLOWED_ORIGINS || '*').trim();
@@ -231,12 +321,51 @@ async function createSession(env, userId) {
   await env.DB.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?,?,?,?)').bind(tokenHash, userId, t, t + SESSION_DAYS * 86400000).run();
   return token;
 }
-async function profileResponse(env, user, token) {
-  const wallet = await getWallet(env, user.id);
+async function profileResponse(env, user, token, req) {
+  let wallet = await getWallet(env, user.id);
+  let accLocked = accountFlagLocked(user) || !!(wallet.meta && wallet.meta.ending === 'unplugged');
+  let ipLocked = false;
+  if (req) { try { ipLocked = await ipActive(env, await ipHashFor(req)); } catch (e) { } }
+  if (accLocked) {
+    if (!wallet.meta || wallet.meta.ending !== 'unplugged') {
+      const wm = normMeta(wallet.meta);
+      wm.ending = 'unplugged';
+      wm.resetAt = Math.max(nowMs(), wm.resetAt + 1);
+      wallet.meta = wm;
+      await putWallet(env, user.id, wallet);
+    }
+    if (!accountFlagLocked(user)) {
+      try { await env.DB.prepare('UPDATE users SET unplugged = 1, unplugged_at = CASE WHEN unplugged_at IS NULL OR unplugged_at = 0 THEN ? ELSE unplugged_at END WHERE id = ?').bind(nowMs(), user.id).run(); } catch (e) { }
+    }
+  }
+  const locked = !!(accLocked || ipLocked);
+  const unplugSource = accLocked ? 'account' : (ipLocked ? 'ip' : null);
+  if (locked && (!wallet.meta || wallet.meta.ending !== 'unplugged')) {
+    const wm2 = normMeta(wallet.meta);
+    wm2.ending = 'unplugged';
+    wallet = Object.assign({}, wallet, { meta: wm2 });
+  }
   const progress = await getProgress(env, user.id);
-  const out = { ok: true, user: publicUser(user), wallet, progress };
+  const out = { ok: true, user: publicUser(user), wallet, progress, locked, unplugSource };
   if (token) out.token = token;
   return out;
+}
+async function handleUnplugCommit(req, env, auth) {
+  const t = nowMs();
+  const uid = (auth && auth.user) ? auth.user.id : null;
+  const rec = await storeIpLock(env, req, uid, t);
+  if (auth && auth.user) {
+    await markAccountUnplugged(env, auth.user, rec.masked, t);
+  }
+  return json({ ok: true, locked: true, source: (auth && auth.user) ? 'account' : 'ip' });
+}
+async function handleUnplugStatus(req, env, auth) {
+  const st = await lockState(env, req, auth);
+  return json({
+    ok: true, locked: st.locked, source: st.source,
+    role: (auth && auth.user) ? (auth.user.role || 'user') : '',
+    username: (auth && auth.user) ? auth.user.username : ''
+  });
 }
 
 /* ---------------- casino logic ---------------- */
@@ -291,6 +420,10 @@ function dealerPlay(d, deck) { while (bjVal(d) < 17 && deck.length) d.push(deck.
 
 /* ---------------- route handlers ---------------- */
 async function handleRegister(req, env, body) {
+  try {
+    const iph = await ipHashFor(req);
+    if (await ipActive(env, iph)) return json({ ok: false, locked: true, err: 'UNPLUGGED: registration is disabled on this connection' }, 423);
+  } catch (e) { }
   const name = String(body.username || '').trim();
   const pass = String(body.password || '');
   if (!USERNAME_RE.test(name)) return err('Name: 2 to 16 letters, numbers or _');
@@ -319,7 +452,7 @@ async function handleRegister(req, env, body) {
   const token = await createSession(env, userId);
   const user = { id: userId, username: name, username_lc: key, role };
   await logTx(env, userId, 'register', w.money, { merged: !!merged });
-  return json(await profileResponse(env, user, token));
+  return json(await profileResponse(env, user, token, req));
 }
 async function handleLogin(req, env, body) {
   const name = String(body.username || '').trim();
@@ -338,12 +471,19 @@ async function handleLogin(req, env, body) {
   }
   await env.DB.prepare('UPDATE users SET last_login = ? WHERE id = ?').bind(nowMs(), u.id).run();
   const token = await createSession(env, u.id);
-  return json(await profileResponse(env, u, token));
+  return json(await profileResponse(env, u, token, req));
 }
 async function handleState(req, env, auth, body) {
   const uid = auth.user.id;
   const w = await getWallet(env, uid);
+  const forceUnplug = accountFlagLocked(auth.user) || !!(w.meta && w.meta.ending === 'unplugged');
   if (body.metaReset === 'antivirus') {
+    // account lock always wins: an unplugged account can never be cleared by a client reset
+    if (forceUnplug) {
+      const wm0 = normMeta(w.meta); wm0.ending = 'unplugged'; w.meta = wm0;
+      await putWallet(env, uid, w);
+      return lockedJson();
+    }
     // full progression reset for the ANTIVIRUS ending: keep only the white-star badge; settings/customization are client-side
     w.money = 0; w.peak = 0; w.losses = []; w.owned = {}; w.up = {}; w.stats = { earned: 0, lost: 0, won: 0, spins: 0, best: 0 };
     w.debt = 0; w.loanDue = 0; w.defaulted = false; w.penalty = ''; w.drugs = normDrugs({});
@@ -361,8 +501,9 @@ async function handleState(req, env, auth, body) {
   if (body.meta && typeof body.meta === 'object') {
     const bm = normMeta(body.meta), wm = normMeta(w.meta);
     // additive unlock flags with resetAt epoch + sticky endings so a stale client can never erase an ending/reset
-    w.meta = mergeMetaSticky(wm, bm, (body.meta.classicUI !== undefined) ? !!bm.classicUI : undefined);
+    w.meta = mergeMetaSticky(wm, bm, (body.meta.classicUI !== undefined) ? !!bm.classicUI : undefined, forceUnplug);
   }
+  if (forceUnplug) { const wmF = normMeta(w.meta); wmF.ending = 'unplugged'; w.meta = wmF; }
   await putWallet(env, uid, w);
   if (body.xp !== undefined) {
     const xp = clamp(int(body.xp, 0), 0, 100000000);
@@ -526,10 +667,11 @@ async function handleShopBuy(req, env, auth, body) {
 }
 async function handleAdminUsers(req, env, auth) {
   if (!auth || auth.user.role !== 'admin') return err('Admin only', 403);
-  const rows = await env.DB.prepare('SELECT u.id, u.username, u.role, u.created_at, u.last_login, w.money AS money, w.meta_json AS meta_json, p.xp AS xp FROM users u LEFT JOIN wallets w ON w.user_id = u.id LEFT JOIN progress p ON p.user_id = u.id ORDER BY u.id LIMIT 500').all();
+  const rows = await env.DB.prepare('SELECT u.id, u.username, u.role, u.created_at, u.last_login, u.unplugged, u.unplugged_at, u.unplugged_ip, w.money AS money, w.meta_json AS meta_json, p.xp AS xp FROM users u LEFT JOIN wallets w ON w.user_id = u.id LEFT JOIN progress p ON p.user_id = u.id ORDER BY u.id LIMIT 500').all();
   return json({ ok: true, users: (rows.results || []).map(r => {
     const m = normMeta(parseJson(r.meta_json, {}));
-    return { id: r.id, username: r.username, role: r.role, created: r.created_at, last: r.last_login, money: Math.max(0, int(r.money, 0)), xp: Math.max(0, int(r.xp, 0)), trophies: m.trophies, ending: m.ending, star: m.star, simDone: m.simDone, classicUI: m.classicUI, jazzyWhiteEyes: m.jazzyWhiteEyes, resetAt: m.resetAt };
+    const unplugged = !!(int(r.unplugged, 0) === 1 || m.ending === 'unplugged');
+    return { id: r.id, username: r.username, role: r.role, created: r.created_at, last: r.last_login, money: Math.max(0, int(r.money, 0)), xp: Math.max(0, int(r.xp, 0)), trophies: m.trophies, ending: m.ending, unplugged, unpluggedAt: Math.max(0, int(r.unplugged_at, 0)), unpluggedIp: r.unplugged_ip || '', star: m.star, simDone: m.simDone, classicUI: m.classicUI, jazzyWhiteEyes: m.jazzyWhiteEyes, resetAt: m.resetAt };
   }) });
 }
 // powerful per-user admin action endpoint: unban (clear the permanent UNPLUG lock), lock, trophies, ending, meta toggles, reset, xp, money, role
@@ -543,16 +685,45 @@ async function handleAdminUser(req, env, auth, body) {
   const w = await getWallet(env, t.id);
   const wm = normMeta(w.meta);
   const stamp = () => Math.max(nowMs(), wm.resetAt + 1);
-  const done = (extra) => json(Object.assign({ ok: true, username: t.username, action, role: t.role, wallet: w, meta: w.meta }, extra || {}));
+  const done = (extra) => json(Object.assign({ ok: true, username: t.username, action, role: t.role, wallet: w, meta: w.meta, unplugged: !!(int(t.unplugged, 0) === 1 || wm.ending === 'unplugged') }, extra || {}));
+  const targetLockedNow = () => !!(accountFlagLocked(t) || wm.ending === 'unplugged');
   if (action === 'unban' || action === 'clearlock' || action === 'unplugoff') {
     wm.ending = ''; wm.resetAt = stamp(); w.meta = wm; await putWallet(env, t.id, w);
+    await clearAccountUnplugFlag(env, t.id);
+    let extraHash = null;
+    try { if (auth.user && auth.user.id === t.id) extraHash = await ipHashFor(req); } catch (e) { }
+    await releaseAccountIpLocks(env, t.id, extraHash);
     await logTx(env, auth.user.id, 'admin:unban', 0, { target: name });
-    return done();
+    return done({ unplugged: false });
   }
   if (action === 'lock' || action === 'unplug' || action === 'ban') {
     wm.ending = 'unplugged'; wm.resetAt = stamp(); w.meta = wm; await putWallet(env, t.id, w);
+    try {
+      await env.DB.prepare('UPDATE users SET unplugged = 1, unplugged_at = ?, unplugged_ip = CASE WHEN unplugged_ip IS NULL THEN ? ELSE unplugged_ip END WHERE id = ?')
+        .bind(nowMs(), '', t.id).run();
+    } catch (e) { }
+    // locking yourself also records your current IP as an IP backup lock
+    try { if (auth.user && auth.user.id === t.id) await storeIpLock(env, req, t.id, nowMs()); } catch (e) { }
     await logTx(env, auth.user.id, 'admin:lock', 0, { target: name });
-    return done();
+    return done({ unplugged: true });
+  }
+  if (action === 'clearip' || action === 'releaseip') {
+    let cleared = 0;
+    let res;
+    if (body.all === true || body.clearAll === true || body.clear_all === true) {
+      res = await env.DB.prepare('UPDATE unplug_ips SET active = 0 WHERE active = 1').run();
+    } else if (body.hash || body.ipHash || body.ip_hash || body.id) {
+      const h = String(body.hash || body.ipHash || body.ip_hash || body.id);
+      res = await env.DB.prepare('UPDATE unplug_ips SET active = 0 WHERE ip_hash = ? AND active = 1').bind(h).run();
+    } else {
+      res = await env.DB.prepare('UPDATE unplug_ips SET active = 0 WHERE user_id = ? AND active = 1').bind(t.id).run();
+      if (auth.user && auth.user.id === t.id) {
+        try { const h2 = await ipHashFor(req); const r2 = await env.DB.prepare('UPDATE unplug_ips SET active = 0 WHERE ip_hash = ? AND active = 1').bind(h2).run(); cleared += (r2.meta && r2.meta.changes) || 0; } catch (e) { }
+      }
+    }
+    cleared += (res && res.meta && res.meta.changes) || 0;
+    await logTx(env, auth.user.id, 'admin:clearip', 0, { target: name, cleared });
+    return done({ cleared });
   }
   if (action === 'trophies') {
     const tr = (body.trophies && typeof body.trophies === 'object') ? body.trophies : {};
@@ -567,26 +738,45 @@ async function handleAdminUser(req, env, auth, body) {
     wm.ending = (e === 'unplugged' || e === 'antivirus' || e === 'letbe') ? e : '';
     if (e === 'antivirus') wm.star = true;
     wm.resetAt = stamp(); w.meta = wm; await putWallet(env, t.id, w);
+    if (wm.ending === 'unplugged') {
+      try {
+        await env.DB.prepare('UPDATE users SET unplugged = 1, unplugged_at = CASE WHEN unplugged_at IS NULL OR unplugged_at = 0 THEN ? ELSE unplugged_at END WHERE id = ?').bind(nowMs(), t.id).run();
+      } catch (e2) { }
+      try { if (auth.user && auth.user.id === t.id) await storeIpLock(env, req, t.id, nowMs()); } catch (e2) { }
+    } else {
+      await clearAccountUnplugFlag(env, t.id);
+      let extraHash = null;
+      try { if (auth.user && auth.user.id === t.id) extraHash = await ipHashFor(req); } catch (e2) { }
+      await releaseAccountIpLocks(env, t.id, extraHash);
+    }
     await logTx(env, auth.user.id, 'admin:ending', 0, { target: name, ending: wm.ending });
-    return done();
+    return done({ unplugged: wm.ending === 'unplugged' });
   }
   if (action === 'meta') {
     if (body.star !== undefined) wm.star = !!body.star;
     if (body.classicUI !== undefined) wm.classicUI = !!body.classicUI;
     if (body.jazzyWhiteEyes !== undefined) wm.jazzyWhiteEyes = !!body.jazzyWhiteEyes;
     if (body.simDone !== undefined) wm.simDone = !!body.simDone;
+    const keepLock = targetLockedNow();
+    if (keepLock) wm.ending = 'unplugged';
     wm.resetAt = stamp(); w.meta = wm; await putWallet(env, t.id, w);
     await logTx(env, auth.user.id, 'admin:meta', 0, { target: name });
-    return done();
+    return done({ unplugged: keepLock });
   }
   if (action === 'reset') {
     const keepStar = body.keepStar !== false;
+    const wasLocked = targetLockedNow();
     w.money = 0; w.peak = 0; w.losses = []; w.owned = {}; w.up = {}; w.stats = { earned: 0, lost: 0, won: 0, spins: 0, best: 0 }; w.debt = 0; w.loanDue = 0; w.defaulted = false; w.penalty = ''; w.drugs = normDrugs({});
-    w.meta = { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false, red: false }, ending: '', star: !!(keepStar && wm.star), jazzyWhiteEyes: false, resetAt: stamp() };
+    w.meta = { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false, red: false }, ending: wasLocked ? 'unplugged' : '', star: !!(keepStar && wm.star), jazzyWhiteEyes: false, resetAt: stamp() };
     await putWallet(env, t.id, w);
+    if (wasLocked) {
+      try { await env.DB.prepare('UPDATE users SET unplugged = 1, unplugged_at = CASE WHEN unplugged_at IS NULL OR unplugged_at = 0 THEN ? ELSE unplugged_at END WHERE id = ?').bind(nowMs(), t.id).run(); } catch (e2) { }
+    } else {
+      await clearAccountUnplugFlag(env, t.id);
+    }
     await env.DB.prepare('INSERT INTO progress (user_id, xp, updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET xp = 0, updated_at = excluded.updated_at').bind(t.id, 0, nowMs()).run();
     await logTx(env, auth.user.id, 'admin:reset', 0, { target: name });
-    return done({ progress: { xp: 0 } });
+    return done({ progress: { xp: 0 }, unplugged: wasLocked });
   }
   if (action === 'xp') {
     const xp = clamp(int(body.xp, 0), 0, 100000000);
@@ -608,6 +798,50 @@ async function handleAdminUser(req, env, auth, body) {
     return json({ ok: true, username: t.username, action, role, wallet: w, meta: wm });
   }
   return err('unknown action');
+}
+async function handleAdminIpLocks(req, env, auth) {
+  if (!auth || auth.user.role !== 'admin') return err('Admin only', 403);
+  const rows = await env.DB.prepare(
+    'SELECT i.ip_hash, i.ip_masked, i.user_id, i.created_at, i.active, u.username FROM unplug_ips i ' +
+    'LEFT JOIN users u ON u.id = i.user_id WHERE i.active = 1 ORDER BY i.created_at DESC LIMIT 500'
+  ).all();
+  return json({ ok: true, ips: (rows.results || []).map(r => ({
+    hash: r.ip_hash, ipHash: r.ip_hash, ip_hash: r.ip_hash,
+    masked: r.ip_masked || '', ipMasked: r.ip_masked || '', ip_masked: r.ip_masked || '',
+    userId: r.user_id == null ? null : r.user_id, user_id: r.user_id == null ? null : r.user_id,
+    username: r.username || '',
+    createdAt: Math.max(0, int(r.created_at, 0)), created_at: Math.max(0, int(r.created_at, 0)),
+    active: true
+  })) });
+}
+async function handleAdminClearIp(req, env, auth, body) {
+  if (!auth || auth.user.role !== 'admin') return err('Admin only', 403);
+  body = body || {};
+  let cleared = 0;
+  const all = body.all === true || body.clearAll === true || body.clear_all === true;
+  const h = body.hash || body.ipHash || body.ip_hash || body.id;
+  if (all) {
+    const r = await env.DB.prepare('UPDATE unplug_ips SET active = 0 WHERE active = 1').run();
+    cleared = (r.meta && r.meta.changes) || 0;
+  } else if (h) {
+    const r = await env.DB.prepare('UPDATE unplug_ips SET active = 0 WHERE ip_hash = ? AND active = 1').bind(String(h)).run();
+    cleared = (r.meta && r.meta.changes) || 0;
+  } else if (body.userId != null || body.user_id != null || body.username) {
+    let uid = body.userId != null ? body.userId : body.user_id;
+    if (uid == null && body.username) {
+      const uname = String(body.username).trim().toLowerCase().replace(/^@/, '');
+      const u = await env.DB.prepare('SELECT id FROM users WHERE username_lc = ?').bind(uname).first();
+      if (u) uid = u.id;
+    }
+    if (uid != null) {
+      const r = await env.DB.prepare('UPDATE unplug_ips SET active = 0 WHERE user_id = ? AND active = 1').bind(uid).run();
+      cleared = (r.meta && r.meta.changes) || 0;
+    }
+  } else {
+    return err('hash, userId, username or all required');
+  }
+  try { await logTx(env, auth.user.id, 'admin:clearip', 0, { cleared, all: !!all, hash: h ? String(h).slice(0, 16) : '' }); } catch (e) { }
+  return json({ ok: true, cleared });
 }
 async function handleAdminGrant(req, env, auth, body) {
   if (!auth || auth.user.role !== 'admin') return err('Admin only', 403);
@@ -654,7 +888,23 @@ export default {
         try { body = await req.json(); } catch (e) { body = {}; }
         if (!body || typeof body !== 'object') body = {};
       }
+      const runMutation = async (handler) => {
+        const auth = await authUser(req, env);
+        if (!auth) return respond(err('Not signed in', 401));
+        const st = await lockState(env, req, auth);
+        if (st.locked) return respond(lockedJson());
+        try { return respond(await handler(req, env, auth, body)); }
+        catch (e) { return respond(err('Server error: ' + String(e && e.message || e).slice(0, 160), 500)); }
+      };
       if (path === '/health') return respond(json({ ok: true, service: 'room-game-api', time: nowMs() }));
+      if (path === '/unplug/status' && req.method === 'GET') {
+        const auth = await authUser(req, env);
+        return respond(await handleUnplugStatus(req, env, auth));
+      }
+      if (path === '/unplug/commit' && req.method === 'POST') {
+        const auth = await authUser(req, env);
+        return respond(await handleUnplugCommit(req, env, auth, body));
+      }
       if (path === '/auth/register' && req.method === 'POST') return respond(await handleRegister(req, env, body));
       if (path === '/auth/login' && req.method === 'POST') return respond(await handleLogin(req, env, body));
       if (path === '/auth/logout' && req.method === 'POST') {
@@ -665,55 +915,30 @@ export default {
       if (path === '/me' && req.method === 'GET') {
         const auth = await authUser(req, env);
         if (!auth) return respond(err('Not signed in', 401));
-        return respond(json(await profileResponse(env, auth.user, null)));
+        return respond(json(await profileResponse(env, auth.user, null, req)));
       }
-      if (path === '/state' && req.method === 'POST') {
-        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
-        return respond(await handleState(req, env, auth, body));
-      }
-      if (path === '/wallet/credit' && req.method === 'POST') {
-        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
-        return respond(await handleCredit(req, env, auth, body));
-      }
-      if (path === '/wallet/debit' && req.method === 'POST') {
-        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
-        return respond(await handleDebit(req, env, auth, body));
-      }
-      if (path === '/casino/slots' && req.method === 'POST') {
-        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
-        return respond(await handleSlots(req, env, auth, body));
-      }
-      if (path === '/casino/roulette' && req.method === 'POST') {
-        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
-        return respond(await handleRoulette(req, env, auth, body));
-      }
-      if (path === '/casino/plinko' && req.method === 'POST') {
-        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
-        return respond(await handlePlinko(req, env, auth, body));
-      }
-      if (path === '/casino/blackjack/start' && req.method === 'POST') {
-        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
-        return respond(await handleBjStart(req, env, auth, body));
-      }
-      if (path === '/casino/blackjack/action' && req.method === 'POST') {
-        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
-        return respond(await handleBjAction(req, env, auth, body));
-      }
-      if (path === '/drugs/buy' && req.method === 'POST') {
-        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
-        return respond(await handleDrugBuy(req, env, auth, body));
-      }
-      if (path === '/drugs/use' && req.method === 'POST') {
-        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
-        return respond(await handleDrugUse(req, env, auth, body));
-      }
-      if (path === '/shop/buy' && req.method === 'POST') {
-        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
-        return respond(await handleShopBuy(req, env, auth, body));
-      }
+      if (path === '/state' && req.method === 'POST') return await runMutation(handleState);
+      if (path === '/wallet/credit' && req.method === 'POST') return await runMutation(handleCredit);
+      if (path === '/wallet/debit' && req.method === 'POST') return await runMutation(handleDebit);
+      if (path === '/casino/slots' && req.method === 'POST') return await runMutation(handleSlots);
+      if (path === '/casino/roulette' && req.method === 'POST') return await runMutation(handleRoulette);
+      if (path === '/casino/plinko' && req.method === 'POST') return await runMutation(handlePlinko);
+      if (path === '/casino/blackjack/start' && req.method === 'POST') return await runMutation(handleBjStart);
+      if (path === '/casino/blackjack/action' && req.method === 'POST') return await runMutation(handleBjAction);
+      if (path === '/drugs/buy' && req.method === 'POST') return await runMutation(handleDrugBuy);
+      if (path === '/drugs/use' && req.method === 'POST') return await runMutation(handleDrugUse);
+      if (path === '/shop/buy' && req.method === 'POST') return await runMutation(handleShopBuy);
       if (path === '/admin/users' && req.method === 'GET') {
         const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
         return respond(await handleAdminUsers(req, env, auth));
+      }
+      if (path === '/admin/unplug-ips' && req.method === 'GET') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handleAdminIpLocks(req, env, auth));
+      }
+      if (path === '/admin/unplug-ip' && req.method === 'POST') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handleAdminClearIp(req, env, auth, body));
       }
       if (path === '/admin/grant' && req.method === 'POST') {
         const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));

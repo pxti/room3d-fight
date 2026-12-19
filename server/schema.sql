@@ -8,7 +8,10 @@ CREATE TABLE IF NOT EXISTS users (
   iters INTEGER NOT NULL DEFAULT 100000,
   role TEXT NOT NULL DEFAULT 'user',
   created_at INTEGER NOT NULL,
-  last_login INTEGER NOT NULL DEFAULT 0
+  last_login INTEGER NOT NULL DEFAULT 0,
+  unplugged INTEGER NOT NULL DEFAULT 0,
+  unplugged_at INTEGER NOT NULL DEFAULT 0,
+  unplugged_ip TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -62,5 +65,16 @@ CREATE TABLE IF NOT EXISTS tx_log (
   created_at INTEGER NOT NULL
 );
 
+-- UNPLUG persistence: IP backup locks. ip_hash = sha256(client IP) hex, ip_masked is display-only (never raw IP).
+CREATE TABLE IF NOT EXISTS unplug_ips (
+  ip_hash TEXT PRIMARY KEY,
+  ip_masked TEXT NOT NULL DEFAULT '',
+  user_id INTEGER,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_tx_user ON tx_log(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_unplug_ips_user ON unplug_ips(user_id);
+CREATE INDEX IF NOT EXISTS idx_unplug_ips_active ON unplug_ips(active);

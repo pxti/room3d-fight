@@ -55,6 +55,7 @@ function set17CycleGrade(dir) {
   try { if (window.__retro && typeof window.__retro.setGrade === 'function') window.__retro.setGrade(next); } catch (e) { }
   set17Save();
   if (SET.open && SET.sync) SET.sync();
+  set17Notify();
   let label = String(next).replace(/-/g, ' ').toUpperCase();
   try { if (window.__retro && window.__retro.grades && window.__retro.grades[next]) label = window.__retro.grades[next].label; } catch (e) { }
   if (typeof showToast === 'function') showToast('COLOR GRADE · ' + label, false);
@@ -78,10 +79,34 @@ function haptic(kind) {
     return navigator.vibrate(HAPTIC_PAT[kind] || HAPTIC_PAT.tap) !== false;
   } catch (e) { return false; }
 }
-function set17ApplyAudio() {
+/* Smooth, change-driven master gain: only schedules a short setTargetAtTime when the target, context or
+   master node actually changes (the old 0.4s hard .value write clicked and fought other automation). */
+let set17AudioCtx = null, set17AudioMaster = null, set17AudioTarget = NaN;
+function set17AudioWanted() {
+  const v = +SET.v.vol;
+  return SET.v.muted ? 0 : Math.max(0, Math.min(1, isFinite(v) ? v : 0.9)) * 0.9;
+}
+function set17ApplyAudio(force) {
   try {
-    if (typeof AUDIO !== 'undefined' && AUDIO && AUDIO.master) AUDIO.master.gain.value = SET.v.muted ? 0 : SET.v.vol * 0.9;
-  } catch (e) { }
+    if (typeof AUDIO === 'undefined' || !AUDIO || !AUDIO.master || !AUDIO.master.gain) return false;
+    const g = AUDIO.master.gain;
+    const target = set17AudioWanted();
+    const ctx = AUDIO.ctx || null;
+    if (!force && ctx === set17AudioCtx && AUDIO.master === set17AudioMaster && target === set17AudioTarget) return true;
+    set17AudioCtx = ctx; set17AudioMaster = AUDIO.master; set17AudioTarget = target;
+    const now = (ctx && typeof ctx.currentTime === 'number') ? ctx.currentTime : 0;
+    if (typeof g.setTargetAtTime === 'function') {
+      try { if (typeof g.cancelScheduledValues === 'function') g.cancelScheduledValues(now); } catch (e) { }
+      try { if (typeof g.setValueAtTime === 'function') g.setValueAtTime((typeof g.value === 'number' && isFinite(g.value)) ? g.value : target, now); } catch (e) { }
+      g.setTargetAtTime(target, now, 0.035);
+    } else {
+      g.value = target;
+    }
+    return true;
+  } catch (e) { return false; }
+}
+function set17Notify() {
+  try { if (typeof window !== 'undefined' && typeof window.__pcOsRefreshSettings === 'function') window.__pcOsRefreshSettings(); } catch (e) { }
 }
 function set17ApplyFovNow() {
   try {
@@ -127,7 +152,7 @@ function set17BuildModal() {
           <button id="set-ultra" class="ghost-btn" style="border-color:rgba(255,255,255,.75)">⚠ ULTRA+ · OFF</button>
           <button id="set-lockkeys" class="ghost-btn">TAB-KEY LOCK · OFF</button>
         </div>
-        <div class="set-note">Sensitivity and FOV apply instantly. Volume / mute (also F8) controls all game audio. Vibration: light haptics on mobile for hits, crits, parries and button taps. Smart Lock: soft camera assist that keeps the opponent framed (also V). Auto Quality: automatically steps resolution, shadows, MSAA, SSAO and bloom down if frame times drop. Quality 1-10 scales pixel ratio, MSAA anti-aliasing (2x at 5-7, 4x at 8+), shadows, bloom, light rays and SSAO ambient occlusion (half-res AO at 6-7, full-res at 8-9, 10 = max raster). Retro FX = low-res pixelation + ordered dither + posterize + lens/wobble (default 0.3, dither on). Color Grade cycles 10 film-grade presets live. O opens this panel.</div>
+        <div class="set-note">Sensitivity and FOV apply instantly. Volume / mute (also F8) controls all game audio. Vibration: light haptics on mobile for hits, crits, parries and button taps. Smart Lock: soft camera assist that keeps the opponent framed (also V). Auto Quality: automatically steps resolution, shadows, MSAA, SSAO and bloom down if frame times drop. Quality 1-10 scales pixel ratio, MSAA anti-aliasing (2x at 5-7, 4x at 8+), shadows, bloom, light rays and SSAO ambient occlusion (half-res AO at 6-7, full-res at 8-9, 10 = max raster). Retro FX = low-res pixelation + ordered dither + posterize + lens/wobble (default 0.3, dither on). Color Grade cycles 10 film-grade presets live. O opens the Settings app on the PC.</div>
       </div>
       <div class="modal-foot"><span></span><button class="primary-btn" id="set-done">DONE</button></div>
     </div>`;
@@ -197,8 +222,16 @@ function set17BuildModal() {
       const onLk = !!SET.v.lockKeys;
       lk.textContent = 'TAB-KEY LOCK · ' + (onLk ? 'ON' : 'OFF');
       lk.style.opacity = onLk ? '1' : '0.65';
-      const mk = document.getElementById('mp-keylock');
-      if (mk) mk.textContent = onLk ? 'FULLSCREEN · KEY LOCK ON' : 'FULLSCREEN · KEY LOCK OFF';
+    }
+    const mk = document.getElementById('mp-keylock');
+    if (mk) {
+      mk.textContent = SET.v.lockKeys ? 'KEY LOCK · ON' : 'KEY LOCK · OFF';
+      mk.style.opacity = SET.v.lockKeys ? '1' : '0.75';
+    }
+    const mm = document.getElementById('mp-mute');
+    if (mm) {
+      mm.textContent = SET.v.muted ? 'SOUND OFF' : 'SOUND ON';
+      mm.style.opacity = SET.v.muted ? '0.65' : '1';
     }
   };
   SET.sync = sync;
@@ -260,7 +293,8 @@ function set17QualityAuto() {
   SET.v.qualityLevel = autoLvl || 0;
   set17Save();
   if (typeof showToast === 'function') showToast('QUALITY · AUTO ' + (autoLvl || 7) + '/10', false);
-  if (SET.sync) SET.sync();
+  if (SET.open && SET.sync) SET.sync();
+  set17Notify();
 }
 function set17Ultra(v) {
   SET.v.ultra = v === undefined ? !SET.v.ultra : !!v;
@@ -269,9 +303,13 @@ function set17Ultra(v) {
   let st = { on: SET.v.ultra, fallback: false, reason: '', auto: false, autoEnabled: false };
   if (typeof window !== 'undefined' && window.__ultra) { try { window.__ultra.set(SET.v.ultra); st = window.__ultra.state(); } catch (e) { } }
   if (SET.open && SET.sync) SET.sync();
+  set17Notify();
   return st;
 }
-window.__settingsRefresh = function () { if (SET.open && SET.sync) SET.sync(); };
+window.__settingsRefresh = function () {
+  if (SET.open && SET.sync) SET.sync();
+  set17Notify();
+};
 
 /* ---------- opt-in fullscreen keyboard lock (stops Ctrl+W / Ctrl+T / Ctrl+N closing the tab) ----------
    Browsers only let a page capture these shortcuts through the Keyboard Lock API, and only while the page is
@@ -285,7 +323,7 @@ async function set17KeyLock(on) {
   }
   if (on) {
     if (!(navigator.keyboard && typeof navigator.keyboard.lock === 'function')) {
-      SET.v.lockKeys = false; set17Save(); if (SET.sync) SET.sync();
+      SET.v.lockKeys = false; set17Save(); if (SET.open && SET.sync) SET.sync(); set17Notify();
       if (typeof showToast === 'function') showToast('KEY LOCK NOT SUPPORTED IN THIS BROWSER', false);
       return false;
     }
@@ -306,6 +344,7 @@ async function set17KeyLock(on) {
   }
   set17Save();
   if (SET.open && SET.sync) SET.sync();
+  set17Notify();
   return SET.v.lockKeys;
 }
 window.addEventListener('keydown', (e) => {
@@ -319,6 +358,7 @@ document.addEventListener('fullscreenchange', () => {
     try { if (navigator.keyboard && typeof navigator.keyboard.unlock === 'function') navigator.keyboard.unlock(); } catch (e) { }
     SET.v.lockKeys = false; set17Save();
     if (SET.open && SET.sync) SET.sync();
+    set17Notify();
   }
 });
 /* leave-site confirmation while a game is in progress (prevents accidental instant tab close) */
@@ -331,35 +371,64 @@ window.addEventListener('beforeunload', (e) => {
   } catch (err) { }
 });
 
-/* key bindings: O settings, F8 mute */
+/* key bindings: O opens the PC OS Settings app (fallback old modal), F8 mute */
 addEventListener('keydown', e => {
+  if (window.__uiTyping && window.__uiTyping(e)) return;
   const tag = (e.target && e.target.tagName) || '';
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-  if (e.code === 'KeyO' && !document.body.classList.contains('modal-open') && !(window.__screen && window.__screen.state && window.__screen.state().focus)) {
-    e.stopImmediatePropagation(); e.preventDefault(); set17Open();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
+  if (e.code === 'KeyO') {
+    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (document.body.classList.contains('modal-open')) return;
+    if (window.__screen && window.__screen.state && window.__screen.state().focus) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    if (typeof window.__pcOsOpen === 'function') {
+      try { if (window.__pcOsOpen('settings')) return; } catch (err) { }
+    }
+    set17Open();
   } else if (e.code === 'F8') {
     e.stopImmediatePropagation(); e.preventDefault();
     SET.v.muted = !SET.v.muted; set17ApplyAudio(); set17Save();
     if (SET.open && SET.sync) SET.sync();
+    set17Notify();
     if (typeof showToast === 'function') showToast(SET.v.muted ? 'SOUND MUTED' : 'SOUND ON', false);
   }
 }, true);
 addEventListener('keydown', e => { if (SET.open && e.key === 'Escape') { set17Close(); e.stopImmediatePropagation(); } }, true);
 
-/* ROOM panel button */
+/* ROOM panel buttons: mute + key lock only (Settings lives on the PC) */
 (function () {
   const linkRow = document.querySelector('#mp-link');
   if (!linkRow) return;
   const row = linkRow.closest('.mp-row');
-  if (row) row.insertAdjacentHTML('afterend', '<div class="mp-row"><button id="mp-settings" class="mp-half">SETTINGS · O</button><button id="mp-mute" class="mp-half">SOUND</button></div>' +
-    '<div class="mp-row"><button id="mp-keylock" class="mp-wide">FULLSCREEN · KEY LOCK OFF</button></div>');
-  const sb = document.getElementById('mp-settings'), mb = document.getElementById('mp-mute'), mk = document.getElementById('mp-keylock');
-  if (sb) sb.addEventListener('click', e => { e.stopPropagation(); set17Toggle(); });
+  if (row) row.insertAdjacentHTML('afterend', '<div class="mp-row"><button id="mp-mute" class="mp-half">SOUND ON</button><button id="mp-keylock" class="mp-half">KEY LOCK · OFF</button></div>');
+  const mb = document.getElementById('mp-mute'), mk = document.getElementById('mp-keylock');
   if (mk) {
     if (typeof IS_MOBILE !== 'undefined' && IS_MOBILE) mk.style.display = 'none';
     mk.addEventListener('click', e => { e.stopPropagation(); set17KeyLock(!SET.v.lockKeys); });
   }
-  if (mb) mb.addEventListener('click', e => { e.stopPropagation(); SET.v.muted = !SET.v.muted; set17ApplyAudio(); set17Save(); if (SET.open && SET.sync) SET.sync(); if (typeof showToast === 'function') showToast(SET.v.muted ? 'SOUND MUTED' : 'SOUND ON', false); });
+  if (mb) {
+    if (SET.v.muted) mb.textContent = 'SOUND OFF';
+    mb.addEventListener('click', e => {
+      e.stopPropagation();
+      SET.v.muted = !SET.v.muted; set17ApplyAudio(); set17Save();
+      if (SET.open && SET.sync) SET.sync();
+      set17Notify();
+      if (mb) mb.textContent = SET.v.muted ? 'SOUND OFF' : 'SOUND ON';
+      if (typeof showToast === 'function') showToast(SET.v.muted ? 'SOUND MUTED' : 'SOUND ON', false);
+    });
+  }
+  if (mk) mk.textContent = SET.v.lockKeys ? 'KEY LOCK · ON' : 'KEY LOCK · OFF';
+})();
+
+/* landing menu Settings button: route to the PC OS Settings app (old modal remains as API/fallback) */
+(function () {
+  const um = document.getElementById('um-settings');
+  if (!um) return;
+  um.addEventListener('click', e => {
+    if (typeof window.__pcOsOpen !== 'function') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    try { window.__pcOsOpen('settings'); } catch (err) { }
+  }, true);
 })();
 
 /* keep master gain in sync once the AudioContext exists; hide the boot screen when the scene is ready */
@@ -382,14 +451,16 @@ requestAnimationFrame(() => { requestAnimationFrame(() => set17HideBoot()); });
 
 window.__settings = {
   SET, open: set17Open, close: set17Close, toggle: set17Toggle,
-  state: () => ({ sens: SET.v.sens, fov: SET.v.fov, vol: SET.v.vol, muted: SET.v.muted, vibrate: SET.v.vibrate, lockOn: SET.v.lockOn, autoQuality: SET.v.autoQuality, qualityLevel: (typeof window !== 'undefined' && window.__qlevel) ? window.__qlevel.level : SET.v.qualityLevel, qualityAuto: (typeof window !== 'undefined' && window.__qlevel) ? window.__qlevel.auto : null, qualityOverride: SET.v.qualityOverride, ultra: SET.v.ultra, ultraManual: SET.v.ultraManual, ultraState: (typeof window !== 'undefined' && window.__ultra) ? window.__ultra.state() : null, retro: (typeof window !== 'undefined' && window.__retro && typeof window.__retro.retro === 'number') ? window.__retro.retro : SET.v.retro, dither: (typeof window !== 'undefined' && window.__retro && typeof window.__retro.dither === 'boolean') ? window.__retro.dither : SET.v.dither, grade: (typeof window !== 'undefined' && window.__retro && typeof window.__retro.grade === 'string') ? window.__retro.grade : SET.v.grade, retroState: (typeof window !== 'undefined' && window.__retro) ? window.__retro.state() : null, open: SET.open, quality: (typeof QUALITY !== 'undefined') ? QUALITY.high : null, msaa: (typeof window !== 'undefined' && window.__post) ? window.__post.msaa : null, ssaoScale: (typeof window !== 'undefined' && window.__post) ? window.__post.ssaoScale : null }),
-  haptic, ultra: set17Ultra, keyLock: set17KeyLock, cycleGrade: set17CycleGrade, setQuality: (l) => { SET.v.qualityLevel = Math.max(1, Math.min(10, Math.round(l))); SET.v.qualityOverride = true; set17Save(); if (window.__qlevel && window.__qlevel.set) window.__qlevel.set(SET.v.qualityLevel, true); if (SET.open && SET.sync) SET.sync(); },
+  state: () => ({ sens: SET.v.sens, fov: SET.v.fov, vol: SET.v.vol, muted: SET.v.muted, vibrate: SET.v.vibrate, lockOn: SET.v.lockOn, autoQuality: SET.v.autoQuality, lockKeys: !!SET.v.lockKeys, qualityLevel: (typeof window !== 'undefined' && window.__qlevel) ? window.__qlevel.level : SET.v.qualityLevel, qualityAuto: (typeof window !== 'undefined' && window.__qlevel) ? window.__qlevel.auto : null, qualityOverride: SET.v.qualityOverride, ultra: SET.v.ultra, ultraManual: SET.v.ultraManual, ultraState: (typeof window !== 'undefined' && window.__ultra) ? window.__ultra.state() : null, retro: (typeof window !== 'undefined' && window.__retro && typeof window.__retro.retro === 'number') ? window.__retro.retro : SET.v.retro, dither: (typeof window !== 'undefined' && window.__retro && typeof window.__retro.dither === 'boolean') ? window.__retro.dither : SET.v.dither, grade: (typeof window !== 'undefined' && window.__retro && typeof window.__retro.grade === 'string') ? window.__retro.grade : SET.v.grade, retroState: (typeof window !== 'undefined' && window.__retro) ? window.__retro.state() : null, open: SET.open, quality: (typeof QUALITY !== 'undefined') ? QUALITY.high : null, msaa: (typeof window !== 'undefined' && window.__post) ? window.__post.msaa : null, ssaoScale: (typeof window !== 'undefined' && window.__post) ? window.__post.ssaoScale : null }),
+  haptic, ultra: set17Ultra, keyLock: set17KeyLock, cycleGrade: set17CycleGrade, qualityAuto: set17QualityAuto,
+  setQuality: (l) => { SET.v.qualityLevel = Math.max(1, Math.min(10, Math.round(l))); SET.v.qualityOverride = true; set17Save(); if (window.__qlevel && window.__qlevel.set) window.__qlevel.set(SET.v.qualityLevel, true); if (SET.open && SET.sync) SET.sync(); set17Notify(); },
   set: (o) => {
     Object.assign(SET.v, o || {}); set17ApplyAudio(); set17Save();
     if (o && (o.retro !== undefined || o.dither !== undefined || o.grade !== undefined)) set17ApplyRetroAll();
     if (window.__lockon && window.__lockon.refresh) window.__lockon.refresh();
     if (window.__fpsguard && window.__fpsguard.setAuto) window.__fpsguard.setAuto(SET.v.autoQuality);
     if (SET.open && SET.sync) SET.sync();
+    set17Notify();
   }
 };
 

@@ -13,6 +13,28 @@
   ];
   const DRUG_BY_ID = {}; for (const d of DRUGS) DRUG_BY_ID[d.id] = d;
 
+  /* ---------------- unified consumables: drugs + red drink + cooldown lockout ----------------
+     Both item families share the same cooldown clock/feedback helpers: drugs lock out for 9s, the red drink
+     for 15s. HUD slots dim + tick down; re-use during cooldown is blocked with a toast / error cue. */
+  const CONSUMABLE_CD = { drug: 9, drink: 15 };
+  const RED_DRINK = { count: 0 };
+  const CD = { drugUntil: 0, drinkUntil: 0 };
+  function cdRemain(kind) { const u = CD[kind] || 0; const r = (u - performance.now()) / 1000; return r > 0 ? r : 0; }
+  function cdBlocked(kind, label) {
+    const rem = cdRemain(kind);
+    if (rem <= 0) return false;
+    try { if (CS && typeof CS.casSfx === 'function') CS.casSfx('err'); } catch (e) { }
+    try { if (typeof showToast === 'function') showToast((label || 'ITEM') + ' COOLING DOWN · ' + Math.ceil(rem) + 's', false); } catch (e) { }
+    return true;
+  }
+  function redDrinkCount() { return Math.max(0, RED_DRINK.count | 0); }
+  function addRedDrink(n) {
+    const add = (n == null ? 1 : n) | 0;
+    RED_DRINK.count = Math.min(99, redDrinkCount() + Math.max(0, add));
+    try { renderStash(true); } catch (e) { }
+    return RED_DRINK.count;
+  }
+
   /* ---------------- dealer state ---------------- */
   const DEALER = {
     g: null, built: false, visible: false, npc: null, fallback: null,
@@ -50,6 +72,8 @@
       '.ds-slot .ds-key{display:inline-block;min-width:18px;text-align:center;padding:2px 4px;border:1px solid currentColor;border-radius:3px;font-size:10px;line-height:1.1}' +
       '.ds-slot .ds-name{opacity:.88}' +
       '.ds-slot .ds-count{font-size:13px}' +
+      '.ds-slot .ds-cd{font-size:10px;letter-spacing:.4px;opacity:.9}' +
+      '.ds-slot.cooling{opacity:.55;filter:saturate(.55)}' +
       '.ds-slot.empty{opacity:.32}' +
       '.ds-slot.empty:hover{background:rgba(0,0,0,.9);color:#fff}';
     document.head.appendChild(st);
@@ -58,24 +82,32 @@
   /* ---------------- DOM ---------------- */
   const drugHud = document.createElement('div'); drugHud.id = 'drug-hud'; document.body.appendChild(drugHud);
   const drugStash = document.createElement('div'); drugStash.id = 'drug-stash'; document.body.appendChild(drugStash);
-  const DRUG_KEYS = ['4', '5', '6'];
+  const DRUG_KEYS = ['4', '5', '6'], DRINK_KEY = '7';
   function drugCount(kind) { return Math.max(0, Math.round(+(M && M.drugs && M.drugs[kind]) || 0)); }
   let _stashSig = '';
   function renderStash(force) {
-    const sig = DRUGS.map(d => drugCount(d.id)).join('|');
+    const drugCd = Math.ceil(cdRemain('drug')), drinkCd = Math.ceil(cdRemain('drink')), rc = redDrinkCount();
+    const sig = DRUGS.map(d => drugCount(d.id)).join('|') + '|' + rc + '|' + drugCd + '|' + drinkCd;
     if (!force && sig === _stashSig) return;
     _stashSig = sig;
-    const any = DRUGS.some(d => drugCount(d.id) > 0);
+    const any = DRUGS.some(d => drugCount(d.id) > 0) || rc > 0;
     drugStash.classList.toggle('show', any);
     if (!any) { if (drugStash.innerHTML !== '') drugStash.innerHTML = ''; return; }
     let h = '';
     for (let i = 0; i < DRUGS.length; i++) {
       const d = DRUGS[i], n = drugCount(d.id);
-      h += '<div class="ds-slot' + (n > 0 ? '' : ' empty') + '" data-drug="' + d.id + '" title="' + d.name + ' — ' + d.label + '"><span class="ds-key">' + DRUG_KEYS[i] + '</span><span class="ds-name">' + d.name + '</span><span class="ds-count">x' + n + '</span></div>';
+      h += '<div class="ds-slot' + (n > 0 ? '' : ' empty') + (drugCd > 0 ? ' cooling' : '') + '" data-drug="' + d.id + '" title="' + d.name + ' — ' + d.label + '"><span class="ds-key">' + DRUG_KEYS[i] + '</span><span class="ds-name">' + d.name + '</span>' + (drugCd > 0 ? '<span class="ds-cd">' + drugCd + 's</span>' : '') + '<span class="ds-count">x' + n + '</span></div>';
+    }
+    if (rc > 0 || drinkCd > 0) {
+      h += '<div class="ds-slot' + (rc > 0 ? '' : ' empty') + (drinkCd > 0 ? ' cooling' : '') + '" data-drink="red" title="RED DRINK — +20% MAX HP"><span class="ds-key">' + DRINK_KEY + '</span><span class="ds-name">RED DRINK</span>' + (drinkCd > 0 ? '<span class="ds-cd">' + drinkCd + 's</span>' : '') + '<span class="ds-count">x' + rc + '</span></div>';
     }
     drugStash.innerHTML = h;
     drugStash.querySelectorAll('.ds-slot').forEach(el => {
-      el.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); useDrug(el.getAttribute('data-drug')); };
+      el.onclick = (ev) => {
+        ev.preventDefault(); ev.stopPropagation();
+        if (el.getAttribute('data-drink')) useRedDrink();
+        else useDrug(el.getAttribute('data-drug'));
+      };
     });
   }
 
@@ -158,13 +190,33 @@
     const dx = player.x - DEALER.x, dz = player.z - DEALER.z;
     return Math.hypot(dx, dz) < 2.6 && player.y < 1.2;
   }
+  function dealerBlockedByUi() {
+    try {
+      if (seated) return true;
+      if (DEALER.visible && !playing) return true;
+      if (CS && CS.modal) return true;
+      if (W.__cutscene && W.__cutscene.active) return true;
+      if (typeof FIGHT !== 'undefined' && FIGHT && (FIGHT.dead || FIGHT.downed)) return true;
+    } catch (e) { }
+    return false;
+  }
+  function dealerAimed() {
+    try {
+      if (typeof lookingAt !== 'function') return true;
+      return lookingAt(DEALER.x, 0.9, DEALER.z, 0.72);
+    } catch (e) { return false; }
+  }
+  function dealerFocusable() {
+    if (!DEALER.visible || !playing || dealerBlockedByUi()) return false;
+    if (typeof propCarrying === 'function' && propCarrying()) return false;
+    return dealerNear() && dealerAimed();
+  }
   function dealerPrompt() {
-    if (!DEALER.visible || !playing) return '';
-    if (!dealerNear()) return '';
+    if (!dealerFocusable()) return '';
     return IS_MOBILE ? 'TAP USE — DEAL (shady)' : 'E — DEAL (shady)';
   }
   function interactDealer() {
-    if (!DEALER.visible || !dealerNear()) return false;
+    if (!dealerFocusable()) return false;
     openDealerModal();
     return true;
   }
@@ -249,12 +301,20 @@
       try { if (typeof showToast === 'function') showToast('NO ' + d.name + ' IN STASH', false); } catch (e) { }
       return false;
     }
+    if (typeof playing !== 'undefined' && !playing) return false;
+    if (CS && CS.modal) return false;
+    if (cdBlocked('drug', d.name)) return false;
+    if (typeof FIGHT !== 'undefined' && FIGHT && (FIGHT.dead || FIGHT.downed)) {
+      try { if (typeof showToast === 'function') showToast('CANNOT USE ITEMS RIGHT NOW', false); } catch (e) { }
+      return false;
+    }
     const localId = (typeof MP !== 'undefined' && MP && MP.myId) ? MP.myId : 'local';
     const prev = DRUG.self;
     if (prev) {
       try { if (prev.kind === 'turbo') setSelfFists(1.0); if (prev.kind === 'demon') ensureSelfEye(false); } catch (e) { }
     }
     M.drugs[kind] = drugCount(kind) - 1;
+    CD.drugUntil = performance.now() + CONSUMABLE_CD.drug * 1000;
     try { if (CS && typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { }
     if (CS && CS.api && CS.api.enabled && CS.api.enabled()) {
       CS.api.req('POST', '/drugs/use', { kind: kind }).then(rr => {
@@ -271,6 +331,39 @@
       const msg = { t: 'drug', act: 'start', i: localId, kind: kind, ts: Date.now() };
       if (typeof extraSend === 'function') extraSend(msg);
     } catch (e) { }
+    renderStash(true);
+    return true;
+  }
+  /* consume a collected red plastic drink: +20% of max HP, 15s lockout, blocked while dead/downed/full */
+  function useRedDrink() {
+    if (redDrinkCount() <= 0) {
+      try { if (CS && typeof CS.casSfx === 'function') CS.casSfx('err'); } catch (e) { }
+      try { if (typeof showToast === 'function') showToast('NO RED DRINK IN STASH', false); } catch (e) { }
+      return false;
+    }
+    if (typeof playing !== 'undefined' && !playing) return false;
+    if (CS && CS.modal) return false;
+    if (typeof FIGHT !== 'undefined' && FIGHT && (FIGHT.dead || FIGHT.downed)) {
+      try { if (typeof showToast === 'function') showToast('CANNOT DRINK RIGHT NOW', false); } catch (e) { }
+      return false;
+    }
+    if (cdBlocked('drink', 'RED DRINK')) return false;
+    const mx = (typeof maxHpVal === 'function') ? maxHpVal() : ((typeof FIGHT !== 'undefined' && FIGHT && FIGHT.maxHp) || 300);
+    const before = (typeof FIGHT !== 'undefined' && FIGHT && typeof FIGHT.hp === 'number') ? FIGHT.hp : 0;
+    if (before >= mx - 0.5) {
+      try { if (CS && typeof CS.casSfx === 'function') CS.casSfx('err'); } catch (e) { }
+      try { if (typeof showToast === 'function') showToast('ALREADY AT FULL HEALTH', false); } catch (e) { }
+      return false;
+    }
+    RED_DRINK.count = Math.max(0, redDrinkCount() - 1);
+    if (typeof FIGHT !== 'undefined' && FIGHT) FIGHT.hp = Math.min(mx, before + Math.ceil(mx * 0.20));
+    CD.drinkUntil = performance.now() + CONSUMABLE_CD.drink * 1000;
+    // plastic bottle cue (no glass clink), heal chime, pickup chirp
+    try { if (typeof sfx === 'function') sfx('clat_plastic', 0.55, 1.25); } catch (e) { }
+    try { if (typeof sfx === 'function') sfx('pickup', 0.8); } catch (e) { }
+    try { if (typeof sfx === 'function') sfx('heal', 0.95); } catch (e) { }
+    try { if (typeof showToast === 'function') showToast('RED DRINK · +20% HEALTH · +' + Math.max(0, Math.round(((typeof FIGHT !== 'undefined' && FIGHT) ? FIGHT.hp : 0) - before)) + ' HP', 'heal'); } catch (e) { }
+    try { if (typeof mpSendState === 'function') mpSendState(); } catch (e) { }
     renderStash(true);
     return true;
   }
@@ -465,7 +558,7 @@
   }
 
   /* ---------------- HUD timer update (only touches DOM when the label changes) ---------------- */
-  let _drugHudSig = '', _dealerPromptShown = '';
+  let _drugHudSig = '';
   function updateDrugHud() {
     const ds = DRUG.self;
     if (!ds) {
@@ -741,16 +834,28 @@
     }
   }
 
-  /* ---------------- doUse / prompt wrappers ---------------- */
+  /* ---------------- doUse / prompt wrappers ----------------
+     The dealer is a registered focus target in part_03's unified registry (prompt + E agree). This wrapper only
+     consumes E when the focused target IS the dealer, so a nearby/dealer-behind cannot steal E from other targets. */
+  try {
+    if (W.__interact && typeof W.__interact.add === 'function') W.__interact.add({
+      id: 'dealer', owner: 'dealer',
+      pos: () => (DEALER.visible ? [[DEALER.x, 0.9, DEALER.z]] : null),
+      reach: 2.6, dot: 0.72,
+      can: () => DEALER.visible && playing && !dealerBlockedByUi() && !(typeof propCarrying === 'function' && propCarrying()),
+      prompt: () => dealerPrompt(),
+      use: () => interactDealer()
+    });
+  } catch (e) { }
   try {
     const origUse = doUse;
     doUse = function () {
-      if (interactDealer()) return true;
-      return origUse();
+      try { if (W.__interact && typeof W.__interact.refresh === 'function') W.__interact.refresh(); } catch (e) { }
+      const fid = (W.__interact && typeof W.__interact.id === 'function') ? W.__interact.id() : '';
+      if (fid === 'dealer' && interactDealer()) return true;
+      return origUse.apply(this, arguments);
     };
   } catch (e) { }
-  // prompt: add dealerPrompt into part_03 prompt chain by wrapping? part_03 calls dogPrompt etc. We'll inject via monkey: redefine a global that part_03 checks? It checks dealerPrompt? Not yet. Instead, append to promptText in frame hook.
-  // We'll handle prompt in frame hook below.
 
   /* ---------------- frame hook ---------------- */
   frameHooks.push(function (dt) {
@@ -777,17 +882,7 @@
     updateDrugHud();
     renderStash();
     updateRemoteVisuals();
-    // prompt override (write to the DOM only when the text changes)
-    try {
-      if (playing && DEALER.visible && !(CS && CS.modal)) {
-        const dp = dealerPrompt();
-        if (dp && dp !== _dealerPromptShown) {
-          promptText = dp;
-          const el = $c('prompt'); if (el) { el.textContent = dp; el.classList.add('show'); }
-          _dealerPromptShown = dp;
-        }
-      } else if (_dealerPromptShown) { _dealerPromptShown = ''; }
-    } catch (e) { }
+    // dealer prompt is produced by the unified focus registry in part_03 (no separate DOM writer -> no stale/flicker)
     // eye glow pulse for self demon high
     if (DRUG.self && DRUG.self.phase === 'high' && DRUG.self.kind === 'demon' && DRUG.selfEye) {
       const k = 0.6 + 0.4 * (0.5 + 0.5 * Math.sin(totalT * 8));
@@ -796,22 +891,22 @@
     }
   });
 
-  /* ---------------- drug stash hotkeys (desktop 4 / 5 / 6) ---------------- */
+  /* ---------------- stash hotkeys (desktop 4/5/6 drugs + 7 red drink) ---------------- */
   try {
     W.addEventListener('keydown', (e) => {
+      if (typeof W.__uiTyping === 'function' && W.__uiTyping(e)) return;
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      const tag = (e.target && e.target.tagName) || '';
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      let idx = -1;
+      let idx = -1, isDrink = false;
       if (e.code === 'Digit4' || e.code === 'Numpad4') idx = 0;
       else if (e.code === 'Digit5' || e.code === 'Numpad5') idx = 1;
       else if (e.code === 'Digit6' || e.code === 'Numpad6') idx = 2;
-      if (idx < 0) return;
+      else if (e.code === 'Digit7' || e.code === 'Numpad7') isDrink = true;
+      else return;
       if (typeof playing !== 'undefined' && !playing) return;
       if (CS && CS.modal) return;
       try { if (W.__sim && W.__sim.S && W.__sim.S.phase && W.__sim.S.phase !== 'off' && W.__sim.S.locked) return; } catch (er) { }
       e.preventDefault(); e.stopPropagation();
-      useDrug(DRUGS[idx].id);
+      if (isDrink) useRedDrink(); else useDrug(DRUGS[idx].id);
     }, true);
   } catch (e) { }
 
@@ -819,7 +914,20 @@
   try { buildDealer(); } catch (e) { console.warn('[dealer] build failed', e); }
   // hide initially
   if (DEALER.g) DEALER.g.visible = false;
+  // pick up any red drinks collected before this module finished loading (normally zero)
+  try { if (W.__pendingRedDrinks) { RED_DRINK.count += Math.max(0, W.__pendingRedDrinks | 0); W.__pendingRedDrinks = 0; } } catch (e) { }
   try { renderStash(true); } catch (e) { }
+
+  /* unified consumables API (red drink pickup in part_14 + tests/admin): cooldown + counts */
+  W.__consumables = {
+    addRedDrink, useRedDrink, redDrinkCount,
+    drugCount, useDrug,
+    cooldownRemaining: (kind) => cdRemain(kind),
+    cooldownMax: CONSUMABLE_CD,
+    resetCooldowns: () => { CD.drugUntil = 0; CD.drinkUntil = 0; renderStash(true); },
+    setRedDrinkCount: (n) => { RED_DRINK.count = Math.max(0, Math.min(99, n | 0)); renderStash(true); return RED_DRINK.count; },
+    state: () => ({ redDrink: redDrinkCount(), drugCd: +cdRemain('drug').toFixed(2), drinkCd: +cdRemain('drink').toFixed(2), counts: DRUGS.reduce((o, d) => { o[d.id] = drugCount(d.id); return o; }, {}) })
+  };
 
   /* ---------------- prewarm task ---------------- */
   try {

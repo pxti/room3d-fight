@@ -454,7 +454,7 @@ const DOG = {
   wp: 0, wpDir: 1, pauseT: 0, happyT: 0, sitK: 0, petT: 0, petIdleT: 0, petSeq: -1,
   v: 0, phase: 0, wag: 0, t: 0, stuckT: 0, sidestep: 0, sitNear: 0,
   gait: 0, gaitAmp: 0, happyK: 0, hYaw: 0, hPitch: 0, hRoll: 0,   // segmented-GLB animation state
-  g: null, P: {}, rig: null, shadow: null, bandana: null, tongue: null, glb: false, pending: false, hearts: [], glitchT: 0
+  g: null, P: {}, rig: null, shadow: null, bandana: null, tongue: null, glb: false, pending: false, hearts: []
 };
 /* ---- Jazzy model rig ----------------------------------------------------------------
    The live dog is the approved Blender model (analysis/dog-model/jazzy_dog.glb, 22.3k tris, SEGMENTED export:
@@ -564,6 +564,7 @@ function attachDogGLB(gltf) {
   DOG.tongue = null;
   rig.model.add(root);
   DOG.glb = true; DOG.pending = false; DOG.P = {};
+  try { if (typeof JAZZY_EYES !== 'undefined' && JAZZY_EYES.on) setJazzyWhiteEyes(true); } catch (e) { }
 }
 function attachDogFallback() {
   const g = DOG.g, rig = DOG.rig;
@@ -638,6 +639,7 @@ function chBuildJazzyNPC(opt) {
   };
   if (opt.costume) chAttachJazzyCostume(npc, opt.costume);
   JAZZY_EYES.npcs.push(npc); attachJazzyWhiteEyes(npc);
+  try { if (JAZZY_EYES.on) setJazzyWhiteEyes(true); } catch (e) { }
   return npc;
 }
 function chAttachJazzyCostume(npc, kind) {
@@ -754,13 +756,64 @@ function chJazzyNpcTick(npc, t) {
   if (npc.body) npc.body.position.y = npc.bodyY0 + Math.sin(t * 2.2) * 0.004;
   if (typeof npc.anim === 'function') npc.anim(t);
 }
-/* ---------- post-ending Jazzy white glowing eyes (live dog + all NPC clones) ---------- */
-const JAZZY_EYES = { on: false, npcs: [], mat: null };
+/* ---------- post-ending Jazzy white glowing eyes (live dog + all NPC clones) + brighter unleash glow ---------- */
+const JAZZY_EYES = { on: false, npcs: [], mat: null, mats: [], boost: false, eyeSprites: null, glowTex: null };
 function jazzyEyeMat() {
   if (!JAZZY_EYES.mat) { try { JAZZY_EYES.mat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true, opacity: 0.98 }); } catch (e) { JAZZY_EYES.mat = null; } }
   return JAZZY_EYES.mat;
 }
 function attachJazzyWhiteEyes(npc) { try { if (npc && npc.whiteEyes) npc.whiteEyes.visible = false; } catch (e) { } }
+function jazzyEyeGlowTexture() {
+  if (JAZZY_EYES.glowTex) return JAZZY_EYES.glowTex;
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(230,244,255,.8)'); gr.addColorStop(1, 'rgba(180,220,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    JAZZY_EYES.glowTex = new THREE.CanvasTexture(c);
+  } catch (e) { JAZZY_EYES.glowTex = null; }
+  return JAZZY_EYES.glowTex;
+}
+function ensureDogEyeGlow() {
+  try {
+    if (JAZZY_EYES.eyeSprites) return JAZZY_EYES.eyeSprites;
+    if (typeof DOG === 'undefined' || !DOG || !DOG.rig || !DOG.rig.parts || !DOG.rig.parts.head) return null;
+    const head = DOG.rig.parts.head, tex = jazzyEyeGlowTexture(); if (!tex) return null;
+    const hx = head.position.x, hy = head.position.y, hz = head.position.z;
+    const g = new THREE.Group(); g.name = 'Jazzy_EyeGlow';
+    for (const sz of [-1, 1]) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      sp.position.set(0.452 - hx, 0.921 - hy, sz * 0.052 - hz); sp.scale.set(0.24, 0.24, 1); g.add(sp);
+    }
+    g.visible = false; head.add(g); JAZZY_EYES.eyeSprites = g; return g;
+  } catch (e) { return null; }
+}
+function applyJazzyEyeGlow() {
+  const boost = !!JAZZY_EYES.boost && !!JAZZY_EYES.on;
+  for (let i = 0; i < JAZZY_EYES.mats.length; i++) {
+    const m = JAZZY_EYES.mats[i]; if (!m || !JAZZY_EYES.orig || !JAZZY_EYES.orig.has(m)) continue;
+    const o = JAZZY_EYES.orig.get(m);
+    try {
+      if (JAZZY_EYES.on) {
+        if (m.color) m.color.setHex(0xffffff);
+        if (m.emissive) m.emissive.setHex(0xffffff);
+        if ('emissiveIntensity' in m) m.emissiveIntensity = boost ? 5.2 : 2.4;
+        m.toneMapped = false;
+      } else {
+        if (m.color) m.color.setHex(o.color);
+        if (m.emissive) m.emissive.setHex(o.emissive);
+        if ('emissiveIntensity' in m) m.emissiveIntensity = o.ei;
+        m.toneMapped = o.tone;
+      }
+      m.needsUpdate = true;
+    } catch (e) { }
+  }
+  try {
+    let g = JAZZY_EYES.eyeSprites;
+    if (boost) { if (!g) g = ensureDogEyeGlow(); if (g) { g.visible = true; g.children.forEach(sp => { sp.material.opacity = 0.95; sp.scale.set(0.34, 0.34, 1); }); } }
+    else if (g) g.visible = false;
+  } catch (e) { }
+}
 function setJazzyWhiteEyes(on) {
   JAZZY_EYES.on = !!on;
   if (!JAZZY_EYES.orig) JAZZY_EYES.orig = new Map();
@@ -776,15 +829,17 @@ function setJazzyWhiteEyes(on) {
   try { if (typeof DOG !== 'undefined' && DOG && DOG.whiteEyes) DOG.whiteEyes.visible = false; } catch (e) { }
   for (const m of mats) {
     if (!JAZZY_EYES.orig.has(m)) JAZZY_EYES.orig.set(m, { color: m.color ? m.color.getHex() : 0x000000, emissive: m.emissive ? m.emissive.getHex() : 0x000000, ei: m.emissiveIntensity == null ? 0 : m.emissiveIntensity, tone: m.toneMapped });
-    const o = JAZZY_EYES.orig.get(m);
-    try {
-      if (on) { if (m.color) m.color.setHex(0xffffff); if (m.emissive) m.emissive.setHex(0xffffff); if ('emissiveIntensity' in m) m.emissiveIntensity = 2.4; m.toneMapped = false; }
-      else { if (m.color) m.color.setHex(o.color); if (m.emissive) m.emissive.setHex(o.emissive); if ('emissiveIntensity' in m) m.emissiveIntensity = o.ei; m.toneMapped = o.tone; }
-      m.needsUpdate = true;
-    } catch (e) { }
   }
+  JAZZY_EYES.mats = mats;
+  if (!JAZZY_EYES.on) JAZZY_EYES.boost = false;
+  applyJazzyEyeGlow();
 }
-try { window.__jazzyEyeGlow = { set: setJazzyWhiteEyes, state: () => ({ on: JAZZY_EYES.on, npcs: JAZZY_EYES.npcs.length }) }; } catch (e) { }
+function setJazzyEyeBoost(on) {
+  JAZZY_EYES.boost = !!on;
+  if (JAZZY_EYES.boost && JAZZY_EYES.on) applyJazzyEyeGlow();
+  else { try { if (JAZZY_EYES.eyeSprites) JAZZY_EYES.eyeSprites.visible = false; } catch (e) { } applyJazzyEyeGlow(); }
+}
+try { window.__jazzyEyeGlow = { set: setJazzyWhiteEyes, boost: setJazzyEyeBoost, state: () => ({ on: JAZZY_EYES.on, boost: JAZZY_EYES.boost, npcs: JAZZY_EYES.npcs.length, mats: JAZZY_EYES.mats ? JAZZY_EYES.mats.length : 0 }) }; } catch (e) { }
 
 /* ---------- procedural fallback model (original primitive setter) ---------- */
 function buildDogProcedural() {
@@ -907,7 +962,12 @@ function dogCanStand(x, z) { return dogInLivingArea(x, z) && !hits(x, z, 0); }
 const DOG_PET = { reach: 2.2, aimY: 0.66, aimDot: 0.68, idleCd: 12 };
 function dogNearPlayer() {
   if (DOG.hidden) return false;
-  return !seated && playing && dogInLivingArea(player.x, player.z) && Math.hypot(player.x - DOG.x, player.z - DOG.z) < DOG_PET.reach && lookingAt(DOG.x, DOG_PET.aimY, DOG.z, DOG_PET.aimDot);
+  if (!(!seated && playing && dogInLivingArea(player.x, player.z))) return false;
+  const sc = (DOG.g && DOG.g.scale) ? Math.max(1, DOG.g.scale.x) : 1;
+  const reach = DOG_PET.reach * (sc > 1.2 ? 1.36 : 1);
+  const aimY = DOG_PET.aimY * (sc > 1.2 ? 1.42 : 1);
+  const dot = sc > 1.2 ? 0.54 : DOG_PET.aimDot;
+  return Math.hypot(player.x - DOG.x, player.z - DOG.z) < reach && lookingAt(DOG.x, aimY, DOG.z, dot);
 }
 function canPetDog() {
   if (seated || !playing || FIGHT.dead || !dogNearPlayer()) return false;
@@ -926,93 +986,160 @@ function spawnHearts(n) {
     DOG.hearts.push({ sp, m, vy: rr(0.42, 0.75), vx: rr(-0.12, 0.12), vz: rr(-0.12, 0.12), ttl: rr(0.9, 1.35), max: 1.35, s });
   }
 }
-/* post-SIM petting anomaly: a 1.5 s broken whispered murmur (layered filtered noise + formant sweeps + syllable gating) */
-function jazzyGlitchWhisper(dur) {
+/* ---------- ending modes (antivirus ordinary house / let things be living room + space) ---------- */
+function isAVMode() { try { return typeof window.__antivirusMode === 'function' ? !!window.__antivirusMode() : false; } catch (e) { return false; } }
+function isLetBeMode() { try { return typeof window.__letBeMode === 'function' ? !!window.__letBeMode() : false; } catch (e) { return false; } }
+function letBeSpaceActiveNow() {
   try {
-    const ctx = (typeof audioCtx === 'function') ? audioCtx() : null;
-    if (!ctx || !(typeof AUDIO !== 'undefined' && AUDIO && AUDIO.ready)) return;
-    const t0 = ctx.currentTime + 0.02, D = dur || 1.5;
-    const master = ctx.createGain(); master.gain.value = 0.0001;
-    const out = (AUDIO.master || ctx.destination); master.connect(out);
-    master.gain.setValueAtTime(0.0001, t0);
-    master.gain.exponentialRampToValueAtTime(0.85, t0 + 0.05);
-    master.gain.setValueAtTime(0.85, t0 + D - 0.18);
-    master.gain.exponentialRampToValueAtTime(0.0001, t0 + D);
-    const len = Math.floor(ctx.sampleRate * 1.6), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
-    let seed = 0x7a22f01, last = 0;
-    for (let i = 0; i < len; i++) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
-      const w = ((seed >>> 8) & 0xffffff) / 0x800000 - 1;
-      last = last * 0.72 + w * 0.28;
-      d[i] = last * 0.9 + w * 0.22;
-    }
-    const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
-    const f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.Q.value = 6.5;
-    const f2 = ctx.createBiquadFilter(); f2.type = 'bandpass'; f2.Q.value = 8.0;
-    const g = ctx.createGain(); g.gain.value = 0.0;
-    src.connect(f1); src.connect(f2); f1.connect(g); f2.connect(g); g.connect(master);
-    // formant sweeps + choppy syllable-like envelope gates (broken whisper cadence)
-    const steps = 22, stepDur = D / steps;
-    for (let i = 0; i < steps; i++) {
-      const tt = t0 + i * stepDur;
-      const gate = (i % 5 === 3 || (i % 7 === 5 && i > 7)) ? 0.004 : (0.55 + 0.45 * Math.abs(Math.sin(i * 1.7)));
-      g.gain.setValueAtTime(0.0001, tt);
-      g.gain.exponentialRampToValueAtTime(Math.max(0.002, 0.30 * gate), tt + stepDur * 0.3);
-      g.gain.exponentialRampToValueAtTime(0.0001, tt + stepDur * 0.92);
-      f1.frequency.setValueAtTime(520 + 360 * Math.abs(Math.sin(i * 0.83 + 0.4)), tt);
-      f2.frequency.setValueAtTime(1450 + 780 * Math.abs(Math.sin(i * 1.17)), tt);
-    }
-    const sib = ctx.createBufferSource(); sib.buffer = buf; sib.loop = true;
-    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 4200;
-    const sg = ctx.createGain(); sg.gain.value = 0.0001;
-    sib.connect(hp); hp.connect(sg); sg.connect(master);
-    for (let i = 0; i < steps; i += 4) { const tt = t0 + i * stepDur; sg.gain.setValueAtTime(0.0001, tt); sg.gain.exponentialRampToValueAtTime(0.07, tt + 0.015); sg.gain.exponentialRampToValueAtTime(0.0001, tt + stepDur * 1.4); }
-    src.start(t0); sib.start(t0); src.stop(t0 + D + 0.1); sib.stop(t0 + D + 0.1);
+    if (typeof window !== 'undefined' && window.__theOne && typeof window.__theOne.letBeSpaceActive === 'function' && window.__theOne.letBeSpaceActive()) return true;
+    return !!(document.body && document.body.classList && document.body.classList.contains('one-letbe-space'));
+  } catch (e) { return false; }
+}
+const AV_DOG = { spot: null };
+function avDogSpot() {
+  if (AV_DOG.spot) return AV_DOG.spot;
+  const ws = (typeof WORLD_SCALE !== 'undefined') ? WORLD_SCALE : 1.25;
+  const cands = [[0.85 * ws, 6.55 * ws], [1.0 * ws, 6.5 * ws], [0.7 * ws, 6.5 * ws], [0.85 * ws, 6.35 * ws], [0.55 * ws, 6.55 * ws]];
+  for (const c of cands) { if (dogCanStand(c[0], c[1])) { AV_DOG.spot = { x: c[0], z: c[1], yaw: Math.PI }; return AV_DOG.spot; } }
+  AV_DOG.spot = { x: 0.85 * ws, z: 6.5 * ws, yaw: Math.PI }; return AV_DOG.spot;
+}
+function applyDogEndingState() {
+  try {
+    const sc = isLetBeMode() ? 2 : 1;
+    if (DOG.g && DOG.g.scale && Math.abs(DOG.g.scale.x - sc) > 0.001) DOG.g.scale.setScalar(sc);
+    if (DOG.shadow && DOG.shadow.scale) DOG.shadow.scale.set(0.66 * sc, 1.25 * sc, 1);
+    if (isLetBeMode() && typeof JAZZY_EYES !== 'undefined' && !JAZZY_EYES.on) { try { setJazzyWhiteEyes(true); } catch (e) { } }
+    if (isAVMode() && JAZZY_EYES.boost) { try { setJazzyEyeBoost(false); } catch (e) { } }
   } catch (e) { }
+}
+/* relayed player captions (antivirus: Jazzy ignores pets; the player comments in two queued lines) */
+const DOG_SAY = { queue: [], active: false, timer: 0, last: '' };
+function queueDogLines(lines) {
+  try {
+    for (let i = 0; i < lines.length; i++) DOG_SAY.queue.push(String(lines[i]));
+    DOG_SAY.last = String(lines[lines.length - 1] || DOG_SAY.last);
+    if (!DOG_SAY.active) nextDogLine();
+  } catch (e) { }
+}
+function nextDogLine() {
+  if (!DOG_SAY.queue.length) { DOG_SAY.active = false; return; }
+  DOG_SAY.active = true;
+  const line = DOG_SAY.queue.shift();
+  try { showToast(line, false); } catch (e) { }
+  try { clearTimeout(DOG_SAY.timer); } catch (e) { }
+  DOG_SAY.timer = setTimeout(() => { DOG_SAY.active = false; nextDogLine(); }, 2800);
+}
+
+/* ---------- JAZZY'S BLESSING: deterministic queued buff that activates only in your next boss fight ---------- */
+const BLESS = { queued: false, active: false, kind: '', str: 1 };
+const BLESS_POLL = { acc: 0, was: false, id: '' };
+function blessingLabel(kind, str) {
+  return kind === 'dmg' ? '+' + Math.round(30 * str) + '% DAMAGE' : kind === 'speed' ? '+' + Math.round(35 * str) + '% SPEED' : kind === 'cd' ? '-' + Math.round(35 * str) + '% ATTACK COOLDOWN' : '+' + (5 * str).toFixed(1) + ' HP/s REGEN';
+}
+function blessingShort(kind, str) {
+  return kind === 'dmg' ? '+' + Math.round(30 * str) + '% DMG' : kind === 'speed' ? '+' + Math.round(35 * str) + '% SPD' : kind === 'cd' ? '-' + Math.round(35 * str) + '% CD' : '+' + (5 * str).toFixed(1) + ' HP/s';
+}
+function bossFightActiveId() {
+  try {
+    const o = window.__theOne;
+    if (o) {
+      const act = (typeof o.active === 'function') ? !!o.active() : !!o.active;
+      if (act) {
+        const st = (typeof o.state === 'function') ? o.state() : null;
+        const mode = (st && st.mode) || '';
+        if (mode !== 'p4' && mode !== 'choice' && mode !== 'letbe' && mode !== 'idle') return 'theone';
+      }
+    }
+  } catch (e) { }
+  try { const g = window.__gladiatorStory; if (g && typeof g.state === 'function') { const s = g.state(); if (s && s.active) return 'gladiator'; } } catch (e) { }
+  try { const j = window.__jazzyBoss; if (j && typeof j.state === 'function') { const s = j.state(); if (s && s.active) return 'jazzy'; } } catch (e) { }
+  try { const b = window.__bossStage; if (b) { if (b.active === true) return 'prophet'; if (typeof b.state === 'function') { const s = b.state(); if (s && s.active) return 'prophet'; } } } catch (e) { }
+  try { const d = window.__d4Stage; if (d) { if (d.active === true) return 'd4'; if (typeof d.state === 'function') { const s = d.state(); if (s && s.active) return 'd4'; } } } catch (e) { }
+  try { const p = window.__peta; if (p && typeof p.state === 'function') { const s = p.state(); if (s && s.active) return 'peta'; } } catch (e) { }
+  try { const sm = window.__sim; if (sm && sm.S && sm.S.phase && sm.S.phase !== 'off') return 'sim'; } catch (e) { }
+  return '';
+}
+function activateBlessing() {
+  if (!BLESS.queued || BLESS.active) return;
+  BLESS.queued = false; BLESS.active = true;
+  BUF.pet = { kind: BLESS.kind, t: 1, dur: 1, str: BLESS.str, blessing: true };
+  buffSig = ''; updateBuffHud();
+  try { showToast("JAZZY'S BLESSING - " + blessingLabel(BLESS.kind, BLESS.str), true); } catch (e) { }
+  try { if (typeof sfx === 'function') sfx('woof', 0.85); } catch (e) { }
+  try { if (typeof screenFxPulse === 'function') screenFxPulse('pickup', 0.5); } catch (e) { }
+}
+function consumeBlessing() {
+  if (!BLESS.active) return;
+  BLESS.active = false;
+  if (BUF.pet && BUF.pet.blessing) BUF.pet = { kind: '', t: 0, dur: 0, str: 1 };
+  buffSig = ''; updateBuffHud();
+  try { showToast("JAZZY'S BLESSING ENDED", false); } catch (e) { }
+}
+function pollBlessing() {
+  if (isAVMode()) { if (BLESS.queued || BLESS.active) { BLESS.queued = false; if (BLESS.active) consumeBlessing(); } BLESS_POLL.was = false; BLESS_POLL.id = ''; return; }
+  const id = bossFightActiveId();
+  if (id && !BLESS_POLL.was) { if (BLESS.queued && !BLESS.active) activateBlessing(); }
+  if (!id && BLESS_POLL.was) { if (BLESS.active) consumeBlessing(); }
+  BLESS_POLL.was = !!id; BLESS_POLL.id = id || '';
 }
 function petDog() {
   if (!canPetDog()) return false;
   const R = FIGHT.round;
-  // post-SIM: 15% of pets instead trigger a glitchy whisper + "????????" with no hearts and no buff
-  let simDone = false;
-  try { const m = window.__casino && window.__casino.M && window.__casino.M.meta; simDone = !!(m && m.simDone); } catch (e) { }
-  if (simDone && Math.random() < 0.15) {
+  if (isAVMode()) {
+    // antivirus ordinary house: Jazzy permanently sits at the glass door, ignores pets; the player comments in two queued lines
     if (R.st === 'live') DOG.petSeq = R.seq; else DOG.petIdleT = DOG_PET.idleCd;
-    DOG.happyT = 0; DOG.v = 0; DOG.hidden = DOG.hidden; DOG.glitchT = 1.6;
-    if (DOG.g) DOG.g.rotation.z = 0.035;
-    try { jazzyGlitchWhisper(1.5); } catch (e) { }
-    try { showToast('????????', true, true); } catch (e) { }
+    DOG.happyT = 0; DOG.v = 0;
+    queueDogLines(["Yeah, that's jazzy for you.", "That dog was always obsessed with that door for some reason."]);
     return true;
   }
   if (R.st === 'live') DOG.petSeq = R.seq; else DOG.petIdleT = DOG_PET.idleCd;
   DOG.happyT = 2.8; DOG.v = 0; spawnHearts(6);
-  const pick = Math.floor(Math.random() * 4);
-  const kind = ['dmg', 'regen', 'speed', 'cd'][pick];
-  const dur = 10 + (hasReward(13) ? 3 : 0);
-  const str = hasReward(19) ? 1.25 : 1;
-  BUF.pet = { kind, t: dur, dur, str };
   if (typeof sfx === 'function') { sfx('woof', 0.95); setTimeout(() => { try { sfx('heal', 0.55); } catch (e) { } }, 170); }
-  const label = kind === 'dmg' ? '+' + Math.round(30 * str) + '% DAMAGE'
-    : kind === 'speed' ? '+' + Math.round(35 * str) + '% SPEED'
-      : kind === 'cd' ? '-' + Math.round(35 * str) + '% ATTACK COOLDOWN'
-        : '+' + (5 * str).toFixed(1) + ' HP/s REGEN';
-  showToast('GOOD BOY! ' + label + ' · ' + dur + 's', true);
+  if (!BLESS.queued && !BLESS.active) {
+    const pick = Math.floor(Math.random() * 4);
+    BLESS.kind = ['dmg', 'regen', 'speed', 'cd'][pick];
+    BLESS.str = hasReward(19) ? 1.25 : 1;
+    BLESS.queued = true;
+    try { showToast("JAZZY'S BLESSING - NEXT BOSS FIGHT - " + blessingLabel(BLESS.kind, BLESS.str), true); } catch (e) { }
+  } else {
+    try { showToast("GOOD BOY! JAZZY'S BLESSING IS " + (BLESS.active ? 'ACTIVE' : 'READY FOR YOUR NEXT BOSS FIGHT'), true); } catch (e) { }
+  }
   buffSig = ''; updateBuffHud();
   return true;
 }
 function interactDog() { return petDog(); }
 function dogPrompt() {
   if (seated || FIGHT.dead || !playing) return '';
+  if (letBeSpaceActiveNow()) return '';
   if (!dogNearPlayer()) return '';
   if (!canPetDog()) return '';
-  return IS_MOBILE ? 'TAP USE — PET JAZZY' : 'E — pet Jazzy';
+  let txt = IS_MOBILE ? 'TAP USE — PET JAZZY' : 'E — pet Jazzy';
+  if (isLetBeMode() && !isAVMode()) txt += IS_MOBILE ? ' · UNLEASH' : ' · F — unleash powers';
+  return txt;
 }
 function dogTick(dt) {
   DOG.t += dt;
   if (DOG.petIdleT > 0) DOG.petIdleT = Math.max(0, DOG.petIdleT - dt);
-  if (DOG.glitchT > 0) { DOG.glitchT = Math.max(0, DOG.glitchT - dt); if (DOG.g) DOG.g.rotation.z = Math.sin(DOG.t * 43) * 0.018 * (DOG.glitchT / 1.6); }
-  else if (DOG.g && DOG.g.rotation.z !== 0 && DOG.glitchT === 0) DOG.g.rotation.z = 0;
+  applyDogEndingState();
+  // pulse the brighter unleash eye-glow sprites while active
+  try {
+    if (JAZZY_EYES.eyeSprites && JAZZY_EYES.eyeSprites.visible) {
+      const k = 0.90 + 0.14 * Math.sin(DOG.t * 9);
+      JAZZY_EYES.eyeSprites.children.forEach(sp => { sp.material.opacity = k; sp.scale.set(0.34 * (0.95 + 0.08 * Math.sin(DOG.t * 7)), 0.34 * (0.95 + 0.08 * Math.sin(DOG.t * 7)), 1); });
+    }
+  } catch (e) { }
   if (DOG.hidden) return;   // hidden while the dog dealer NPC is on stage
+  // ANTIVIRUS ending (ordinary house sim): Jazzy permanently sits in front of the glass door looking up; never follows
+  if (isAVMode()) {
+    const sp = avDogSpot();
+    DOG.x = sp.x; DOG.z = sp.z; DOG.yaw = sp.yaw;
+    DOG.v = 0; DOG.happyT = 0; DOG.gaitAmp = 0; DOG.happyK = 0; DOG.stuckT = 0;
+    DOG.sitK += (1 - DOG.sitK) * (1 - Math.exp(-dt * 4.5));
+    DOG.wag = 9;
+    poseDog(dt, false);
+    for (let i = DOG.hearts.length - 1; i >= 0; i--) { const h = DOG.hearts[i]; h.ttl -= dt; if (h.ttl <= 0) { scene.remove(h.sp); h.m.dispose(); DOG.hearts.splice(i, 1); } }
+    return;
+  }
   // keep the dog inside the living room if it ever ends up outside
   if (!dogCanStand(DOG.x, DOG.z)) {
     const w = DOG_WP[DOG.wp % DOG_WP.length];
@@ -1024,10 +1151,17 @@ function dogTick(dt) {
   const dogRs = FIGHT.round ? FIGHT.round.st : 'idle';
   const matchOn = (typeof MATCH !== 'undefined' && MATCH && MATCH.started) || dogRs === 'live' || dogRs === 'countdown';
   const follow = pIn && !matchOn;
+  // Let Things Be: Jazzy is 2× bigger, so keep a comfortable gap instead of pressing into the camera
+  const letBeBig = isLetBeMode() && !isAVMode();
+  const followGap = letBeBig ? 3.0 : 1.15;
   let tx = null, tz = null, speed = 1.15, facePlayer = false, wantSit = false, runK = 0;
   if (DOG.happyT > 0) { DOG.happyT -= dt; wantSit = true; facePlayer = true; }
-  else if (follow && dP > 1.15) {
-    tx = player.x; tz = player.z; speed = dP > 2.9 ? 2.35 : 1.55; runK = 1;
+  else if (follow && dP > followGap) {
+    if (letBeBig) {
+      const kx = DOG.x - player.x, kz = DOG.z - player.z, kl = Math.hypot(kx, kz) || 1e-3;
+      tx = player.x + kx / kl * followGap; tz = player.z + kz / kl * followGap;
+    } else { tx = player.x; tz = player.z; }
+    speed = dP > (letBeBig ? 5.2 : 2.9) ? 2.35 : 1.55; runK = 1;
   } else if (follow) {
     wantSit = true; facePlayer = true;
   } else if (DOG.pauseT > 0) {
@@ -1046,7 +1180,7 @@ function dogTick(dt) {
   let moved = 0;
   if (tx !== null) {
     let dx = tx - DOG.x, dz = tz - DOG.z; const L = Math.hypot(dx, dz) || 1e-3;
-    const stop = runK ? 1.0 : 0.05;
+    const stop = runK ? (letBeBig ? 0.35 : 1.0) : 0.05;
     if (L > stop) {
       dx /= L; dz /= L;
       const mv = speed * dt;
@@ -1131,6 +1265,7 @@ function poseDog(dt, pIn) {
   P.tail.rotation.x = -0.5 + Math.sin(DOG.t * 1.7) * 0.05;
   P.tail.rotation.y = Math.sin(DOG.t * DOG.wag) * (0.26 + 0.22 * sit + (DOG.happyT > 0 ? 0.2 : 0));
   if (DOG.tongue) { DOG.tongue.visible = DOG.happyT > 0; if (DOG.tongue.visible) DOG.tongue.rotation.x = 0.35 + Math.sin(DOG.t * 13) * 0.15; }
+  if (isAVMode()) { P.neck.rotation.x = -0.30; P.head.rotation.x = -0.52; P.head.rotation.y = 0; P.head.rotation.z = 0; }
   if (DOG.bandana) DOG.bandana.visible = hasReward(3);
 }
 /* procedural animation for the segmented GLB (no per-frame allocations): node refs live on rig.parts,
@@ -1205,6 +1340,7 @@ function poseDogGLB(dt, sit, mv, ph, bob, pIn) {
     }
   }
   if (happyK > 0.01) { tPitch += 0.14 * happyK; tRoll = 0.20 * happyK + Math.sin(t * 9) * 0.05 * happyK; }
+  if (isAVMode()) { tYaw = 0; tPitch = 0.98 + Math.sin(t * 0.9) * 0.03; tRoll = 0; }
   const kh = 1 - Math.exp(-dt * 5.5);
   DOG.hYaw += (tYaw - DOG.hYaw) * kh;
   DOG.hPitch += (tPitch - DOG.hPitch) * kh;
@@ -1919,18 +2055,23 @@ function updateProgUI(force) {
 function updateBuffHud() {
   const row = buffRowEl || (buffRowEl = document.getElementById('buffrow')); if (!row) return;
   // fast path (every frame while no buff is running): zero allocations, zero DOM work
-  if (!(BUF.pet.t > 0) && !(BUF.frenzy.t > 0)) { if (buffSig !== '') { buffSig = ''; row.innerHTML = ''; } return; }
+  if (!(BUF.pet.t > 0) && !(BUF.frenzy.t > 0) && !BLESS.queued) { if (buffSig !== '') { buffSig = ''; row.innerHTML = ''; } return; }
   const items = [];
   if (BUF.pet.t > 0) {
     const k = BUF.pet.kind, str = BUF.pet.str;
-    const icon = k === 'dmg' ? '🐾 DMG' : k === 'speed' ? '🐾 SPEED' : k === 'cd' ? '🐾 COOLDOWN' : '🐾 REGEN';
-    const val = k === 'dmg' ? '+' + Math.round(30 * str) + '%' : k === 'speed' ? '+' + Math.round(35 * str) + '%' : k === 'cd' ? '-' + Math.round(35 * str) + '%' : '+' + (5 * str).toFixed(1) + ' HP/s';
-    items.push({ cls: 'pet', txt: icon + ' ' + val, t: BUF.pet.t, dur: BUF.pet.dur });
+    if (BUF.pet.blessing) {
+      items.push({ cls: 'pet', txt: "\uD83D\uDC3E JAZZY'S BLESSING", sub: blessingShort(k, str), t: 1, dur: 1 });
+    } else {
+      const icon = k === 'dmg' ? '\uD83D\uDC3E DMG' : k === 'speed' ? '\uD83D\uDC3E SPEED' : k === 'cd' ? '\uD83D\uDC3E COOLDOWN' : '\uD83D\uDC3E REGEN';
+      const val = k === 'dmg' ? '+' + Math.round(30 * str) + '%' : k === 'speed' ? '+' + Math.round(35 * str) + '%' : k === 'cd' ? '-' + Math.round(35 * str) + '%' : '+' + (5 * str).toFixed(1) + ' HP/s';
+      items.push({ cls: 'pet', txt: icon + ' ' + val, t: BUF.pet.t, dur: BUF.pet.dur });
+    }
   }
+  if (BLESS.queued && !BLESS.active) items.push({ cls: 'pet', txt: "\uD83D\uDC3E JAZZY'S BLESSING", sub: 'NEXT BOSS', t: 1, dur: 1 });
   if (BUF.frenzy.t > 0) items.push({ cls: 'frenzy', txt: 'FRENZY +20% DMG', t: BUF.frenzy.t, dur: 7 });
-  const sig = items.map(i => i.cls + i.txt + Math.ceil(i.t)).join('|');
+  const sig = items.map(i => i.cls + i.txt + (i.sub || '') + Math.ceil(i.t)).join('|');
   if (sig === buffSig) return; buffSig = sig;
-  row.innerHTML = items.map(i => '<div class="buff ' + i.cls + '"><span>' + i.txt + '</span><b>' + i.t.toFixed(1) + 's</b><i style="width:' + Math.max(0, Math.min(100, i.t / i.dur * 100)).toFixed(0) + '%"></i></div>').join('');
+  row.innerHTML = items.map(i => '<div class="buff ' + i.cls + '"><span>' + i.txt + '</span><b>' + (i.sub || (i.t.toFixed(1) + 's')) + '</b><i style="width:' + Math.max(0, Math.min(100, i.t / i.dur * 100)).toFixed(0) + '%"></i></div>').join('');
 }
 function updateLevelsModal() {
   const sub = document.getElementById('lvl-sub'), list = document.getElementById('lvl-list'); if (!sub || !list) return;
@@ -2053,8 +2194,15 @@ frameHooks.push((dt) => {
   updateFx(dt);
   updateImpact(now);
   hapticWatch();
-  // buff timers
-  if (BUF.pet.t > 0) BUF.pet.t = Math.max(0, BUF.pet.t - dt);
+  // buff timers (Jazzy's Blessing lasts the whole boss fight; consumed when that fight ends)
+  if (BUF.pet.t > 0) { if (BUF.pet.blessing) { BUF.pet.t = 1; BUF.pet.dur = 1; } else BUF.pet.t = Math.max(0, BUF.pet.t - dt); }
+  BLESS_POLL.acc += dt;
+  if (BLESS_POLL.acc >= 0.2) {
+    BLESS_POLL.acc = 0;
+    try { pollBlessing(); } catch (e) { }
+    try { applyDogEndingState(); } catch (e) { }
+    try { updateLetBeUnleashUi(); } catch (e) { }
+  }
   if (BUF.frenzy.t > 0) { BUF.frenzy.t = Math.max(0, BUF.frenzy.t - dt); if (BUF.frenzy.t <= 0) showToast('FRENZY ENDED', false); }
   const P26 = (typeof window !== 'undefined') ? window.__polish26 : null;
   if (healFlash > 0) { healFlash = Math.max(0, healFlash - dt * 2.2); const hs = healShineEl || (healShineEl = document.getElementById('healshine')); if (hs) hs.style.opacity = (healFlash * 0.55).toFixed(3); }
@@ -2136,6 +2284,42 @@ frameHooks.push((dt) => {
   if (PROG.uiT <= 0) { PROG.uiT = 0.25; updateProgUI(); }
 });
 
+/* ---------- LET THINGS BE: F key + mobile UNLEASH button (near/looking at Jazzy in the living room) ---------- */
+let unleashBtn = null, unleashShown = false;
+function ensureUnleashBtn() {
+  if (unleashBtn) return unleashBtn;
+  try {
+    const b = document.createElement('button'); b.id = 'letbe-unleash-btn'; b.type = 'button'; b.textContent = 'UNLEASH POWERS';
+    b.style.cssText = 'position:fixed;left:50%;bottom:calc(178px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:88;display:none;padding:11px 20px;border-radius:999px;border:1.5px solid #fff;background:rgba(6,10,22,.82);color:#fff;font:900 11px/1 "Segoe UI",Arial,sans-serif;letter-spacing:.18em;box-shadow:0 0 22px rgba(255,255,255,.35),0 8px 20px rgba(0,0,0,.6);pointer-events:auto;touch-action:manipulation';
+    const go = (e) => { try { e.preventDefault(); e.stopPropagation(); } catch (er) { } try { if (typeof window.__letBe === 'object' && window.__letBe && typeof window.__letBe.enterSpace === 'function') window.__letBe.enterSpace(); } catch (er) { } };
+    b.addEventListener('pointerdown', go);
+    b.addEventListener('click', (e) => { try { e.preventDefault(); e.stopPropagation(); } catch (er) { } });
+    document.body.appendChild(b); unleashBtn = b; return b;
+  } catch (e) { unleashBtn = null; return null; }
+}
+function updateLetBeUnleashUi() {
+  try {
+    const show = !!(isLetBeMode() && !isAVMode() && !letBeSpaceActiveNow() && typeof IS_MOBILE !== 'undefined' && IS_MOBILE && playing && !seated && !FIGHT.dead && dogNearPlayer());
+    if (!show) { if (unleashBtn && unleashShown) { unleashBtn.style.display = 'none'; unleashShown = false; } return; }
+    const b = ensureUnleashBtn(); if (!b) return;
+    if (!unleashShown) { b.style.display = 'block'; unleashShown = true; }
+  } catch (e) { }
+}
+try {
+  addEventListener('keydown', (e) => {
+    try {
+      if (e.code !== 'KeyF' || e.repeat) return;
+      if (typeof window.__uiTyping === 'function' && window.__uiTyping(e)) return;
+      if (!isLetBeMode() || isAVMode() || letBeSpaceActiveNow()) return;
+      if (document.body.classList.contains('modal-open') || document.body.classList.contains('ending-cine') || (window.__adminOpen && window.__adminOpen())) return;
+      if (seated || !playing || FIGHT.dead || !dogNearPlayer()) return;
+      if (typeof window.__letBe === 'object' && window.__letBe && typeof window.__letBe.enterSpace === 'function') {
+        window.__letBe.enterSpace(); try { e.preventDefault(); } catch (er) { }
+      }
+    } catch (er) { }
+  });
+} catch (e) { }
+
 /* ============================== 9. INIT + DEBUG ============================== */
 loadProg();
 updateProgUI(true);
@@ -2145,7 +2329,9 @@ addEventListener('keydown', e => { if (levelsOpen && e.key === 'Escape') closeLe
 
 window.__dog = {
   DOG, BUF, pet: petDog, interact: interactDog, prompt: dogPrompt, canPet: canPetDog, wp: DOG_WP,
-  state: () => ({ x: +DOG.x.toFixed(2), z: +DOG.z.toFixed(2), yaw: +DOG.yaw.toFixed(2), inLiving: dogInLivingArea(DOG.x, DOG.z), sit: +DOG.sitK.toFixed(2), v: +DOG.v.toFixed(2), gait: +DOG.gait.toFixed(2), gaitAmp: +DOG.gaitAmp.toFixed(2), happy: +DOG.happyT.toFixed(2), petSeq: DOG.petSeq, petIdleT: +DOG.petIdleT.toFixed(1), glb: !!DOG.glb, glbLoading: !!DOG.pending, seg: !!(DOG.rig && DOG.rig.segOK), parts: DOG.rig && DOG.rig.parts ? Object.keys(DOG.rig.parts).filter(k => DOG.rig.parts[k]).length : 0, buff: { kind: BUF.pet.kind, t: +BUF.pet.t.toFixed(2), str: BUF.pet.str } })
+  applyEndingState: applyDogEndingState, blessing: () => ({ queued: BLESS.queued, active: BLESS.active, kind: BLESS.kind, str: BLESS.str, boss: BLESS_POLL.id, lastSaid: DOG_SAY.last }),
+  unleash: () => { try { if (typeof window.__letBe === 'object' && window.__letBe && typeof window.__letBe.enterSpace === 'function') return window.__letBe.enterSpace(); } catch (e) { } return false; },
+  state: () => ({ x: +DOG.x.toFixed(2), z: +DOG.z.toFixed(2), yaw: +DOG.yaw.toFixed(2), scale: +(DOG.g && DOG.g.scale ? DOG.g.scale.x : 1).toFixed(2), mode: isAVMode() ? 'antivirus' : (isLetBeMode() ? 'letbe' : ''), inLiving: dogInLivingArea(DOG.x, DOG.z), sit: +DOG.sitK.toFixed(2), v: +DOG.v.toFixed(2), gait: +DOG.gait.toFixed(2), gaitAmp: +DOG.gaitAmp.toFixed(2), happy: +DOG.happyT.toFixed(2), petSeq: DOG.petSeq, petIdleT: +DOG.petIdleT.toFixed(1), glb: !!DOG.glb, glbLoading: !!DOG.pending, seg: !!(DOG.rig && DOG.rig.segOK), parts: DOG.rig && DOG.rig.parts ? Object.keys(DOG.rig.parts).filter(k => DOG.rig.parts[k]).length : 0, blessing: { queued: BLESS.queued, active: BLESS.active, kind: BLESS.kind, str: BLESS.str, boss: BLESS_POLL.id }, lastSaid: DOG_SAY.last, buff: { kind: BUF.pet.kind, t: +BUF.pet.t.toFixed(2), str: BUF.pet.str, blessing: !!BUF.pet.blessing } })
 };
 window.__lvl = {
   PROG, REWARDS, MAX_LEVEL, xpInfo, xpNeed, xpForLevelGain, addXP, hasReward, modifyAttackSpec, playerLevel,

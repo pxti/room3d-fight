@@ -1,5 +1,22 @@
 /* ================= CORE ================= */
 'use strict';
+/* Shared endgame-mode + typing helpers (used across many parts). */
+window.__endingMode = function () {
+  try { return (window.__casino && window.__casino.M && window.__casino.M.meta && window.__casino.M.meta.ending) || ''; } catch (e) { return ''; }
+};
+window.__antivirusMode = function () { return window.__endingMode() === 'antivirus'; };
+window.__letBeMode = function () { return window.__endingMode() === 'letbe'; };
+window.__uiTyping = function (e) {
+  try {
+    const isField = (t) => !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable));
+    const t = e && e.target;
+    if (isField(t)) return true;
+    if (t && t.closest && t.closest('input,textarea,select,[contenteditable="true"],.pc-os-overlay')) return true;
+    if (isField(document.activeElement)) return true;
+    if (document.body && document.body.classList.contains('admin-open')) return true;
+    return false;
+  } catch (err) { return false; }
+};
 const $ = s => document.querySelector(s);
 const ui = $('#ui');
 ui.innerHTML = `
@@ -55,7 +72,6 @@ ui.innerHTML = `
     <div id="m-extra">
       <button data-act="view">VIEW</button>
       <button data-act="use">USE</button>
-      <button data-act="run">RUN</button>
       <button data-act="crouch">CROUCH</button>
       <button data-act="talk">TALK</button>
       <button data-act="reset" id="m-reset">RESET</button>
@@ -71,7 +87,78 @@ ui.innerHTML = `
   </div>
 </div>
 <div id="err"></div>`;
-window.addEventListener('error', e => { const el = $('#err'); el.style.display = 'block'; el.textContent += (e.message || e) + '\n'; });
+/* admin-only corner error toasts: non-admins never see technical error text (errors still go to console);
+   messages raised before part_35 defines window.__admin are queued and flushed when an admin panel/session opens */
+(function () {
+  const errEl = $('#err');
+  try { if (errEl && errEl.parentNode && errEl.parentNode !== document.body) document.body.appendChild(errEl); } catch (e) { }
+  const state = { queue: [], active: Object.create(null), lastMsg: '', lastAt: 0 };
+  function isAdmin() { try { return !!(window.__admin && typeof window.__admin.isAdmin === 'function' && window.__admin.isAdmin()); } catch (e) { return false; } }
+  function cleanMsg(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 300); }
+  function hideErr() {
+    try { if (!errEl) return; while (errEl.firstChild) errEl.removeChild(errEl.firstChild); errEl.textContent = ''; errEl.style.display = 'none'; errEl.classList.remove('show'); } catch (e) { }
+  }
+  function renderToast(msg) {
+    if (!errEl || !isAdmin()) return;
+    try {
+      const d = document.createElement('div'); d.className = 'err-toast'; d.textContent = msg;
+      errEl.appendChild(d); errEl.style.display = 'flex'; errEl.classList.add('show');
+      state.active[msg] = true;
+      requestAnimationFrame(function () { try { d.classList.add('on'); } catch (e) { } });
+      setTimeout(function () {
+        try {
+          d.classList.remove('on');
+          setTimeout(function () {
+            try {
+              if (d.parentNode) d.parentNode.removeChild(d);
+              delete state.active[msg];
+              if (errEl && !errEl.children.length) { errEl.classList.remove('show'); errEl.style.display = 'none'; }
+            } catch (e) { }
+          }, 240);
+        } catch (e) { }
+      }, 5000);
+    } catch (e) { }
+  }
+  window.__adminErrPush = function (raw) {
+    try {
+      const msg = cleanMsg(raw); if (!msg) return;
+      const now = Date.now();
+      if (state.active[msg]) return;                              // currently visible duplicate
+      if (state.lastMsg === msg && now - state.lastAt < 1800) return; // rapid identical repeat
+      state.lastMsg = msg; state.lastAt = now;
+      if (!isAdmin()) {
+        // queue latest unique messages only (in-memory, never written into #err for non-admins)
+        const i = state.queue.indexOf(msg); if (i >= 0) state.queue.splice(i, 1);
+        state.queue.push(msg); if (state.queue.length > 6) state.queue.shift();
+        hideErr();
+        return;
+      }
+      renderToast(msg);
+    } catch (e) { }
+  };
+  window.__errAdminSync = function () {
+    try {
+      if (!isAdmin()) { hideErr(); return; }
+      const q = state.queue.splice(0, state.queue.length);
+      for (const m of q) { if (!state.active[m]) renderToast(m); }
+    } catch (e) { }
+  };
+  hideErr();
+  window.addEventListener('error', function (e) {
+    let msg = '';
+    try { msg = (e && (e.message || (e.error && e.error.message))) || ''; } catch (er) { }
+    if (!msg) { try { if (e && e.target && (e.target.src || e.target.href)) msg = 'Resource failed: ' + String(e.target.src || e.target.href).slice(0, 180); } catch (er) { } }
+    if (!msg) msg = 'Script error';
+    try { console.error('[error]', (e && e.error) || msg); } catch (er) { }
+    window.__adminErrPush(msg);
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    let msg = '';
+    try { const r = e && e.reason; msg = (r && (r.message || r.stack)) ? (r.message || String(r)) : String(r || 'Unhandled rejection'); } catch (er) { msg = 'Unhandled rejection'; }
+    try { console.error('[unhandledrejection]', e && e.reason); } catch (er) { }
+    window.__adminErrPush('Promise: ' + msg);
+  });
+})();
 
 if (typeof THREE === 'undefined') throw new Error('three.js failed to load');
 
@@ -597,6 +684,15 @@ function binaryVoidMaterial(rx, ry) {
   return new THREE.MeshBasicMaterial({ map: t, color: 0xffffff, side: THREE.DoubleSide, fog: false, toneMapped: false });
 }
 const binaryVoidBackdrop = mesh(new THREE.PlaneGeometry(36, 22), binaryVoidMaterial(9, 5), -0.45, 1.62, -4.62, { cast: false, recv: false });
+// hidden binary simulation texture normally OFF: only shown in the "let things be" ending so normal windows stay clean
+function syncBinaryVoidBackdrop() {
+  let on = false;
+  try { on = !!(typeof window.__letBeMode === 'function' && window.__letBeMode()); } catch (e) { on = false; }
+  try { binaryVoidBackdrop.visible = on; } catch (e) { }
+}
+syncBinaryVoidBackdrop();
+window.__syncBinaryVoidBackdrop = syncBinaryVoidBackdrop;
+try { setInterval(syncBinaryVoidBackdrop, 250); } catch (e) { }
 
 /* ---------- curtain (dark olive-charcoal drape on full rod above window) ---------- */
 const curtainMat = mat({ color: 0x2c302c, roughness: 0.94, bumpMap: fabricBump, bumpScale: 0.015, side: THREE.DoubleSide });

@@ -939,6 +939,85 @@ function hgDoUse() {
   }
 }
 
+/* Register the hangout TV / wall switches / sofa / LED remote with part_03's unified focus registry:
+   the registry picks ONE scored aimed target for both the prompt and E/use, so these cannot steal E from
+   doors, bed, dealer, props, etc. (or show a prompt without being aimed at). */
+(function registerHangoutTargets() {
+  const I = (typeof window !== 'undefined') ? window.__interact : null;
+  if (!I || typeof I.add !== 'function') return;
+  const canUse = () => {
+    if (!playing || lounge.on || seated || propCarrying()) return false;
+    try {
+      if (typeof document !== 'undefined' && document.body && document.body.classList.contains('modal-open')) return false;
+      if (window.__cutscene && window.__cutscene.active) return false;
+      const CS = window.__casino && window.__casino.CS;
+      if (CS && (CS.modal || CS.stationMode || CS.inCasino || CS.inMine)) return false;
+      if (typeof FIGHT !== 'undefined' && FIGHT && (FIGHT.dead || FIGHT.downed)) return false;
+    } catch (e) { return false; }
+    return true;
+  };
+  // TV
+  I.add({
+    id: 'hg_tv', owner: 'hangout',
+    pos: () => [[0.70 * hgK, 1.28, 2.10 * hgK]],
+    reach: 3.35, dot: 0.60,
+    can: () => canUse() && hgNearTVAt(player.x / hgK, player.z / hgK),
+    prompt: () => hgTvPrompt(),
+    use: () => { hgTvEKey(); return true; }
+  });
+  // physical wall switches (bedroom lamp / LED strip keys + living-room switch)
+  for (let i = 0; i < HG_SWITCHES.length; i++) {
+    const sw = HG_SWITCHES[i];
+    I.add({
+      id: 'hg_switch_' + i, owner: 'hangout',
+      pos: () => [[sw.wx, sw.wy, sw.wz]],
+      reach: sw.id === 'living' ? 1.45 : 1.20,
+      dot: sw.id === 'living' ? 0.72 : 0.62,
+      can: canUse,
+      prompt: () => {
+        const on = hgSwitchState(sw.id);
+        if (IS_MOBILE) return 'TAP USE — ' + sw.label + (on ? ' OFF' : ' ON');
+        return 'E — ' + sw.label.toLowerCase() + (on ? ' off' : ' on');
+      },
+      use: () => { hgSetLightSwitch(sw.id); return true; }
+    });
+  }
+  // sofa lounge
+  for (let i = 0; i < hgSeats.length; i++) {
+    const s = hgSeats[i];
+    I.add({
+      id: 'hg_seat_' + i, owner: 'hangout',
+      pos: () => [[s.wx, 0.85, s.wz]],
+      reach: 1.45, dot: 0.70,
+      can: () => canUse() && player.onGround && player.y < 0.3,
+      prompt: () => {
+        const sofa = s.id === 'sofa';
+        if (IS_MOBILE) return sofa ? 'TAP USE — SIT ON THE SOFA' : 'TAP USE — SIT IN THE ARMCHAIR';
+        return sofa ? 'E — sit on the sofa' : 'E — sit in the armchair';
+      },
+      use: () => hgLoungeEnter(i)
+    });
+  }
+  // handheld LED strip remote on the desk near the bedroom wall switch (same state as the wall LED key)
+  try {
+    if (typeof LED_REMOTE !== 'undefined' && LED_REMOTE && LED_REMOTE.g) {
+      const p = [LED_REMOTE.wx, LED_REMOTE.wy + 0.03, LED_REMOTE.wz];
+      I.add({
+        id: 'hg_led_remote', owner: 'hangout',
+        pos: () => [p],
+        reach: 1.50, dot: 0.66,
+        can: canUse,
+        prompt: () => {
+          const on = hgSwitchState('led');
+          if (IS_MOBILE) return 'TAP USE — LED STRIP ' + (on ? 'OFF' : 'ON');
+          return on ? 'E — turn LED strip off (remote)' : 'E — turn LED strip on (remote)';
+        },
+        use: () => { if (typeof poseAct === 'function') poseAct('use', 0.45); hgSwitchSet('led'); return true; }
+      });
+    }
+  } catch (e) { }
+})();
+
 /* =====================================================================================
    6. HOTKEYS: E (capture phase) + Z wave emote
    ===================================================================================== */
@@ -956,6 +1035,7 @@ function hgWave() {
   return true;
 }
 function hgOnKeyDown(e) {
+  if (typeof window.__uiTyping === 'function' && window.__uiTyping(e)) return;
   if (document.body.classList.contains('modal-open')) return;
   if (e.code === 'KeyZ') {
     if (!playing || e.repeat) return;
@@ -978,10 +1058,8 @@ function hgOnKeyDown(e) {
       return;
     }
   }
-  if (e.code !== 'KeyE' || e.repeat) return;
-  if (lounge.on) return;
-  if (hgExistingPromptActive()) return;   // door / dog / bathroom / boombox / bedroom chair keep priority
-  if (hgDoUse()) { e.preventDefault(); e.stopImmediatePropagation(); }
+  // All other E interactions (TV / wall switches / sofa / LED remote) are handled by part_03's single focused
+  // target resolution via the registry above - this capture listener never steals or pre-empts E.
 }
 window.addEventListener('keydown', hgOnKeyDown, true);
 
@@ -1108,18 +1186,7 @@ frameHooks.push((dt) => {
   }
   window.__sitK = hgSitK;
 
-  /* --- prompt override (part_03 set its own prompt just before hooks) --- */
-  if (playing) {
-    hgComputeChoice();
-    const code = hgChoice.code;
-    if (code && (promptText === '' || (lounge.on && code === 1))) {
-      const mine = hgChoicePrompt();
-      if (mine) {
-        promptText = mine;
-        if (hgPromptEl) { hgPromptEl.textContent = mine; hgPromptEl.classList.add('show'); }
-      }
-    }
-  }
+  /* --- prompts are handled by part_03's unified focus registry (TV/switches/sofa/LED remote are registered there) --- */
 });
 
 /* =====================================================================================

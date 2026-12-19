@@ -1180,6 +1180,7 @@
 
   /* ================= input + frame ================= */
   W.addEventListener('keydown', (e) => {
+    if (window.__uiTyping && window.__uiTyping(e)) return;
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     if (!CS.stationMode) return;

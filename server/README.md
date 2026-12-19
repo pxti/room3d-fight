@@ -19,6 +19,12 @@ Server-side accounts, sessions, wallet, XP/levels, server-authoritative casino o
    ```bash
    wrangler d1 execute room-game-db --remote --file=./schema.sql
    ```
+   **Existing database?** Apply the UNPLUG persistence migration once (adds `users.unplugged`, `users.unplugged_at`,
+   `users.unplugged_ip` and the `unplug_ips` table, and backfills legacy meta-locked accounts):
+   ```bash
+   wrangler d1 execute room-game-db --remote --file=./migrate_unplug.sql
+   ```
+   Then deploy the updated Worker: `wrangler deploy`.
 4. Choose your admin: set `ADMIN_USERNAME = "yourname"` in `server/wrangler.toml` (the first account registered with that name gets the `admin` role), or promote later:
    ```bash
    wrangler d1 execute room-game-db --remote --command "UPDATE users SET role='admin' WHERE username_lc='yourname';"
@@ -48,3 +54,25 @@ to the game URL or temporarily put that URL in `server/api_base.txt`. CORS defau
   ignores peer admin-list packets, and has no self-grant shortcut.
 - Without a configured API URL the game still runs offline with browser-local guest wallets and no admin menu.
   Activity coins (hits/XP/round bonuses) are credited via `/wallet/credit`; XP and loan/meta fields sync via `/state`.
+
+## UNPLUG lock routes
+
+UNPLUG is permanent server-side: a signed-in account gets `users.unplugged = 1`, `unplugged_at`, `unplugged_ip` (masked)
+and wallet meta `ending='unplugged'`; the client IP is also recorded hashed (SHA-256) in `unplug_ips` as an IP backup lock.
+
+- `POST /unplug/commit` `{}` (auth optional) -> `{ok:true, locked:true, source:'account'|'ip'}`. Locks the client IP
+  (`CF-Connecting-IP`, fallback first `X-Forwarded-For` entry); if signed in also locks the account + forces wallet meta.
+- `GET /unplug/status` (auth optional) -> `{ok:true, locked, source:'account'|'ip'|null, role, username}` for the
+  signed-in account or the client IP.
+- `/auth/register` from a locked IP returns HTTP `423` `{ok:false, locked:true, err:'UNPLUGGED: ...'}` (no new-account
+  bypass). `/auth/login` still succeeds for locked accounts/IPs (admins can sign in and recover); locked profiles include
+  `locked:true, unplugSource` and wallet meta `ending='unplugged'`.
+- `/state`, `/wallet/*`, `/casino/*`, `/drugs/*` and `/shop/*` reject locked accounts/IPs with HTTP `423`
+  `{ok:false, locked:true, err:'UNPLUGGED'}`. `/me`, `/auth/logout`, `/unplug/status` and all `/admin/*` routes stay open.
+- `/state` can never clear an account lock: `metaReset:'antivirus'` is rejected while locked and `mergeMetaSticky` keeps
+  `ending='unplugged'` sticky against any client `resetAt`.
+- Admin: `GET /admin/users` includes `unplugged`, `unpluggedAt`, `unpluggedIp`; `POST /admin/user` supports existing
+  actions plus `unban`/`clearlock`/`unplugoff` (clears flag + meta + releases that user's IP locks), `lock`/`unplug`/`ban`,
+  `clearip`/`releaseip`, and `reset` preserves an existing UNPLUG lock. `GET /admin/unplug-ips` lists active IP locks
+  (masked IP, created time, user); `POST /admin/unplug-ip` `{hash}|{all:true}|{username}|{userId}` deactivates them.
+- Deploy after editing the Worker: `cd server && wrangler deploy`.

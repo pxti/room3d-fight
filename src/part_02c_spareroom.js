@@ -510,29 +510,33 @@ function sgPowerPS4(on, silent) {
 }
 function sgNearPS4() {
   if (seated || SG.busy) return false;
-  const dx = player.x - 6.64 * WORLD_SCALE, dz = player.z - 5.72 * WORLD_SCALE;
-  if (dx * dx + dz * dz > 1.3 * 1.3) return false;
+  if (typeof propCarrying === 'function' && propCarrying()) return false;
   const pw = SG.ps4World;
-  return lookingAt(pw.x, pw.y, pw.z, 0.3);
+  if (Math.hypot(player.x - pw.x, player.z - pw.z) > 1.55) return false;
+  return lookingAt(pw.x, pw.y, pw.z, 0.72);
 }
 function sgNearMonitor() {
   if (seated || SG.busy) return false;
+  if (typeof propCarrying === 'function' && propCarrying()) return false;
   const mw = SG.monitorWorld;
   if (Math.hypot(player.x - mw.x, player.z - mw.z) > 1.75) return false;
-  return lookingAt(mw.x, mw.y, mw.z, 0.45);
+  return lookingAt(mw.x, mw.y, mw.z, 0.55);
 }
 function spareGamePrompt() {
+  if (typeof window !== 'undefined' && window.__antivirusMode && window.__antivirusMode()) return '';
   if (SG.busy) return '';
   if (sgNearPS4()) return IS_MOBILE ? (SG.ps4On ? 'TAP USE — PS4 OFF' : 'TAP USE — PS4 ON') : (SG.ps4On ? 'E — turn off the PlayStation' : 'E — turn on the PlayStation');
   if (SG.ps4On && sgNearMonitor()) return IS_MOBILE ? 'PUNCH THE MONITOR' : 'PUNCH the monitor';
   return '';
 }
 function interactSpareGame() {
+  if (typeof window !== 'undefined' && window.__antivirusMode && window.__antivirusMode()) return false;
   if (!sgNearPS4()) return false;
   sgPowerPS4(!SG.ps4On, false);
   return true;
 }
 function sgMonitorStrike(def) {
+  if (typeof window !== 'undefined' && window.__antivirusMode && window.__antivirusMode()) return false;
   if (!SG.ps4On || SG.busy || seated) return false;
   if (!def || def.key === 'gun') return false;
   if (typeof window !== 'undefined' && window.__d4Stage && window.__d4Stage.active) return false;

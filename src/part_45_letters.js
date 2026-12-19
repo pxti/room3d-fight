@@ -19,6 +19,7 @@
     try { if (W.__meta && typeof W.__meta.state === 'function') return W.__meta.state(); } catch (e) { }
     return null;
   }
+  function avMode() { try { return !!(typeof W.__antivirusMode === 'function' && W.__antivirusMode()); } catch (e) { return false; } }
   function trophiesNow() {
     const m = metaNow(); return (m && m.trophies) || { prophet: false, d4: false, sim: false, jazzy: false, red: false };
   }
@@ -177,6 +178,7 @@
   function letterClickable() { return !!(LETTER.spawned && !LETTER.open && gameLive() && !otherStagesBusy() && nearLetter()); }
 
   function openLetter() {
+    if (avMode()) return false;
     if (!LETTER.spawned || LETTER.open) return false;
     const v = letterVariant(trophiesNow()); if (!v) return false;
     ensureLetterDom(); if (!modalEl) return false;
@@ -209,6 +211,7 @@
   // prompt + use hooks called from part_03
   window.letterPrompt = function () {
     try {
+      if (avMode()) return '';
       if (LETTER.open) return '';
       const p = nearLetter();
       if (!p) return '';
@@ -218,6 +221,7 @@
   };
   window.letterUse = function () {
     try {
+      if (avMode()) return false;
       if (LETTER.open) { closeLetter(); return true; }
       if (letterClickable()) { openLetter(); return true; }
     } catch (e) { }
@@ -308,6 +312,7 @@
     } catch (e) { }
   }
   function skStart() {
+    if (avMode()) return false;
     if (SK.phase !== 'idle') return false;
     try {
       if (typeof chJazzyReady === 'function' && !chJazzyReady()) return false;
@@ -371,6 +376,11 @@
   }
   function skTick(dt) {
     try {
+      if (avMode()) {
+        SK.pending = false; SK.pendingT = 0; SK.lastRed = false;
+        if (SK.phase !== 'idle' && SK.phase !== 'done') { skCleanupScene(); try { skRestoreLiveDog(); } catch (e) { } SK.phase = 'idle'; }
+        return;
+      }
       const t = trophiesNow();
       const red = !!t.red, jazzy = !!t.jazzy;
       if (red && !SK.lastRed) { SK.pending = true; SK.pendingT = 0; }
@@ -473,7 +483,7 @@
     try {
       let target = 0;
       const t = trophiesNow();
-      if (!t.sim && t.prophet && t.d4 && t.jazzy && t.red && gameLive() && !LETTER.open && !otherStagesBusy()) {
+      if (!avMode() && !t.sim && t.prophet && t.d4 && t.jazzy && t.red && gameLive() && !LETTER.open && !otherStagesBusy()) {
         const S = W.__sim; let phase = 'off'; try { phase = (S && S.S && S.S.phase) || 'off'; } catch (e) { }
         if (phase === 'off') {
           const wx = 0.85 * WS, wz = 7.14 * WS;
@@ -506,8 +516,9 @@
         LETTER.trophyT = (LETTER.trophyT || 0) - dt;
         if (!LETTER.trophies || LETTER.trophyT <= 0) { LETTER.trophies = trophiesNow(); LETTER.trophyT = 0.35; }
         const t = LETTER.trophies;
-        const want = LETTER.t >= DELAY_SEC && !t.jazzy;
-        const v = letterVariant(t);
+        const av = avMode();
+        const want = !av && LETTER.t >= DELAY_SEC && !t.jazzy;
+        const v = av ? '' : letterVariant(t);
         if (want !== LETTER.spawned || (want && v !== LETTER.variant)) {
           const was = LETTER.spawned;
           LETTER.spawned = want; LETTER.variant = v || 'mom';

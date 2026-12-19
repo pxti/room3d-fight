@@ -33,7 +33,7 @@
   }
   function list() { try { const CS = W.__casino && W.__casino.CS; return CS && CS.user && CS.role === 'admin' ? [CS.user] : []; } catch (e) { return []; } }
 
-  // generic per-user server admin action (unban / lock / trophies / ending / meta / reset / xp / money / role)
+  // generic per-user server admin action (unban/lock/trophies/ending/meta/reset/xp/money/role/clearip)
   async function adminUser(username, action, payload) {
     const name = String(username || '').trim().replace(/^@/, '');
     if (!name) { setStatus('ENTER A TARGET USERNAME', false); return { ok: false, err: 'username required' }; }
@@ -49,9 +49,21 @@
       if (me && me.toLowerCase() === name.toLowerCase()) {
         if (rr.data && rr.data.meta && W.__meta && W.__meta.admin) W.__meta.admin.applyServerMeta(rr.data.meta);
         if (rr.data && rr.data.wallet && casApi() && casApi().applyWallet) casApi().applyWallet(rr.data.wallet);
+        if (rr.data && rr.data.unplugged === false) {
+          localLockVisualClear();
+          try { syncSelfLockFromServer(); } catch (e2) { }
+        } else if (rr.data && rr.data.unplugged === true) {
+          localLockVisualSet(me);
+        } else if (action === 'clearip' || action === 'releaseip') {
+          localLockVisualClear();
+          try { syncSelfLockFromServer(); } catch (e2) { }
+        }
       }
     } catch (e) { }
     try { refreshUsers(); } catch (e) { }
+    if (action === 'unban' || action === 'clearlock' || action === 'unplugoff' || action === 'lock' || action === 'unplug' || action === 'ban' || action === 'clearip' || action === 'releaseip') {
+      try { refreshIpLocks(); refreshUnplugStatus(); } catch (e) { }
+    }
     return rr;
   }
 
@@ -208,6 +220,12 @@
     '#admin-menu .adm-pill.admin{background:rgba(255,210,90,.28);color:#ffe6a8}' +
     '#admin-toggle{position:fixed;bottom:10px;right:10px;z-index:2147483500;padding:8px 12px;background:#fff;color:#000;border:1px solid #fff;border-radius:4px;font:900 12px Consolas,monospace;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.55);letter-spacing:.06em}' +
     '#admin-toggle:hover{background:#dbe8ff}' +
+    /* never hide the admin entry/console under the unplug blackout (blackout is z 2147483200, end-unplug-lock is z 2147483000) */
+    'body.unplugged #admin-toggle,body.re-unplug-blackout #admin-toggle{display:block}' +
+    'body.unplugged #admin-menu.on,body.re-unplug-blackout #admin-menu.on{display:flex}' +
+    '#admin-menu .adm-ip-row{display:flex;align-items:center;gap:6px;padding:5px 6px;border:1px solid rgba(255,255,255,.1);border-radius:4px;margin:4px 0;background:rgba(255,255,255,.025)}' +
+    '#admin-menu .adm-ip-row b{color:#fff}' +
+    '#admin-menu .adm-ip-row small{color:#93a8c9;font-size:9.5px;margin-left:auto;text-align:right;white-space:nowrap}' +
     'body.admin-open #hint,body.admin-open #prompt{opacity:0!important;pointer-events:none!important}';
   (document.head || document.head).appendChild(st);
   document.body.appendChild(menu);
@@ -284,8 +302,9 @@
       '<div class="adm-row"><button class="adm-btn sm" data-act="user_role_admin">MAKE ADMIN</button><button class="adm-btn sm" data-act="user_role_user">DEMOTE TO USER</button></div>' +
       '<div class="adm-row"><input type="number" id="adm-user-xp" value="0" step="500" /><button class="adm-btn sm" data-act="user_xp_set" style="width:auto">SET XP</button></div>' +
       '<div class="adm-row"><button class="adm-btn sm danger" data-act="user_reset">RESET PROGRESS (keep star)</button></div>' +
+      '<div class="adm-row"><button class="adm-btn sm" data-act="user_clearip">RELEASE TARGET IP LOCKS</button></div>' +
       '<div class="adm-row"><label class="adm-chk"><input type="checkbox" id="adm-user-star" />STAR</label><label class="adm-chk"><input type="checkbox" id="adm-user-classic" />CLASSIC UI</label><label class="adm-chk"><input type="checkbox" id="adm-user-eyes" />WHITE EYES</label><button class="adm-btn sm" data-act="user_meta_set" style="width:auto">SET FLAGS</button></div>' +
-      '<div class="adm-note">Server changes apply immediately on the server; the target sees them on their next sync / re-login. Changes to your own account apply right away.</div>' +
+      '<div class="adm-note">Server changes apply immediately on the server; the target sees them on their next sync / re-login. Changes to your own account apply right away. RESET preserves an existing UNPLUG lock; UNBAN clears the account flag + meta and releases that account\'s IP locks.</div>' +
       '<div class="adm-sec">Accounts</div>' +
       '<div id="adm-user-list" class="adm-note">Press RELOAD to load accounts.</div>' +
     '</div>' +
@@ -297,9 +316,13 @@
       '<div class="adm-row"><button class="adm-btn sm" data-act="meta_trophies_apply">APPLY TROPHIES</button><button class="adm-btn sm good" data-act="meta_all">UNLOCK ALL</button><button class="adm-btn sm danger" data-act="meta_clear">CLEAR ALL</button></div>' +
       '<div class="adm-row"><select id="adm-meta-ending"><option value="">ending: none</option><option value="letbe">ending: let things be</option><option value="antivirus">ending: antivirus</option><option value="unplugged">ending: unplugged (LOCK)</option></select><button class="adm-btn sm" data-act="meta_ending_apply" style="width:auto">SET ENDING</button></div>' +
       '<div class="adm-sec">Unplug lock</div>' +
-      '<div class="adm-note">UNPLUG is a permanent lock for the account/device. Admins can lift it here or remotely for any username in the USERS tab.</div>' +
+      '<div class="adm-note">UNPLUG is a permanent lock for the account/device. Admins can lift it here or remotely for any username in the USERS tab. The admin console stays accessible above the blackout.</div>' +
+      '<div class="adm-kv" id="adm-unplug-status">—</div>' +
       '<div class="adm-row"><button class="adm-btn good" data-act="meta_unplug_remove">🔓 REMOVE UNPLUG LOCK (LOCAL + SERVER)</button></div>' +
       '<div class="adm-row"><button class="adm-btn sm danger" data-act="meta_unplug_lock">🔒 APPLY UNPLUG LOCK (LOCAL)</button></div>' +
+      '<div class="adm-sec">IP locks (backup)</div>' +
+      '<div class="adm-row"><button class="adm-btn sm" data-act="ip_refresh">⟳ LOAD LOCK STATUS / IP LOCKS</button><button class="adm-btn sm danger" data-act="ip_clear_all">CLEAR ALL IP LOCKS</button></div>' +
+      '<div id="adm-ip-list" class="adm-note">Press LOAD LOCK STATUS / IP LOCKS.</div>' +
       '<div class="adm-sec">Progress reset</div>' +
       '<div class="adm-row"><button class="adm-btn sm danger" data-act="meta_reset">RESET ALL PROGRESS (keeps star)</button><button class="adm-btn sm danger" data-act="meta_reset_unlock">RESET + CLEAR ENDING</button></div>' +
       '<div class="adm-row"><button class="adm-btn sm" data-act="meta_reset_meta">FACTORY DEFAULT META</button></div>' +
@@ -332,8 +355,10 @@
     menuOpen = true; menu.classList.add('on');
     try { document.body.classList.add('admin-open'); } catch (e) { }
     try { if (W.__sbxApi && !(W.__sbx && W.__sbx.cursor)) W.__sbxApi.cursorOn(); } catch (e) { }
+    try { if (typeof W.__errAdminSync === 'function') W.__errAdminSync(); } catch (e) { }
     refreshMetaUI(); refreshStatusLine();
     if (serverOn() && ($c('adm-user-list').textContent || '').indexOf('Press') >= 0) refreshUsers();
+    if (serverOn()) { try { refreshUnplugStatus(); refreshIpLocks(); } catch (e) { } }
   }
   function closeMenu() {
     if (!menuOpen) return;
@@ -349,22 +374,54 @@
     const a = isAdmin();
     toggleBtn.style.display = a ? 'block' : 'none';
     if (!a) { try { closeMenu(); } catch (e) { } }
+    try { if (typeof W.__errAdminSync === 'function') W.__errAdminSync(); } catch (e) { }
     try { const w = $c('adm-who'); if (w) { const cs = W.__casino && W.__casino.CS; w.textContent = (cs && cs.user ? '@' + cs.user.username + ' · ' + (cs.role || 'user') : 'not signed in') + (serverOn() ? ' · online' : ' · offline'); } } catch (e) { }
   }
   toggleBtn.onclick = () => { if (!isAdmin()) return; toggleMenuAdmin(); };
 
   /* ---------------- helpers ---------------- */
   function metaState() { try { return (W.__meta && W.__meta.state) ? W.__meta.state() : null; } catch (e) { return null; } }
-  function applyPose(x, z, yaw, pitch) {
+  function adminCleanupForTeleport() {
+    // leave active story/boss/ending/casino states cleanly before moving the player
+    try { if (W.__theOne && W.__theOne.active && W.__theOne.active()) { if (typeof W.__theOne.restoreWorld === 'function') W.__theOne.restoreWorld(); else if (typeof W.__theOne.stop === 'function') W.__theOne.stop(); } } catch (e) { }
+    try { if (W.__void && W.__void.state && W.__void.state().active && typeof W.__voidCleanup === 'function') W.__voidCleanup(true); } catch (e) { }
+    try { if (W.__ending && W.__ending.state && W.__ending.state().active) { if (typeof W.__ending.abort === 'function') W.__ending.abort(); else if (W.__ending.debug && W.__ending.debug.finishAntivirus) W.__ending.debug.finishAntivirus(); } } catch (e) { }
+    try { if (W.__bedSleep && W.__bedSleep.state) { const bs = W.__bedSleep.state(); if (bs && (bs.busy || bs.midnight) && typeof W.__bedSleep.restore === 'function') W.__bedSleep.restore(); } } catch (e) { }
+    try { if (W.__gladiatorStory && W.__gladiatorStory.state && W.__gladiatorStory.state().active && typeof W.__gladiatorStory.end === 'function') W.__gladiatorStory.end(); } catch (e) { }
+    try { const d4 = W.__d4Stage; if (d4 && (d4.active || (typeof d4.cutActive === 'function' && d4.cutActive()))) { if (typeof d4.stop === 'function') d4.stop(); } } catch (e) { }
+    try { const bs = W.__bossStage; if (bs && bs.active && typeof bs.stop === 'function') bs.stop(); } catch (e) { }
+    try { const jb = W.__jazzyBoss; if (jb && jb.state && jb.state().active) { if (typeof jb.stop === 'function') jb.stop(); else if (jb.debug && typeof jb.debug.abort === 'function') jb.debug.abort(); } } catch (e) { }
+    try { const pt = W.__peta; if (pt && pt.state && pt.state().active && typeof pt.abort === 'function') pt.abort(); } catch (e) { }
+    try { const Sm = W.__sim, S = Sm && Sm.S; if (S && S.phase && S.phase !== 'off') { if (typeof Sm.abort === 'function') Sm.abort(); else if (typeof Sm.exit === 'function') Sm.exit(); } } catch (e) { }
+    try { const CS = W.__casino && W.__casino.CS; if (CS) { if (CS.inCasino || CS.inMine) { if (W.__casino && typeof W.__casino.exit === 'function') W.__casino.exit(); } if (CS.modal && typeof CS.casCloseModal === 'function') { try { CS.casCloseModal(); } catch (e) { } } } } catch (e) { }
+    try { if (W.__screen && typeof W.__screen.exit === 'function') W.__screen.exit(true); } catch (e) { }
+  }
+  function adminSetPose(x, z, yaw, pitch) {
+    const nx = Number(x), nz = Number(z);
+    if (!isFinite(nx) || !isFinite(nz)) { setStatus('TELEPORT FAILED: INVALID POSITION', false); return false; }
+    let nyaw = Number(yaw), npitch = Number(pitch);
+    if (yaw == null || !isFinite(nyaw)) nyaw = (typeof player !== 'undefined' && isFinite(player.yaw)) ? player.yaw : 0;
+    if (pitch == null || !isFinite(npitch)) npitch = 0;
+    try { adminCleanupForTeleport(); } catch (e) { }
     try {
-      const CS = W.__casino && W.__casino.CS;
-      if (CS && (CS.inCasino || CS.inMine)) { try { W.__casino.exit(); } catch (e) { } }
       if (typeof seated !== 'undefined' && seated) { try { standUp(); } catch (e) { } }
-      player.x = x; player.z = z; player.y = 0; player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = true;
-      if (yaw != null) player.yaw = yaw; if (pitch != null) player.pitch = pitch;
+      try { for (const k in keys) keys[k] = false; } catch (e) { }
+      try { if (typeof TOUCH === 'object' && TOUCH) { TOUCH.joyX = 0; TOUCH.joyY = 0; TOUCH.run = false; TOUCH.joyActive = false; } } catch (e) { }
+      try { if (typeof MOVE === 'object' && MOVE) { MOVE.rollT = 0; MOVE.blocking = false; MOVE.stunT = 0; } } catch (e) { }
+      player.x = nx; player.z = nz; player.y = 0; player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = true;
+      player.yaw = nyaw; player.pitch = npitch;
       if (typeof yVis !== 'undefined') yVis = 0;
-      if (typeof applyPose === 'function') { try { applyPose(); } catch (e) { } }
-    } catch (e) { }
+      if (typeof sitBlend !== 'undefined') sitBlend = 0;
+      try { if (typeof tpResetCam === 'function') tpResetCam(); } catch (e) { }
+      try { if (typeof retroCamReset === 'function') retroCamReset(); } catch (e) { }
+      // call the real global part_03 applyPose() (takes no args; reads player fields)
+      if (typeof applyPose === 'function') { try { applyPose(); } catch (e) { console.warn('[admin] applyPose', e); } }
+    } catch (e) {
+      setStatus('TELEPORT FAILED: ' + String((e && e.message) || e).toUpperCase().slice(0, 120), false);
+      return false;
+    }
+    setStatus('TELEPORTED', true);
+    return true;
   }
   function curMaxHp() { let mh = 300; try { if (typeof maxHp === 'function') mh = maxHp(); else if (typeof maxHpVal === 'function') mh = maxHpVal(); } catch (e) { } return mh || 300; }
   function healPlayer() {
@@ -391,18 +448,110 @@
   function toggleFlag(field) {
     try { const m = metaState(); if (!m) return; let val; if (field === 'classicUI') val = !m.classicUI; else if (field === 'jazzyWhiteEyes') val = !m.jazzyWhiteEyes; else if (field === 'star') val = !m.star; else if (field === 'simDone') val = !m.simDone; const patch = {}; patch[field] = val; W.__meta.admin.set(patch); setStatus(field.toUpperCase() + ': ' + (val ? 'ON' : 'OFF'), true); refreshMetaUI(); } catch (e) { setStatus('TOGGLE FAILED', false); }
   }
+  function localLockVisualClear() {
+    try { if (typeof W.__unplugCacheClear === 'function') W.__unplugCacheClear(); else localStorage.removeItem('room3d-unplug-v1'); } catch (e) { }
+    try { if (typeof W.__unplugBlackout === 'function') W.__unplugBlackout(false); } catch (e) { }
+    try { if (W.__ending && typeof W.__ending.applyLock === 'function') W.__ending.applyLock(); } catch (e) { }
+  }
+  function localLockVisualSet(user) {
+    try { if (typeof W.__unplugCacheSet === 'function') W.__unplugCacheSet(user || selfName() || '1'); else localStorage.setItem('room3d-unplug-v1', String(user || '1')); } catch (e) { }
+    try { if (typeof W.__unplugBlackout === 'function') W.__unplugBlackout(true); } catch (e) { }
+  }
+  function escAdmin(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
+  function renderUnplugStatusLine(st) {
+    const el = $c('adm-unplug-status'); if (!el) return;
+    if (!st) { el.textContent = 'account lock: (press LOAD LOCK STATUS / IP LOCKS)'; return; }
+    let cacheOn = false; try { cacheOn = !!(W.__unplugCached && W.__unplugCached()); } catch (e) { }
+    el.textContent = 'unplug status: ' + (st.locked ? ('LOCKED (' + (st.source || 'unknown') + ')') : 'UNLOCKED') +
+      '\nrole: ' + (st.role || '—') + '   user: @' + (st.username || '—') +
+      '\nlocal blackout cache: ' + (cacheOn ? 'ON' : 'off') + '   blackout: ' + ((W.__unplugBlackoutActive && W.__unplugBlackoutActive()) ? 'ACTIVE' : 'off');
+  }
+  async function refreshUnplugStatus() {
+    if (!serverOn()) { renderUnplugStatusLine({ locked: false, source: null, role: 'offline', username: '' }); return null; }
+    try {
+      const rr = await casApi().req('GET', '/unplug/status');
+      if (rr && rr.ok && rr.data) { renderUnplugStatusLine(rr.data); return rr.data; }
+    } catch (e) { }
+    return null;
+  }
+  async function refreshIpLocks() {
+    const box = $c('adm-ip-list'); if (!box) return;
+    if (!serverOn()) { box.textContent = 'Offline — server admin required for IP locks.'; return; }
+    box.textContent = 'Loading…';
+    try {
+      const rr = await casApi().req('GET', '/admin/unplug-ips');
+      if (!rr || !rr.ok) { box.textContent = 'Failed: ' + ((rr && rr.err) || 'error'); setStatus('IP LOCKS: ' + ((rr && rr.err) || 'FAILED').toUpperCase(), false); return; }
+      const ips = (rr.data && rr.data.ips) || [];
+      if (!ips.length) { box.textContent = 'No active IP locks.'; return; }
+      box.innerHTML = '';
+      for (const it of ips) {
+        const dt = it.createdAt || it.created_at || 0;
+        const when = dt ? new Date(dt).toLocaleString() : '—';
+        const hash = it.hash || it.ipHash || it.ip_hash || '';
+        const row = document.createElement('div'); row.className = 'adm-ip-row';
+        row.innerHTML = '<b>' + escAdmin(it.masked || it.ipMasked || it.ip_masked || 'unknown') + '</b>' +
+          '<span class="adm-pill lock">IP LOCK</span>' +
+          '<small>' + (it.username ? '@' + escAdmin(it.username) + ' · ' : 'guest · ') + escAdmin(when) + '</small>' +
+          '<button class="adm-btn sm danger" data-act="ip_clear" data-hash="' + escAdmin(hash) + '" style="width:auto;margin-left:5px">CLEAR</button>';
+        box.appendChild(row);
+      }
+      setStatus('IP LOCKS: ' + ips.length + ' ACTIVE', true);
+    } catch (e) { box.textContent = 'Failed: ' + String((e && e.message) || e); }
+  }
+  async function syncSelfLockFromServer() {
+    if (!serverOn()) return null;
+    try {
+      const rr = await casApi().req('GET', '/unplug/status');
+      if (!rr || !rr.ok || !rr.data) return null;
+      renderUnplugStatusLine(rr.data);
+      if (!rr.data.locked) {
+        localLockVisualClear();
+        try {
+          const m = metaState();
+          if (m && m.ending === 'unplugged' && W.__meta && W.__meta.admin) {
+            const cur = (W.__casino && W.__casino.M && W.__casino.M.meta) || {};
+            W.__meta.admin.applyServerMeta(Object.assign({}, cur, { ending: '' }));
+            localLockVisualClear();
+          }
+        } catch (e) { }
+      } else {
+        localLockVisualSet(rr.data.username || '1');
+      }
+      return rr.data;
+    } catch (e) { return null; }
+  }
+  async function adminIpClear(payload) {
+    if (!serverOn()) { setStatus('SERVER REQUIRED', false); return { ok: false, err: 'offline' }; }
+    let rr;
+    try { rr = await casApi().req('POST', '/admin/unplug-ip', payload || {}); }
+    catch (e) { rr = { ok: false, err: String((e && e.message) || e) }; }
+    if (!rr.ok) { setStatus(('CLEAR IP LOCK FAILED: ' + (rr.err || 'ERROR')).toUpperCase(), false); return rr; }
+    setStatus('IP LOCK(S) CLEARED: ' + (((rr.data && rr.data.cleared) || 0)).toString(), true);
+    toast('IP LOCK CLEARED', true);
+    try { await syncSelfLockFromServer(); } catch (e) { }
+    try { refreshIpLocks(); } catch (e) { }
+    return rr;
+  }
   function localUnplugRemove() {
     try {
       W.__meta.admin.unban();
+      localLockVisualClear();
       try { toast('UNPLUG LOCK REMOVED', true); } catch (e) { }
       setStatus('UNPLUG LOCK REMOVED (LOCAL)', true); refreshMetaUI();
+      try { syncSelfLockFromServer(); } catch (e) { }
     } catch (e) { setStatus('UNBAN FAILED', false); }
   }
   async function unplugRemove() {
     // server account: lift the lock server-side first (sticky), then apply the server truth locally
     if (serverOn() && selfName()) {
       const rr = await adminUser(selfName(), 'unban', {});
-      if (rr && rr.ok) { toast('UNPLUG LOCK REMOVED', true); return true; }
+      if (rr && rr.ok) {
+        localLockVisualClear();
+        try { await syncSelfLockFromServer(); } catch (e) { }
+        try { refreshIpLocks(); } catch (e) { }
+        try { toast('UNPLUG LOCK REMOVED', true); } catch (e) { }
+        return true;
+      }
       setStatus('SERVER UNBAN FAILED — REMOVING LOCALLY', false);
     }
     localUnplugRemove(); return true;
@@ -488,7 +637,8 @@
         try { USERS[String(u.username).toLowerCase()] = u; } catch (e) { }
         const tr = u.trophies || {}; const tcount = TROPHY_KEYS.reduce((n, k) => n + (tr[k] ? 1 : 0), 0);
         const div = document.createElement('div'); div.className = 'adm-u'; div.dataset.act = 'user_pick'; div.dataset.user = u.username;
-        const pills = (u.role === 'admin' ? '<span class="adm-pill admin">ADMIN</span>' : '') + (u.ending === 'unplugged' ? '<span class="adm-pill lock">UNPLUG-LOCKED</span>' : '') + (u.star ? '<span class="adm-pill">★</span>' : '');
+        const uLocked = !!(u.unplugged || u.ending === 'unplugged');
+        const pills = (u.role === 'admin' ? '<span class="adm-pill admin">ADMIN</span>' : '') + (uLocked ? '<span class="adm-pill lock">UNPLUG-LOCKED</span>' : '') + (u.star ? '<span class="adm-pill">★</span>' : '');
         div.innerHTML = '<b>@' + String(u.username).replace(/[<>&]/g, '') + '</b>' + pills + '<small>🎖' + tcount + '/5 · $' + Math.round(u.money || 0).toLocaleString() + (u.ending && u.ending !== 'unplugged' ? ' · ' + u.ending : '') + '</small>';
         box.appendChild(div);
       }
@@ -499,12 +649,13 @@
       const nameEl = $c('adm-user-name'); if (nameEl) nameEl.value = u ? ('@' + u.username) : '';
       if (!u) return;
       const tr = u.trophies || {}; TROPHY_KEYS.forEach((k) => { const c = $c('adm-ut-' + k); if (c) c.checked = !!tr[k]; });
-      const es = $c('adm-user-ending'); if (es) es.value = (u.ending === 'unplugged' || u.ending === 'antivirus' || u.ending === 'letbe') ? u.ending : '';
+      const es = $c('adm-user-ending'); if (es) es.value = (u.ending === 'unplugged' || u.unplugged) ? 'unplugged' : ((u.ending === 'antivirus' || u.ending === 'letbe') ? u.ending : '');
       const st = $c('adm-user-star'); if (st) st.checked = !!u.star;
       const cl = $c('adm-user-classic'); if (cl) cl.checked = !!u.classicUI;
       const ey = $c('adm-user-eyes'); if (ey) ey.checked = !!u.jazzyWhiteEyes;
       const xp = $c('adm-user-xp'); if (xp) xp.value = String(u.xp || 0);
-      setStatus('SELECTED @' + u.username + (u.ending === 'unplugged' ? ' (UNPLUG-LOCKED)' : ''), true);
+      const uLocked = !!(u.unplugged || u.ending === 'unplugged');
+      setStatus('SELECTED @' + u.username + (uLocked ? (' (UNPLUG-LOCKED' + (u.unpluggedIp ? ' · ' + u.unpluggedIp : '') + ')') : ''), true);
     } catch (e) { }
   }
   const USERS = {};
@@ -554,11 +705,13 @@
 
   /* ---------------- menu events ---------------- */
   menu.addEventListener('click', async (e) => {
+    try {
     const tab = e.target.closest('.adm-tab');
     if (tab) {
       menu.querySelectorAll('.adm-tab').forEach((b) => b.classList.toggle('on', b === tab));
       menu.querySelectorAll('.adm-pane').forEach((p) => p.classList.toggle('on', p.dataset.pane === tab.dataset.tab));
       if (tab.dataset.tab === 'meta' || tab.dataset.tab === 'cheats') refreshMetaUI();
+      if (tab.dataset.tab === 'meta' && serverOn()) { try { refreshUnplugStatus(); refreshIpLocks(); } catch (er) { } }
       if (tab.dataset.tab === 'story') refreshStatusLine();
       return;
     }
@@ -577,7 +730,16 @@
     if (act === 'drugs_fill') { try { const M = W.__casino && W.__casino.M; if (M) { M.drugs = { turbo: 9, moon: 9, demon: 9 }; const CS = W.__casino.CS; try { CS.casPersist && CS.casPersist(); } catch (er) { } toast('DRUG STASH FILLED', true); setStatus('DRUG STASH FILLED', true); } } catch (er) { } return; }
     if (act === 'money_apply') { moneyApply(+($c('adm-money-amt').value || 0)); return; }
     if (act === 'money_zero') { moneyApply(-(W.__casino && W.__casino.M ? (W.__casino.M.money || 0) : 0)); return; }
-    if (act === 'tp_go') { const i = +($c('adm-tp').value || 0); const fn = TELEPORTS[i] && TELEPORTS[i][1]; if (fn) { const c = fn(); if (c && c[0] != null) { applyPose(c[0], c[1], c[2], c[3]); toast('TELEPORTED: ' + TELEPORTS[i][0].toUpperCase(), true); closeMenu(); } else { closeMenu(); } } return; }
+    if (act === 'tp_go') {
+      const i = +($c('adm-tp').value || 0); const fn = TELEPORTS[i] && TELEPORTS[i][1];
+      if (fn) {
+        let c = null; try { c = fn(); } catch (er) { setStatus('TELEPORT FAILED: ' + String((er && er.message) || er).toUpperCase().slice(0, 100), false); return; }
+        if (c && c[0] != null) {
+          if (adminSetPose(c[0], c[1], c[2], c[3])) { toast('TELEPORTED: ' + TELEPORTS[i][0].toUpperCase(), true); closeMenu(); }
+        } else { closeMenu(); }
+      }
+      return;
+    }
     if (act === 'casino_enter') { closeMenu(); try { W.__casino.enter({ guest: true }); } catch (er) { setStatus('CASINO ENTER FAILED', false); } return; }
     if (act === 'casino_exit') { try { W.__casino.exit(); } catch (er) { } return; }
     if (act === 'stage_go') { const v = $c('adm-stage').value; if (v) startStage(v); return; }
@@ -593,8 +755,9 @@
     if (act === 'meta_toggle') { toggleFlag(btn.dataset.field); return; }
     if (act === 'users_refresh') { refreshUsers(); return; }
     if (act === 'user_pick') { const uname = btn.dataset.user || ''; $c('adm-user-name').value = '@' + uname; fillUserForm(USERS[uname.toLowerCase()] || null); setStatus('TARGET: @' + uname, true); return; }
-    if (act === 'user_unban') { adminUser(targetUser(), 'unban', {}); return; }
-    if (act === 'user_lock') { adminUser(targetUser(), 'lock', {}); return; }
+    if (act === 'user_unban') { await adminUser(targetUser(), 'unban', {}); return; }
+    if (act === 'user_lock') { await adminUser(targetUser(), 'lock', {}); return; }
+    if (act === 'user_clearip') { await adminUser(targetUser(), 'clearip', {}); return; }
     if (act === 'user_trophies_set') { adminUser(targetUser(), 'trophies', { trophies: userTrophiesPayload() }); return; }
     if (act === 'user_ending_set') { adminUser(targetUser(), 'ending', { ending: $c('adm-user-ending').value || '' }); return; }
     if (act === 'user_money_add') { adminUser(targetUser(), 'money', { amount: Math.round(+($c('adm-user-amt').value || 0)) }); return; }
@@ -606,16 +769,41 @@
     if (act === 'meta_trophies_apply') { const tr = {}; TROPHY_KEYS.forEach((k) => { const c = $c('adm-mt-' + k); tr[k] = !!(c && c.checked); }); try { W.__meta.admin.set({ trophies: tr }); setStatus('TROPHIES UPDATED', true); } catch (er) { setStatus('TROPHY UPDATE FAILED', false); } refreshMetaUI(); return; }
     if (act === 'meta_all') { try { W.__meta.admin.set({ trophies: { prophet: true, d4: true, sim: true, jazzy: true, red: true } }); setStatus('ALL TROPHIES UNLOCKED', true); toast('ALL TROPHIES UNLOCKED', true); } catch (er) { } refreshMetaUI(); return; }
     if (act === 'meta_clear') { try { W.__meta.admin.set({ trophies: { prophet: false, d4: false, sim: false, jazzy: false, red: false } }); setStatus('TROPHIES CLEARED', true); } catch (er) { } refreshMetaUI(); return; }
-    if (act === 'meta_ending_apply') { try { W.__meta.admin.set({ ending: $c('adm-meta-ending').value || '' }); setStatus('ENDING SET', true); } catch (er) { } refreshMetaUI(); return; }
-    if (act === 'meta_unplug_remove') { unplugRemove(); return; }
-    if (act === 'meta_unplug_lock') { try { W.__meta.admin.lock(); setStatus('UNPLUG LOCK APPLIED (LOCAL)', true); } catch (er) { } refreshMetaUI(); return; }
-    if (act === 'meta_reset') { try { W.__meta.admin.resetProgress(); setStatus('PROGRESS RESET (ANTIVIRUS STYLE)', true); } catch (er) { } refreshMetaUI(); return; }
-    if (act === 'meta_reset_unlock') { try { W.__meta.admin.resetProgress(); W.__meta.admin.set({ ending: '', bumpReset: true }); setStatus('PROGRESS RESET + ENDING CLEARED', true); } catch (er) { } refreshMetaUI(); return; }
-    if (act === 'meta_reset_meta') { try { W.__meta.reset(); setStatus('META RESET TO FACTORY DEFAULT', true); } catch (er) { } refreshMetaUI(); return; }
+    if (act === 'meta_ending_apply') {
+      try {
+        const ev = $c('adm-meta-ending').value || '';
+        W.__meta.admin.set({ ending: ev }); setStatus('ENDING SET', true);
+        if (ev === 'unplugged') localLockVisualSet(selfName());
+        else { localLockVisualClear(); try { await syncSelfLockFromServer(); } catch (er2) { } }
+      } catch (er) { setStatus('ENDING SET FAILED: ' + String((er && er.message) || er).toUpperCase().slice(0, 100), false); }
+      refreshMetaUI(); return;
+    }
+    if (act === 'meta_unplug_remove') { await unplugRemove(); return; }
+    if (act === 'meta_unplug_lock') { try { W.__meta.admin.lock(); localLockVisualSet(selfName()); setStatus('UNPLUG LOCK APPLIED (LOCAL)', true); } catch (er) { setStatus('UNPLUG LOCK FAILED', false); } refreshMetaUI(); return; }
+    if (act === 'meta_reset') { try { W.__meta.admin.resetProgress(); setStatus('PROGRESS RESET (ANTIVIRUS STYLE)', true); } catch (er) { setStatus('RESET FAILED', false); } refreshMetaUI(); return; }
+    if (act === 'meta_reset_unlock') { try { W.__meta.admin.resetProgress(); W.__meta.admin.set({ ending: '', bumpReset: true }); localLockVisualClear(); setStatus('PROGRESS RESET + ENDING CLEARED', true); } catch (er) { setStatus('RESET FAILED', false); } refreshMetaUI(); return; }
+    if (act === 'meta_reset_meta') { try { W.__meta.reset(); setStatus('META RESET TO FACTORY DEFAULT', true); } catch (er) { setStatus('META RESET FAILED', false); } refreshMetaUI(); return; }
+    if (act === 'ip_refresh') { refreshUnplugStatus(); refreshIpLocks(); return; }
+    if (act === 'ip_clear_all') { await adminIpClear({ all: true }); return; }
+    if (act === 'ip_clear') { await adminIpClear({ hash: btn.dataset.hash || '' }); return; }
+    } catch (er) {
+      console.warn('[admin]', er);
+      setStatus('ADMIN ACTION FAILED: ' + String((er && er.message) || er).toUpperCase().slice(0, 120), false);
+    }
   });
-  // keyboard toggle: backtick (admin only; no self-grant shortcut)
+  // keep keyboard events inside admin inputs from reaching game hotkeys
+  menu.addEventListener('keydown', (e) => {
+    const t = e.target;
+    if (t && t.closest && t.closest('input,textarea,select,[contenteditable="true"]')) {
+      try { e.stopPropagation(); } catch (er) { }
+    }
+  });
+  // keyboard toggle: backtick (admin only; no self-grant shortcut); never steals keys while typing in fields/admin console inputs
   W.addEventListener('keydown', (e) => {
-    const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    if (t && t.closest && t.closest('input,textarea,select,[contenteditable="true"]')) return;
+    if (!menuOpen) { try { if (typeof W.__uiTyping === 'function' && W.__uiTyping(e)) return; } catch (er) { } }
     if (e.code === 'Backquote' && isAdmin() && !e.repeat) { e.preventDefault(); toggleMenuAdmin(); }
   });
 

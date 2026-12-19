@@ -175,6 +175,8 @@ if not _api_base:
         if _api_base:
             break
 glbjs += '\nwindow.__ROOM_API_BASE=' + json.dumps(_api_base) + ';'
+# expose the API base early in <head> too, so the pre-landing /unplug/status gate can run before game scripts load
+tpl = tpl.replace('/*__API_BASE_EARLY__*/ ""', json.dumps(_api_base))
 
 parts = sorted(glob.glob(os.path.join(SRC, "part_*.js")))
 # staged boot: the whole game lives in one async closure (shared lexical scope, same load order) that only runs on PLAY.
@@ -228,7 +230,8 @@ STAGES = {
     "part_45_letters.js": ("THE LETTER · SKETCHING JAZZY · GLASS HUM", 1),
 }
 def step_js(label, pct):
-    return ";try { if (window.__boot) await window.__boot.step('%s', %d); } catch (e) { }" % (label.replace("'", ""), pct)
+    # json.dumps safely escapes the stage label for the single-quoted JS call (labels are rendered in the terminal loader log)
+    return ";try { if (window.__boot) await window.__boot.step(%s, %d); } catch (e) { }" % (json.dumps(label), pct)
 
 # prewarm (warm-up): after every part has run, parts that own lazily built assets (boss arena, easter-egg FX, weapon
 # models, ...) register a task on window.__prewarm = [{ run, show, hide }].

@@ -1,14 +1,18 @@
 /* ================= PART 44 - FINAL ENDINGS (UNPLUG / ANTIVIRUS / LET THINGS BE) =================
-   - UNPLUG: CRT power-off -> pitch black forever for this account/guest (persisted; no menu).
+   - UNPLUG: server commit + CRT power-off collapse -> abrupt hard audio blackout -> pitch black forever (cached local lock).
    - ANTIVIRUS: reverse-time sequence -> white flash -> morning bedroom; all progress reset, settings + look
-     preserved, white star badge kept, corruption gone.
-   - LET THINGS BE: Jazzy thanks you, regains power, destroys the aliens, white flash -> morning bedroom;
-     trophies + artifacts remain, Jazzy keeps glowing white eyes, star badge. */
+     preserved, white star badge kept, corruption gone. Ordinary house sim (no anomalies / normal song).
+   - LET THINGS BE: restores the living room with 2x white-eyed Jazzy; pet him or press F / UNLEASH to fly
+     together through space; speak to Jazzy there (E/F/USE) to return to the living room; ending stays letbe. */
 (() => {
   'use strict';
   const W = window;
-  const E = { active: false, kind: '', t: 0, el: null, lockEl: null, css: null, busy: false, done: false };
+  const E = {
+    active: false, kind: '', t: 0, el: null, lockEl: null, css: null, busy: false, done: false,
+    lbIntroDur: 3.4, _letBeIntroDone: false, _letBeBusy: false, _letBeExitBusy: false
+  };
   function meta() { try { return (W.__casino && W.__casino.M && W.__casino.M.meta) || null; } catch (e) { return null; } }
+  function letBeMode() { try { return !!(typeof W.__endingMode === 'function' ? W.__endingMode() === 'letbe' : (meta() && meta().ending === 'letbe')); } catch (e) { return false; } }
 
   function ensureDom() {
     if (E.css) return;
@@ -42,7 +46,7 @@
         '#end-letbe.on{display:flex}' +
         '#end-letbe .lb-txt{width:min(90vw,980px);text-align:center;font:italic 700 clamp(17px,2.1vw,29px)/1.38 Georgia,"Times New Roman",serif;color:#fff;text-shadow:0 0 20px #000,0 2px 5px #000}' +
         '#end-whiteflash{position:fixed;inset:0;z-index:2147482500;background:#fff;opacity:0;pointer-events:none;transition:opacity .45s ease}' +
-        '#end-morning{position:fixed;left:50%;top:16%;transform:translateX(-50%);z-index:2147480000;pointer-events:none;opacity:0;transition:opacity .8s ease;text-align:center;font-family:"Segoe UI",Arial,sans-serif}' +
+        '#end-morning{position:fixed;left:50%;top:6.5vh;transform:translateX(-50%);z-index:2147480000;pointer-events:none;opacity:0;transition:opacity .8s ease;text-align:center;font-family:"Segoe UI",Arial,sans-serif}' +
         '#end-morning .em1{font:900 clamp(22px,4vw,48px)/1.1 Georgia,"Times New Roman",serif;letter-spacing:.28em;color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.6)}' +
         '#end-morning .em2{margin-top:8px;font:700 clamp(10px,1.3vw,13px)/1.4 "Segoe UI",Arial,sans-serif;letter-spacing:.28em;color:#d7e6f7;text-shadow:0 2px 8px #000}' +
         '#end-morning.on{opacity:1}';
@@ -60,6 +64,23 @@
   function whiteFlash(on, ms) { try { if (!E.wfEl) return; E.wfEl.style.transition = 'opacity ' + (ms || 450) + 'ms ease'; E.wfEl.style.opacity = on ? '1' : '0'; } catch (e) { } }
   function morningCard(sub) { try { if (!E.moEl) return; E.moEl.querySelector('.em2').textContent = sub || ''; E.moEl.classList.add('on'); clearTimeout(E._mt); E._mt = setTimeout(() => { try { E.moEl.classList.remove('on'); } catch (e) { } }, 5200); } catch (e) { } }
 
+  /* ---------- local unplug cache + blackout helpers (template/server own the early-blackout side) ---------- */
+  const UNPLUG_KEY = 'room3d-unplug-v1';
+  function unplugCache(on) {
+    try {
+      if (on) {
+        if (typeof W.__unplugCacheSet === 'function') W.__unplugCacheSet();
+        try { localStorage.setItem(UNPLUG_KEY, '1'); } catch (e) { }
+      } else {
+        if (typeof W.__unplugCacheClear === 'function') W.__unplugCacheClear();
+        try { localStorage.removeItem(UNPLUG_KEY); } catch (e) { }
+      }
+    } catch (e) { }
+  }
+  function unplugBlackout(on) {
+    try { if (typeof W.__unplugBlackout === 'function') W.__unplugBlackout(!!on); } catch (e) { }
+  }
+
   /* ---------- permanent unplug lock ---------- */
   function applyUnplugLock() {
     ensureDom();
@@ -67,13 +88,20 @@
     try { document.body.classList.toggle('unplugged', locked); } catch (e) { }
     try { if (E.lockEl) E.lockEl.classList.toggle('on', locked); } catch (e) { }
     if (locked) {
+      try { unplugCache(true); } catch (e) { }
+      try { unplugBlackout(true); } catch (e) { }
+      try { document.title = ''; } catch (e) { }
       try { const c = document.querySelector('canvas'); if (c) { try { c.getContext('webgl2') || c.getContext('webgl'); } catch (e) { } } } catch (e) { }
       try { if (typeof W.__bedSleep === 'object' && W.__bedSleep) { } } catch (e) { }
     } else {
-      // lifting the lock (admin unban / reset): undo the CRT collapse animations and blank title so the game is usable again
+      // lifting the lock (admin unban / reset): clear local blackout cache, undo the CRT collapse animations and restore the title
+      try { unplugCache(false); } catch (e) { }
+      try { unplugBlackout(false); } catch (e) { }
       try { const c = document.querySelector('canvas'); if (c) { if (c.getAnimations) c.getAnimations().forEach(a => { try { a.cancel(); } catch (e) { } }); c.style.transform = ''; c.style.filter = ''; c.style.opacity = ''; } } catch (e) { }
       try { const ui = document.getElementById('ui'); if (ui) { if (ui.getAnimations) ui.getAnimations().forEach(a => { try { a.cancel(); } catch (e) { } }); ui.style.opacity = ''; } } catch (e) { }
-      try { if (!document.title) document.title = 'THE ROOM'; } catch (e) { }
+      try { if (E.crtEl) E.crtEl.classList.remove('on'); } catch (e) { }
+      try { const orig = 'THE ROOM'; if (!document.title || document.title === '') document.title = orig; } catch (e) { }
+      try { if (W.__mainSong && typeof W.__mainSong.resume === 'function') W.__mainSong.resume(); } catch (e) { }
     }
     return locked;
   }
@@ -101,29 +129,63 @@
   } catch (e) { }
 
   /* ---------- helpers for finishing ---------- */
-  function stopBossSound() { try { if (W.__theOne && W.__theOne.stop) { /* we don't want full restore yet */ } } catch (e) { } }
-  function cleanupMusic() { try { if (typeof W.__theOne === 'object' && W.__theOne && W.__theOne.stop) { } } catch (e) { } }
-  function stopAllAudio() {
-    try { if (typeof musicStop === 'function') { } } catch (e) { }
+  function stopAllAudioHard() {
+    try { if (W.__mainSong && typeof W.__mainSong.stopNow === 'function') W.__mainSong.stopNow(); } catch (e) { }
+    try { if (W.__theOne && typeof W.__theOne.killAudio === 'function') W.__theOne.killAudio(); } catch (e) { }
+    try { if (typeof radioStop === 'function') radioStop(); } catch (e) { }
+    try { if (W.__bossAudio && typeof W.__bossAudio.stopAll === 'function') W.__bossAudio.stopAll(); } catch (e) { }
+    try { if (W.__d4Audio && typeof W.__d4Audio.stopAll === 'function') W.__d4Audio.stopAll(); } catch (e) { }
+    try { for (const a of document.querySelectorAll('audio,video')) { try { a.pause(); a.currentTime = 0; a.removeAttribute('src'); if (typeof a.load === 'function') a.load(); } catch (e) { } } } catch (e) { }
+    try { if (W.speechSynthesis) W.speechSynthesis.cancel(); } catch (e) { }
   }
   function restoreRoomAndWake(resetArtifacts) {
     try { if (W.__theOne && W.__theOne.restoreWorld) W.__theOne.restoreWorld(); } catch (e) { }
     try { if (W.__voidCleanup) W.__voidCleanup(false); } catch (e) { }
     try { if (typeof W.__bedSleep === 'object' && W.__bedSleep && W.__bedSleep.wakeMorning) W.__bedSleep.wakeMorning(); else if (W.__bedSleep && W.__bedSleep.restore) W.__bedSleep.restore(); } catch (e) { }
     try { if (typeof W.__simCorruptReset === 'function' && resetArtifacts) W.__simCorruptReset(); } catch (e) { }
-    try { document.body.classList.remove('theone-active', 'void-active'); } catch (e) { }
-    try { const w = document.querySelector('canvas'); } catch (e) { }
+    try { document.body.classList.remove('theone-active', 'void-active', 'one-letbe-space'); } catch (e) { }
+    try {
+      if (typeof worldRoot !== 'undefined' && worldRoot) worldRoot.visible = true;
+      if (typeof viewG !== 'undefined' && viewG) viewG.visible = true;
+      if (typeof camera !== 'undefined' && camera) { camera.fov = 72; camera.updateProjectionMatrix(); }
+    } catch (e) { }
+    try { const oh = document.getElementById('one-letbe-hud'); if (oh) oh.classList.remove('on'); } catch (e) { }
   }
   function cleanupBossDom() {
     try { if (W.__theOne && W.__theOne.stop) W.__theOne.stop(); } catch (e) { }
     try { const ids = ['one-choices']; for (const id of ids) { const el = document.getElementById(id); if (el && el.parentNode) el.parentNode.removeChild(el); } } catch (e) { }
+    try { const cs = document.getElementById('one-choices-style'); if (cs && cs.parentNode) cs.parentNode.removeChild(cs); } catch (e) { }
     try { const hud = document.getElementById('one-hud'); if (hud) hud.classList.remove('on'); } catch (e) { }
+    try { const oh = document.getElementById('one-letbe-hud'); if (oh) oh.classList.remove('on'); } catch (e) { }
+    try { document.body.classList.remove('one-letbe-space'); } catch (e) { }
   }
 
   /* ---------- UNPLUG ending ---------- */
+  function serverUnplugCommit() {
+    let sent = false;
+    try {
+      const CS = W.__casino && W.__casino.CS;
+      if (CS && CS.user && CS.api && typeof CS.api.req === 'function') {
+        const p = CS.api.req('POST', '/unplug/commit', {}); sent = true;
+        if (p && p.catch) p.catch(() => { });
+      }
+    } catch (e) { }
+    if (!sent) {
+      try {
+        const c = W.__casino; const api = c && (c.api || (c.CS && c.CS.api));
+        if (api && typeof api.req === 'function') {
+          const p = api.req('POST', '/unplug/commit', {}); if (p && p.catch) p.catch(() => { });
+        }
+      } catch (e) { }
+    }
+  }
   function endingUnplug() {
-    ensureDom(); E.active = true; E.kind = 'unplug'; E.t = 0;
-    try { if (typeof sfx2 === 'function') sfx2('crtOff'); } catch (e) { }
+    ensureDom(); E.active = true; E.kind = 'unplug'; E.t = 0; E.busy = true; E.done = false;
+    try { clearTimeout(E._letBeT1); clearTimeout(E._letBeT2); } catch (e) { }
+    try { serverUnplugCommit(); } catch (e) { }
+    // local cache immediately so a refresh is pitch black with no landing; blackout is applied at the hard cut
+    try { unplugCache(true); } catch (e) { }
+    try { if (typeof W.sfx2 === 'function') W.sfx2('shutdown'); else if (typeof sfx2 === 'function') sfx2('shutdown'); } catch (e) { }
     // CRT collapse on canvas + UI, then black + permanent lock
     try {
       const cv = document.querySelector('canvas');
@@ -132,33 +194,36 @@
       if (E.crtEl) { E.crtEl.classList.remove('on'); void E.crtEl.offsetWidth; E.crtEl.classList.add('on'); }
     } catch (e) { }
     E._unplugTimer = setTimeout(() => {
+      // hard black cut: abrupt instant silence of all music/ambience/voice/media + shutdown SFX gate
+      try { stopAllAudioHard(); } catch (e) { }
       try { if (typeof W.__meta !== 'undefined' && W.__meta.endgame && W.__meta.endgame.unplug) W.__meta.endgame.unplug(); } catch (e) { }
       try { cleanupBossDom(); } catch (e) { }
       try { if (E.crtEl) E.crtEl.classList.remove('on'); } catch (e) { }
       applyUnplugLock();
       E.done = true; E.busy = false;
-      // silence everything
       try { document.title = ''; } catch (e) { }
-      try { for (const a of document.querySelectorAll('audio,video')) { try { a.pause(); a.removeAttribute('src'); } catch (e) { } } } catch (e) { }
-      try { if (W.speechSynthesis) W.speechSynthesis.cancel(); } catch (e) { }
     }, 1050);
     return true;
   }
 
   function abortEnding() {
-    try { clearTimeout(E._unplugTimer); clearInterval(E._rwTimer); } catch (e) { }
+    try { clearTimeout(E._unplugTimer); clearInterval(E._rwTimer); clearTimeout(E._letBeT1); clearTimeout(E._letBeT2); } catch (e) { }
     try { if (E.rwEl) E.rwEl.classList.remove('on'); } catch (e) { }
     try { if (E.lbEl) E.lbEl.classList.remove('on'); } catch (e) { }
     try { if (E.crtEl) E.crtEl.classList.remove('on'); } catch (e) { }
     try { if (E.moEl) E.moEl.classList.remove('on'); } catch (e) { }
-    try { document.body.classList.remove('ending-cine'); } catch (e) { }
+    try { document.body.classList.remove('ending-cine', 'one-letbe-space'); } catch (e) { }
     try { whiteFlash(false, 10); } catch (e) { }
+    try { if (W.__jazzyEyeGlow && typeof W.__jazzyEyeGlow.boost === 'function') W.__jazzyEyeGlow.boost(false); } catch (e) { }
+    try { if (W.__theOne && W.__theOne.letBeSpaceActive && W.__theOne.letBeSpaceActive()) W.__theOne.letBeSpaceExit(); } catch (e) { }
     try { const cv = document.querySelector('canvas'); if (cv) { if (cv.getAnimations) cv.getAnimations().forEach(a => { try { a.cancel(); } catch (e) { } }); cv.style.transform = ''; cv.style.filter = ''; cv.style.opacity = ''; } } catch (e) { }
     try { const ui = document.getElementById('ui'); if (ui) { if (ui.getAnimations) ui.getAnimations().forEach(a => { try { a.cancel(); } catch (e) { } }); ui.style.opacity = ''; } } catch (e) { }
     try { cleanupBossDom(); } catch (e) { }
     try { if (W.__theOne && W.__theOne.restoreWorld) W.__theOne.restoreWorld(); } catch (e) { }
-    try { if (!document.title) document.title = 'THE ROOM'; } catch (e) { }
-    E.active = false; E.busy = false; E.done = false; E.kind = ''; E.t = 0;
+    try { if (!document.title || document.title === '') document.title = 'THE ROOM'; } catch (e) { }
+    E.active = false; E.busy = false; E.done = false; E.kind = ''; E.t = 0; E._letBeBusy = false; E._letBeExitBusy = false; E._letBeIntroDone = false;
+    try { applyUnplugLock(); } catch (e) { }
+    try { if (W.__mainSong && typeof W.__mainSong.resume === 'function') W.__mainSong.resume(); } catch (e) { }
     return true;
   }
 
@@ -166,14 +231,13 @@
   function endingAntivirus() {
     ensureDom(); E.active = true; E.kind = 'antivirus'; E.t = 0; E.busy = true; E.done = false;
     try { document.body.classList.add('ending-cine'); } catch (e) { }
-    try { if (typeof sfx2 === 'function') sfx2('rewind'); } catch (e) { }
-    try { if (typeof W.__theOne === 'object' && W.__theOne && W.__theOne.debug) { } } catch (e) { }
+    try { if (typeof W.sfx2 === 'function') W.sfx2('rewind'); else if (typeof sfx2 === 'function') sfx2('rewind'); } catch (e) { }
     try { if (E.rwEl) E.rwEl.classList.add('on'); } catch (e) { }
     // hide choice buttons & boss hud
-    try { if (W.__theOne && W.__theOne.stop) W.__theOne.stop(); } catch (e) { }
+    try { if (W.__theOne && W.__theOne.stop) { /* keep visuals collapsing; stop audio via cleanup on finish */ } } catch (e) { }
     E._rwTimer = setInterval(() => {
       try { if (typeof screenFxPulse === 'function') { screenFxPulse('glitch', 0.25); screenFxPulse('ca', 0.6); } } catch (e) { }
-      try { if (typeof sfx2 === 'function' && E.t > 0 && Math.floor(E.t * 2) !== E._lastBeat) { E._lastBeat = Math.floor(E.t * 2); sfx2('rewind'); } } catch (e) { }
+      try { if (E.t > 0 && Math.floor(E.t * 2) !== E._lastBeat) { E._lastBeat = Math.floor(E.t * 2); (W.sfx2 || (typeof sfx2 === 'function' ? sfx2 : null)) && (W.sfx2 || sfx2)('rewind'); } } catch (e) { }
       try { if (typeof finalPass !== 'undefined' && finalPass && finalPass.uniforms) { finalPass.uniforms.uFxZoom.value = 0; } } catch (e) { }
     }, 420);
     return true;
@@ -182,37 +246,115 @@
     try { clearInterval(E._rwTimer); } catch (e) { }
     try { if (E.rwEl) E.rwEl.classList.remove('on'); } catch (e) { }
     try { cleanupBossDom(); } catch (e) { }
-    // reset world & meta
+    // reset world & meta (ordinary house sim: normal song, no corruption)
     try { restoreRoomAndWake(true); } catch (e) { }
     try { if (W.__meta && W.__meta.endgame && W.__meta.endgame.resetAntivirus) W.__meta.endgame.resetAntivirus(); } catch (e) { }
     try { if (typeof W.__simCorruptReset === 'function') W.__simCorruptReset(); } catch (e) { }
     try { if (typeof screenFxReset === 'function') screenFxReset(); } catch (e) { }
     try { if (typeof finalPass !== 'undefined' && finalPass && finalPass.uniforms) { finalPass.uniforms.uSatMul.value = 1; } } catch (e) { }
+    try { if (typeof W.__metaChanged === 'function') W.__metaChanged(); } catch (e) { }
     // white flash -> morning
     try { whiteFlash(true, 260); } catch (e) { }
     setTimeout(() => { try { whiteFlash(false, 1400); } catch (e) { } }, 700);
     try { morningCard('EVERYTHING IS AS IT WAS · \u2605 GAME COMPLETE'); } catch (e) { }
     try { if (typeof showToast === 'function') showToast('REALITY RESTORED · WHITE STAR EARNED', true, true); } catch (e) { }
     try { document.body.classList.remove('ending-cine'); } catch (e) { }
+    try { if (W.__mainSong && typeof W.__mainSong.refresh === 'function') W.__mainSong.refresh(); } catch (e) { }
     E.kind = 'awake'; E.busy = false; E.done = true; E.active = false;
   }
 
-  /* ---------- LET THINGS BE ending ---------- */
+  /* ---------- LET THINGS BE ending (living room + space flight with 2x white-eyed Jazzy) ---------- */
+  function placePlayerByJazzy() {
+    try {
+      const ws = (typeof WORLD_SCALE !== 'undefined') ? WORLD_SCALE : 1.25;
+      const wp = (W.__dog && W.__dog.wp && W.__dog.wp.length >= 6) ? W.__dog.wp : [[-1.70 * ws, 2.95 * ws], [-1.25 * ws, 3.65 * ws], [-0.85 * ws, 4.70 * ws], [-0.35 * ws, 5.85 * ws], [0.85 * ws, 6.15 * ws], [1.95 * ws, 6.10 * ws], [2.00 * ws, 4.75 * ws], [1.95 * ws, 3.65 * ws]];
+      const dogSpot = wp[4] || [1.1, 7.7], pSpot = wp[2] || [-1.06, 5.88];
+      if (typeof player !== 'undefined' && player) {
+        player.x = pSpot[0]; player.z = pSpot[1]; player.y = 0; player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = true;
+        try { yVis = 0; } catch (e) { }
+        player.yaw = (typeof DOG !== 'undefined' && DOG) ? Math.atan2(-(DOG.x - player.x), -(DOG.z - player.z)) : 0;
+        player.pitch = -0.06;
+      }
+      const D = W.__dog && W.__dog.DOG;
+      if (D) { D.x = dogSpot[0]; D.z = dogSpot[1]; D.v = 0; D.stuckT = 0; D.pauseT = 0.6; D.happyT = 0; D.wp = 4; D.wpDir = 1; D.yaw = Math.atan2(-(pSpot[0] - D.x), -(pSpot[1] - D.z)); }
+      if (typeof player !== 'undefined' && typeof DOG !== 'undefined' && DOG) player.yaw = Math.atan2(-(DOG.x - player.x), -(DOG.z - player.z));
+    } catch (e) { }
+  }
   function endingLetBe() {
-    ensureDom(); E.active = true; E.kind = 'letbe'; E.t = 0; E.busy = true; E.done = false;
+    ensureDom(); E.active = true; E.kind = 'letbe'; E.t = 0; E.busy = true; E.done = false; E._letBeIntroDone = false; E._letBeBusy = false; E._letBeExitBusy = false;
+    try { clearTimeout(E._letBeT1); clearTimeout(E._letBeT2); } catch (e) { }
+    try { cleanupBossDom(); } catch (e) { }
+    try { restoreRoomAndWake(false); } catch (e) { }
+    try { if (W.__meta && W.__meta.endgame && W.__meta.endgame.letbe) W.__meta.endgame.letbe(); } catch (e) { }
+    try { if (W.__jazzyEyeGlow && typeof W.__jazzyEyeGlow.set === 'function') W.__jazzyEyeGlow.set(true); } catch (e) { }
+    try { if (W.__dog && typeof W.__dog.applyEndingState === 'function') W.__dog.applyEndingState(); } catch (e) { }
     try { document.body.classList.add('ending-cine'); } catch (e) { }
-    try { if (W.__theOne && W.__theOne.letBeScene) W.__theOne.letBeScene(); else if (W.__theOne && W.__theOne.stop) W.__theOne.stop(); } catch (e) { }
-    try { if (E.lbEl) { E.lbEl.classList.add('on'); E.lbEl.querySelector('.lb-txt').textContent = ''; } } catch (e) { }
-    // keep space visible behind the dialogue: O.space visibility got hidden by stop(); bring it back
-    try { if (W.__theOne && W.__theOne.debug) { } } catch (e) { }
-    E.lbLines = [
-      [0.6, 'JAZZY', '...Thank you. I won\'t forget this. I promise.'],
-      [4.6, '', ''],
-      [7.4, '', ''],
-      [10.4, '', 'It\'ll be our little secret.']
-    ];
+    placePlayerByJazzy();
+    try { whiteFlash(true, 320); } catch (e) { }
+    E._letBeT1 = setTimeout(() => { try { whiteFlash(false, 1200); } catch (e) { } }, 420);
+    // short intro beat over the restored living room; tick removes the ending-cine overlay afterwards
+    try {
+      if (E.lbEl) { E.lbEl.classList.add('on'); const tx = E.lbEl.querySelector('.lb-txt'); if (tx) tx.textContent = 'JAZZY: "...Thank you. I won\'t forget this. I promise."'; }
+    } catch (e) { }
+    try { if (W.__mainSong && typeof W.__mainSong.refresh === 'function') W.__mainSong.refresh(); } catch (e) { }
     return true;
   }
+  function finishLetBeIntro() {
+    if (E._letBeIntroDone) return;
+    E._letBeIntroDone = true;
+    try { if (E.lbEl) E.lbEl.classList.remove('on'); } catch (e) { }
+    try { document.body.classList.remove('ending-cine'); } catch (e) { }
+    try { morningCard('THE WORLD IS STILL A LITTLE WRONG · YOUR LITTLE SECRET \u2605'); } catch (e) { }
+    try { if (typeof showToast === 'function') showToast('YOU LET THINGS BE — JAZZY WILL REMEMBER', true, true); } catch (e) { }
+    try { if (W.__mainSong && typeof W.__mainSong.refresh === 'function') W.__mainSong.refresh(); } catch (e) { }
+    E.kind = 'awake'; E.busy = false; E.done = true; E.active = false;
+  }
+  // space hooks called from part_10 (F / UNLEASH button) and part_43 (E/F/USE aboard)
+  function letBeEnterSpace() {
+    if (!letBeMode()) return false;
+    try { if (W.__theOne && W.__theOne.letBeSpaceActive && W.__theOne.letBeSpaceActive()) return false; } catch (e) { }
+    if (E._letBeBusy || E._letBeExitBusy) return false;
+    E._letBeBusy = true;
+    try { clearTimeout(E._letBeT1); } catch (e) { }
+    try { if (W.__jazzyEyeGlow && typeof W.__jazzyEyeGlow.boost === 'function') W.__jazzyEyeGlow.boost(true); } catch (e) { }
+    try { whiteFlash(true, 260); } catch (e) { }
+    E._letBeT1 = setTimeout(() => {
+      try { if (W.__theOne && typeof W.__theOne.letBeSpaceEnter === 'function') W.__theOne.letBeSpaceEnter(); } catch (e) { }
+      try { if (W.__jazzyEyeGlow && typeof W.__jazzyEyeGlow.boost === 'function') W.__jazzyEyeGlow.boost(false); } catch (e) { }
+      try { whiteFlash(false, 1100); } catch (e) { }
+      E._letBeBusy = false;
+    }, 380);
+    return true;
+  }
+  function letBeReturnRoom() {
+    try { document.body.classList.remove('ending-cine', 'one-letbe-space'); } catch (e) { }
+    try { if (W.__theOne && W.__theOne.letBeSpaceActive && W.__theOne.letBeSpaceActive()) W.__theOne.letBeSpaceExit(); } catch (e) { }
+    try { if (W.__meta && W.__meta.endgame && (!meta() || meta().ending !== 'letbe')) W.__meta.endgame.letbe(); } catch (e) { }
+    try { if (W.__jazzyEyeGlow && typeof W.__jazzyEyeGlow.set === 'function') W.__jazzyEyeGlow.set(true); } catch (e) { }
+    try { if (W.__dog && typeof W.__dog.applyEndingState === 'function') W.__dog.applyEndingState(); } catch (e) { }
+    try { restoreRoomAndWake(false); } catch (e) { }
+    placePlayerByJazzy();
+    try { if (E.lbEl) E.lbEl.classList.remove('on'); } catch (e) { }
+    try { if (W.__mainSong && typeof W.__mainSong.refresh === 'function') W.__mainSong.refresh(); } catch (e) { }
+    return true;
+  }
+  function letBeExitSpace() {
+    if (E._letBeExitBusy) return true;
+    E._letBeExitBusy = true;
+    try { clearTimeout(E._letBeT2); } catch (e) { }
+    try { whiteFlash(true, 240); } catch (e) { }
+    E._letBeT2 = setTimeout(() => {
+      try { if (W.__theOne && typeof W.__theOne.letBeSpaceExit === 'function') W.__theOne.letBeSpaceExit(); } catch (e) { }
+      try { letBeReturnRoom(); } catch (e) { }
+      try { whiteFlash(false, 1150); } catch (e) { }
+      E._letBeExitBusy = false;
+    }, 340);
+    return true;
+  }
+  try {
+    W.__letBe = { enterSpace: letBeEnterSpace, exitSpace: letBeExitSpace, returnRoom: letBeReturnRoom, state: () => ({ space: !!(E._letBeBusy || E._letBeExitBusy || (W.__theOne && W.__theOne.letBeSpaceActive && W.__theOne.letBeSpaceActive())), busy: E._letBeBusy, exitBusy: E._letBeExitBusy }) };
+    W.__letBeReturnRoom = letBeReturnRoom;
+  } catch (e) { }
 
   /* ---------- tick sequence ---------- */
   function tick(dt) {
@@ -224,27 +366,7 @@
       return;
     }
     if (E.kind === 'letbe') {
-      const lb = E.lbEl ? E.lbEl.querySelector('.lb-txt') : null;
-      try {
-        if (E.t < 4.6) { if (lb) lb.textContent = 'JAZZY: "...Thank you. I won\'t forget this. I promise."'; }
-        else if (E.t < 7.4) { if (lb) lb.textContent = ''; if (!E._lbPower) { E._lbPower = true; if (typeof flash === 'function') flash('#fff', 0.5, 500); } try { if (typeof W.__jazzyEyeGlow === 'object' && W.__jazzyEyeGlow.set) W.__jazzyEyeGlow.set(true); } catch (e) { } }
-        else if (E.t < 9.4) { if (lb) lb.textContent = ''; if (!E._lbZap) { E._lbZap = true; try { if (typeof sfx2 === 'function') sfx2('cannonFire'); } catch (e) { } try { if (typeof flash === 'function') flash('#e8f6ff', 0.95, 380); } catch (e) { } } }
-        else if (E.t < 12.4) { if (lb) lb.textContent = 'JAZZY: "It\'ll be our little secret."'; }
-        else if (!E._lbFlash) {
-          E._lbFlash = true; if (lb) lb.textContent = '';
-          try { if (typeof E.lbEl !== 'undefined' && E.lbEl) E.lbEl.classList.remove('on'); } catch (e) { }
-          try { whiteFlash(true, 400); } catch (e) { }
-          try { cleanupBossDom(); } catch (e) { }
-          try { restoreRoomAndWake(false); } catch (e) { }
-          try { if (W.__meta && W.__meta.endgame && W.__meta.endgame.letbe) W.__meta.endgame.letbe(); } catch (e) { }
-          try { if (typeof W.__jazzyEyeGlow === 'object' && W.__jazzyEyeGlow.set) W.__jazzyEyeGlow.set(true); } catch (e) { }
-          setTimeout(() => { try { whiteFlash(false, 1400); } catch (e) { } }, 600);
-          try { morningCard('THE WORLD IS STILL A LITTLE WRONG · YOUR LITTLE SECRET \u2605'); } catch (e) { }
-          try { if (typeof showToast === 'function') showToast('YOU LET THINGS BE \u2014 JAZZY WILL REMEMBER', true, true); } catch (e) { }
-          try { document.body.classList.remove('ending-cine'); } catch (e) { }
-          E.kind = 'awake'; E.busy = false; E.done = true; E.active = false;
-        }
-      } catch (e) { }
+      if (!E._letBeIntroDone && E.t >= (E.lbIntroDur || 3.4)) finishLetBeIntro();
       return;
     }
   }
@@ -268,8 +390,9 @@
   } catch (e) { }
   W.__ending = {
     choose: W.__theOneChoice, unplug: endingUnplug, antivirus: endingAntivirus, letbe: endingLetBe, abort: abortEnding,
-    state: () => ({ active: E.active, kind: E.kind, t: +E.t.toFixed(2), busy: E.busy, done: E.done, locked: !!(meta() && meta().ending === 'unplugged') }),
+    letBe: { enterSpace: letBeEnterSpace, exitSpace: letBeExitSpace, returnRoom: letBeReturnRoom },
+    state: () => ({ active: E.active, kind: E.kind, t: +E.t.toFixed(2), busy: E.busy, done: E.done, locked: !!(meta() && meta().ending === 'unplugged'), letBeSpace: !!(W.__theOne && W.__theOne.letBeSpaceActive && W.__theOne.letBeSpaceActive()) }),
     applyLock: applyUnplugLock,
-    debug: { finishAntivirus, finishLetBe: () => { E.t = 12.5; } }
+    debug: { finishAntivirus, finishLetBe: () => { if (E.kind === 'letbe') E.t = 99; } }
   };
 })();

@@ -212,6 +212,7 @@
 
   // keybinds: K to exit arena, F / Esc for the clean interaction panel
   W.addEventListener('keydown', (e) => {
+    if (window.__uiTyping && window.__uiTyping(e)) return;
     if (e.code === 'KeyK' && arenaActive) { e.preventDefault(); exitArena(); return; }
     if (e.code === 'Escape' && radialOpen) { e.preventDefault(); closeRadial(); return; }
     if (e.code === 'KeyF' && !e.repeat) {

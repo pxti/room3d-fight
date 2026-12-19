@@ -794,6 +794,7 @@
      ================================================================================================ */
   function noteHit() {
     // called by PETA hurt detection for every landed hit on Jazzy. returns true to swallow the hit.
+    if (window.__antivirusMode && window.__antivirusMode()) return false;
     if (J.active) return true;
     if (J.scared) {
       const now = typeof totalT === 'number' ? totalT : 0;
@@ -811,6 +812,7 @@
   }
 
   function startBoss() {
+    if (window.__antivirusMode && window.__antivirusMode()) return false;
     if (J.active || J.state !== 'idle') return false;
     try { const d4 = W.__d4Stage; if (d4 && (d4.active || (d4.state && d4.state() && d4.state().active))) return false; } catch (e) { }
     try { const pt = W.__peta; if (pt && pt.state && pt.state().active) return false; } catch (e) { }

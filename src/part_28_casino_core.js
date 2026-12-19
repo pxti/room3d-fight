@@ -21,6 +21,44 @@
     API.base = String(b || '').trim().replace(/\/+$/, '');
     if (API.base && !/^https?:\/\//i.test(API.base) && API.base[0] !== '/') API.base = 'https://' + API.base;
   })();
+  /* -------- shared UNPLUG cache/blackout helpers (template exposes window.__unplug*) -------- */
+  function casUnplugCacheWrite(v) {
+    try {
+      if (typeof window.__unplugCacheSet === 'function') window.__unplugCacheSet(v || '1');
+      else localStorage.setItem('room3d-unplug-v1', String(v || '1'));
+    } catch (e) { }
+  }
+  function casUnplugCacheWipe() {
+    try {
+      if (typeof window.__unplugCacheClear === 'function') window.__unplugCacheClear();
+      else localStorage.removeItem('room3d-unplug-v1');
+    } catch (e) { }
+  }
+  function casUnplugBlack(on) {
+    try { if (typeof window.__unplugBlackout === 'function') window.__unplugBlackout(!!on); } catch (e) { }
+  }
+  function casUnplugUserVal() { try { return (CS && CS.user && CS.user.username) || ''; } catch (e) { return ''; } }
+  function casUnplugLockedMeta() { try { return !!(M && M.meta && M.meta.ending === 'unplugged'); } catch (e) { return false; } }
+  function casOnServerLockedResponse() {
+    try {
+      if (M && M.meta && M.meta.ending !== 'unplugged') {
+        M.meta = Object.assign({}, casNormMeta(M.meta), { ending: 'unplugged' });
+        try { if (typeof window.__metaChanged === 'function') window.__metaChanged(); } catch (e) { }
+      }
+    } catch (e) { }
+    try { window.__unplugStatus = Object.assign({}, window.__unplugStatus || {}, { checked: true, locked: true, source: (window.__unplugStatus && window.__unplugStatus.source) || 'ip' }); } catch (e) { }
+    casUnplugCacheWrite(casUnplugUserVal() || '1');
+    casUnplugBlack(true);
+  }
+  function casApplyLocalUnlockOverride(rec) {
+    try {
+      const st = window.__unplugStatus;
+      if (API.base && st && st.checked && !st.locked && rec && rec.meta && rec.meta.ending === 'unplugged') {
+        return Object.assign({}, rec, { meta: Object.assign({}, casNormMeta(rec.meta), { ending: '' }) });
+      }
+    } catch (e) { }
+    return rec;
+  }
   async function apiReq(method, path, body, opts) {
     if (!API.base) return { ok: false, offline: true, err: 'Server not configured' };
     const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
@@ -32,6 +70,9 @@
       let data = null; try { data = await res.json(); } catch (e) { data = null; }
       if (tm) clearTimeout(tm);
       API.online = true; API.lastAt = Date.now();
+      if (res.status === 423 || (data && data.locked === true && data.err === 'UNPLUGGED')) {
+        try { casOnServerLockedResponse(); } catch (e) { }
+      }
       if (!res.ok || (data && data.ok === false)) {
         const em = (data && data.err) || ('HTTP ' + res.status);
         API.lastErr = em;
@@ -113,6 +154,23 @@
     CS.user = u.username_lc || String(u.username || '').toLowerCase();
     CS.role = u.role || 'user'; API.role = CS.role;
     casSetWallet(data.wallet || { money: 0, peak: 0 });
+    try {
+      const lockedNow = !!(data && data.locked === true) || casUnplugLockedMeta();
+      if (lockedNow) {
+        if (!casUnplugLockedMeta()) {
+          M.meta = Object.assign({}, casNormMeta(M.meta), { ending: 'unplugged' });
+          try { if (typeof window.__metaChanged === 'function') window.__metaChanged(); } catch (e) { }
+        }
+        casUnplugCacheWrite(u.username || CS.user || '1');
+        casUnplugBlack(true);
+        try { window.__unplugStatus = { checked: true, locked: true, source: (data && data.unplugSource) || null, role: CS.role, username: u.username || '' }; } catch (e) { }
+      } else if (data && data.ok && data.locked === false) {
+        // server explicitly reported an unlocked account/IP: clear stale local cache/blackout
+        casUnplugCacheWipe();
+        casUnplugBlack(false);
+        try { window.__unplugStatus = { checked: true, locked: false, source: null, role: CS.role, username: u.username || '' }; } catch (e) { }
+      }
+    } catch (e) { }
     try { localStorage.removeItem(GUEST_KEY); } catch (e) { }
     casLoadServerProgress(data.progress || { xp: 0 });
     casApplyCosmetics(); casHud();
@@ -622,6 +680,9 @@
     M.penalty = (rec && rec.penalty) || '';
     casPrune();
     try { if (typeof window.__metaChanged === 'function') window.__metaChanged(); } catch (e) { }
+    try {
+      if (M.meta && M.meta.ending === 'unplugged') { casUnplugCacheWrite(casUnplugUserVal() || '1'); casUnplugBlack(true); }
+    } catch (e) { }
   }
   function casGuestRec() { try { return JSON.parse(localStorage.getItem(GUEST_KEY) || 'null'); } catch (e) { return null; } }
   function casPersist() {
@@ -759,7 +820,7 @@
       if (API.base) CS.user = null;
       else if (cur && all[cur]) CS.user = cur;
       else CS.user = null;
-      if (!CS.user) { const g = casGuestRec(); if (g) casSetWallet(g); else casSetWallet({ money: 0, peak: 0 }); }
+      if (!CS.user) { const g = casGuestRec(); if (g) casSetWallet(casApplyLocalUnlockOverride(g)); else casSetWallet({ money: 0, peak: 0 }); }
     }
     CS.role = 'user'; API.role = 'user';
     casApplyCosmetics(); casHud();
@@ -1085,8 +1146,12 @@
   else { casInitAccount(); casHudInit(); }
   W.addEventListener('keydown', (e) => {
     if (e.repeat) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    try { if (typeof W.__uiTyping === 'function' && W.__uiTyping(e)) return; } catch (er) { }
     const tag = (e.target && e.target.tagName) || '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.target && e.target.isContentEditable) return;
+    if (document.body && document.body.classList.contains('admin-open')) return;
     if (e.code === 'KeyU' && !CS.modal && !CS.stationMode) { e.preventDefault(); e.stopPropagation(); casOpenAccount(); }
   }, true);
 
