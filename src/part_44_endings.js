@@ -170,15 +170,15 @@
   function endingLetBe() {
     ensureDom(); E.active = true; E.kind = 'letbe'; E.t = 0; E.busy = true; E.done = false;
     try { document.body.classList.add('ending-cine'); } catch (e) { }
-    try { if (W.__theOne && W.__theOne.stop) W.__theOne.stop(); } catch (e) { }
+    try { if (W.__theOne && W.__theOne.letBeScene) W.__theOne.letBeScene(); else if (W.__theOne && W.__theOne.stop) W.__theOne.stop(); } catch (e) { }
     try { if (E.lbEl) { E.lbEl.classList.add('on'); E.lbEl.querySelector('.lb-txt').textContent = ''; } } catch (e) { }
     // keep space visible behind the dialogue: O.space visibility got hidden by stop(); bring it back
     try { if (W.__theOne && W.__theOne.debug) { } } catch (e) { }
     E.lbLines = [
       [0.6, 'JAZZY', '...Thank you. I won\'t forget this. I promise.'],
-      [3.4, '', ''],
-      [5.2, '', ''],
-      [6.6, '', 'Forgiveness is a funny thing. I think I will keep it.']
+      [4.6, '', ''],
+      [7.4, '', ''],
+      [10.4, '', 'It\'ll be our little secret.']
     ];
     return true;
   }
@@ -195,10 +195,10 @@
     if (E.kind === 'letbe') {
       const lb = E.lbEl ? E.lbEl.querySelector('.lb-txt') : null;
       try {
-        if (E.t < 3.2) { if (lb) lb.textContent = 'JAZZY: "...Thank you. I won\'t forget this. I promise."'; }
-        else if (E.t < 6.2) { if (lb) lb.textContent = ''; if (!E._lbPower) { E._lbPower = true; if (typeof flash === 'function') flash('#fff', 0.5, 500); } try { if (typeof W.__jazzyEyeGlow === 'object' && W.__jazzyEyeGlow.set) W.__jazzyEyeGlow.set(true); } catch (e) { } }
-        else if (E.t < 8.2) { if (lb) lb.textContent = ''; if (!E._lbZap) { E._lbZap = true; try { if (typeof sfx2 === 'function') sfx2('cannonFire'); } catch (e) { } try { if (typeof flash === 'function') flash('#e8f6ff', 0.95, 380); } catch (e) { } } }
-        else if (E.t < 9.8) { if (lb) lb.textContent = 'JAZZY: "It\'ll be our little secret."'; }
+        if (E.t < 4.6) { if (lb) lb.textContent = 'JAZZY: "...Thank you. I won\'t forget this. I promise."'; }
+        else if (E.t < 7.4) { if (lb) lb.textContent = ''; if (!E._lbPower) { E._lbPower = true; if (typeof flash === 'function') flash('#fff', 0.5, 500); } try { if (typeof W.__jazzyEyeGlow === 'object' && W.__jazzyEyeGlow.set) W.__jazzyEyeGlow.set(true); } catch (e) { } }
+        else if (E.t < 9.4) { if (lb) lb.textContent = ''; if (!E._lbZap) { E._lbZap = true; try { if (typeof sfx2 === 'function') sfx2('cannonFire'); } catch (e) { } try { if (typeof flash === 'function') flash('#e8f6ff', 0.95, 380); } catch (e) { } } }
+        else if (E.t < 12.4) { if (lb) lb.textContent = 'JAZZY: "It\'ll be our little secret."'; }
         else if (!E._lbFlash) {
           E._lbFlash = true; if (lb) lb.textContent = '';
           try { if (typeof E.lbEl !== 'undefined' && E.lbEl) E.lbEl.classList.remove('on'); } catch (e) { }
@@ -239,6 +239,6 @@
     choose: W.__theOneChoice, unplug: endingUnplug, antivirus: endingAntivirus, letbe: endingLetBe,
     state: () => ({ active: E.active, kind: E.kind, t: +E.t.toFixed(2), busy: E.busy, done: E.done, locked: !!(meta() && meta().ending === 'unplugged') }),
     applyLock: applyUnplugLock,
-    debug: { finishAntivirus, finishLetBe: () => { E.t = 9.7; } }
+    debug: { finishAntivirus, finishLetBe: () => { E.t = 12.5; } }
   };
 })();

@@ -16,7 +16,7 @@
     hp: 0, maxHp: 0, bossHp: 0, bossMax: 0, surviveT: 0, blaster: false, cannon: false,
     saved: null, arena: null, space: null, boss: null, bossOne: null, bossPos: { x: 0, y: 2.6, z: -7 },
     attacks: null, atk: null, atkDeck: [], atkCd: 0, atkIdx: 0, atkFx: [], atkId: 0,
-    orbs: [], beams: [], markers: [], projectiles: [], missiles: [], planets: [], ship: null, shipT: 0, shipBusy: 0, shipMissile: 0, stunT: 0,
+    orbs: [], beams: [], markers: [], rings: [], pillars: [], projectiles: [], missiles: [], planets: [], ship: null, shipT: 0, shipBusy: 0, shipMissile: 0, stunT: 0,
     flight: { x: 0, y: 0, z: 8, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0 }, fireHold: false, fireCd: 0, heat: 0,
     cannonCharge: 0, cannonFired: false, cannonObj: null, fist: null, rainbow: 0,
     creditsEl: null, hud: null, capEl: null, bossBar: null, bossBarP: null, phpBar: null, phpTxt: null, objEl: null, phaseEl: null, nameEl: null, reticle: null,
@@ -67,6 +67,16 @@
         '#one-reticle::before,#one-reticle::after{content:"";position:absolute;background:rgba(255,255,255,.8);box-shadow:0 0 8px rgba(180,220,255,.8)}' +
         '#one-reticle::before{left:12px;top:0;width:2px;height:26px}' +
         '#one-reticle::after{left:0;top:12px;width:26px;height:2px}' +
+        '#one-reticle.hot::before,#one-reticle.hot::after{background:#ff5a6a;box-shadow:0 0 12px rgba(255,90,110,.95)}' +
+        '#one-reticle.hot{transform:scale(.82)}' +
+        '#one-credit-cracks{position:fixed;inset:0;z-index:96;pointer-events:none;display:none}' +
+        '#one-credit-cracks.on{display:block}' +
+        '#one-credit-cracks svg{position:absolute;inset:0;width:100%;height:100%}' +
+        '#one-credit-cracks polyline{fill:none;stroke:#fff;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 8px #fff) drop-shadow(0 0 22px rgba(160,215,255,.9));stroke-dasharray:1400;stroke-dashoffset:1400}' +
+        '#one-credit-cracks.on polyline{animation:crCrackDraw .7s cubic-bezier(.2,.8,.3,1) forwards}' +
+        '#one-credit-cracks.on polyline:nth-child(2n){animation-duration:.5s;animation-delay:.15s}' +
+        '#one-credit-cracks.on polyline:nth-child(3n){animation-duration:.85s;animation-delay:.3s}' +
+        '@keyframes crCrackDraw{to{stroke-dashoffset:0}}' +
         '#one-cap{position:fixed;left:50%;bottom:11%;transform:translateX(-50%);width:min(90vw,1000px);text-align:center;z-index:86;pointer-events:none;opacity:0;transition:opacity .25s}' +
         '#one-cap.on{opacity:1}' +
         '#one-cap .oc-who{display:block;font:900 12px/1 "Segoe UI",Arial,sans-serif;letter-spacing:.34em;color:#cfe4ff;margin-bottom:7px;text-shadow:0 2px 6px #000}' +
@@ -74,9 +84,9 @@
         '#one-flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:90;transition:opacity .45s ease}' +
         '#one-black{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:92;transition:opacity .7s ease}' +
         '#one-black.on{opacity:1}' +
-        '#one-banner{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);z-index:88;text-align:center;pointer-events:none;opacity:0}' +
+        '#one-banner{position:fixed;left:50%;top:27%;transform:translate(-50%,-50%);width:92vw;z-index:88;text-align:center;pointer-events:none;opacity:0;white-space:nowrap;transition:opacity .25s ease}' +
         '#one-banner.on{opacity:1}' +
-        '#one-banner .ob1{font:900 clamp(24px,5vw,64px)/1.05 Georgia,"Times New Roman",serif;letter-spacing:.14em;color:#fff;text-shadow:0 0 30px rgba(255,255,255,.55),0 4px 16px #000}' +
+        '#one-banner .ob1{font:900 clamp(20px,3.5vw,46px)/1.08 Georgia,"Times New Roman",serif;letter-spacing:.12em;color:#fff;text-shadow:0 0 30px rgba(255,255,255,.55),0 4px 16px #000}' +
         '#one-banner .ob2{margin-top:8px;font:800 clamp(10px,1.2vw,14px)/1.3 "Segoe UI",Arial,sans-serif;letter-spacing:.32em;color:#d6e6ff;text-shadow:0 2px 6px #000}' +
         '#one-dmg{position:fixed;left:50%;top:58%;transform:translateX(-50%);z-index:87;pointer-events:none;font:900 26px/1 Consolas,monospace;color:#fff;text-shadow:0 2px 8px #000,0 0 16px rgba(255,255,255,.6);opacity:0;transition:opacity .12s}' +
         '#one-dmg.on{opacity:1}' +
@@ -96,7 +106,8 @@
         '#one-fail button{padding:11px 22px;margin:0 6px;border:1px solid #fff;background:#fff;color:#000;font:900 12px/1 "Segoe UI",Arial,sans-serif;letter-spacing:.18em;cursor:pointer}' +
         '#one-credits{position:fixed;inset:0;z-index:96;display:none;background:#000;overflow:hidden;pointer-events:none;font-family:Consolas,"Courier New",monospace;color:#fff}' +
         '#one-credits.on{display:block}' +
-        '#one-credits .cr-inner{position:absolute;left:0;right:0;top:100%;text-align:center;padding:0 8vw}' +
+        '#one-credits .cr-inner{position:absolute;left:0;right:0;top:0;bottom:0}' +
+        '#one-credits .cr-move{position:absolute;left:0;right:0;top:100%;text-align:center;padding:0 8vw}' +
         '#one-credits .cr-l{font-size:clamp(13px,1.6vw,20px);line-height:2.2;letter-spacing:.14em;text-transform:uppercase;color:#e8e8e8}' +
         '#one-credits .cr-h{font-size:clamp(22px,3vw,38px);font-weight:900;letter-spacing:.3em;margin:26px 0 8px;color:#fff}' +
         '#one-credits.glitch .cr-l{color:#fff;text-shadow:0 0 10px #fff,2px 0 0 #f66,-2px 0 0 #6cf;animation:crJit .12s steps(2) infinite}' +
@@ -128,6 +139,22 @@
       const bl = document.createElement('div'); bl.id = 'one-black'; document.body.appendChild(bl); O.blackEl = bl;
       const cr = document.createElement('div'); cr.id = 'one-credits'; cr.innerHTML = '<div class="cr-inner"></div>'; document.body.appendChild(cr); O.creditsEl = cr;
       const ex = document.createElement('div'); ex.id = 'one-credit-explode'; document.body.appendChild(ex); O.creditExplode = ex;
+      const cc = document.createElement('div'); cc.id = 'one-credit-cracks';
+      cc.innerHTML = '<svg viewBox="0 0 1280 720" preserveAspectRatio="none">' +
+        '<polyline points="640,360 560,300 500,310 430,230 360,215 300,140 210,120 120,40"/>' +
+        '<polyline points="640,360 720,300 790,318 870,250 930,255 1010,180 1100,170 1190,70"/>' +
+        '<polyline points="640,360 600,450 520,480 470,560 380,590 320,670 250,700"/>' +
+        '<polyline points="640,360 690,450 770,486 820,560 910,598 960,680 1040,710"/>' +
+        '<polyline points="640,360 640,250 690,190 680,110 730,30"/>' +
+        '<polyline points="640,360 560,420 480,400 400,450 310,430 220,490 140,480"/>' +
+        '<polyline points="640,360 730,420 810,400 890,455 980,440 1070,500 1160,490"/>' +
+        '<polyline points="640,360 590,310 600,220 540,160 560,70 500,10"/>' +
+        '<polyline points="640,360 690,310 690,220 760,160 750,80 820,20"/>' +
+        '<polyline points="430,230 400,300 330,320 300,390 230,410"/>' +
+        '<polyline points="870,250 900,320 970,335 1010,400 1085,420"/>' +
+        '<polyline points="600,450 640,520 620,600 670,700"/>' +
+        '</svg>';
+      document.body.appendChild(cc); O.creditCracks = cc;
       const fail = document.createElement('div'); fail.id = 'one-fail';
       fail.innerHTML = '<div class="ofc"><div class="oft">YOU HAVE FALLEN</div><div class="ofs" id="one-fail-s">THE VOID CLAIMS YOU</div><button type="button" id="one-fail-retry">RETRY PHASE</button></div>';
       document.body.appendChild(fail); O.failEl = fail; O.failBtn = fail.querySelector('#one-fail-retry');
@@ -232,13 +259,13 @@
   function setupArena() {
     if (O.arena) return O.arena;
     const G = new THREE.Group(); G.position.set(AX, 0, AZ); G.visible = false; scene.add(G); O.arena = G;
-    const platM = new THREE.MeshStandardMaterial({ color: 0x0b0d14, roughness: 0.42, metalness: 0.55, emissive: 0x05060a, emissiveIntensity: 0.5, envMapIntensity: 0.65 });
+    const platM = new THREE.MeshStandardMaterial({ color: 0x0c0f18, roughness: 0.74, metalness: 0.28, emissive: 0x05070c, emissiveIntensity: 0.45, envMapIntensity: 0.4 });
     const plat = new THREE.Mesh(new THREE.CylinderGeometry(13.5, 14.2, 0.6, 56), platM); plat.position.y = -0.3; G.add(plat);
     const rimM = new THREE.MeshBasicMaterial({ color: 0xeaf4ff, toneMapped: false });
     const rim = new THREE.Mesh(new THREE.TorusGeometry(13.45, 0.045, 8, 96), rimM); rim.rotation.x = Math.PI / 2; rim.position.y = 0.02; G.add(rim);
     // glowing cracks in the void floor
     const crackG = new THREE.Group(); G.add(crackG);
-    const cm = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true, opacity: 0.82 });
+    const cm = new THREE.MeshBasicMaterial({ color: 0xbfd8ff, toneMapped: false, transparent: true, opacity: 0.42 });
     const crng = (() => { let s = 1234567; return () => { s = (Math.imul(s, 1664525) + 1013904223) | 0; return ((s >>> 8) & 0xffffff) / 0x1000000; }; })();
     for (let i = 0; i < 26; i++) {
       const a = crng() * Math.PI * 2, r = 2 + crng() * 10;
@@ -249,6 +276,49 @@
     const spawnCrack = new THREE.Group(); spawnCrack.position.set(0, 0.02, -2.6); G.add(spawnCrack); O.spawnCrack = spawnCrack;
     for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; const s = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.02, 1.3 + (i % 3) * 0.5), cm); s.position.set(Math.cos(a) * 0.7, 0, Math.sin(a) * 0.7); s.rotation.y = -a; spawnCrack.add(s); }
     spawnCrack.scale.setScalar(0.01);
+    // --- stage dressing: glowing floor sigils, obsidian monoliths, drifting embers, eclipse halo behind the boss ---
+    try {
+      const runes = new THREE.Group(); G.add(runes); O.floorRunes = runes;
+      const ringMat = (op) => new THREE.MeshBasicMaterial({ color: 0xcfe2ff, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+      for (const [rad, tube, op] of [[4.6, 0.022, 0.22], [8.8, 0.02, 0.16], [12.6, 0.032, 0.32]]) {
+        const t = new THREE.Mesh(new THREE.TorusGeometry(rad, tube, 6, 96), new THREE.MeshBasicMaterial({ color: 0x9ec2ff, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); t.rotation.x = Math.PI / 2; t.position.y = 0.03; runes.add(t);
+      }
+      for (let i = 0; i < 24; i++) {
+        const a = i / 24 * Math.PI * 2, long = i % 3 === 0;
+        const tick = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.02, long ? 1.1 : 0.5), ringMat(long ? 0.26 : 0.15));
+        tick.position.set(Math.cos(a) * (long ? 9.9 : 12.0), 0.03, Math.sin(a) * (long ? 9.9 : 12.0)); tick.rotation.y = -a; runes.add(tick);
+      }
+      for (let i = 0; i < 6; i++) { // inner hexagram spokes
+        const a = i / 6 * Math.PI * 2 + 0.26;
+        const sLine = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, 8.64), ringMat(0.07));
+        sLine.position.set(Math.cos(a) * 4.4, 0.03, Math.sin(a) * 4.4); sLine.rotation.y = -a + Math.PI / 2; runes.add(sLine);
+      }
+      // monoliths around the arena rim
+      const stone = new THREE.MeshStandardMaterial({ color: 0x070a11, roughness: 0.7, metalness: 0.28, emissive: 0x04060b, emissiveIntensity: 0.5 });
+      for (let i = 0; i < 12; i++) {
+        const a = i / 12 * Math.PI * 2 + 0.13, rad = 16.6 + (i % 3) * 1.4, h = 5.2 + ((i * 7) % 5) * 1.25;
+        const p = new THREE.Group(); p.position.set(Math.cos(a) * rad, 0, Math.sin(a) * rad); p.rotation.y = -a; p.rotation.z = ((i % 2) ? 1 : -1) * 0.05;
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(1.25, h, 0.55), stone); slab.position.y = h / 2 - 0.3; p.add(slab);
+        const peak = new THREE.Mesh(new THREE.ConeGeometry(0.88, 1.5, 4), stone); peak.position.y = h - 0.1 + 0.45; peak.rotation.y = Math.PI / 4; p.add(peak);
+        for (const sx of [-0.56, 0.56]) { const edge = new THREE.Mesh(new THREE.BoxGeometry(0.03, h * 0.86, 0.03), ringMat(0.20)); edge.position.set(sx, h * 0.47 - 0.1, -0.29); p.add(edge); }
+        const sig = new THREE.Mesh(new THREE.BoxGeometry(0.07, h * 0.45, 0.04), ringMat(0.16)); sig.position.set(0, h * 0.5, -0.3); p.add(sig);
+        G.add(p);
+      }
+      // drifting embers / void motes
+      try {
+        const EN = 170, ep = new Float32Array(EN * 3);
+        for (let i = 0; i < EN; i++) { const a = Math.random() * Math.PI * 2, rr = 2 + Math.random() * 15; ep[i * 3] = Math.cos(a) * rr; ep[i * 3 + 1] = 0.2 + Math.random() * 8.5; ep[i * 3 + 2] = Math.sin(a) * rr; }
+        const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(ep, 3));
+        O.embers = new THREE.Points(eg, new THREE.PointsMaterial({ color: 0xa9c6ff, size: 0.042, transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); G.add(O.embers);
+      } catch (e) { }
+      // eclipse halo behind the boss
+      if (glowTex()) {
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0x6f8fd8, transparent: true, opacity: 0.10, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+        halo.position.set(0, 3.2, -11.5); halo.scale.set(9.5, 8.2, 1); G.add(halo); O.eclipseHalo = halo;
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.035, 8, 96), ringMat(0.42)); ring.position.set(0, 3.2, -11.3); G.add(ring); O.eclipseRing = ring;
+        const ring2 = new THREE.Mesh(new THREE.TorusGeometry(3.85, 0.018, 8, 96), ringMat(0.22)); ring2.position.set(0, 3.2, -11.2); G.add(ring2); O.eclipseRing2 = ring2;
+      }
+    } catch (e) { }
     // blaster pickup mesh (hidden until phase 2)
     try {
       const bg = new THREE.Group(); bg.position.set(0, 0.55, -2.6); bg.visible = false; G.add(bg); O.blasterPickup = bg;
@@ -262,21 +332,23 @@
     const dir = new THREE.DirectionalLight(0xbcd6ff, 1.05); dir.position.set(4, 9, 6); G.add(dir);
     const fill = new THREE.PointLight(0x7f9cff, 0.65, 24, 2); fill.position.set(-5, 4, 5); G.add(fill);
     const amb = new THREE.HemisphereLight(0xdde8ff, 0x0b0d14, 0.34); G.add(amb);
-    try { const sp = new THREE.SpotLight(0xe8f2ff, 40, 42, Math.PI / 5.5, 0.55, 1.1); sp.position.set(0, 8.5, -1.5); sp.target.position.set(0, 1.2, -7); G.add(sp); G.add(sp.target); } catch (e) { }
+    try { const sp = new THREE.SpotLight(0xe8f2ff, 1.9, 42, Math.PI / 5.5, 0.6, 1.1); sp.position.set(0.8, 8.5, 0.5); sp.target.position.set(0, 1.2, -7); G.add(sp); G.add(sp.target); } catch (e) { }
     return G;
   }
   function buildBossJazzy() {
     if (O.boss) return O.boss;
     const G = setupArena(); const root = new THREE.Group(); root.name = 'bossQuestionJazzy';
     let npc = null;
-    try { if (typeof chBuildJazzyNPC === 'function' && typeof chJazzyReady === 'function' && chJazzyReady()) npc = chBuildJazzyNPC({ scale: 2.35, name: 'BossJazzy', cast: false }); } catch (e) { }
+    try { if (typeof chBuildJazzyNPC === 'function' && typeof chJazzyReady === 'function' && chJazzyReady()) npc = chBuildJazzyNPC({ scale: 4.0, name: 'BossJazzy', cast: false }); } catch (e) { }
     if (npc && npc.root) {
       root.add(npc.root);
       try {
         const head = npc.head || npc.model; const em = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
         for (const sz of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 10), em); if (npc.head) e.position.set(0.452 - npc.head.position.x, 0.921 - npc.head.position.y, sz * 0.052 - npc.head.position.z); else e.position.set(0.452, 0.921, sz * 0.052); e.scale.set(1, 1.12, 0.9); head.add(e); }
       } catch (e) { }
-      O.bossHead = npc.head || null;
+      O.bossHead = npc.head || null; O.bossNpc = npc;
+      // dedicated cold key light that follows the boss so he always reads as a lit threat while hovering (P2)
+      try { const bl = new THREE.PointLight(0xd8e4ff, 9, 8.5, 1.25); bl.position.set(0.5, 3.4, 2.8); root.add(bl); const bl2 = new THREE.PointLight(0xff5a2a, 4, 9, 1.3); bl2.position.set(-1.2, 2.0, -2.2); root.add(bl2); } catch (e) { }
     } else {
       const fur = new THREE.MeshStandardMaterial({ color: 0x4b1f0d, roughness: 0.85 });
       const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.6, 1.1, 6, 12), fur); b.position.y = 1.2; root.add(b);
@@ -350,65 +422,114 @@
   }
   function buildTheOne(G) {
     const root = new THREE.Group(); root.name = 'theOne'; root.visible = false; G.add(root); O.bossOne = root;
-    const scale = 8.4;
+    const scale = 16.0;
     let npc = null;
     try { if (typeof chBuildJazzyNPC === 'function' && typeof chJazzyReady === 'function' && chJazzyReady()) npc = chBuildJazzyNPC({ scale: scale, name: 'TheOneModel', cast: false }); } catch (e) { }
     if (npc && npc.root) {
       root.add(npc.root);
       const head = npc.head || npc.model;
       const model = npc.model;
-      // longer scruffy fur: layered spiky ruff cones around neck/back/cheeks
+      const hx = head ? head.position.x : 0, hy = head ? head.position.y : 0, hz = head ? head.position.z : 0;
+      // head-relative placement: model coords -> head local (same convention as the dog's real eyes)
+      const hPos = (mx, my, mz) => new THREE.Vector3(mx - hx, my - hy, mz - hz);
+      const headAttach = (mesh, mx, my, mz) => { mesh.position.copy(hPos(mx, my, mz)); head.add(mesh); return mesh; };
+      const aim = (mesh, dx, dy, dz) => { mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, dy, dz).normalize()); return mesh; };
+
+      // --- neat cosmic mane + spine ridge (no random cone soup) ---
       try {
-        const furM = new THREE.MeshStandardMaterial({ color: 0x4a1b0a, roughness: 0.92, metalness: 0.0, emissive: 0x160703, emissiveIntensity: 0.35 });
-        const furL = new THREE.MeshStandardMaterial({ color: 0x7a3414, roughness: 0.9, metalness: 0.0, emissive: 0x220b03, emissiveIntensity: 0.32 });
-        const rng = (() => { let s = 9173; return () => { s = (Math.imul(s, 1664525) + 1013904223) | 0; return ((s >>> 8) & 0xffffff) / 0x1000000; }; })();
-        const tuft = new THREE.ConeGeometry(0.085, 0.52, 6);
-        for (let i = 0; i < 54; i++) {
-          const around = rng() * Math.PI * 2, rad = 0.2 + rng() * 0.17, z = -0.28 + rng() * 0.9;
-          const m = new THREE.Mesh(tuft, i % 3 ? furM : furL);
-          m.position.set(-0.08 + Math.cos(around) * rad, 0.58 + Math.sin(around) * rad * 0.65, z);
-          m.rotation.set(Math.sin(around) * 1.2 + 0.7, 0, Math.cos(around) * 1.1); m.scale.setScalar(0.7 + rng() * 0.9);
-          model.add(m);
+        const furD = new THREE.MeshStandardMaterial({ color: 0x3c170b, roughness: 0.92, metalness: 0.0, emissive: 0x1c0a04, emissiveIntensity: 0.45 });
+        const furL = new THREE.MeshStandardMaterial({ color: 0x7a3416, roughness: 0.88, metalness: 0.0, emissive: 0x2a0e04, emissiveIntensity: 0.42 });
+        const furW = new THREE.MeshStandardMaterial({ color: 0xc9b6a0, roughness: 0.8, metalness: 0.0, emissive: 0x3a3026, emissiveIntensity: 0.5 });
+        const mkTuft = (mat, len, rad, x, y, z, dx, dy, dz, seg) => {
+          const m = new THREE.Mesh(new THREE.ConeGeometry(rad, len, seg || 6), mat);
+          m.position.set(x, y, z); aim(m, dx, dy, dz); model.add(m); return m;
+        };
+        // mane: fan of long feathers around the neck, swept back behind the head
+        const MN = 22;
+        for (let i = 0; i < MN; i++) {
+          const a = (i / MN) * Math.PI * 2, len = 0.21 + 0.07 * Math.abs(Math.sin(i * 2.3)), rad = 0.034 + 0.01 * Math.abs(Math.cos(i * 1.7));
+          const y = 0.83 + Math.cos(a) * 0.205, z = Math.sin(a) * 0.205;
+          const mat = i % 4 === 0 ? furL : (i % 4 === 2 ? furW : furD);
+          mkTuft(mat, len, rad, -0.05 + 0.02 * Math.sin(i * 1.3), y, z, -0.82, Math.cos(a) * 0.60 + 0.10, Math.sin(a) * 0.60);
         }
-        for (let i = 0; i < 22; i++) { // head/cheek ruff
-          const a = -0.9 + (i / 21) * 1.8, m = new THREE.Mesh(tuft, i % 2 ? furL : furM);
-          m.position.set(0.17 + Math.cos(a) * 0.2, 0.1 + Math.sin(a) * 0.22, Math.sin(a * 1.7) * 0.15);
-          m.rotation.set(-0.4 + a * 0.5, 0.2 * a, 1.5 - a * 0.5); m.scale.setScalar(0.55 + rng() * 0.45); head.add(m);
+        // second shorter layer for a fuller ruff
+        for (let i = 0; i < 16; i++) {
+          const a = ((i + 0.5) / 16) * Math.PI * 2, len = 0.15 + 0.04 * Math.abs(Math.sin(i * 1.9));
+          const y = 0.84 + Math.cos(a) * 0.16, z = Math.sin(a) * 0.16;
+          mkTuft(i % 3 === 0 ? furL : furD, len, 0.03, 0.02, y, z, -0.55, Math.cos(a) * 0.72 + 0.05, Math.sin(a) * 0.72);
+        }
+        // dorsal ridge along the back
+        for (let i = 0; i < 9; i++) {
+          const t = i / 8, x = 0.10 - t * 0.66, y = 0.90 - 0.11 * t * t - 0.04 * t, len = 0.13 - 0.05 * t;
+          mkTuft(i % 2 ? furD : furL, len, 0.032, x, y, (i % 2 ? 0.035 : -0.035), -0.55, 0.85, (i % 2 ? 0.18 : -0.18));
+        }
+        // cheek tufts
+        for (const sz of [-1, 1]) for (let i = 0; i < 4; i++) {
+          const x = 0.24 - i * 0.075, y = 0.86 - i * 0.045;
+          mkTuft(i % 2 ? furL : furD, 0.17 - i * 0.015, 0.03, x, y, sz * (0.17 + i * 0.012), -0.55, -0.10 - i * 0.06, sz * 0.82);
         }
       } catch (e) { }
-      // white open jaw + sharp dragon teeth
+
+      // --- bone-white draconic maw with a hinged lower jaw + rows of jagged fangs ---
       try {
-        const jawM = new THREE.MeshStandardMaterial({ color: 0xf4f7fb, roughness: 0.32, metalness: 0.08, emissive: 0xdce8ff, emissiveIntensity: 0.85 });
-        const mouthM = new THREE.MeshBasicMaterial({ color: 0x0a0406, toneMapped: false });
-        const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.045, 0.32), jawM); jaw.position.set(0.47, 0.77, 0); jaw.rotation.z = -0.38; model.add(jaw);
-        const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.07, 0.25), mouthM); mouth.position.set(0.42, 0.82, 0); mouth.rotation.z = -0.22; model.add(mouth);
-        const toothG = new THREE.ConeGeometry(0.022, 0.11, 5);
-        for (const sz of [-1, 1]) for (let i = 0; i < 5; i++) {
-          const tu = new THREE.Mesh(toothG, jawM); tu.position.set(0.35 + i * 0.05, 0.795 + (i > 2 ? 0.012 : 0), sz * (0.045 + (i === 0 || i === 4 ? 0.02 : 0)));
-          tu.rotation.z = i < 2 ? 0.35 : (i > 2 ? -0.3 : 0.04); tu.scale.setScalar(i === 0 || i === 4 ? 1.9 : 1.15); model.add(tu);
+        const boneM = new THREE.MeshStandardMaterial({ color: 0xeef3fa, roughness: 0.34, metalness: 0.06, emissive: 0x9db4d8, emissiveIntensity: 0.55 });
+        const boneDim = new THREE.MeshStandardMaterial({ color: 0xb9c4d6, roughness: 0.42, metalness: 0.05, emissive: 0x4c5f80, emissiveIntensity: 0.45 });
+        const mawM = new THREE.MeshBasicMaterial({ color: 0x070203, toneMapped: false });
+        const gum = (mat, sx, sy, sz, px, py, pz, rz) => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), mat); m.scale.set(sx, sy, sz); m.position.copy(hPos(px, py, pz)); m.rotation.z = rz || 0; head.add(m); return m; };
+        gum(boneM, 0.118, 0.024, 0.060, 0.502, 0.854, 0, -0.11);          // upper lip / gum line
+        gum(mawM, 0.092, 0.040, 0.050, 0.492, 0.826, 0, -0.14);           // dark maw interior
+        // hinged lower jaw group pivots at the jaw hinge
+        const hinge = hPos(0.378, 0.820, 0); const jawG = new THREE.Group(); jawG.position.copy(hinge); head.add(jawG);
+        const lo = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), boneM); lo.scale.set(0.112, 0.027, 0.062); lo.position.set(0.108, -0.022, 0); lo.rotation.z = -0.10; jawG.add(lo);
+        const loDark = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), boneDim); loDark.scale.set(0.10, 0.018, 0.048); loDark.position.set(0.104, -0.040, 0); loDark.rotation.z = -0.10; jawG.add(loDark);
+        const toothG = new THREE.ConeGeometry(1, 1, 6);
+        // upper fangs (attached to head): 5 per side, biggest at the snout tip
+        for (const sz of [-1, 1]) {
+          const xs = [0.398, 0.446, 0.494, 0.542, 0.588], hs = [0.050, 0.064, 0.078, 0.070, 0.108], rs = [0.014, 0.015, 0.016, 0.015, 0.020];
+          for (let i = 0; i < xs.length; i++) {
+            const t = i / (xs.length - 1), x = xs[i], y = 0.852 - 0.018 * t, z = sz * (0.064 - 0.018 * t);
+            const tu = new THREE.Mesh(toothG, i === 4 ? boneM : boneDim); tu.scale.set(rs[i], hs[i], rs[i] * 0.82);
+            const dir = new THREE.Vector3(0.10 + 0.10 * t, -1, sz * 0.10); aim(tu, dir.x, dir.y, dir.z);
+            tu.position.copy(hPos(x, y, z)).addScaledVector(dir.normalize(), hs[i] * 0.42); head.add(tu);
+          }
         }
-        const fangG = new THREE.ConeGeometry(0.03, 0.18, 6);
-        for (const sz of [-1, 1]) { const fg = new THREE.Mesh(fangG, jawM); fg.position.set(0.52, 0.80, sz * 0.065); fg.rotation.z = -0.55; model.add(fg); }
+        // lower fangs (attached to the hinged jaw)
+        for (const sz of [-1, 1]) {
+          const xs = [0.428, 0.474, 0.520, 0.564, 0.604], hs = [0.042, 0.055, 0.068, 0.074, 0.094], rs = [0.013, 0.014, 0.015, 0.015, 0.019];
+          for (let i = 0; i < xs.length; i++) {
+            const t = i / (xs.length - 1), x = xs[i], y = 0.796 - 0.010 * t, z = sz * (0.050 - 0.013 * t);
+            const tu = new THREE.Mesh(toothG, i === 4 ? boneM : boneDim); tu.scale.set(rs[i], hs[i], rs[i] * 0.82);
+            const dir = new THREE.Vector3(0.08 + 0.10 * t, 1, sz * 0.10); aim(tu, dir.x, dir.y, dir.z);
+            tu.position.set(x - 0.378, y - 0.820, z).addScaledVector(dir.normalize(), hs[i] * 0.42); jawG.add(tu);
+          }
+        }
+        jawG.rotation.z = -0.14; O.oneJaw = jawG;
       } catch (e) { }
-      // burning white eyes
+
+      // --- burning white eyes + bloom ---
       try {
         const em = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
-        for (const sz of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.022, 14, 12), em); e.position.set(0.452 - npc.head.position.x, 0.921 - npc.head.position.y, sz * 0.052 - npc.head.position.z); e.scale.set(1.15, 1.2, 0.95); npc.head.add(e); }
-        const glowC = document.createElement('canvas'); glowC.width = glowC.height = 64; const gx = glowC.getContext('2d'); const gr = gx.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(0.4, 'rgba(190,225,255,.55)'); gr.addColorStop(1, 'rgba(150,200,255,0)'); gx.fillStyle = gr; gx.fillRect(0, 0, 64, 64);
-        const gt = new THREE.CanvasTexture(glowC);
-        for (const sz of [-1, 1]) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: gt, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); sp.position.set(0.455 - npc.head.position.x, 0.923 - npc.head.position.y, sz * 0.052 - npc.head.position.z); sp.scale.set(0.16, 0.16, 1); npc.head.add(sp); }
+        for (const sz of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.022, 14, 12), em); e.position.copy(hPos(0.452, 0.921, sz * 0.052)); e.scale.set(1.15, 1.2, 0.95); head.add(e); }
+        const gt = glowTex();
+        for (const sz of [-1, 1]) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: gt, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); sp.position.copy(hPos(0.455, 0.923, sz * 0.052)); sp.scale.set(0.26, 0.26, 1); head.add(sp); }
       } catch (e) { }
-      O.oneHead = npc.head || null; O.oneNpc = npc;
+      O.oneHead = head; O.oneNpc = npc; O.oneBody = npc.body || model; O.oneScale = scale;
     } else {
       const fur = new THREE.MeshStandardMaterial({ color: 0x4a1b0a, roughness: 0.9 });
       const h = new THREE.Mesh(new THREE.SphereGeometry(1.3, 20, 16), fur); h.position.y = 1.5; root.add(h);
       const jaw = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.22, 1.4), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })); jaw.position.set(0, 1.15, -1.15); root.add(jaw);
       for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })); e.position.set(sx * 0.45, 1.85, -1.05); root.add(e); }
-      O.oneNpc = null;
+      O.oneNpc = null; O.oneScale = 8.4;
     }
-    // cosmic aura
-    const auraM = new THREE.MeshBasicMaterial({ color: 0xcfe4ff, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide, toneMapped: false });
-    const aura = new THREE.Mesh(new THREE.SphereGeometry(1.9, 20, 14), auraM); aura.position.y = 0.75; root.add(aura); O.oneAura = aura;
+    // cosmic halo behind the head + soft aura shell
+    try {
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(1.25 * scale * 0.62, 0.018 * scale, 8, 72), new THREE.MeshBasicMaterial({ color: 0xcfe4ff, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      halo.position.set(0, 0.86 * scale, -0.55 * scale); halo.rotation.x = 0.06; root.add(halo); O.oneHalo = halo;
+      const halo2 = new THREE.Mesh(new THREE.TorusGeometry(1.25 * scale * 0.78, 0.008 * scale, 6, 72), new THREE.MeshBasicMaterial({ color: 0xff8a6a, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      halo2.position.set(0, 0.86 * scale, -0.58 * scale); halo2.rotation.x = -0.05; root.add(halo2); O.oneHalo2 = halo2;
+    } catch (e) { }
+    const auraM = new THREE.MeshBasicMaterial({ color: 0xcfe4ff, transparent: true, opacity: 0.03, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide, toneMapped: false });
+    const aura = new THREE.Mesh(new THREE.SphereGeometry(1.05 * scale, 20, 14), auraM); aura.position.y = 0.72 * scale; root.add(aura); O.oneAura = aura;
     root.scale.setScalar(1); root.position.set(0, 0, -22); root.visible = false;
   }
 
@@ -430,14 +551,35 @@
     try {
       const g = new THREE.Group(); g.name = 'atechBlasterVm';
       const wm = new THREE.MeshBasicMaterial({ color: 0xf4faff, toneMapped: false });
+      const wmDim = new THREE.MeshBasicMaterial({ color: 0x8fa2bd, toneMapped: false });
       const dm = new THREE.MeshStandardMaterial({ color: 0x20242e, roughness: 0.45, metalness: 0.65 });
       const body = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.46), dm); body.position.set(0.02, -0.02, -0.12); g.add(body);
       const top = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.035, 0.34), wm); top.position.set(0.02, 0.05, -0.14); g.add(top);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.018, 0.40), wmDim); rail.position.set(0.02, 0.074, -0.16); g.add(rail);
       const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.36, 12), wm); barrel.rotation.x = Math.PI / 2; barrel.position.set(0.02, 0.01, -0.48); g.add(barrel);
-      const glow = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 8), new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); glow.position.set(0.02, 0.01, -0.66); g.add(glow);
-      g.position.set(0.3, -0.24, -0.56); g.rotation.set(-0.08, 0.06, 0.02); g.visible = false; (typeof vmScene !== 'undefined' && vmScene ? vmScene : camera).add(g); O.blasterVm = g; O.blasterGlow = glow;
+      const barrel2 = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.10, 12), dm); barrel2.rotation.x = Math.PI / 2; barrel2.position.set(0.02, 0.01, -0.62); g.add(barrel2);
+      for (let i = 0; i < 3; i++) { const v = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.014, 0.03), wmDim); v.position.set(0.02, 0.035 + i * 0.022, -0.30 - i * 0.03); g.add(v); }
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.22, 0.11), dm); grip.position.set(0.02, -0.17, 0.04); grip.rotation.x = 0.26; g.add(grip);
+      const glow = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 8), new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.04, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); glow.position.set(0.02, 0.01, -0.68); g.add(glow);
+      // muzzle flash star (only visible for a split second when firing)
+      let flash = null;
+      try { flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xdff0ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); flash.position.set(0.02, 0.01, -0.74); flash.scale.set(0.4, 0.4, 1); g.add(flash); } catch (e) { }
+      g.position.set(0.3, -0.24, -0.56); g.rotation.set(-0.08, 0.06, 0.02); g.visible = false; (typeof vmScene !== 'undefined' && vmScene ? vmScene : camera).add(g);
+      O.blasterVm = g; O.blasterGlow = glow; O.blasterFlash = flash; O.bvBase = { x: 0.3, y: -0.24, z: -0.56, rx: -0.08, ry: 0.06, rz: 0.02 };
     } catch (e) { O.blasterVm = null; }
     return O.blasterVm;
+  }
+  function tickBlasterVm(dt) {
+    try {
+      const g = O.blasterVm; if (!g || !g.visible) return;
+      O.vmKick = Math.max(0, (O.vmKick || 0) - dt * 8.5);
+      O.muzzleT = Math.max(0, (O.muzzleT || 0) - dt * 15);
+      const k = O.vmKick, b = O.bvBase || { x: 0.3, y: -0.24, z: -0.56, rx: -0.08, ry: 0.06, rz: 0.02 };
+      g.position.set(b.x + Math.sin(totalT * 1.6) * 0.006 - (O.flight && O.phase === 3 ? O.flight.vx * 0.0004 : 0), b.y + Math.sin(totalT * 2.4) * 0.005 - k * 0.012, b.z + k * 0.085);
+      g.rotation.set(b.rx + k * 0.22, b.ry + Math.sin(totalT * 1.3) * 0.012, b.rz - k * 0.05);
+      if (O.blasterGlow) { O.blasterGlow.material.opacity = 0.03 + O.muzzleT * 0.55; O.blasterGlow.scale.setScalar(0.7 + O.muzzleT * 0.9); }
+      if (O.blasterFlash) { O.blasterFlash.material.opacity = O.muzzleT; O.blasterFlash.scale.setScalar(0.35 + O.muzzleT * 1.25); O.blasterFlash.material.rotation += dt * 18; }
+    } catch (e) { }
   }
 
   /* ---------- attack effect pool helpers ---------- */
@@ -451,9 +593,32 @@
   function addBeamLine(x1, z1, x2, z2, width, dur, color) {
     const G = O.arena; if (!G) return null;
     const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz) || 0.01;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(width, len), new THREE.MeshBasicMaterial({ color: color || 0xffffff, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
-    m.rotation.x = -Math.PI / 2; m.rotation.z = -Math.atan2(dx, dz); m.position.set((x1 + x2) / 2, 0.06, (z1 + z2) / 2); G.add(m);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(width, 0.03, len), new THREE.MeshBasicMaterial({ color: color || 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false }));
+    m.rotation.y = Math.atan2(dx, dz); m.position.set((x1 + x2) / 2, 0.07, (z1 + z2) / 2); G.add(m);
     const o = { m, t: 0, dur: dur || 0.5, dead: false }; O.beams.push(o); return o;
+  }
+  function addRingFx(x, z, r0, rMax, dur, color) {
+    try {
+      const G = O.arena; if (!G) return null;
+      const m = new THREE.Mesh(new THREE.RingGeometry(0.86, 1.0, 48), new THREE.MeshBasicMaterial({ color: color || 0xffd9a0, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }));
+      m.rotation.x = -Math.PI / 2; m.position.set(x, 0.07, z); m.scale.setScalar(r0 || 0.2); G.add(m);
+      O.rings.push({ m, x, z, r0: r0 || 0.2, rMax: rMax || 3, t: 0, dur: dur || 0.5, dead: false }); return m;
+    } catch (e) { return null; }
+  }
+  function addPillarFx(x, z, color, dur, rad) {
+    try {
+      const G = O.arena; if (!G) return null;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rad || 0.45, (rad || 0.45) * 1.6, 9, 14, 1, true), new THREE.MeshBasicMaterial({ color: color || 0xfff2d8, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }));
+      m.position.set(x, 4.5, z); G.add(m); O.pillars.push({ m, t: 0, dur: dur || 0.35, dead: false }); return m;
+    } catch (e) { return null; }
+  }
+  function addSlashFx(x, z, ang, r0, r1, dur, color) {
+    try {
+      const G = O.arena; if (!G) return null;
+      const m = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 28, 1, -0.85, 1.7), new THREE.MeshBasicMaterial({ color: color || 0xffe0c0, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }));
+      m.rotation.x = -Math.PI / 2; m.rotation.z = -ang; m.position.set(x, 0.08, z); G.add(m);
+      O.rings.push({ m, x, z, r0: 1, rMax: 1.06, t: 0, dur: dur || 0.42, dead: false, fadeOnly: true }); return m;
+    } catch (e) { return null; }
   }
   function spawnOrb(fromX, fromZ, speed, life, dmg, color) {
     const G = O.arena; if (!G) return;
@@ -469,12 +634,15 @@
     return _glowTex;
   }
   function clearAtkFx() {
-    try { for (const o of O.markers) o.dead = true; for (const o of O.beams) o.dead = true; } catch (e) { }
+    try { for (const o of O.markers) o.dead = true; for (const o of O.beams) o.dead = true; for (const o of O.rings) o.dead = true; for (const o of O.pillars) o.dead = true; } catch (e) { }
     for (const o of O.orbs) { o.dead = true; }
+    O.atk = null; O.bossAnim = null; O.boss._atkBeam = null;
   }
   function disposeDeadFx() {
     for (let i = O.markers.length - 1; i >= 0; i--) { const o = O.markers[i]; if (o.dead) { try { O.arena.remove(o.m); o.m.geometry.dispose(); o.m.material.dispose(); } catch (e) { } O.markers.splice(i, 1); } }
     for (let i = O.beams.length - 1; i >= 0; i--) { const o = O.beams[i]; if (o.dead) { try { O.arena.remove(o.m); o.m.geometry.dispose(); o.m.material.dispose(); } catch (e) { } O.beams.splice(i, 1); } }
+    for (let i = O.rings.length - 1; i >= 0; i--) { const o = O.rings[i]; if (o.dead) { try { O.arena.remove(o.m); o.m.geometry.dispose(); o.m.material.dispose(); } catch (e) { } O.rings.splice(i, 1); } }
+    for (let i = O.pillars.length - 1; i >= 0; i--) { const o = O.pillars[i]; if (o.dead) { try { O.arena.remove(o.m); o.m.geometry.dispose(); o.m.material.dispose(); } catch (e) { } O.pillars.splice(i, 1); } }
     for (let i = O.orbs.length - 1; i >= 0; i--) { const o = O.orbs[i]; if (o.dead) { try { O.arena.remove(o.m); } catch (e) { } O.orbs.splice(i, 1); } }
     for (let i = O.projectiles.length - 1; i >= 0; i--) { const o = O.projectiles[i]; if (o.dead) { try { (O.space || O.arena).remove(o.m); } catch (e) { } O.projectiles.splice(i, 1); } }
     for (let i = O.missiles.length - 1; i >= 0; i--) { const o = O.missiles[i]; if (o.dead) { try { (O.space || O.arena).remove(o.m); } catch (e) { } O.missiles.splice(i, 1); } }
@@ -494,7 +662,8 @@
       O.bossBarP.style.width = (O.phase === 2 ? Math.max(0, O.bossHp / O.bossMax) : O.phase === 3 ? Math.max(0, O.bossHp / O.bossMax) : 1) * 100 + '%';
       const hp = Math.max(0, Math.round(O.hp)); O.phpTxt.textContent = hp + ' / ' + O.maxHp; O.phpBar.style.width = (hp / O.maxHp * 100) + '%';
       O.reticle.classList.toggle('on', O.phase === 2 || O.phase === 3);
-      if (O.phase === 1) O.objEl.textContent = 'SURVIVE ' + Math.max(0, 35 - O.surviveT).toFixed(1) + 's';
+      if (O.phase === 1 && O.mode === 'pickup') { const p = playerLocal(); const d = Math.hypot(p.x, p.z + 2.6); O.objEl.textContent = 'GRAB THE A-TECH BLASTER ? ' + Math.round(d) + 'm'; }
+      else if (O.phase === 1) O.objEl.textContent = 'SURVIVE ' + Math.max(0, 35 - O.surviveT).toFixed(1) + 's';
       else if (O.phase === 2) O.objEl.textContent = O.blaster ? 'A-TECH BLASTER · HOLD LMB' : 'GRAB THE A-TECH BLASTER';
       else if (O.phase === 3) {
         if (O.cannon) O.objEl.textContent = O.cannonCharge > 0 ? 'COSMIC CANNON CHARGING...' : (O.stunT > 0 ? 'THE ONE STUNNED ' + O.stunT.toFixed(1) + 's' : 'HOLD F / RIGHT CLICK — COSMIC CANNON');
@@ -531,25 +700,86 @@
     }
   }
 
-  /* ---------- 12-attack kit (P1/P2) ---------- */
+  /* ---------- 12-attack kit (P1/P2): faster, meaner, fully visualised, and every attack drives a boss animation ---------- */
+  const ATK_ANIM = { shockwave: 'stomp', eyeSweep: 'sweep', tailWhip: 'spin', paws: 'paw', beamBreath: 'rear', orbs: 'charge', gravity: 'suck', pounce: 'leap', crossLaser: 'charge', starRain: 'roar', mirrors: 'dash', corruptWave: 'stomp' };
+  function atkMesh(dd, m) { try { O.arena.add(m); (dd.meshes = dd.meshes || []).push(m); } catch (e) { } return m; }
+  function clearAtkMeshes(dd) { try { for (const m of (dd && dd.meshes) || []) { O.arena.remove(m); if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); } } catch (e) { } if (dd) dd.meshes = null; }
   function beginAttack(def) {
     const c = actx(); if (c) { AU.ctx = c; AU.out = AUDIO.master || c.destination; }
-    O.atk = { def, t: 0, hit: false, data: {} }; O.atkId++;
+    if (O.atk) clearAtkMeshes(O.atk.data);
+    O.atk = { def, t: 0, hit: false, data: {}, endAt: def.tele + def.dur + 0.1 }; O.atkId++;
     sfx2('tele');
+    O.bossAnim = { kind: ATK_ANIM[def.id] || 'charge', t: 0, tele: def.tele, total: def.tele + def.dur };
     const p = playerLocal(), bx = O.bossPos.x, bz = O.bossPos.z;
     const d = def.id, dd = O.atk.data;
-    if (d === 'shockwave') { dd.rings = []; for (let i = 0; i < 3; i++) dd.rings.push({ r: 0, hit: false, delay: i * 0.5 }); }
-    else if (d === 'eyeSweep') { dd.a = Math.atan2(p.x - bx, p.z - bz) - 0.9; dd.dir = Math.random() < 0.5 ? 1 : -1; dd.len = 18; }
-    else if (d === 'tailWhip') { dd.ang = Math.atan2(p.x - bx, p.z - bz); }
-    else if (d === 'paws') { dd.spots = []; for (let i = 0; i < 5; i++) { dd.spots.push({ x: p.x + (Math.random() - 0.5) * 2.5, z: p.z + (Math.random() - 0.5) * 2.5, hit: false, tel: 0.55 + i * 0.16 }); } }
-    else if (d === 'beamBreath') { dd.ang = Math.atan2(p.x - bx, p.z - bz); }
-    else if (d === 'orbs') { dd.n = 0; }
-    else if (d === 'gravity') { dd.done = false; }
-    else if (d === 'pounce') { dd.tx = p.x; dd.tz = p.z; dd.slam = false; }
-    else if (d === 'crossLaser') { dd.lanesX = []; dd.lanesZ = []; const sx = p.x > 0 ? -1 : 1; dd.safeX = p.x + sx * 3.6; dd.safeZ = p.z; }
-    else if (d === 'starRain') { dd.spots = []; for (let i = 0; i < 8; i++) { const a = Math.random() * Math.PI * 2, r = 2 + Math.random() * 10; dd.spots.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, hit: false }); } }
-    else if (d === 'mirrors') { dd.clones = []; for (let i = 0; i < 3; i++) { const a = Math.atan2(p.x - bx, p.z - bz); const off = (i - 1) * 7; const tx = Math.sin(a) * 15 + Math.cos(a) * off, tz = Math.cos(a) * 15 - Math.sin(a) * off; dd.clones.push({ sx: bx + Math.cos(a) * off, sz: bz - Math.sin(a) * off, tx, tz, done: false }); } }
-    else if (d === 'corruptWave') { dd.tiles = []; for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; dd.tiles.push({ x: Math.cos(a) * (3 + (i % 3) * 3), z: Math.sin(a) * (3 + (i % 3) * 3), r: 1.9, hit: false, at: 0.5 + (i % 4) * 0.22 }); } }
+    if (d === 'shockwave') {
+      dd.rings = []; dd.delays = [0, 0.42, 0.84, 1.24]; dd.visuals = [];
+      for (let i = 0; i < dd.delays.length; i++) {
+        const m = new THREE.Mesh(new THREE.TorusGeometry(1, 0.06, 8, 72), new THREE.MeshBasicMaterial({ color: i % 2 ? 0xffb060 : 0xd8e8ff, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
+        m.rotation.x = Math.PI / 2; m.position.set(bx, 0.14, bz); m.visible = false; atkMesh(dd, m);
+        dd.rings.push({ r: 0, hit: false, delay: dd.delays[i], m }); dd.visuals.push(m);
+      }
+      O.atk.endAt = def.tele + dd.delays[dd.delays.length - 1] + 1.55;
+    } else if (d === 'eyeSweep') {
+      const a0 = Math.atan2(p.x - bx, p.z - bz);
+      dd.a0 = a0; dd.dir = (p.x - bx) >= 0 ? 1 : -1; dd.a = a0 - dd.dir * 1.15; dd.sweep = 2.6;
+      const g = new THREE.Group(); g.position.set(bx, 2.0, bz); atkMesh(dd, g);
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 22, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+      beam.rotation.x = Math.PI / 2; beam.position.z = 11; g.add(beam);
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 22, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+      core.rotation.x = Math.PI / 2; core.position.z = 11; g.add(core);
+      dd.g = g; dd.beam = beam; dd.core = core;
+      O.atk.endAt = def.tele + 2.5;
+    } else if (d === 'tailWhip') {
+      dd.ang = Math.atan2(p.x - bx, p.z - bz);
+      const x1 = bx, z1 = bz, x2 = bx + Math.sin(dd.ang) * 8.4, z2 = bz + Math.cos(dd.ang) * 8.4;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.02, 8.8), new THREE.MeshBasicMaterial({ color: 0xffb070, transparent: true, opacity: 0.34, depthWrite: false, toneMapped: false }));
+      m.rotation.y = dd.ang; m.position.set((x1 + x2) / 2, 0.065, (z1 + z2) / 2); atkMesh(dd, m); dd.tel = m;
+    } else if (d === 'paws') {
+      dd.spots = [];
+      for (let i = 0; i < 6; i++) { const lead = i < 2 ? 0.45 : 0; dd.spots.push({ x: p.x + (Math.random() - 0.5) * 2.2 + (player.vx || 0) * lead, z: p.z + (Math.random() - 0.5) * 2.2 + (player.vz || 0) * lead, hit: false, tel: 0.5 + i * 0.15 }); }
+      O.atk.endAt = def.tele + 0.5 + 5 * 0.15 + 0.55;
+    } else if (d === 'beamBreath') {
+      dd.ang = Math.atan2(p.x - bx, p.z - bz);
+      dd.telLines = [];
+      for (const o of [-0.26, -0.09, 0.09, 0.26]) {
+        const len = 17, m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.02, len), new THREE.MeshBasicMaterial({ color: 0x8fd0ff, transparent: true, opacity: 0.26, depthWrite: false, toneMapped: false }));
+        const a = dd.ang + o; m.rotation.y = a; m.position.set(bx + Math.sin(a) * len / 2, 0.065, bz + Math.cos(a) * len / 2); atkMesh(dd, m); dd.telLines.push(m);
+      }
+    } else if (d === 'orbs') {
+      dd.n = 0; dd.total = 10; dd.a0 = Math.random() * 6.28;
+      O.atk.endAt = def.tele + 0.14 * 10 + 0.25;
+    } else if (d === 'gravity') {
+      dd.done = false; dd.ringT = 0;
+    } else if (d === 'pounce') {
+      dd.tx = p.x; dd.tz = p.z; dd.slam = false; dd.sx = bx; dd.sz = bz;
+    } else if (d === 'crossLaser') {
+      const sx = p.x > 0 ? -1 : 1; dd.safeZ = p.z; dd.lanes = [];
+      for (const o of [-4.8, -1.6, 1.6, 4.8, 8.0]) {
+        const z = dd.safeZ + o;
+        if (Math.abs(z) > 13) continue;
+        const m = new THREE.Mesh(new THREE.BoxGeometry(27, 0.02, 1.42), new THREE.MeshBasicMaterial({ color: 0xff4a6a, transparent: true, opacity: 0.26, depthWrite: false, toneMapped: false }));
+        m.position.set(0, 0.065, z); atkMesh(dd, m); dd.lanes.push({ z, m });
+      }
+    } else if (d === 'starRain') {
+      dd.spots = [];
+      for (let i = 0; i < 10; i++) { const a = Math.random() * Math.PI * 2, r = 1.5 + Math.random() * 10.5; dd.spots.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, hit: false }); }
+      if (dd.spots[0]) { dd.spots[0].x = p.x; dd.spots[0].z = p.z; }
+      O.atk.endAt = def.tele + 0.35 + 0.3;
+    } else if (d === 'mirrors') {
+      dd.clones = []; const a = Math.atan2(p.x - bx, p.z - bz);
+      for (let i = 0; i < 4; i++) {
+        const off = (i - 1.5) * 6.2, sx = bx + Math.cos(a) * off, sz = bz - Math.sin(a) * off, tx = Math.sin(a) * 15 + Math.cos(a) * off, tz = Math.cos(a) * 15 - Math.sin(a) * off;
+        const dx = tx - sx, dz = tz - sz, len = Math.hypot(dx, dz) || 1, ang = Math.atan2(dx, dz);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.02, len), new THREE.MeshBasicMaterial({ color: 0x9fc8ff, transparent: true, opacity: 0.30, depthWrite: false, toneMapped: false }));
+        m.rotation.y = ang; m.position.set((sx + tx) / 2, 0.065, (sz + tz) / 2); atkMesh(dd, m);
+        dd.clones.push({ sx, sz, tx, tz, m });
+      }
+    } else if (d === 'corruptWave') {
+      dd.tiles = []; dd.telRings = [];
+      for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, rr = 3 + (i % 3) * 3.2; const x = Math.cos(a) * rr, z = Math.sin(a) * rr; dd.tiles.push({ x, z, r: 1.95, hit: false, at: 0.35 + (i % 4) * 0.2 }); }
+      O.atk.endAt = def.tele + 0.35 + 3 * 0.2 + 0.3;
+    }
   }
   function updateAttack(dt) {
     if (!O.atk) { O.atkCd -= dt; if (O.atkCd <= 0 && (O.mode === 'fight')) { nextAttack(); } return; }
@@ -557,79 +787,110 @@
     const p = playerLocal(), bx = O.bossPos.x, bz = O.bossPos.z, pt = A.t;
     if (d === 'shockwave') {
       for (const r of dd.rings) {
-        const tt = pt - def.tele - r.delay; if (tt < 0) continue; r.r = tt * 11;
-        if (!r.hit) { const dist = Math.hypot(p.x - bx, p.z - bz); if (tt > 0 && Math.abs(dist - r.r) < 0.85) { r.hit = true; if (p.y < 0.35) hurt(16 + O.phase * 3); } }
+        const tt = pt - def.tele - r.delay;
+        if (tt < 0) { if (r.m) r.m.visible = false; continue; }
+        r.r = tt * 10.5; if (r.r > 21) { if (r.m) r.m.visible = false; continue; }
+        if (r.m) { r.m.visible = true; r.m.position.set(bx, 0.14, bz); r.m.scale.setScalar(Math.max(0.05, r.r)); r.m.material.opacity = Math.max(0, 0.92 * (1 - r.r / 21)); }
+        if (!r.hit) { const dist = Math.hypot(p.x - bx, p.z - bz); if (Math.abs(dist - r.r) < 0.82) { r.hit = true; if (p.y < 0.55) { hurt(Math.round(18 + O.phase * 3)); addPillarFx(p.x, p.z, 0xffd0a0, 0.3, 0.35); } } }
       }
     } else if (d === 'eyeSweep') {
-      dd.a += dd.dir * dt * 1.9;
+      let targetA;
+      if (pt < def.tele) { targetA = dd.a0 - dd.dir * 1.25; }
+      else { const u = Math.min(1, (pt - def.tele) / 2.3); targetA = dd.a0 - dd.dir * 1.25 + dd.dir * 2.5 * u; }
+      dd.a = targetA;
+      try {
+        dd.g.rotation.y = dd.a;
+        const on = pt >= def.tele;
+        dd.beam.material.opacity = on ? 0.62 + 0.14 * Math.sin(totalT * 40) : 0.07;
+        dd.core.material.opacity = on ? 0.92 : 0.10;
+        dd.beam.scale.x = dd.beam.scale.z = on ? 1 : 0.35; dd.core.scale.x = dd.core.scale.z = on ? 1 : 0.3;
+      } catch (e) { }
       if (pt >= def.tele) {
         const ang = Math.atan2(p.x - bx, p.z - bz); let diff = ang - dd.a; while (diff > Math.PI) diff -= 2 * Math.PI; while (diff < -Math.PI) diff += 2 * Math.PI;
         const dist = Math.hypot(p.x - bx, p.z - bz);
-        if (dist < 16 && Math.abs(diff) < 0.16) { if (!dd.hitT || pt - dd.hitT > 0.45) { dd.hitT = pt; hurt(14 + O.phase * 2); } }
+        if (dist < 18 && Math.abs(diff) < 0.17) { if (!dd.hitT || pt - dd.hitT > 0.42) { dd.hitT = pt; hurt(Math.round(17 + O.phase * 2)); } }
       }
     } else if (d === 'tailWhip') {
+      if (dd.tel) dd.tel.material.opacity = pt < def.tele ? 0.10 + 0.22 * Math.abs(Math.sin(pt * 16)) : 0;
       if (pt >= def.tele && !A.hit) {
         A.hit = true; const dist = Math.hypot(p.x - bx, p.z - bz), ang = Math.atan2(p.x - bx, p.z - bz); let diff = ang - dd.ang; while (diff > Math.PI) diff -= 2 * Math.PI; while (diff < -Math.PI) diff += 2 * Math.PI;
-        if (dist < 7.2 && Math.abs(diff) < 1.05 && p.y < 0.4) hurt(18 + O.phase * 3);
-        addBeamLine(bx, bz, bx + Math.sin(dd.ang) * 7, bz + Math.cos(dd.ang) * 7, 2.2, 0.25, 0xffd0a0);
+        addSlashFx(bx, bz, dd.ang, 2.2, 8.4, 0.45, 0xffe2c0); addRingFx(bx, bz, 1.5, 8.8, 0.5, 0xffc890); sfx2('boom');
+        try { camShake = Math.max(camShake || 0, 0.5); } catch (e) { }
+        if (dist < 8.4 && Math.abs(diff) < 1.15 && p.y < 0.5) hurt(Math.round(24 + O.phase * 2));
       }
     } else if (d === 'paws') {
       for (const s of dd.spots) {
-        if (!s.spawn && pt >= s.tel) { s.spawn = true; addMark(s.x, s.z, 1.0, 0.6, 0xff6a5a); }
-        if (!s.hit && pt >= s.tel + 0.6) { s.hit = true; if (Math.hypot(p.x - s.x, p.z - s.z) < 1.3) hurt(17 + O.phase * 2); flash('#fff', 0.12, 90); }
+        if (!s.spawn && pt >= s.tel) { s.spawn = true; addMark(s.x, s.z, 1.15, 0.6, 0xff6a5a); }
+        if (!s.hit && pt >= s.tel + 0.6) { s.hit = true; addPillarFx(s.x, s.z, 0xffb090, 0.3, 0.55); addRingFx(s.x, s.z, 0.4, 2.1, 0.35, 0xff9a7a); if (Math.hypot(p.x - s.x, p.z - s.z) < 1.4) { hurt(Math.round(20 + O.phase * 2)); flash('#fff', 0.07, 70); } }
       }
     } else if (d === 'beamBreath') {
+      try { for (const m of dd.telLines) m.material.opacity = pt < def.tele ? 0.08 + 0.20 * (pt / def.tele) : 0; } catch (e) { }
       if (pt >= def.tele && !A.hit) {
         A.hit = true; const dist = Math.hypot(p.x - bx, p.z - bz), ang = Math.atan2(p.x - bx, p.z - bz); let diff = ang - dd.ang; while (diff > Math.PI) diff -= 2 * Math.PI; while (diff < -Math.PI) diff += 2 * Math.PI;
-        if (dist < 17 && Math.abs(diff) < 0.38) hurt(20 + O.phase * 3);
-        for (const o of [-0.3, -0.1, 0.1, 0.3]) addBeamLine(bx, bz, bx + Math.sin(dd.ang + o) * 16, bz + Math.cos(dd.ang + o) * 16, 0.9, 0.62, 0xffffff);
+        for (const o of [-0.3, -0.15, 0, 0.15, 0.3]) addBeamLine(bx, bz, bx + Math.sin(dd.ang + o) * 17, bz + Math.cos(dd.ang + o) * 17, 0.62, 0.7, o === 0 ? 0xffffff : 0xbfe8ff);
+        addPillarFx(p.x, p.z, 0xcfe8ff, 0.4, 0.8); sfx2('boom');
+        if (dist < 17.5 && Math.abs(diff) < 0.40) hurt(Math.round(24 + O.phase * 3));
       }
     } else if (d === 'orbs') {
-      if (pt >= def.tele && dd.n < 8 && (!dd.lastN || pt - dd.lastN > 0.11)) { dd.lastN = pt; dd.n++; const a = Math.random() * Math.PI * 2; spawnOrb(bx + Math.cos(a) * 1.2, bz + Math.sin(a) * 1.2, 4.6 + O.phase * 0.6, 4.2, 9 + O.phase * 2, 0xbfe8ff); }
+      if (pt >= def.tele && dd.n < dd.total && (!dd.lastN || pt - dd.lastN > 0.13)) {
+        dd.lastN = pt; dd.n++; const a = dd.a0 + dd.n * 1.9; spawnOrb(bx + Math.cos(a) * 1.3, bz + Math.sin(a) * 1.3, 5.2 + O.phase * 0.7, 4.6, 11 + O.phase * 2, 0xbfe8ff);
+      }
     } else if (d === 'gravity') {
-      if (pt >= def.tele && pt < def.tele + 1.2) {
-        const dist = Math.hypot(p.x, p.z) || 0.01; const pull = 4.5 * dt;
+      if (pt >= def.tele && pt < def.tele + 1.3) {
+        dd.ringT -= dt; if (dd.ringT <= 0) { dd.ringT = 0.22; addRingFx(0, 0, 3.4, 0.2, 0.34, 0x9fd8ff); }
+        const dist = Math.hypot(p.x, p.z) || 0.01; const pull = 5.4 * dt;
         try { player.vx -= (p.x / dist) * pull * 9; player.vz -= (p.z / dist) * pull * 9; } catch (e) { }
-        if (!dd.hit && pt > def.tele + 0.9) { dd.hit = true; if (dist < 2.9) hurt(22 + O.phase * 2); }
+        if (!dd.hit && pt > def.tele + 1.0) { dd.hit = true; addRingFx(0, 0, 0.3, 3.6, 0.45, 0xbfe8ff); addPillarFx(0, 0, 0xbfe8ff, 0.4, 0.9); if (dist < 3.0) hurt(Math.round(25 + O.phase * 2)); }
       }
     } else if (d === 'pounce') {
       if (pt >= def.tele && !dd.slam) {
-        dd.slam = true; addMark(dd.tx, dd.tz, 2.2, 0.35, 0xff5a5a);
-        const k = Math.min(1, (pt - def.tele) / 0.35); O.bossPos.x += (dd.tx - O.bossPos.x) * k; O.bossPos.z += (dd.tz - O.bossPos.z) * k;
+        dd.slam = true; const k = Math.min(1, (pt - def.tele) / 0.32); O.bossPos.x = dd.sx + (dd.tx - dd.sx) * k; O.bossPos.z = dd.sz + (dd.tz - dd.sz) * k;
       }
-      if (pt >= def.tele + 0.35 && !A.hit) { A.hit = true; if (Math.hypot(p.x - dd.tx, p.z - dd.tz) < 2.7) hurt(22 + O.phase * 3); flash('#fff', 0.2, 120); }
+      if (pt >= def.tele + 0.34 && !A.hit) {
+        A.hit = true; addMark(dd.tx, dd.tz, 2.8, 0.35, 0xff5a5a); addRingFx(dd.tx, dd.tz, 0.5, 4.2, 0.5, 0xffb090); addPillarFx(dd.tx, dd.tz, 0xffd0b0, 0.45, 0.9); sfx2('boom'); flash('#fff', 0.22, 120);
+        try { camShake = Math.max(camShake || 0, 0.6); } catch (e) { }
+        if (Math.hypot(p.x - dd.tx, p.z - dd.tz) < 2.9) hurt(Math.round(26 + O.phase * 3));
+      }
     } else if (d === 'crossLaser') {
+      try { for (const L of dd.lanes) { if (pt < def.tele) L.m.material.opacity = 0.16 + 0.20 * Math.abs(Math.sin(pt * 14)); else L.m.material.opacity = Math.max(0, 0.7 * (1 - (pt - def.tele) / 0.55)); } } catch (e) { }
       if (pt >= def.tele && !A.hit) {
-        A.hit = true;
-        for (const o of [-7, -3.5, 0, 3.5, 7]) { addBeamLine(-13.5, dd.safeZ + o + (p.z - dd.safeZ) * 0 + 1.75, 13.5, dd.safeZ + o + 1.75, 1.2, 0.55, 0xffd0e0); }
-        const relZ = p.z - dd.safeZ;
-        if (Math.abs(((relZ % 3.5) + 3.5) % 3.5 - 1.75) < 0.85) hurt(18 + O.phase * 2);
+        A.hit = true; sfx2('beam');
+        for (const L of dd.lanes) addBeamLine(-13.5, L.z, 13.5, L.z, 1.05, 0.6, 0xffc8dc);
+        let near = false, md = 9; for (const L of dd.lanes) { const dzz = Math.abs(p.z - L.z); if (dzz < md) md = dzz; if (dzz < 0.86) near = true; }
+        if (near) hurt(Math.round(21 + O.phase * 2));
       }
     } else if (d === 'starRain') {
       for (const s of dd.spots) {
-        if (!s.mark && pt >= def.tele - 0.45) { s.mark = true; addMark(s.x, s.z, 1.5, 0.8, 0xffe08a); }
-        if (!s.hit && pt >= def.tele + 0.35) { s.hit = true; if (Math.hypot(p.x - s.x, p.z - s.z) < 1.8) hurt(15 + O.phase * 2); }
+        if (!s.mark && pt >= def.tele - 0.45) { s.mark = true; addMark(s.x, s.z, 1.55, 0.8, 0xffe08a); }
+        if (!s.hit && pt >= def.tele + 0.35) { s.hit = true; addPillarFx(s.x, s.z, 0xffe08a, 0.32, 0.5); addRingFx(s.x, s.z, 0.3, 2.3, 0.32, 0xffe08a); if (Math.hypot(p.x - s.x, p.z - s.z) < 1.85) hurt(Math.round(19 + O.phase * 2)); }
       }
     } else if (d === 'mirrors') {
+      try { for (const c of dd.clones) if (c.m) c.m.material.opacity = pt < def.tele ? 0.14 + 0.20 * (pt / def.tele) : 0; } catch (e) { }
       if (pt >= def.tele && !A.hit) {
-        A.hit = true;
+        A.hit = true; sfx2('beam');
         for (const c of dd.clones) {
-          addBeamLine(c.sx, c.sz, c.tx, c.tz, 2.2, 0.35, 0xcfe4ff);
+          addBeamLine(c.sx, c.sz, c.tx, c.tz, 0.78, 0.42, 0xcfe4ff); addPillarFx(c.tx, c.tz, 0xcfe4ff, 0.3, 0.45);
           const dx = c.tx - c.sx, dz = c.tz - c.sz, L2 = dx * dx + dz * dz || 1, u = ((p.x - c.sx) * dx + (p.z - c.sz) * dz) / L2;
-          if (u > 0 && u < 1) { const cx = c.sx + dx * u, cz = c.sz + dz * u; if (Math.hypot(p.x - cx, p.z - cz) < 1.35) hurt(19 + O.phase * 3); }
+          if (u > 0 && u < 1) { const cx = c.sx + dx * u, cz = c.sz + dz * u; if (Math.hypot(p.x - cx, p.z - cz) < 1.15) hurt(Math.round(22 + O.phase * 3)); }
         }
       }
     } else if (d === 'corruptWave') {
       for (const s of dd.tiles) {
         if (!s.mark && pt >= def.tele + s.at - 0.5) { s.mark = true; addMark(s.x, s.z, s.r, 0.5, 0x8fe0ff); }
-        if (!s.hit && pt >= def.tele + s.at) { s.hit = true; if (Math.hypot(p.x - s.x, p.z - s.z) < s.r) hurt(15 + O.phase * 2); }
+        if (!s.hit && pt >= def.tele + s.at) { s.hit = true; addRingFx(s.x, s.z, 0.3, s.r + 0.3, 0.3, 0x8fe0ff); addPillarFx(s.x, s.z, 0x8fe0ff, 0.28, 0.55); if (Math.hypot(p.x - s.x, p.z - s.z) < s.r) hurt(Math.round(19 + O.phase * 2)); }
       }
     }
-    if (pt >= def.tele + def.dur + 0.1) { O.atk = null; O.atkCd = O.phase === 2 ? 0.45 : 0.7; clearAtkFx(); }
+    if (pt >= A.endAt) { clearAtkMeshes(dd); O.atk = null; O.bossAnim = null; O.atkCd = O.phase === 2 ? 0.20 + Math.random() * 0.16 : 0.12 + Math.random() * 0.14; clearAtkFx(); O.atk = null; }
   }
   function nextAttack() {
-    if (!O.atkDeck || !O.atkDeck.length) { O.atkDeck = ATTACK_DEFS.slice(); for (let i = O.atkDeck.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = O.atkDeck[i]; O.atkDeck[i] = O.atkDeck[j]; O.atkDeck[j] = t; } }
-    const def = O.atkDeck.pop(); beginAttack(def);
+    if (!O.atkDeck || !O.atkDeck.length) {
+      O.atkDeck = ATTACK_DEFS.slice();
+      for (let i = O.atkDeck.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = O.atkDeck[i]; O.atkDeck[i] = O.atkDeck[j]; O.atkDeck[j] = t; }
+    }
+    // avoid repeating the exact same attack twice in a row
+    if (O.atkDeck.length > 1 && O._lastAtk && O.atkDeck[O.atkDeck.length - 1].id === O._lastAtk) { const t = O.atkDeck[O.atkDeck.length - 1]; O.atkDeck[O.atkDeck.length - 1] = O.atkDeck[0]; O.atkDeck[0] = t; }
+    const def = O.atkDeck.pop(); O._lastAtk = def.id;
+    beginAttack(def);
   }
   function tickAttackFx(dt) {
     // markers
@@ -639,16 +900,63 @@
       const k = Math.min(1, o.t / o.dur); o.m.material.opacity = 0.35 + 0.45 * k + 0.12 * Math.sin(o.t * 24);
       if (o.t >= o.dur) o.dead = true;
     }
-    for (const o of O.beams) { if (o.dead) continue; o.t += dt; o.m.material.opacity = Math.max(0, 0.85 * (1 - o.t / o.dur)); if (o.t >= o.dur) o.dead = true; }
+    for (const o of O.beams) { if (o.dead) continue; o.t += dt; o.m.material.opacity = Math.max(0, 0.62 * (1 - o.t / o.dur)); if (o.t >= o.dur) o.dead = true; }
+    for (const o of O.rings) {
+      if (o.dead) continue; o.t += dt; const k = Math.min(1, o.t / o.dur);
+      const r = o.r0 + (o.rMax - o.r0) * k; o.m.scale.setScalar(Math.max(0.03, r)); o.m.material.opacity = Math.max(0, 0.9 * (1 - k) * (1 - k * 0.4));
+      if (o.t >= o.dur) o.dead = true;
+    }
+    for (const o of O.pillars) {
+      if (o.dead) continue; o.t += dt; const k = Math.min(1, o.t / o.dur);
+      o.m.material.opacity = Math.max(0, 0.55 * (1 - k)); o.m.scale.set(1 - k * 0.5, 1, 1 - k * 0.5);
+      if (o.t >= o.dur) o.dead = true;
+    }
     // orbs chase player
     for (const o of O.orbs) {
       if (o.dead) continue; o.ttl -= dt;
       const p = playerLocal(); const dx = p.x - o.x, dz = p.z - o.z, L = Math.hypot(dx, dz) || 0.01;
       o.x += dx / L * o.speed * dt; o.z += dz / L * o.speed * dt; o.m.position.set(o.x, 1.05 + Math.sin(o.ttl * 6) * 0.12, o.z);
-      if (L < 0.85) { o.dead = true; hurt(o.dmg); }
+      if (L < 0.9) { o.dead = true; hurt(o.dmg); addPillarFx(o.x, o.z, 0xbfe8ff, 0.25, 0.4); }
       if (o.ttl <= 0) o.dead = true;
     }
     disposeDeadFx();
+  }
+
+  function tickBossAnim(dt) {
+    if (!O.boss) return;
+    const ba = O.bossAnim;
+    let dy = 0, dz = 0, dx = 0, ry = 0, rx = 0, rz = 0, sy = 1, sxz = 1;
+    const idleY = 0.10 + Math.sin(O.phaseT * 1.8) * 0.10;
+    if (ba) {
+      ba.t += dt; const t = ba.t, tele = ba.tele, total = ba.total;
+      const lung = Math.max(0, Math.min(1, t / Math.max(0.2, tele)));
+      const back = t < tele ? 0 : Math.max(0, 1 - (t - tele) / Math.max(0.25, total - tele));
+      if (ba.kind === 'stomp') {
+        const up = t < tele ? Math.sin(Math.min(1, t / tele) * Math.PI) : 0; dy += up * 1.6;
+        if (t >= tele && t < tele + 0.22) { sy = 0.84; sxz = 1.14; }
+      } else if (ba.kind === 'sweep') { dy += Math.sin(t * 6) * 0.05; ry += Math.sin(t * 3.4) * 0.38 * back; rx += 0.12 * back; }
+      else if (ba.kind === 'spin') {
+        if (t > tele - 0.32) { const u = Math.max(0, Math.min(1, (t - (tele - 0.32)) / 0.46)); const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; ry += e * Math.PI * 2; dy += Math.sin(u * Math.PI) * 0.35; }
+      } else if (ba.kind === 'paw') { dy += Math.abs(Math.sin(t * 7)) * 0.22 * Math.max(0.15, back); rz += Math.sin(t * 7) * 0.08; }
+      else if (ba.kind === 'rear') { dy += lung * 0.55 * back; rx += -0.50 * lung * back; rz += Math.sin(t * 5) * 0.04 * back; }
+      else if (ba.kind === 'charge') { const p = 0.84 + 0.26 * lung * Math.max(0.25, back); sy *= p; sxz *= p; dy += Math.sin(t * 22) * 0.03 * lung; }
+      else if (ba.kind === 'suck') { const sw = Math.sin(t * 5) * 0.12; dx += sw; rz += sw * 0.65; const p2 = 1 + 0.06 * Math.sin(t * 12); sy *= p2; sxz *= p2; }
+      else if (ba.kind === 'leap') { const u = Math.max(0, Math.min(1, (t - (tele - 0.28)) / 0.62)); const arc = Math.sin(u * Math.PI); dy += arc * 2.5; rx += 0.35 * arc; if (t < tele - 0.28) sy *= 0.90; }
+      else if (ba.kind === 'roar') { dy += lung * 0.42 * Math.max(0.3, back); rx += -0.32 * Math.max(0.3, back); sy *= 1 + 0.08 * Math.max(0.3, back); }
+      else if (ba.kind === 'dash') { ry += Math.sin(t * 26) * 0.28 * Math.max(0, 1 - t / total); }
+    } else { ry += Math.sin(totalT * 0.8) * 0.14; rz += Math.sin(totalT * 1.3) * 0.03; }
+    try {
+      O.boss.position.set(O.bossPos.x + dx, idleY + dy, O.bossPos.z + dz);
+      O.boss.rotation.set(rx, Math.PI + ry, rz);   // base yaw PI = facing the player
+      O.boss.scale.set(sxz, sy, sxz);
+      if (O.bossHead) { O.bossHead.rotation.z = Math.sin(totalT * 2.1) * 0.05 + (ba ? -0.10 * Math.max(0, Math.min(1, ba.t / ba.tele)) : 0); O.bossHead.rotation.x = ba ? Math.sin(ba.t * 4) * 0.05 : 0; }
+      if (O.bossNpc && O.bossNpc.tail) O.bossNpc.tail.rotation.y = O.bossNpc.tailY0 + Math.sin(totalT * (ba ? 9 : 3.2)) * (ba ? 0.5 : 0.22);
+      if (O.eclipseHalo) O.eclipseHalo.material.opacity = 0.085 + 0.03 * Math.sin(totalT * 1.4);
+      if (O.eclipseRing) O.eclipseRing.rotation.z = totalT * 0.25;
+      if (O.eclipseRing2) O.eclipseRing2.rotation.z = -totalT * 0.18;
+      if (O.embers) O.embers.rotation.y = totalT * 0.03;
+      if (O.floorRunes) O.floorRunes.children.forEach((m, i) => { if (m.material && m.material.opacity != null) m.material.opacity = (m.material.userData ? m.material.userData.o : (m.material.userData.o = m.material.opacity)) * (0.82 + 0.18 * Math.sin(totalT * 2.2 + i * 0.7)); });
+    } catch (e) { }
   }
 
   /* ---------- phases ---------- */
@@ -658,10 +966,12 @@
   function resetArenaState() {
     clearAtkFx(); disposeDeadFx();
     O.atk = null; O.atkCd = 0.6; O.atkDeck = []; O.orbs.length = 0; O.beams.length = 0; O.markers.length = 0;
-    O.hp = O.maxHp || 300; O.fail = false; O.cannonCharge = 0; O.cannonFired = false; O.stunT = 0; O.shipT = 0; O.shipBusy = 0; O.shipMissile = 0;
+    O.hp = O.maxHp || 300; O.fail = false; O.cannonCharge = 0; O.cannonFired = false; O.stunT = 0; O.shipT = 0; O.shipBusy = 0; O.shipMissile = 0; O.p1OrbT = 2.4; O.bossAnim = null; O.vmKick = 0; O.muzzleT = 0; O.oneDead = false; O.oneBoomDone = false; O.p4Ready = false; O.p3AtkCd = 1.2; O.p3Swipe = null; O.p3Beams = null; O.p3Breath = null; O.p3Nova = null; O.oneAtkAnim = null; O.projectiles.length = 0; O.missiles.length = 0; O.canP4 = false;
+    try { if (O.reticle) O.reticle.classList.remove('hot'); } catch (e) { }
     try { O.failEl.classList.remove('on'); } catch (e) { }
     try { O.colorTextEl.classList.remove('on'); } catch (e) { }
     try { O.cannonBtn.classList.remove('on'); } catch (e) { }
+    try { if (O.pickupBeacon) O.pickupBeacon.visible = false; } catch (e) { }
   }
   function enterArenaEnv() {
     if (!O.saved) { try { O.saved = { bg: scene.background, fog: scene.fog, far: camera.far, worldVis: worldRoot.visible, cut: (W.__cutscene && W.__cutscene.active), pos: { x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch } }; } catch (e) { O.saved = null; } }
@@ -680,7 +990,7 @@
     O.active = true; O.phase = 1; O.mode = 'intro'; O.phaseT = 0; O.introT = 0; O.maxHp = 300; O.hp = 300; O.bossHp = 0; O.blaster = false; O.cannon = false; O.cannon = false; O.cannonPressing = false;
     enterArenaEnv();
     try {
-      O.arena.visible = true; O.boss.visible = true; O.boss.position.set(AX, 0, AZ - 7); O.bossPos = { x: 0, z: -7 }; O.boss.rotation.set(0, 0, 0);
+      O.arena.visible = true; O.boss.visible = true; O.boss.position.set(0, 0, -7); O.bossPos = { x: 0, z: -7 }; O.boss.rotation.set(0, 0, 0); // boss lives inside the arena group: coords are arena-local
       if (O.blasterPickup) O.blasterPickup.visible = false; if (O.spawnCrack) O.spawnCrack.scale.setScalar(0.01);
       player.x = AX + 0; player.z = AZ + 8; player.y = 0; player.yaw = 0; player.pitch = -0.02; player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = true; yVis = 0;
       if (typeof viewG !== 'undefined' && viewG) viewG.visible = false;
@@ -697,7 +1007,7 @@
     O.phase = 1; O.mode = 'fight'; O.phaseT = 0; O.surviveT = 0; O.maxHp = 300; O.hp = 300; O.blaster = false; O.cannon = false; O.cannonPressing = false;
     resetArenaState();
     O.arena.visible = true; if (O.space) O.space.visible = false;
-    O.boss.visible = true; O.boss.position.set(AX, 0, AZ - 7); O.bossPos = { x: 0, z: -7 };
+    O.boss.visible = true; O.boss.position.set(0, 0, -5); O.bossPos = { x: 0, z: -5 };
     try { player.x = AX; player.z = AZ + 8; player.y = 0; player.yaw = 0; player.pitch = -0.02; player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = true; yVis = 0; if (typeof viewG !== 'undefined' && viewG) viewG.visible = false; } catch (e) { }
     try { if (O.blasterVm) O.blasterVm.visible = false; if (O.fist) O.fist.visible = false; } catch (e) { }
     if (O.blasterPickup) O.blasterPickup.visible = false; if (O.spawnCrack) O.spawnCrack.scale.setScalar(0.01);
@@ -707,18 +1017,21 @@
     return true;
   }
   function transitionToPhase2() {
-    O.mode = 'trans'; O.phaseT = 0; O.blaster = true; clearAtkFx(); setCap('', '');
-    try { O.boss.visible = true; } catch (e) { }
+    if (O.atk) { clearAtkMeshes(O.atk.data); }
+    O.mode = 'trans'; O.phaseT = 0; O.blaster = false; O._transLine = false; clearAtkFx(); O.atk = null; O.bossAnim = null; O.pickupUse = false; setCap('', '');
+    try { O.boss.visible = true; O.boss.scale.set(1, 1, 1); O.boss.rotation.set(0, Math.PI, 0); O.boss.position.set(O.bossPos.x, 0.1, O.bossPos.z); } catch (e) { }
     sfx2('boom'); flash('#fff', 0.85, 600);
     // giant white eye beam hits floor, crack opens and A-TECH BLASTER rises
     if (O.spawnCrack) O.spawnCrack.scale.setScalar(1.0);
+    if (O.blasterPickup) O.blasterPickup.visible = false;
     addMark(0, -2.6, 2.4, 0.9, 0xffffff);
+    showHud(); showPhp(true); setHud();
   }
   function startPhase2() {
-    O.phase = 2; O.mode = 'fight'; O.phaseT = 0; O.bossMax = 760; O.bossHp = 760; O.maxHp = 300; O.hp = 300; O.blaster = true; O.cannon = false; O.cannonPressing = false;
+    O.phase = 2; O.mode = 'fight'; O.phaseT = 0; O.bossMax = 880; O.bossHp = 880; O.maxHp = 300; O.hp = 300; O.blaster = true; O.cannon = false; O.cannonPressing = false;
     resetArenaState(); O.fail = false; O.hp = 300;
     O.arena.visible = true; if (O.space) O.space.visible = false; O.boss.visible = true;
-    O.bossPos = { x: 0, z: -7 }; O.boss.position.set(AX, 0, AZ - 7);
+    O.bossPos = { x: 0, z: -7 }; O.boss.position.set(0, 0, -7);
     try { if (O.spawnCrack) O.spawnCrack.scale.setScalar(1); if (O.blasterPickup) O.blasterPickup.visible = false; if (typeof viewG !== 'undefined' && viewG) viewG.visible = false; } catch (e) { }
     try { const bv = ensureBlasterViewModel(); if (bv) bv.visible = true; if (O.fist) O.fist.visible = false; } catch (e) { }
     showHud(); showPhp(true); musicStart('duel'); setHud(); banner('A-TECH BLASTER', 'PHASE 2 · BREAK HIM', 1300);
@@ -734,7 +1047,7 @@
     try { if (O.boss.children[0]) O.boss.children[0].traverse(o => { if (o.isMesh && o.material && o.material.color) { try { o.material = o.material.clone(); o.material.emissive = new THREE.Color(0xffffff); o.material.emissiveIntensity = 1.8; o.material.color.setHex(0xffffff); } catch (e) { } } }); } catch (e) { }
   }
   function startCredits() {
-    O.mode = 'credits'; O.phaseT = 0; hideHud(); setCap('', '');
+    O.mode = 'credits'; O.phaseT = 0; O._crdErr = ''; O._crShakeT = null; hideHud(); setCap('', '');
     try {
       if (O.arena) O.arena.visible = false; if (O.space) O.space.visible = false;
       scene.background = new THREE.Color(0x000000);
@@ -745,32 +1058,41 @@
         ['h', 'CREATED BY'], ['l', 'PXT1'], ['h', 'SPECIAL THANKS'], ['l', 'EVERY PLAYER STILL INSIDE THE ROOM'],
         ['h', 'REALITY.ENGINE'], ['l', 'THANK YOU FOR PLAYING'], ['l', 'NOW GO OUTSIDE AND TOUCH GRASS'], ['l', '...']
       ];
-      const inner = cr.querySelector('.cr-inner'); inner.innerHTML = '';
-      for (const [k, t] of lines) { const d = document.createElement('div'); d.className = k === 'h' ? 'cr-h' : 'cr-l'; d.textContent = t; inner.appendChild(d); }
-      cr.classList.remove('glitch', 'crack'); cr.classList.add('on'); O.creditsInner = inner; O.creditsLines = inner.children.length;
-      inner.style.transform = 'translateY(0)';
+      const inner = cr.querySelector('.cr-inner'); inner.innerHTML = '<div class="cr-move"></div>'; const mv = inner.firstChild;
+      for (const [k, t] of lines) { const d = document.createElement('div'); d.className = k === 'h' ? 'cr-h' : 'cr-l'; d.textContent = t; mv.appendChild(d); }
+      cr.classList.remove('glitch', 'crack'); cr.classList.add('on'); O.creditsInner = mv; O.creditsMove = mv; O.creditsLines = mv.children.length;
+      mv.style.transform = 'translateY(0)';
+      try { if (O.creditCracks) O.creditCracks.classList.remove('on'); if (O.creditExplode) { O.creditExplode.style.transition = 'none'; O.creditExplode.style.opacity = '0'; } } catch (e) { }
+      O._crGlitch = false; O._crCrack = false; O._crBoom = false; O._crToSpace = false;
     } catch (e) { }
   }
   function startPhase3() {
-    O.phase = 3; O.mode = 'fight'; O.phaseT = 0; O.bossMax = 2400; O.bossHp = 2400; O.maxHp = 200; O.hp = 200; O.blaster = true; O.cannon = false; O.cannonPressing = false; O.cannonCharge = 0; O.cannonFired = false; O.stunT = 0; O.shipT = 8 + Math.random() * 5; O.shipBusy = 0; O.shipMissile = 0;
-    resetArenaState(); O.maxHp = 200; O.hp = 200; // resetArenaState sets hp maxHp; set maxHp first ideally
-    O.hp = 200; O.maxHp = 200;
+    resetArenaState();
+    O.phase = 3; O.mode = 'fight'; O.phaseT = 0; O.bossMax = 5200; O.bossHp = 5200; O.maxHp = 260; O.hp = 260; O.blaster = true; O.cannon = false; O.cannonPressing = false; O.cannonCharge = 0; O.cannonFired = false; O.stunT = 0;
+    O.shipT = 8 + Math.random() * 5; O.shipBusy = 0; O.shipMissile = 0; O.p3AtkCd = 1.6; O.oneDead = false; O.oneBoomDone = false; O.oneBoom1 = false; O.oneBoom2 = false; O.p4Ready = false;
+    O.p3Swipe = null; O.p3Beams = null; O.p3Breath = null; O.p3Nova = null; O.oneAtkAnim = null; O.oneFallDelay = 0.5;
+    try { if (O.fighter) O.fighter.visible = false; if (O.shipMissileObj) { try { O.space.remove(O.shipMissileObj.m); } catch (e) { } O.shipMissileObj = null; } } catch (e) { }
+    try { if (O.p3CutFx) { try { O.space.remove(O.p3CutFx.pillar); for (const r of O.p3CutFx.rings) O.space.remove(r); } catch (e) { } O.p3CutFx = null; } } catch (e) { }
+    try { if (O.cannonObj) { O.space.remove(O.cannonObj); O.cannonObj = null; } p3ClearExtras(); } catch (e) { }
     O.arena.visible = false; const G = setupSpace(); G.visible = true;
     try {
-      if (O.creditsEl) O.creditsEl.classList.remove('on', 'glitch', 'crack'); if (O.creditExplode) O.creditExplode.style.opacity = '0';
+      if (O.creditsEl) { O.creditsEl.classList.remove('on', 'glitch', 'crack'); O.creditsEl.style.marginLeft = '0px'; O.creditsEl.style.marginTop = '0px'; } if (O.creditCracks) O.creditCracks.classList.remove('on'); if (O.creditExplode) { O.creditExplode.style.transition = 'opacity 1.3s ease'; O.creditExplode.style.opacity = '0'; }
       scene.background = new THREE.Color(0x01020a); scene.fog = null; camera.far = 1600; camera.updateProjectionMatrix();
       if (O.blackEl) { O.blackEl.style.transition = 'opacity 1.2s ease'; O.blackEl.classList.remove('on'); }
       O.flight = { x: 0, y: 0, z: 12, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0 };
       try { player.yaw = 0; player.pitch = 0; } catch (e) { }
-      if (O.bossOne) { O.bossOne.visible = true; O.bossOne.position.set(0, 1, -24); O.bossOne.scale.setScalar(1); O.oneDead = false; O.oneVanish = 0; }
-      O.bossPos3 = { x: 0, y: 1, z: -24 };
+      if (O.bossOne) { O.bossOne.visible = true; O.bossOne.position.set(0, -8.5, -36); O.bossOne.scale.setScalar(1); O.bossOne.rotation.set(0, 0, 0); if (O.oneJaw) O.oneJaw.rotation.z = -0.14; }
+      O.bossPos3 = { x: 0, y: -8.5, z: -36 };
+      for (let i = 0; i < O.planets.length; i++) { const p = O.planets[i]; if (p.base) p.g.position.copy(p.base); if (!p.alive) { p.alive = true; p.g.visible = true; } }
       if (O.failEl) O.failEl.classList.remove('on');
+      if (O.mothership) O.mothership.visible = true; if (O.bossOne) { if (O.oneHalo) O.oneHalo.visible = true; if (O.oneHalo2) O.oneHalo2.visible = true; if (O.oneAura) O.oneAura.visible = true; }
       if (O.blasterVm) O.blasterVm.visible = true; if (O.fist) O.fist.visible = false;
       if (typeof viewG !== 'undefined' && viewG) viewG.visible = false;
+      O.p3Extra = [];
     } catch (e) { }
     showHud(); showPhp(true); musicStart('one'); setHud();
-    banner('THE ONE', 'PHASE 3 · THE REAL BATTLE BEGINS NOW', 2200);
-    setTimeout(() => { try { banner('WARNING', 'REALITY.ENGINE ANNOUNCEMENT: WATCH OUT, THE REAL BATTLE BEGINS NOW!!!', 3000); } catch (e) { } }, 900);
+    banner('THE ONE', 'PHASE 3 ? THE REAL BATTLE BEGINS NOW', 2200);
+    setTimeout(() => { try { if (O.mode === 'fight' && O.phase === 3) banner('WARNING', 'REALITY.ENGINE ANNOUNCEMENT: WATCH OUT, THE REAL BATTLE BEGINS NOW!!!', 3000); } catch (e) { } }, 1400);
     return true;
   }
   function unlockCannon() {
@@ -784,33 +1106,47 @@
   }
   function fireCosmicCannon() {
     if (!O.cannon || O.cannonFired) return;
-    O.cannonFired = true; O.cannonCharge = 1.4; O.cannonPressing = false; O.mode = 'cannon';
-    try { if (O.cannonBtn) O.cannonBtn.classList.remove('on'); if (O.colorTextEl) O.colorTextEl.classList.remove('on'); } catch (e) { }
-    sfx2('cannonFire'); flash('#fff', 1, 900);
-    // giant rainbow fist projectile
+    O.cannonFired = true; O.cannonCharge = 1.4; O.cannonPressing = false; O.mode = 'cannon'; O.phaseT = 0;
+    try { if (O.cannonBtn) O.cannonBtn.classList.remove('on'); if (O.colorTextEl) O.colorTextEl.classList.remove('on'); if (O.blasterVm) O.blasterVm.visible = false; if (O.reticle) O.reticle.classList.remove('on', 'hot'); if (O.fist) O.fist.visible = false; } catch (e) { }
+    sfx2('cannonFire'); flash('#fff', 0.85, 700); try { camShake = Math.max(camShake || 0, 0.7); } catch (e) { }
+    banner('COSMIC CANNON', 'FIRE', 900);
     try {
-      const G = O.space; const g = new THREE.Group();
-      const em = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
-      const core = new THREE.Mesh(new THREE.IcosahedronGeometry(1.9, 1), em); g.add(core);
-      const glow = new THREE.Mesh(new THREE.SphereGeometry(3.4, 18, 12), new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); g.add(glow);
-      g.position.set(SX + O.flight.x, O.flight.y, SZ + O.flight.z - 2.5);
-      G.add(g); O.cannonObj = g; O.cannonCore = core; O.cannonGlow = glow;
+      const G = O.space; const g = new THREE.Group(); g.name = 'cosmicCannonShot';
+      const core = new THREE.Mesh(new THREE.DodecahedronGeometry(1.0, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })); g.add(core);
+      const shell = new THREE.Mesh(new THREE.SphereGeometry(1.55, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffe0a0, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); g.add(shell);
+      const rings = [];
+      for (let i = 0; i < 3; i++) { const r = new THREE.Mesh(new THREE.TorusGeometry(1.9 + i * 0.55, 0.12 - i * 0.02, 8, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL(i * 0.3, 1, 0.62), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); r.rotation.set(i * 0.7, i * 1.1, i * 0.4); g.add(r); rings.push(r); }
+      let glow = null; try { glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); glow.scale.set(11, 11, 1); g.add(glow); } catch (e) { }
+      const f = O.flight; const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(player.pitch || 0, player.yaw || 0, 0, 'YXZ'));
+      O._cannonStart = new THREE.Vector3(f.x + fwd.x * 3.2, f.y + fwd.y * 3.2 - 0.3, f.z + fwd.z * 3.2);
+      g.position.copy(O._cannonStart); g.scale.setScalar(0.7); G.add(g);
+      O.cannonObj = g; O.cannonCore = core; O.cannonGlow = glow; O.cannonShell = shell; O.cannonRings = rings; O._cannonTrailT = 0; g.userData = { core, shell, glow, rings };
+      explodeAt(O._cannonStart.x, O._cannonStart.y, O._cannonStart.z, 4);
     } catch (e) { }
   }
   function phase3Kill() {
     if (O.mode !== 'cannon') return;
-    O.mode = 'p3cut'; O.phaseT = 0;
-    sfx2('hugeBoom'); flash('#fff', 1, 1400);
+    O.mode = 'p3cut'; O.phaseT = 0; O.oneDead = true; O.oneVanishT = 0; O.oneFallDelay = 0.95; O.oneBoomDone = false; O.oneBoom1 = false; O.oneBoom2 = false; O.p4Ready = false;
+    sfx2('hugeBoom'); flash('#fff', 1, 1500); try { camShake = Math.max(camShake || 0, 1.2); } catch (e) { }
+    banner('', '', 10); hideHud();
     try {
-      // obliterate multiple planets in the path + The One
-      for (const p of O.planets) { if (!p.alive) continue; const d = p.g.position.distanceTo(new THREE.Vector3(O.flight.x, O.flight.y, O.flight.z - 6)); if (d < 46 || Math.random() < 0.5) { p.alive = false; explodeAt(p.g.position.x, p.g.position.y, p.g.position.z, p.r * 1.4); try { p.g.visible = false; } catch (e) { } } }
-      if (O.bossOne) explodeAt(O.bossOne.position.x, O.bossOne.position.y, O.bossOne.position.z, 7);
-      O.oneDead = true; O.oneVanishT = 0;
+      const bx = O.bossOne ? O.bossOne.position.x : O.bossPos3.x, by = (O.bossOne ? O.bossOne.position.y : O.bossPos3.y) + 8, bz = O.bossOne ? O.bossOne.position.z : O.bossPos3.z;
+      // impact obliterates every planet in frame
+      for (const p of O.planets) { if (!p.alive) continue; p.alive = false; try { p.g.visible = false; } catch (e) { } explodeAt(p.g.position.x, p.g.position.y, p.g.position.z, p.r * 1.5); }
+      explodeAt(bx, by, bz, 10); explodeAt(bx + 6, by - 5, bz + 4, 6); explodeAt(bx - 7, by + 3, bz - 4, 6);
+      // rainbow pillar through THE ONE + expanding prism rings
+      let pillar = null; const rings = [];
+      try {
+        pillar = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 8.5, 170, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })); pillar.position.set(bx, by, bz); O.space.add(pillar);
+        for (let i = 0; i < 4; i++) { const r = new THREE.Mesh(new THREE.TorusGeometry(7 + i * 2.4, 0.34, 8, 64), new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL(i * 0.25, 1, 0.62), transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); r.position.set(bx, by, bz); r.rotation.set(0.6 + i * 0.5, i * 0.7, i * 0.3); O.space.add(r); rings.push(r); }
+      } catch (e) { }
+      O.p3CutFx = { t: 0, pillar, rings };
       if (O.cannonObj) { try { O.space.remove(O.cannonObj); } catch (e) { } O.cannonObj = null; }
       if (O.fist) O.fist.visible = false;
+      O.p3Swipe = null; O.p3Beams = null; O.p3Breath = null; O.p3Nova = null; O.oneAtkAnim = null;
     } catch (e) { }
+    for (let i = 0; i < 3; i++) setTimeout(() => { try { if (O.mode === 'p3cut') { const bx = O.bossOne ? O.bossOne.position.x : 0, by = (O.bossOne ? O.bossOne.position.y : 0) + 8, bz = O.bossOne ? O.bossOne.position.z : 0; explodeAt(bx + (Math.random() - 0.5) * 16, by + (Math.random() - 0.5) * 12, bz + (Math.random() - 0.5) * 16, 7 + Math.random() * 4); sfx2('boom'); flash('#fff', 0.35, 200); } } catch (e) { } }, 260 + i * 230);
     musicStart('sad');
-    hideHud();
   }
   const EXPLOSIONS = [];
   function explodeAt(x, y, z, size) {
@@ -822,54 +1158,82 @@
     } catch (e) { }
   }
 
-  /* ---------- player shooting ---------- */
-  function shootBlaster() {
-    if (O.phase !== 2 || !O.blaster || O.mode !== 'fight' || O.fireCd > 0) return;
-    O.fireCd = 0.17; sfx2('beam');
-    // aim ray: center of screen forward
+  /* ---------- player shooting: honest ray tests (no aimbot), headshots crit, visible muzzle flash/recoil ---------- */
+  function raySphere(origin, dir, cx, cy, cz, r) {
+    const ox = origin.x - cx, oy = origin.y - cy, oz = origin.z - cz;
+    const b = ox * dir.x + oy * dir.y + oz * dir.z;
+    const c = ox * ox + oy * oy + oz * oz - r * r;
+    const disc = b * b - c; if (disc < 0) return -1;
+    const t = -b - Math.sqrt(disc); return t > 0 ? t : -1;
+  }
+  function blasterAimInfo() {
     try {
       const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
       const origin = camera.position.clone();
-      // hit test boss (sphere approx around boss chest)
-      const bp = new THREE.Vector3(O.bossPos.x + AX, 1.6, O.bossPos.z + AZ);
-      const to = bp.clone().sub(origin), distTo = to.length(); to.normalize();
-      const dot = dir.dot(to);
-      let hit = false;
-      if (dot > 0.94 && distTo < 30) { hit = true; }
-      else if (dot > 0.90) { // forgiving aim assist cone
-        const jitter = (0.94 - dot) * 260;
-        if (Math.random() < Math.max(0.12, 0.7 - jitter)) hit = true;
+      if (O.phase === 2 && O.boss && O.boss.visible) {
+        const bx = O.bossPos.x + AX, bz = O.bossPos.z + AZ, sc = (O.boss.scale && O.boss.scale.y) || 1;
+        const th = raySphere(origin, dir, bx, 3.55, bz, 1.55);
+        const tb = raySphere(origin, dir, bx, 1.9, bz, 2.45);
+        if (th > 0) return { hit: true, crit: true, t: th, point: origin.clone().addScaledVector(dir, th), dir, origin };
+        if (tb > 0) return { hit: true, crit: false, t: tb, point: origin.clone().addScaledVector(dir, tb), dir, origin };
+        return { hit: false, t: 26, point: origin.clone().addScaledVector(dir, 26), dir, origin };
       }
-      // tracer
-      const end = hit ? bp.clone() : origin.clone().add(dir.clone().multiplyScalar(24));
-      addTracer(origin, end, hit ? 0xffffff : 0xbfe8ff);
-      if (hit && O.mode === 'fight') {
-        hitBoss(30); sfx2('bossHit'); dmgNum(String(30), '');
-        try { if (typeof spawnHitFx === 'function') spawnHitFx({ x: bp.x, y: 1.8, z: bp.z }, { x: -to.x, z: -to.z }, { heavy: false, blocked: false, weapon: 'blaster' }); } catch (e) { }
+      if (O.phase === 3 && O.bossOne && O.bossOne.visible) {
+        O.bossOne.updateWorldMatrix(true, true);
+        const hp = new THREE.Vector3(), bp = new THREE.Vector3();
+        if (O.oneHead) O.oneHead.getWorldPosition(hp); else hp.copy(O.bossOne.position);
+        if (O.oneBody) O.oneBody.getWorldPosition(bp); else bp.copy(O.bossOne.position);
+        const th = raySphere(origin, dir, hp.x, hp.y, hp.z, 3.4);
+        const tb = raySphere(origin, dir, bp.x, bp.y, bp.z, 6.2);
+        if (th > 0) return { hit: true, crit: true, t: th, point: origin.clone().addScaledVector(dir, th), dir, origin };
+        if (tb > 0) return { hit: true, crit: false, t: tb, point: origin.clone().addScaledVector(dir, tb), dir, origin };
+        return { hit: false, t: 120, point: origin.clone().addScaledVector(dir, 120), dir, origin };
+      }
+      return { hit: false, t: 20, point: origin.clone().addScaledVector(dir, 20), dir, origin };
+    } catch (e) { return { hit: false, t: 20, point: new THREE.Vector3(), dir: new THREE.Vector3(), origin: new THREE.Vector3() }; }
+  }
+  function addHitBurst(pos, crit) {
+    try {
+      const inSpace = O.phase === 3 && O.space;
+      const G = inSpace ? O.space : O.arena; if (!G) return;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: crit ? 0xffe2a6 : 0xbfe8ff, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      sp.position.copy(pos); try { sp.position.sub(G.position); } catch (e) { }
+      const s = crit ? 2.3 : 1.35; sp.scale.set(s, s, 1); G.add(sp);
+      (O.bursts = O.bursts || []).push({ m: sp, t: 0, dur: 0.22, s });
+    } catch (e) { }
+  }
+  function tickBursts(dt) {
+    if (!O.bursts || !O.bursts.length) return;
+    for (let i = O.bursts.length - 1; i >= 0; i--) {
+      const b = O.bursts[i]; b.t += dt; const k = Math.min(1, b.t / b.dur);
+      try { b.m.material.opacity = 0.95 * (1 - k * k); b.m.scale.setScalar(b.s * (0.7 + k * 0.9)); } catch (e) { }
+      if (k >= 1) { try { (O.space || O.arena || scene).remove(b.m); } catch (e) { } O.bursts.splice(i, 1); }
+    }
+  }
+  function shootBlaster() {
+    if (O.phase !== 2 || !O.blaster || O.mode !== 'fight' || O.fireCd > 0) return;
+    O.fireCd = 0.165; O.vmKick = 1; O.muzzleT = 1; sfx2('beam');
+    try {
+      const A = blasterAimInfo();
+      addTracer(A.origin, A.point, A.hit ? (A.crit ? 0xffe6a0 : 0xffffff) : 0xbfe8ff);
+      if (A.hit && O.mode === 'fight') {
+        const dmg = A.crit ? 56 : 30;
+        hitBoss(dmg); sfx2('bossHit'); dmgNum(String(dmg) + (A.crit ? '!' : ''), '');
+        addHitBurst(A.point, A.crit);
+        try { camShake = Math.max(camShake || 0, 0.10); } catch (e) { }
       }
     } catch (e) { }
   }
   function shootSpaceBlaster() {
     if (O.phase !== 3 || O.mode !== 'fight' || O.fireCd > 0) return;
-    O.fireCd = 0.14; sfx2('beam');
+    O.fireCd = 0.145; O.vmKick = 1; O.muzzleT = 1; sfx2('beam');
     try {
-      const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(player.pitch || 0, player.yaw || 0, 0, 'YXZ'));
-      const origin = new THREE.Vector3(SX + O.flight.x, O.flight.y, SZ + O.flight.z);
-      const bp = new THREE.Vector3(SX + O.bossPos3.x, O.bossPos3.y + 1.2, SZ + O.bossPos3.z);
-      const to = bp.clone().sub(origin); const dist = to.length(); to.normalize();
-      const dot = fwd.dot(to);
-      let hit = false;
-      if (O.bossOne && O.bossOne.visible && dot > (dist < 30 ? 0.965 : 0.985)) hit = true;
-      const end = hit ? bp.clone() : origin.clone().add(fwd.clone().multiplyScalar(120));
-      // tracer in world space (added to O.space)
-      try {
-        const len = Math.min(120, origin.distanceTo(end)); const tm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, len, 6), new THREE.MeshBasicMaterial({ color: hit ? 0xffffff : 0xaee4ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-        tm.position.copy(origin.clone().add(end).multiplyScalar(0.5)); tm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(origin).normalize());
-        O.space.add(tm); setTimeout(() => { try { O.space.remove(tm); tm.geometry.dispose(); tm.material.dispose(); } catch (e) { } }, 90);
-      } catch (e) { }
-      if (hit && O.mode === 'fight') {
-        const crit = O.stunT > 0; const dmg = crit ? 58 : 30;
-        hitBoss(dmg); sfx2('bossHit'); dmgNum(String(dmg) + (crit ? '!' : ''), '');
+      const A = blasterAimInfo();
+      addTracer(A.origin, A.point, A.hit ? (A.crit ? 0xffe6a0 : 0xaee4ff) : 0xaee4ff);
+      if (A.hit && O.mode === 'fight') {
+        const crit = O.stunT > 0; let dmg = A.crit ? 48 : 24; if (crit) dmg *= 2;
+        hitBoss(dmg); sfx2('bossHit'); dmgNum(String(dmg) + (A.crit || crit ? '!' : ''), '');
+        addHitBurst(A.point, A.crit || crit);
       }
     } catch (e) { }
   }
@@ -886,13 +1250,18 @@
     } catch (e) { }
   }
 
-  /* ---------- phase 3 ticks ---------- */
+  /* ---------- phase 3 ticks: space dogfight vs THE ONE ---------- */
+  function p3AddExtra(m) { try { O.space.add(m); (O.p3Extra = O.p3Extra || []).push(m); } catch (e) { } return m; }
+  function p3ClearExtras() { try { for (const m of (O.p3Extra || [])) { O.space.remove(m); if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); } } catch (e) { } O.p3Extra = []; }
+  function rayDistToPoint(ox, oy, oz, dx, dy, dz, px, py, pz) {
+    const vx = px - ox, vy = py - oy, vz = pz - oz; const t = vx * dx + vy * dy + vz * dz; if (t <= 0) return 999;
+    const cx = ox + dx * t, cy = oy + dy * t, cz = oz + dz * t; return Math.hypot(px - cx, py - cy, pz - cz);
+  }
   function tickPhase3(dt) {
     // flight controls (WASD + Space up / C down / Shift boost) + mouse look from player.yaw/pitch
     try {
       const f = O.flight, k = keys || {};
       let yaw = player.yaw || 0, pitch = player.pitch || 0;
-      // clamp pitch
       pitch = Math.max(-1.38, Math.min(1.38, pitch)); player.pitch = pitch;
       const cp = Math.cos(pitch), sp = Math.sin(pitch);
       const fwdX = -Math.sin(yaw) * cp, fwdY = sp, fwdZ = -Math.cos(yaw) * cp;
@@ -904,188 +1273,356 @@
       if (k.KeyA || k.ArrowLeft) { ax -= rightX; az -= rightZ; }
       if (k.Space) ay += 1;
       if (k.KeyC || k.ControlLeft || k.ControlRight) ay -= 1;
-      const L = Math.hypot(ax, ay, az) || 1; const spd = (k.ShiftLeft || k.ShiftRight ? 42 : 22);
+      const L = Math.hypot(ax, ay, az) || 1; const spd = (k.ShiftLeft || k.ShiftRight ? 44 : 23);
       if (Math.hypot(ax, ay, az) > 0.01) { ax = ax / L * spd; ay = ay / L * spd; az = az / L * spd; }
       f.vx += (ax - f.vx) * Math.min(1, dt * 5.2); f.vy += (ay - f.vy) * Math.min(1, dt * 5.2); f.vz += (az - f.vz) * Math.min(1, dt * 5.2);
       f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
-      // arena bounds: keep within radius 70 around center
-      const rr = Math.hypot(f.x, f.y, f.z); if (rr > 75) { f.x *= 75 / rr; f.y *= 75 / rr; f.z *= 75 / rr; }
-      f.y = Math.max(-28, Math.min(28, f.y));
-      // freeze base player position away from stage so base physics doesn't interfere
+      const rr = Math.hypot(f.x, f.y, f.z); if (rr > 78) { f.x *= 78 / rr; f.y *= 78 / rr; f.z *= 78 / rr; }
+      f.y = Math.max(-30, Math.min(30, f.y));
       try { player.x = AX; player.z = AZ + 8; player.y = 0; player.vx = 0; player.vz = 0; player.vy = 0; } catch (e) { }
-      // camera
       try {
         camera.position.set(SX + f.x, f.y, SZ + f.z);
         camera.rotation.set(pitch, yaw, Math.sin(totalT * 1.3) * 0.015 + (f.vx * 0.004), 'YXZ');
+        if (O.mode === 'cannon' || O.mode === 'p3cut') {
+          // cinematic: keep THE ONE framed, with a little shake
+          const bx = O.bossOne ? O.bossOne.position.x : O.bossPos3.x, by = (O.bossOne ? O.bossOne.position.y : O.bossPos3.y) + 8, bz = O.bossOne ? O.bossOne.position.z : O.bossPos3.z;
+          camera.lookAt(SX + bx, by, SZ + bz); camera.rotation.z += Math.sin(totalT * 22) * 0.012;
+        }
         if (camera.fov !== 82) { camera.fov = 82; camera.updateProjectionMatrix(); }
       } catch (e) { }
-      if (O.blasterVm) { try { O.blasterVm.visible = (O.mode === 'fight' || O.mode === 'cannon') && !O.cannon; } catch (e) { } }
+      if (O.blasterVm) { try { O.blasterVm.visible = (O.mode === 'fight' && !O.cannon); } catch (e) { } }
     } catch (e) { }
-    // The One movement/AI
+    // ---- THE ONE movement / AI / animation ----
     if (!O.oneDead && O.bossOne) {
-      const t = O.phaseT;
+      const t = O.phaseT, f = O.flight;
       if (O.stunT > 0) {
         O.stunT = Math.max(0, O.stunT - dt);
-        O.bossOne.rotation.z = Math.sin(totalT * 30) * 0.04;
+        O.bossOne.position.set(O.bossPos3.x + Math.sin(totalT * 42) * 0.18, O.bossPos3.y - 1.6 + Math.sin(totalT * 9) * 0.4, O.bossPos3.z);
+        O.bossOne.rotation.z = Math.sin(totalT * 30) * 0.05; O.bossOne.rotation.x = 0.16;
+        if (O.oneJaw) O.oneJaw.rotation.z = -0.62 + Math.sin(totalT * 24) * 0.06;
       } else {
-        // orbit around player at distance with vertical bob; occasional reposition
-        const f = O.flight; const ang = t * 0.36 + 0.5; const rad = 22 + Math.sin(t * 0.5) * 5; const tx = f.x + Math.sin(ang) * rad, ty = 3 + Math.sin(t * 0.8) * 5, tz = f.z - Math.cos(ang) * rad;
-        O.bossPos3.x += (tx - O.bossPos3.x) * Math.min(1, dt * 1.4); O.bossPos3.y += (ty - O.bossPos3.y) * Math.min(1, dt * 1.4); O.bossPos3.z += (tz - O.bossPos3.z) * Math.min(1, dt * 1.4);
-        O.bossOne.position.set(O.bossPos3.x, O.bossPos3.y, O.bossPos3.z);
-        try { O.bossOne.lookAt(SX + f.x, f.y + 0.5, SZ + f.z); O.bossOne.rotateY(Math.PI); } catch (e) { }
-        O.bossOne.rotation.z += Math.sin(t * 3) * 0.03;
+        const ang = Math.sin(t * 0.55) * 0.62 + 0.10, rad = 32 + Math.sin(t * 0.4) * 5, tx = f.x + Math.sin(ang) * rad, ty = -8.5 + Math.sin(t * 0.8) * 3.0, tz = f.z - Math.cos(ang) * rad;
+        O.bossPos3.x += (tx - O.bossPos3.x) * Math.min(1, dt * 1.5); O.bossPos3.y += (ty - O.bossPos3.y) * Math.min(1, dt * 1.5); O.bossPos3.z += (tz - O.bossPos3.z) * Math.min(1, dt * 1.5);
+        // attack lunge: a short surge toward the player along the attack kind
+        let lx = 0, ly = 0, lz = 0, ex = 0, ez = 0, ey = 0;
+        const aa = O.oneAtkAnim;
+        if (aa) {
+          aa.t += dt; const u = Math.min(1, aa.t / (aa.dur || 1.1)), sw = Math.sin(u * Math.PI), back = sw;
+          const dxp = (f.x - O.bossPos3.x), dyp = (f.y - O.bossPos3.y), dzp = (f.z - O.bossPos3.z), lp = Math.hypot(dxp, dyp, dzp) || 1;
+          const surge = aa.kind === 'breath' ? 8 : aa.kind === 'paw' ? 7 : aa.kind === 'roar' ? 2 : 4;
+          lx = dxp / lp * surge * back; ly = dyp / lp * surge * back; lz = dzp / lp * surge * back;
+          if (aa.kind === 'breath' || aa.kind === 'roar') { ex = -0.28 * back * Math.sin(Math.min(1, u * 2)); ey = 6 * back; }
+          if (aa.kind === 'paw') { ez = Math.sin(u * Math.PI * 3) * 0.28 * back; }
+          if (u >= 1) O.oneAtkAnim = null;
+        }
+        O.bossOne.position.set(O.bossPos3.x + lx, O.bossPos3.y + ly + Math.sin(t * 2.4) * 0.6, O.bossPos3.z + lz);
+        try { O.bossOne.lookAt(SX + f.x, f.y + 1.0, SZ + f.z); O.bossOne.rotateY(Math.PI); O.bossOne.rotateZ(ez + Math.sin(t * 3) * 0.025); O.bossOne.rotateX(ex); } catch (e) { }
+        if (O.oneJaw) O.oneJaw.rotation.z = -0.14 - 0.12 * (0.5 + 0.5 * Math.sin(t * 2.3)) - ((aa && (aa.kind === 'breath' || aa.kind === 'roar' || aa.kind === 'paw')) ? 0.34 * sw : 0);
       }
-      if (O.oneAura) O.oneAura.material.opacity = 0.06 + 0.03 * Math.sin(t * 4);
-      // attack director (every ~2.2-3.2s)
+      try {
+        if (O.oneHalo) { O.oneHalo.rotation.z = totalT * 0.4; O.oneHalo.material.opacity = 0.42 + 0.16 * Math.sin(t * 3.1); }
+        if (O.oneHalo2) { O.oneHalo2.rotation.z = -totalT * 0.65; O.oneHalo2.material.opacity = 0.26 + 0.12 * Math.cos(t * 2.7); }
+        if (O.oneAura) O.oneAura.material.opacity = 0.02 + 0.02 * Math.sin(t * 4) + (O.stunT > 0 ? 0.06 : 0);
+      } catch (e) { }
+      // aggressive attack director
       if (O.mode === 'fight' && O.stunT <= 0) {
-        O.p3AtkCd = (O.p3AtkCd == null ? 1.6 : O.p3AtkCd) - dt;
-        if (O.p3AtkCd <= 0) { O.p3AtkCd = Math.max(1.45, 2.9 - O.phaseT * 0.006) + Math.random() * 0.5; p3Attack(); }
+        O.p3AtkCd = (O.p3AtkCd == null ? 1.2 : O.p3AtkCd) - dt;
+        if (O.p3AtkCd <= 0) { O.p3AtkCd = Math.max(0.72, 1.42 - O.phaseT * 0.004) + Math.random() * 0.36; p3Attack(); }
       }
-      // alien mothership flyby every 15-20s
+      // alien mothership flyby every 15-20s -> homing stun missile
       if (O.mode === 'fight') {
         if (O.shipBusy > 0) {
-          O.shipBusy -= dt; const u = 1 - O.shipBusy / 2.6;
-          if (O.fighter) { O.fighter.visible = true; O.fighter.position.set(SX + 0, 0, 0); const f = O.flight; const bx = O.bossPos3.x - f.x, bz = O.bossPos3.z - f.z; const L = Math.hypot(bx, bz) || 1; const nx = bx / L, nz = bz / L; const px = f.x - nz * 34 + (-nz) * 0, pz = f.z + nx * 34; const sx = f.x + nx * (40 - u * 80) + (-nz) * 24, sy = 12 - u * 8, sz = f.z + nz * (40 - u * 80) + nx * 24; O.fighter.position.set(sx, sy, sz); O.fighter.lookAt(f.x, 0, f.z); }
+          O.shipBusy -= dt; const u = 1 - O.shipBusy / 3.0;
+          if (O.fighter) {
+            O.fighter.visible = true;
+            const bx = O.bossPos3.x - f.x, bz = O.bossPos3.z - f.z, L = Math.hypot(bx, bz) || 1, nx = bx / L, nz = bz / L;
+            // sweeps from behind-left of the player, across the view, toward The One
+            const px = f.x - nx * 22 - nz * (26 - u * 52), py = 9 + Math.sin(u * Math.PI) * 4, pz = f.z - nz * 22 + nx * (26 - u * 52);
+            O.fighter.position.set(px, py, pz);
+            try { O.fighter.lookAt(f.x + nx * 12, 4, f.z + nz * 12); } catch (e) { }
+          }
           if (O.shipMissile > 0) {
-            O.shipMissile -= dt; const ms = O.shipMissileObj; if (ms) { const bx = O.bossPos3.x - ms.x, by = O.bossPos3.y - ms.y, bz = O.bossPos3.z - ms.z, L = Math.hypot(bx, by, bz) || 1, sp = 46; ms.x += bx / L * sp * dt; ms.y += by / L * sp * dt; ms.z += bz / L * sp * dt; ms.m.position.set(ms.x, ms.y, ms.z); if (L < 4.5) { O.shipMissile = 0; try { O.space.remove(ms.m); } catch (e) { } O.stunT = 4.0; sfx2('stun'); banner('DIRECT HIT', 'THE ONE STUNNED · 4s', 1400); flash('#cfeeff', 0.5, 350); } }
+            O.shipMissile -= dt; const ms = O.shipMissileObj;
+            if (ms) {
+              const bx = O.bossPos3.x - ms.x, by = O.bossPos3.y - ms.y, bz = O.bossPos3.z - ms.z, L = Math.hypot(bx, by, bz) || 1, sp = 48;
+              ms.x += bx / L * sp * dt; ms.y += by / L * sp * dt; ms.z += bz / L * sp * dt; ms.m.position.set(ms.x, ms.y, ms.z);
+              if (L < 5.5) { O.shipMissile = 0; try { O.space.remove(ms.m); } catch (e) { } O.stunT = 4.0; sfx2('stun'); banner('DIRECT HIT', 'THE ONE STUNNED ? 4s', 1400); flash('#cfeeff', 0.5, 350); explodeAt(ms.x, ms.y, ms.z, 3); try { camShake = Math.max(camShake || 0, 0.7); } catch (e) { } }
+            }
           }
           if (O.shipBusy <= 0) { if (O.fighter) O.fighter.visible = false; }
         } else {
           O.shipT -= dt;
-          if (O.shipT <= 0) { O.shipT = 15 + Math.random() * 5; O.shipBusy = 2.6; O.shipMissile = 0.9; sfx2('alienMissile'); const f = O.flight; const bx = O.bossPos3.x - f.x, bz = O.bossPos3.z - f.z, L = Math.hypot(bx, bz) || 1; const nx = bx / L, nz = bz / L; const sx = f.x - nx * 18 - nz * 28, sy = 10, sz = f.z - nz * 18 + nx * 28; const mg = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0x9fe0ff, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); mg.scale.set(3.2, 3.2, 1); const mm = new THREE.Mesh(new THREE.SphereGeometry(0.65, 12, 8), new THREE.MeshBasicMaterial({ color: 0xcfeeff, toneMapped: false })); mm.add(mg); mm.position.set(sx, sy, sz); O.space.add(mm); O.shipMissileObj = { m: mm, x: sx, y: sy, z: sz }; }
+          if (O.shipT <= 0) {
+            O.shipT = 15 + Math.random() * 5; O.shipBusy = 3.0; O.shipMissile = 1.15; sfx2('alienMissile');
+            const sx = f.x + (Math.random() - 0.5) * 20, sy = 12, sz = f.z - 30 + (Math.random() - 0.5) * 14;
+            const mg = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0x9fe0ff, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); mg.scale.set(3.4, 3.4, 1);
+            const mm = new THREE.Mesh(new THREE.SphereGeometry(0.7, 12, 8), new THREE.MeshBasicMaterial({ color: 0xcfeeff, toneMapped: false })); mm.add(mg); mm.position.set(sx, sy, sz); O.space.add(mm); O.shipMissileObj = { m: mm, x: sx, y: sy, z: sz };
+          }
         }
       }
     } else if (O.oneDead && O.bossOne) {
-      // The One falls into the abyss during cutscene
+      // THE ONE falls through the void during the cannon cutscene
       O.oneVanishT = (O.oneVanishT || 0) + dt;
-      O.bossOne.position.y -= dt * 3.4; O.bossOne.rotation.x += dt * 0.9; O.bossOne.rotation.z += dt * 0.6;
-      if (O.oneVanishT > 2.4 && !O.oneBoomDone) { O.oneBoomDone = true; explodeAt(O.bossOne.position.x, O.bossOne.position.y, O.bossOne.position.z, 9); sfx2('hugeBoom'); flash('#fff', 1, 800); O.bossOne.visible = false; }
-      if (O.oneVanishT > 4.0 && !O.p4Ready) { O.p4Ready = true; startChoiceStage(); }
+      const tt = O.oneVanishT - (O.oneFallDelay == null ? 0.5 : O.oneFallDelay);
+      if (tt >= 0) {
+        O.bossOne.position.y -= dt * (2.4 + tt * 5.5); O.bossOne.rotation.x += dt * 0.75; O.bossOne.rotation.z += dt * 0.95;
+        try { O.bossOne.scale.setScalar(Math.max(0.25, 1 - tt * 0.10)); } catch (e) { }
+      }
+      if (tt > 0.35 && !O.oneBoom1) { O.oneBoom1 = true; explodeAt(O.bossOne.position.x + 6, O.bossOne.position.y + 6, O.bossOne.position.z, 8); sfx2('boom'); }
+      if (tt > 1.15 && !O.oneBoom2) { O.oneBoom2 = true; explodeAt(O.bossOne.position.x - 5, O.bossOne.position.y + 4, O.bossOne.position.z, 10); sfx2('boom'); flash('#fff', 0.5, 300); }
+      if (tt > 2.05 && !O.oneBoomDone) { O.oneBoomDone = true; explodeAt(O.bossOne.position.x, O.bossOne.position.y, O.bossOne.position.z, 17); sfx2('hugeBoom'); flash('#fff', 1, 900); O.bossOne.visible = false; }
+      if (tt > 3.0 && !O.p4Ready) { O.p4Ready = true; startChoiceStage(); }
     }
-    // cosmic cannon charge/fire
+    // cosmic cannon charge (fight mode, boss at/below 5% -> unlocked)
     if (O.cannon && O.mode === 'fight') {
       const pressing = O.cannonPressing || !!(keys && keys.KeyF) || !!O.cannonHeld;
-      const f = ensureFist(); if (f) { try { f.visible = true; O.rainbow += dt * 9; const hue = (O.rainbow % 6.28) / 6.28; const col = new THREE.Color().setHSL(hue, 1, 0.62); f.userData.mat.color.copy(col); f.userData.glow.material.color.copy(col); f.userData.glow.material.opacity = 0.3 + 0.25 * Math.sin(O.rainbow * 3); const ck = Math.min(1, O.cannonCharge / 1.4); f.position.set(0.0, -0.02 + Math.sin(O.rainbow * 2) * 0.004, -0.12 - ck * 0.18); f.scale.setScalar(0.8 + ck * 0.9); } catch (e) { } }
+      const f = ensureFist(); if (f) { try { f.visible = true; O.rainbow += dt * 9; const hue = (O.rainbow % 6.28) / 6.28; const col = new THREE.Color().setHSL(hue, 1, 0.56); f.userData.mat.color.copy(col); f.userData.glow.material.color.copy(col); f.userData.glow.material.opacity = 0.25 + 0.2 * Math.sin(O.rainbow * 3); const ck = Math.min(1, O.cannonCharge / 1.4); f.position.set(0.0 + Math.sin(O.rainbow * 1.7) * 0.01 * ck, -0.04 + Math.sin(O.rainbow * 2) * 0.004, -0.14 - ck * 0.10); f.scale.setScalar(0.75 + ck * 0.42); } catch (e) { } }
       if (pressing) {
-        if (O.cannonCharge <= 0) sfx2('charge');
+        if (O.cannonCharge <= 0) { sfx2('charge'); try { if (O.colorTextEl) { O.colorTextEl.querySelector('.oct').textContent = 'COSMIC CANNON CHARGING...'; O.colorTextEl.classList.add('on'); } } catch (e) { } }
         O.cannonCharge += dt;
-        if (O.cannonCharge >= 1.4) fireCosmicCannon();
-      } else if (O.cannonCharge > 0 && O.cannonCharge < 1.4) { /* keep charge? slowly bleed */ }
+        // charge particles: rainbow rings converging on the camera
+        O._cannonRingT = (O._cannonRingT || 0) - dt;
+        if (O._cannonRingT <= 0) { O._cannonRingT = 0.16; try { const hue = (totalT * 1.8) % 1; const rr = new THREE.Mesh(new THREE.TorusGeometry(3.6, 0.07, 6, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL(hue, 1, 0.62), transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); rr.position.set(SX + O.flight.x, O.flight.y, SZ + O.flight.z); rr.rotation.copy(camera.rotation); O.space.add(rr); (O._cannonRings = O._cannonRings || []).push({ m: rr, t: 0 }); } catch (e) { } }
+        if (O.cannonCharge >= 1.4) { try { if (O.colorTextEl) O.colorTextEl.classList.remove('on'); } catch (e) { } fireCosmicCannon(); }
+      }
+      try { for (let i = (O._cannonRings || []).length - 1; i >= 0; i--) { const r = O._cannonRings[i]; r.t += dt; const k = Math.min(1, r.t / 0.42); r.m.scale.setScalar(1.35 - k * 1.15); r.m.material.opacity = 0.8 * (1 - k * 0.7); r.m.rotation.z += dt * 2; if (k >= 1) { O.space.remove(r.m); r.m.geometry.dispose(); r.m.material.dispose(); O._cannonRings.splice(i, 1); } } } catch (e) { }
     }
-    if (O.mode === 'cannon' && O.cannonObj) {
-      const f = O.flight; const g = O.cannonObj; const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(player.pitch || 0, player.yaw || 0, 0, 'YXZ'));
-      const sp = 150 + O.phaseT * 120; g.position.addScaledVector(fwd, sp * dt);
-      try { O.cannonCore.rotation.x += dt * 9; O.cannonCore.rotation.y += dt * 7; const hue = (totalT * 2.4) % 1; const col = new THREE.Color().setHSL(hue, 1, 0.65); O.cannonCore.material.color.copy(col); O.cannonGlow.material.color.copy(col); } catch (e) { }
-      const bp = new THREE.Vector3(O.bossPos3.x, O.bossPos3.y + 1, O.bossPos3.z);
-      if (g.position.distanceTo(bp) < 10 || O.phaseT > 0.9) phase3Kill();
+    // cosmic cannon cutscene flight: the rainbow fist rockets at THE ONE
+    if (O.mode === 'cannon') {
+      const C = O.cannonObj; const T = O.phaseT;
+      const tgt = new THREE.Vector3(O.bossOne ? O.bossOne.position.x : O.bossPos3.x, (O.bossOne ? O.bossOne.position.y : O.bossPos3.y) + 8, O.bossOne ? O.bossOne.position.z : O.bossPos3.z);
+      if (C && O._cannonStart) {
+        const u = Math.max(0, Math.min(1, (T - 0.15) / 0.95)); const e = u * u * (3 - 2 * u);
+        C.position.lerpVectors(O._cannonStart, tgt, e); C.position.y += Math.sin(e * Math.PI) * 4.0;
+        C.scale.setScalar(0.7 + e * 2.6);
+        try {
+          for (let i = 0; i < C.userData.rings.length; i++) { const r = C.userData.rings[i]; r.rotation.x += dt * (4 + i * 1.5); r.rotation.y += dt * (3.2 + i); r.material.color.setHSL((totalT * 2.6 + i * 0.18) % 1, 1, 0.62); }
+          const a = (totalT * 3.1) % 1; C.userData.core.material.color.setHSL(a, 1, 0.66); C.userData.shell.material.color.setHSL((a + 0.35) % 1, 1, 0.6); C.userData.glow.material.color.setHSL((a + 0.15) % 1, 1, 0.62);
+          // rainbow wake orbs left behind
+          O._cannonTrailT = (O._cannonTrailT || 0) - dt;
+          if (O._cannonTrailT <= 0 && u < 0.98) {
+            O._cannonTrailT = 0.035;
+            const col = new THREE.Color().setHSL((totalT * 2.8) % 1, 1, 0.62);
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: col, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+            sp.position.copy(C.position).add(new THREE.Vector3((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 5, (Math.random() - 0.5) * 5)); sp.scale.setScalar(7 + Math.random() * 8);
+            O.space.add(sp); EXPLOSIONS.push({ g: sp, core: sp, shell: sp, t: 0.55, dur: 0.5, size: 1, soft: true });
+          }
+        } catch (e) { }
+        try { camShake = Math.max(camShake || 0, 0.25 + e * 0.5); } catch (e) { }
+        if (u >= 1 || T > 1.35) phase3Kill();
+      }
+      // pre-impact blaster fire freeze: no regular attacks while charging
+      O.p3AtkCd = Math.max(O.p3AtkCd == null ? 1 : O.p3AtkCd, 1.2);
     }
-    // explosions
+    // explosion pool
     for (let i = EXPLOSIONS.length - 1; i >= 0; i--) {
       const e = EXPLOSIONS[i]; e.t += dt; const k = Math.min(1, e.t / e.dur);
-      try { e.core.scale.setScalar(0.4 + k * 2.4); e.shell.scale.setScalar(0.4 + k * 1.6); e.core.material.opacity = Math.max(0, 1 - k); e.shell.material.opacity = Math.max(0, 0.55 * (1 - k)); if (k >= 1) { (O.space || scene).remove(e.g); EXPLOSIONS.splice(i, 1); } } catch (er) { EXPLOSIONS.splice(i, 1); }
+      try {
+        if (e.soft) { e.g.material.opacity = Math.max(0, 0.9 * (1 - k)); e.g.scale.setScalar(e.g.scale.x * (1 + dt * 0.6)); if (k >= 1) { (O.space || scene).remove(e.g); EXPLOSIONS.splice(i, 1); } continue; }
+        const es = 0.4 + k * 2.4; e.core.scale.setScalar(es * (e.size / 3 || 1)); e.shell.scale.setScalar(0.4 + k * 1.6); e.core.material.opacity = Math.max(0, 1 - k); e.shell.material.opacity = Math.max(0, 0.55 * (1 - k));
+        if (k >= 1) { (O.space || scene).remove(e.g); EXPLOSIONS.splice(i, 1); }
+      } catch (er) { EXPLOSIONS.splice(i, 1); }
     }
-    // keep blaster/flight projectiles / markers? clean
-    // phase3 p2 end -> choice handled elsewhere
+    // p3 cutscene fx (pillar of light / shock rings)
+    if (O.p3CutFx) {
+      const cf = O.p3CutFx; cf.t += dt;
+      try {
+        const k = Math.min(1, cf.t / 1.6);
+        if (cf.pillar) { cf.pillar.material.opacity = Math.max(0, 0.75 * (1 - k)); cf.pillar.scale.set(1 + k * 0.8, 1, 1 + k * 0.8); }
+        for (let i = 0; i < cf.rings.length; i++) { const r = cf.rings[i]; r.rotation.z += dt * (1.5 + i); const u = Math.min(1, cf.t / (1.0 + i * 0.25)); r.scale.setScalar(1 + u * (9 + i * 4)); r.material.opacity = Math.max(0, 0.8 * (1 - u)); r.material.color.setHSL((totalT * 2 + i * 0.25) % 1, 1, 0.62); }
+        if (cf.t > 1.7) { try { O.space.remove(cf.pillar); cf.pillar.geometry.dispose(); cf.pillar.material.dispose(); for (const r of cf.rings) { O.space.remove(r); r.geometry.dispose(); r.material.dispose(); } } catch (e) { } O.p3CutFx = null; }
+      } catch (e) { }
+    }
   }
   function p3Attack() {
     if (!O.bossOne || O.oneDead) return;
     sfx2('tele');
     const f = O.flight, b = O.bossPos3;
-    const kinds = ['paw', 'eyeBeams', 'breath', 'missiles', 'planet', 'paw'];
+    const kinds = ['paw', 'eyeBeams', 'breath', 'missiles', 'planet', 'paw', 'nova', 'eyeBeams', 'breath'];
     const kind = kinds[Math.floor(Math.random() * kinds.length)];
-    // spawn telegraph / projectiles in space coordinates
+    O.oneAtkAnim = { kind: kind === 'paw' ? 'paw' : (kind === 'breath' || kind === 'nova') ? 'breath' : kind === 'eyeBeams' ? 'roar' : 'paw', t: 0, dur: 1.2 };
     try {
       if (kind === 'planet') {
-        const pm = new THREE.Mesh(new THREE.SphereGeometry(0.95, 16, 12), new THREE.MeshStandardMaterial({ color: 0x8f7a5a, roughness: 0.85, emissive: 0x2a1d10, emissiveIntensity: 0.5 }));
-        pm.position.set(b.x, b.y, b.z); O.space.add(pm);
-        const dx = f.x - b.x, dy = f.y - b.y, dz = f.z - b.z, L = Math.hypot(dx, dy, dz) || 1;
-        O.projectiles.push({ m: pm, x: b.x, y: b.y, z: b.z, vx: dx / L * 26, vy: dy / L * 26, vz: dz / L * 26, dmg: 24, ttl: 4, r: 1.5, kind: 'planet' });
+        const n = 3;
+        for (let i = 0; i < n; i++) {
+          const big = i === 0, rad = big ? 2.3 : 1.05, pcol = big ? 0x8f7a5a : (i === 1 ? 0x6a86c9 : 0xb06a4a);
+          const pm = new THREE.Mesh(new THREE.SphereGeometry(rad, 20, 14), new THREE.MeshStandardMaterial({ color: pcol, roughness: 0.85, emissive: pcol, emissiveIntensity: 0.22 }));
+          const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xffd9a0, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); glow.scale.set(rad * 4, rad * 4, 1); pm.add(glow);
+          pm.position.set(b.x + (i - 1) * 4.5, b.y + 2 + i * 1.5, b.z); O.space.add(pm);
+          const lead = 0.55 + i * 0.12; const tx = f.x + f.vx * lead, ty = f.y + f.vy * lead, tz = f.z + f.vz * lead;
+          const dx = tx - (b.x + (i - 1) * 4.5), dy = ty - (b.y + 2 + i * 1.5), dz = tz - b.z, L = Math.hypot(dx, dy, dz) || 1, sp = big ? 27 : 34;
+          O.projectiles.push({ m: pm, x: pm.position.x, y: pm.position.y, z: pm.position.z, vx: dx / L * sp, vy: dy / L * sp, vz: dz / L * sp, dmg: big ? 36 : 24, ttl: 5.5, r: rad + 0.6, kind: 'planet', spin: 1 + i * 0.7 });
+        }
       } else if (kind === 'missiles') {
-        for (let i = 0; i < 4; i++) {
-          const mm = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffb070, toneMapped: false }));
-          mm.position.set(b.x + (Math.random() - 0.5) * 4, b.y + (Math.random() - 0.5) * 3, b.z + (Math.random() - 0.5) * 4); O.space.add(mm);
-          O.missiles.push({ m: mm, x: mm.position.x, y: mm.position.y, z: mm.position.z, speed: 12 + Math.random() * 4, dmg: 16, ttl: 6 });
+        for (let i = 0; i < 6; i++) {
+          const mm = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffb070, toneMapped: false }));
+          const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xff9a4a, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); gl.scale.set(4.2, 4.2, 1); mm.add(gl);
+          mm.position.set(b.x + (Math.random() - 0.5) * 6, b.y + 2 + (Math.random() - 0.5) * 5, b.z + (Math.random() - 0.5) * 6); O.space.add(mm);
+          const a = Math.random() * Math.PI * 2;
+          O.missiles.push({ m: mm, x: mm.position.x, y: mm.position.y, z: mm.position.z, vx: Math.cos(a) * 8, vy: 6, vz: Math.sin(a) * 8, speed: 15, turn: 1.45, dmg: 18, ttl: 7.5, age: 0 });
         }
       } else if (kind === 'paw') {
-        // giant paw swipe: telegraph line toward player's current position, then damage if close to swipe path
-        const dx = f.x - b.x, dy = f.y - b.y, dz = f.z - b.z, L = Math.hypot(dx, dy, dz) || 1;
-        O.p3Swipe = { t: 0, dur: 0.85, hit: false, bx: b.x, by: b.y, bz: b.z, ex: b.x + dx / L * 26, ey: b.y + dy / L * 26, ez: b.z + dz / L * 26 };
-        // visual warning line (thin white plane) using simple cylinder
-        const cg = new THREE.CylinderGeometry(0.25, 0.25, 26, 8); const wm = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: 0xff5a6a, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-        wm.position.set((b.x + f.x) / 2, (b.y + f.y) / 2, (b.z + f.z) / 2); wm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx / L, dy / L, dz / L)); O.space.add(wm); O.p3Swipe.m = wm;
+        const dx = f.x + f.vx * 0.4 - b.x, dy = f.y + f.vy * 0.4 - b.y, dz = f.z + f.vz * 0.4 - b.z, L = Math.hypot(dx, dy, dz) || 1;
+        const ex = b.x + dx / L * 34, ey = b.y + dy / L * 34, ez = b.z + dz / L * 34;
+        const wm = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 36, 8), new THREE.MeshBasicMaterial({ color: 0xff5a6a, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+        wm.position.set((b.x + ex) / 2, (b.y + 2 + ey) / 2, (b.z + ez) / 2); wm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx / L, dy / L, dz / L)); p3AddExtra(wm);
+        O.p3Swipe = { t: 0, charge: 0.74, dur: 0.62, done: false, bx: b.x, by: b.y + 2, bz: b.z, ex, ey: ey + 2, ez, m: wm, slash: null };
       } else if (kind === 'eyeBeams') {
-        O.p3Beams = { t: 0, dur: 1.45, hitT: 0, charge: 0.7, bx: b.x, by: b.y, bz: b.z };
-        // eye beam tracers: two cylinders from boss toward player current direction; damage while near beam & not strafing? simpler: targeted at player at cast start, damage if player stays near original position
-        const dx = f.x - b.x, dy = f.y - b.y, dz = f.z - b.z, L = Math.hypot(dx, dy, dz) || 1;
-        O.p3Beams.dx = dx / L; O.p3Beams.dy = dy / L; O.p3Beams.dz = dz / L; O.p3Beams.len = 90;
-        const bm = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 90, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-        bm.position.set(b.x + dx / L * 45, b.y + dy / L * 45, b.z + dz / L * 45); bm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx / L, dy / L, dz / L)); O.space.add(bm); O.p3Beams.m = bm;
+        const ex = b.x, ey = b.y + 8, ez = b.z; // eye line (world-local)
+        const dx = f.x - ex, dy = f.y - ey, dz = f.z - ez, L = Math.hypot(dx, dy, dz) || 1;
+        const beams = [], cores = [];
+        for (let i = 0; i < 2; i++) {
+          const bm = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 100, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd0c8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); O.space.add(bm); beams.push(bm);
+          const cm = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 100, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); O.space.add(cm); cores.push(cm);
+        }
+        O.p3Beams = { t: 0, charge: 0.72, dur: 1.35, ox: ex, oy: ey, oz: ez, dx: dx / L, dy: dy / L, dz: dz / L, hitT: -1, beams, cores };
       } else if (kind === 'breath') {
-        // big cone sweep: fan of 7 beams from mouth toward player direction; damage in cone after charge
-        O.p3Breath = { t: 0, dur: 1.6, hit: false, bx: b.x, by: b.y, bz: b.z };
-        const dx = f.x - b.x, dy = f.y - b.y, dz = f.z - b.z, L = Math.hypot(dx, dy, dz) || 1; O.p3Breath.dx = dx / L; O.p3Breath.dy = dy / L; O.p3Breath.dz = dz / L;
-        const bg = new THREE.Group(); O.space.add(bg); O.p3Breath.g = bg;
-        for (let i = 0; i < 7; i++) { const bm = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.5, 85, 6), new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); bg.add(bm); }
+        const ex = b.x, ey = b.y + 7, ez = b.z;
+        const dx = f.x - ex, dy = f.y - ey, dz = f.z - ez, L = Math.hypot(dx, dy, dz) || 1;
+        const beams = [];
+        for (let i = 0; i < 9; i++) {
+          const bm = new THREE.Mesh(new THREE.CylinderGeometry(0.3 + (i % 3) * 0.2, 1.8, 92, 8, 1, true), new THREE.MeshBasicMaterial({ color: i % 2 ? 0xbfe8ff : 0xfff2d0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); O.space.add(bm); beams.push(bm);
+        }
+        O.p3Breath = { t: 0, charge: 0.62, dur: 1.45, ox: ex, oy: ey, oz: ez, dx: dx / L, dy: dy / L, dz: dz / L, beams, hitT: -1, sfxT: 0 };
+      } else if (kind === 'nova') {
+        const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 26, 18), new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })); shell.position.set(b.x, b.y + 4, b.z); O.space.add(shell);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.05, 8, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); ring.position.copy(shell.position); ring.rotation.x = Math.PI / 2; O.space.add(ring);
+        O.p3Nova = { t: 0, charge: 0.8, dur: 1.15, shell, ring, ox: b.x, oy: b.y + 4, oz: b.z, hit: false };
       }
     } catch (e) { }
   }
   function tickP3Fx(dt) {
     if (O.phase !== 3) return;
     const f = O.flight, b = O.bossPos3;
-    // telegraphed paw swipe
+    // paw swipe
     if (O.p3Swipe) {
-      const s = O.p3Swipe; s.t += dt; try { if (s.m) s.m.material.opacity = 0.25 + 0.5 * Math.abs(Math.sin(s.t * 14)); } catch (e) { }
-      if (s.t >= s.dur && !s.hit) {
-        s.hit = true; sfx2('boom');
-        // distance from player to segment (boss->end)
-        const dx = s.ex - s.bx, dy = s.ey - s.by, dz = s.ez - s.bz, L2 = dx * dx + dy * dy + dz * dz || 1;
-        const u = Math.max(0, Math.min(1, ((f.x - s.bx) * dx + (f.y - s.by) * dy + (f.z - s.bz) * dz) / L2));
-        const cx = s.bx + dx * u, cy = s.by + dy * u, cz = s.bz + dz * u;
-        if (Math.hypot(f.x - cx, f.y - cy, f.z - cz) < 6.2) hurt(26); else dmgNum('DODGED', '');
-        if (s.m) { try { O.space.remove(s.m); } catch (e) { } }
+      const sw = O.p3Swipe; sw.t += dt;
+      try { if (sw.m) sw.m.material.opacity = sw.t < sw.charge ? 0.16 + 0.38 * Math.abs(Math.sin(sw.t * 16)) : 0; } catch (e) { }
+      if (sw.t >= sw.charge && !sw.done) {
+        sw.done = true; sfx2('boom'); flash('#ffe6e0', 0.16, 110); try { camShake = Math.max(camShake || 0, 0.55); } catch (e) { }
+        try { if (sw.m) { O.space.remove(sw.m); sw.m.geometry.dispose(); sw.m.material.dispose(); sw.m = null; } } catch (e) { }
+        // 3 huge glowing claw slashes across the strike line
+        try {
+          const dx = sw.ex - sw.bx, dy = sw.ey - sw.by, dz = sw.ez - sw.bz, L = Math.hypot(dx, dy, dz) || 1, ux = dx / L, uy = dy / L, uz = dz / L;
+          const px = -uz, pz = ux, pl = Math.hypot(px, pz) || 1; // perpendicular in XZ
+          const grp = new THREE.Group(); grp.position.set((sw.bx + sw.ex) / 2, (sw.by + sw.ey) / 2, (sw.bz + sw.ez) / 2);
+          grp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(ux, uy, uz)); O.space.add(grp); sw.slash = grp; sw.slashT = 0;
+          for (let i = -1; i <= 1; i++) { const pl2 = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 36), new THREE.MeshBasicMaterial({ color: i === 0 ? 0xffffff : 0xffc8d0, transparent: true, opacity: 0.92, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); pl2.position.set(px / pl * i * 2.6, 0, pz / pl * i * 2.6); pl2.rotation.y = Math.atan2(px, pz) + Math.PI / 2; grp.add(pl2); }
+        } catch (e) { }
+        const dx = sw.ex - sw.bx, dy = sw.ey - sw.by, dz = sw.ez - sw.bz, L2 = dx * dx + dy * dy + dz * dz || 1;
+        const u = Math.max(0, Math.min(1, ((f.x - sw.bx) * dx + (f.y - sw.by) * dy + (f.z - sw.bz) * dz) / L2));
+        const cx = sw.bx + dx * u, cy = sw.by + dy * u, cz = sw.bz + dz * u;
+        if (Math.hypot(f.x - cx, f.y - cy, f.z - cz) < 6.8) hurt(30); else { dmgNum('DODGED', ''); }
       }
-      if (s.t >= s.dur + 0.25) O.p3Swipe = null;
+      if (sw.slash) { sw.slashT += dt; const k = Math.min(1, sw.slashT / 0.4); try { sw.slash.scale.set(1 + k * 0.7, 1, 1 + k * 1.6); for (const c of sw.slash.children) c.material.opacity = 0.92 * (1 - k); } catch (e) { } if (k >= 1) { try { O.space.remove(sw.slash); } catch (e) { } sw.slash = null; } }
+      if (sw.t >= sw.charge + sw.dur) { try { if (sw.m) O.space.remove(sw.m); } catch (e) { } O.p3Swipe = null; }
     }
+    // twin eye beams (charge -> track -> burn)
     if (O.p3Beams) {
-      const bm = O.p3Beams; bm.t += dt; try { if (bm.m) bm.m.material.opacity = 0.25 + 0.55 * Math.abs(Math.sin(bm.t * 30)); } catch (e) { }
-      if (bm.t >= bm.charge && bm.t < bm.charge + 0.55) {
-        if (!bm.hitT || bm.t - bm.hitT > 0.35) {
-          const dx = f.x - bm.bx, dy = f.y - bm.by, dz = f.z - bm.bz, L = Math.hypot(dx, dy, dz) || 1;
-          if ((dx * bm.dx + dy * bm.dy + dz * bm.dz) / L > 0.985) { bm.hitT = bm.t; hurt(17); }
+      const bm = O.p3Beams; bm.t += dt;
+      try {
+        const hot = bm.t >= bm.charge;
+        if (hot) {
+          // slowly track the player
+          let dx = f.x - bm.ox, dy = f.y - bm.oy, dz = f.z - bm.oz; const L = Math.hypot(dx, dy, dz) || 1; dx /= L; dy /= L; dz /= L;
+          let ang = Math.acos(Math.max(-1, Math.min(1, dx * bm.dx + dy * bm.dy + dz * bm.dz))) || 0; const maxTurn = 0.62 * dt;
+          if (ang > 1e-4) { const k = Math.min(1, maxTurn / ang); bm.dx += (dx - bm.dx) * k; bm.dy += (dy - bm.dy) * k; bm.dz += (dz - bm.dz) * k; const nl = Math.hypot(bm.dx, bm.dy, bm.dz) || 1; bm.dx /= nl; bm.dy /= nl; bm.dz /= nl; }
         }
-      }
-      if (bm.t >= bm.dur + 0.3) { if (bm.m) { try { O.space.remove(bm.m); } catch (e) { } } O.p3Beams = null; }
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(bm.dx, bm.dy, bm.dz));
+        for (let i = 0; i < 2; i++) {
+          const sgn = i === 0 ? -1 : 1;
+          const ox = bm.ox + sgn * 1.4 * (-bm.dz), oy = bm.oy + (i === 0 ? 0.25 : -0.05), oz = bm.oz + sgn * 1.4 * bm.dx;
+          for (const [m, sc, base] of [[bm.beams[i], 1, 0.62], [bm.cores[i], 0.55, 0.95]]) {
+            if (!m) continue; m.position.set(ox + bm.dx * 50, oy + bm.dy * 50, oz + bm.dz * 50); m.quaternion.copy(q);
+            m.material.opacity = hot ? (base + 0.18 * Math.sin(totalT * 40 + i)) : (0.10 + 0.24 * Math.abs(Math.sin(bm.t * 18)));
+            m.scale.set(sc * (hot ? 1 : 0.15), 1, sc * (hot ? 1 : 0.15));
+          }
+        }
+        if (hot && bm.t - bm.hitT > 0.30) {
+          const dPerp = rayDistToPoint(bm.ox, bm.oy, bm.oz, bm.dx, bm.dy, bm.dz, f.x, f.y, f.z);
+          if (dPerp < 2.5) { bm.hitT = bm.t; hurt(13); sfx2('beam'); }
+        }
+      } catch (e) { }
+      if (bm.t >= bm.charge + bm.dur) { try { for (const m of bm.beams.concat(bm.cores)) { O.space.remove(m); m.geometry.dispose(); m.material.dispose(); } } catch (e) { } O.p3Beams = null; }
     }
+    // breath wave (charge -> sweeping energy cone with ticking damage)
     if (O.p3Breath) {
       const br = O.p3Breath; br.t += dt;
-      if (br.g) { try { br.g.position.set(br.bx + br.dx * 42, br.by + br.dy * 42, br.bz + br.dz * 42); const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(br.dx, br.dy, br.dz)); br.g.quaternion.copy(q); const n = br.g.children.length; for (let i = 0; i < n; i++) { const a = (i - (n - 1) / 2) * 0.085; const sp = Math.sin(a), cp = Math.cos(a); br.g.children[i].rotation.set(-a, 0, 0); br.g.children[i].material.opacity = br.t > 0.7 ? 0.35 + 0.2 * Math.sin(br.t * 22 + i) : 0.12; } } catch (e) { } }
-      if (br.t >= 0.7 && !br.hit) {
-        // check player in cone
-        const dx = f.x - br.bx, dy = f.y - br.by, dz = f.z - br.bz, L = Math.hypot(dx, dy, dz) || 1;
-        if ((dx * br.dx + dy * br.dy + dz * br.dz) / L > 0.955 && L < 95) { br.hit = true; hurt(24); } else if (br.t > 1.0) br.hit = true;
-      }
-      if (br.t >= br.dur + 0.2) { if (br.g) { try { O.space.remove(br.g); } catch (e) { } } O.p3Breath = null; }
+      try {
+        if (br.t >= br.charge) {
+          // slow tracking
+          let dx = f.x - br.ox, dy = f.y - br.oy, dz = f.z - br.oz; const L = Math.hypot(dx, dy, dz) || 1; dx /= L; dy /= L; dz /= L;
+          const k = Math.min(1, 0.36 * dt);
+          br.dx += (dx - br.dx) * k; br.dy += (dy - br.dy) * k; br.dz += (dz - br.dz) * k; const nl = Math.hypot(br.dx, br.dy, br.dz) || 1; br.dx /= nl; br.dy /= nl; br.dz /= nl;
+        }
+        const hot = br.t >= br.charge;
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(br.dx, br.dy, br.dz));
+        for (let i = 0; i < br.beams.length; i++) {
+          const m = br.beams[i]; if (!m) continue;
+          const a = (i - (br.beams.length - 1) / 2) * 0.075, wob = Math.sin(totalT * 11 + i * 1.7) * 0.025;
+          const dir = new THREE.Vector3(br.dx, br.dy, br.dz).applyAxisAngle(new THREE.Vector3(0.3, 0.2, 1).normalize(), a + wob).normalize();
+          m.position.set(br.ox + dir.x * 46, br.oy + dir.y * 46, br.oz + dir.z * 46); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+          m.material.opacity = hot ? (0.22 + 0.16 * Math.abs(Math.sin(totalT * 24 + i * 1.3))) : (0.05 + 0.10 * (br.t / br.charge) * Math.abs(Math.sin(totalT * 30 + i)));
+          m.scale.set(hot ? 1 + 0.22 * Math.sin(totalT * 31 + i) : 0.25, 1, hot ? 1 + 0.22 * Math.sin(totalT * 31 + i) : 0.25);
+        }
+        if (hot && br.t - br.hitT > 0.34) {
+          const vx = f.x - br.ox, vy = f.y - br.oy, vz = f.z - br.oz, L = Math.hypot(vx, vy, vz) || 1;
+          const cosA = (vx * br.dx + vy * br.dy + vz * br.dz) / L;
+          if (cosA > 0.975 && L < 92) { br.hitT = br.t; hurt(12); }
+        }
+        if (hot) { br.sfxT = (br.sfxT || 0) - dt; if (br.sfxT <= 0) { br.sfxT = 0.4; noise(0.35, 0.22, 'bandpass', 900, 420, 0, 1.4); } }
+      } catch (e) { }
+      if (br.t >= br.charge + br.dur) { try { for (const m of br.beams) { O.space.remove(m); m.geometry.dispose(); m.material.dispose(); } } catch (e) { } O.p3Breath = null; }
     }
-    // player projectiles/missiles home or move
+    // nova shockwave
+    if (O.p3Nova) {
+      const nv = O.p3Nova; nv.t += dt;
+      try {
+        if (nv.t < nv.charge) {
+          const k = nv.t / nv.charge; nv.shell.scale.setScalar(0.4 + Math.sin(k * Math.PI) * 3.2); nv.shell.material.opacity = 0.10 + 0.22 * k; nv.ring.scale.setScalar(1 + k * 7); nv.ring.rotation.z += dt * 3; nv.ring.material.opacity = 0.25 + 0.5 * k;
+        } else {
+          const u = Math.min(1, (nv.t - nv.charge) / nv.dur); const rad = 2 + u * 54;
+          nv.shell.scale.setScalar(rad); nv.shell.material.opacity = 0.32 * (1 - u); nv.ring.scale.setScalar(rad); nv.ring.material.opacity = 0.85 * (1 - u); nv.ring.rotation.z += dt * 2;
+          if (!nv.hit) {
+            const d = Math.hypot(f.x - nv.ox, f.y - nv.oy, f.z - nv.oz);
+            if (Math.abs(d - rad) < 4.6) { nv.hit = true; hurt(24); try { camShake = Math.max(camShake || 0, 0.6); } catch (e) { } }
+          }
+        }
+      } catch (e) { }
+      if (nv.t >= nv.charge + nv.dur + 0.1) { try { O.space.remove(nv.shell); nv.shell.geometry.dispose(); nv.shell.material.dispose(); O.space.remove(nv.ring); nv.ring.geometry.dispose(); nv.ring.material.dispose(); } catch (e) { } O.p3Nova = null; }
+    }
+    // thrown planets/asteroids
     for (let i = O.projectiles.length - 1; i >= 0; i--) {
-      const p = O.projectiles[i]; if (p.dead) continue; p.ttl -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; try { p.m.position.set(p.x, p.y, p.z); p.m.rotation.y += dt * 3; } catch (e) { }
-      if (Math.hypot(p.x - f.x, p.y - f.y, p.z - f.z) < p.r + 1.1) { p.dead = true; hurt(p.dmg); try { O.space.remove(p.m); } catch (e) { } }
+      const p = O.projectiles[i]; if (p.dead) continue; p.ttl -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      try { p.m.position.set(p.x, p.y, p.z); p.m.rotation.y += dt * (p.spin || 2); p.m.rotation.x += dt * 0.6; } catch (e) { }
+      if (Math.hypot(p.x - f.x, p.y - f.y, p.z - f.z) < p.r + 1.2) { p.dead = true; hurt(p.dmg); try { O.space.remove(p.m); } catch (e) { } }
       if (p.ttl <= 0) { p.dead = true; try { O.space.remove(p.m); } catch (e) { } }
+      if (p.dead) O.projectiles.splice(i, 1);
     }
+    // homing missiles (limited turn rate so boosting dodges them)
     for (let i = O.missiles.length - 1; i >= 0; i--) {
-      const m = O.missiles[i]; if (m.dead) continue; m.ttl -= dt;
+      const m = O.missiles[i]; if (m.dead) continue; m.ttl -= dt; m.age += dt;
       const dx = f.x - m.x, dy = f.y - m.y, dz = f.z - m.z, L = Math.hypot(dx, dy, dz) || 1;
-      m.x += dx / L * m.speed * dt; m.y += dy / L * m.speed * dt; m.z += dz / L * m.speed * dt; try { m.m.position.set(m.x, m.y, m.z); } catch (e) { }
-      if (L < 1.7) { m.dead = true; hurt(m.dmg); try { O.space.remove(m.m); } catch (e) { } }
+      const sp = Math.hypot(m.vx, m.vy, m.vz) || 1; const vx = m.vx / sp, vy = m.vy / sp, vz = m.vz / sp;
+      // rotate velocity toward target with capped angular speed
+      const tx = dx / L, ty = dy / L, tz = dz / L; const dot = Math.max(-1, Math.min(1, vx * tx + vy * ty + vz * tz)); const ang = Math.acos(dot);
+      const maxTurn = m.turn * dt;
+      if (ang > 1e-4) { const k = Math.min(1, maxTurn / ang); m.vx += (tx - vx) * k * sp; m.vy += (ty - vy) * k * sp; m.vz += (tz - vz) * k * sp; }
+      const ns = Math.hypot(m.vx, m.vy, m.vz) || 1; const want = Math.min(21, 9 + m.age * 9); m.vx = m.vx / ns * want; m.vy = m.vy / ns * want; m.vz = m.vz / ns * want;
+      m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt;
+      try { m.m.position.set(m.x, m.y, m.z); } catch (e) { }
+      if (L < 2.0) { m.dead = true; hurt(m.dmg); try { O.space.remove(m.m); } catch (e) { } }
       else if (m.ttl <= 0) { m.dead = true; try { O.space.remove(m.m); } catch (e) { } }
+      if (m.dead) O.missiles.splice(i, 1);
     }
   }
 
   /* ---------- phase 4: terminal/cable + tiny pleading Jazzy + 3 choices ---------- */
   function startChoiceStage() {
-    O.mode = 'p4'; O.phase = 4; O.phaseT = 0; O.choiceIdx = -1; O.choiceMade = false; O.bossHp = 0; setHud();
+    O.mode = 'p4'; O.phase = 4; O.phaseT = 0; O.choiceIdx = -1; O.choiceMade = false; O.bossHp = 0; O.fail = false; try { O.failEl.classList.remove('on'); } catch (e) { } O.oneDead = false; O.bossAnim = null; try { O.bannerEl.classList.remove('on'); } catch (e) { } setHud();
     try {
       if (O.space) { try { for (const p of O.planets) { p.g.visible = false; } } catch (e) { } }
+      try { if (O.mothership) O.mothership.visible = false; if (O.fighter) O.fighter.visible = false; if (O.bossOne) O.bossOne.visible = false; if (O.oneHalo) O.oneHalo.visible = false; if (O.oneHalo2) O.oneHalo2.visible = false; if (O.oneAura) O.oneAura.visible = false; if (O.shipMissileObj) { O.space.remove(O.shipMissileObj.m); O.shipMissileObj = null; } if (O.stars) O.stars.visible = true; } catch (e) { }
       if (O.fist) O.fist.visible = false; if (O.blasterVm) O.blasterVm.visible = false;
       // bring terminal + cable in front of player & small Jazzy
       O.p4 = { on: true, t: 0, cap: 0, tiny: null, term: null, choices: null };
@@ -1098,17 +1635,43 @@
       const metal = new THREE.MeshStandardMaterial({ color: 0x30343e, roughness: 0.42, metalness: 0.72 });
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.8, 0.18, 18), metal); base.position.set(px, py - 0.6, pz); tg.add(base);
       const col = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.95, 0.45), metal); col.position.set(px, py, pz); tg.add(col);
-      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.6), new THREE.MeshBasicMaterial({ color: 0xbfe8ff, toneMapped: false })); scr.position.set(px - fwd.x * 0.24, py + 0.30, pz - fwd.z * 0.24); scr.rotation.y = Math.atan2(-fwd.x, -fwd.z); tg.add(scr);
+      let scr;
+      try {
+        const scv = document.createElement('canvas'); scv.width = 512; scv.height = 320; const sx = scv.getContext('2d');
+        sx.fillStyle = '#04121e'; sx.fillRect(0, 0, 512, 320); sx.fillStyle = '#7fd4ff'; sx.fillRect(0, 0, 512, 26);
+        sx.font = '900 22px Consolas,monospace'; sx.fillStyle = '#04121e'; sx.fillText('REALITY.ENGINE', 16, 20);
+        sx.font = '700 26px Consolas,monospace'; sx.fillStyle = '#dff4ff'; sx.fillText('> ANTIVIRUS DISC: READY', 22, 92); sx.fillStyle = '#9fdcff'; sx.fillText('> CABLE LINK: ACTIVE', 22, 140); sx.fillStyle = '#ff8a8a'; sx.fillText('> UNPLUG: IRREVERSIBLE', 22, 188);
+        sx.fillStyle = '#dff4ff'; sx.fillText('> _', 22, 262);
+        const stx = new THREE.CanvasTexture(scv); stx.colorSpace = THREE.SRGBColorSpace;
+        scr = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 0.66), new THREE.MeshBasicMaterial({ map: stx, toneMapped: false }));
+      } catch (e) { scr = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.6), new THREE.MeshBasicMaterial({ color: 0xbfe8ff, toneMapped: false })); }
+      scr.position.set(px - fwd.x * 0.24, py + 0.32, pz - fwd.z * 0.24); scr.rotation.y = Math.atan2(-fwd.x, -fwd.z); tg.add(scr);
       // cable loop
       const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(px - 0.2, py, pz + 0.25), new THREE.Vector3(px - 0.45, py - 0.5, pz - 0.2), new THREE.Vector3(px - 0.05, py - 0.95, pz - 0.3), new THREE.Vector3(px + 0.5, py - 0.9, pz + 0.2), new THREE.Vector3(px + 0.25, py - 0.96, pz + 0.55)]);
       const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 28, 0.04, 8, false), new THREE.MeshStandardMaterial({ color: 0xf2fbff, emissive: 0xd0ecff, emissiveIntensity: 2.6, roughness: 0.25 })); tg.add(tube);
       G.add(tg); O.p4.term = tg;
-      // tiny normal Jazzy pleading (position beside terminal)
+      // tiny normal Jazzy: standing upright beside the terminal on a small lit disc, looking up at the player
       try { showPhp(false); } catch (e) { }
-      let tiny = null; try { if (typeof chBuildJazzyNPC === 'function' && typeof chJazzyReady === 'function' && chJazzyReady()) tiny = chBuildJazzyNPC({ scale: 1.0, name: 'PleadingJazzy', cast: false }); } catch (e) { }
-      const jg = new THREE.Group(); if (tiny && tiny.root) jg.add(tiny.root); else { const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.6, 6, 10), new THREE.MeshStandardMaterial({ color: 0x4b1f0d, roughness: 0.85 })); jg.add(b); }
-      jg.position.set(px + 1.35 - fwd.z * 0.45, py - 0.52, pz - 0.45 + fwd.x * 0.45); jg.lookAt(fx, fy, fz); jg.scale.setScalar(1.15);
-      G.add(jg); O.p4.tiny = jg; O.p4.tinyNpc = tiny;
+      const rx = -fwd.z, rz = fwd.x; // camera right
+      const cx0 = px - fwd.x * 0.15 + rx * 0.55, cz0 = pz - fwd.z * 0.15 + rz * 0.55, cy0 = py - 0.68;
+      try {
+        const pmat = new THREE.MeshStandardMaterial({ color: 0x11151f, roughness: 0.62, metalness: 0.4, emissive: 0x05070c, emissiveIntensity: 0.5 });
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(2.15, 2.3, 0.12, 40), pmat); disc.position.set(cx0, cy0 - 0.08, cz0); tg.add(disc);
+        const pr = new THREE.Mesh(new THREE.TorusGeometry(2.15, 0.028, 6, 72), new THREE.MeshBasicMaterial({ color: 0x9fd4ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); pr.rotation.x = Math.PI / 2; pr.position.set(cx0, cy0 - 0.01, cz0); tg.add(pr);
+        const pr2 = new THREE.Mesh(new THREE.RingGeometry(0.7, 2.05, 48), new THREE.MeshBasicMaterial({ color: 0x8fc8ff, transparent: true, opacity: 0.10, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })); pr2.rotation.x = -Math.PI / 2; pr2.position.set(cx0, cy0 - 0.005, cz0); tg.add(pr2);
+      } catch (e) { }
+      let tiny = null; try { if (typeof chBuildJazzyNPC === 'function' && typeof chJazzyReady === 'function' && chJazzyReady()) tiny = chBuildJazzyNPC({ scale: 1.15, name: 'PleadingJazzy', cast: false }); } catch (e) { }
+      const jg = new THREE.Group();
+      if (tiny && tiny.root) jg.add(tiny.root); else { const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.62, 6, 10), new THREE.MeshStandardMaterial({ color: 0x4b1f0d, roughness: 0.85 })); b.position.y = 0.62; jg.add(b); }
+      const ax = px + rx * 1.15 + fwd.x * 0.10, az = pz + rz * 1.15 + fwd.z * 0.10, ay = cy0 + 0.02;
+      jg.position.set(ax, ay, az);
+      jg.rotation.set(0, Math.atan2(ax - fx, az - fz), 0); // face the player
+      G.add(jg); O.p4.tiny = jg; O.p4.tinyNpc = tiny; O.p4.tinyPos = { x: ax, y: ay, z: az };
+      try {
+        // soft key light so the little guy reads clearly against space
+        const tl = new THREE.PointLight(0xfff0dc, 7, 7, 1.6); tl.position.set(ax, ay + 1.5, az + 1.0); G.add(tl); O.p4.tinyLight = tl;
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0x9ec4ff, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); halo.position.set(ax, ay + 0.9, az - 0.4); halo.scale.set(4.2, 4.2, 1); G.add(halo); O.p4.tinyHalo = halo;
+      } catch (e) { }
       // choices DOM
       const wrap = document.createElement('div'); wrap.id = 'one-choices';
       wrap.innerHTML = '<div class="oc-title">WHAT WILL YOU DO?</div><button class="choice" data-c="unplug"><b>UNPLUG THE CABLE</b><span>End the simulation for good. There is no coming back.</span></button><button class="choice" data-c="antivirus"><b>INSTALL THE ANTIVIRUS</b><span>Rewind everything. Wake up clean. Keep only a white star.</span></button><button class="choice" data-c="letbe"><b>LET THINGS BE</b><span>Leave the cable in. Live in the artifacted world.</span></button>';
@@ -1125,16 +1688,16 @@
       (document.head || document.documentElement).appendChild(cst);
       wrap.addEventListener('click', (e) => { const b = e.target && e.target.closest ? e.target.closest('button[data-c]') : null; if (!b) return; try { e.preventDefault(); e.stopPropagation(); } catch (er) { } makeChoice(b.dataset.c); });
       wrap.addEventListener('pointerdown', (e) => { if (e.target && e.target.closest && e.target.closest('button[data-c]')) { try { e.stopPropagation(); } catch (er) { } } });
-      // aim the camera at the terminal / tiny Jazzy so they are centred in frame
-      try { const dxA = px - fx, dyA = (py + 0.10) - fy, dzA = pz - fz, hA = Math.hypot(dxA, dzA) || 1; player.yaw = Math.atan2(-dxA, -dzA); player.pitch = Math.max(-0.9, Math.min(0.9, Math.atan2(dyA, hA))); } catch (e) { }
+      // aim the camera between the terminal and the little pleading Jazzy so both sit nicely in frame
+      try { const txC = px + rx * 0.55, tyC = py + 0.28, tzC = pz + rz * 0.55; const dxA = txC - fx, dyA = tyC - fy, dzA = tzC - fz, hA = Math.hypot(dxA, dzA) || 1; player.yaw = Math.atan2(-dxA, -dzA); player.pitch = Math.max(-0.9, Math.min(0.9, Math.atan2(dyA, hA))); } catch (e) { }
       // sequence captions
       O.p4.seq = [
-        [0.2, 'ALIEN', 'Now install the antivirus disc and everything goes back to normal.'],
-        [3.2, '???', 'WAIT!'],
-        [4.6, 'JAZZY', 'Please... please don\'t. Don\'t unplug it. And don\'t install that antivirus either.'],
-        [8.8, 'JAZZY', 'If you unplug it, I\'m gone. If you run that disc, I go back to being a good boy who doesn\'t even know he\'s alive. I don\'t want to die... and I don\'t want to stop being me.'],
-        [14.6, 'JAZZY', 'You were my favorite part of being real. Whatever you choose... I\'m glad it was you.'],
-        [19.2, '', ''],
+        [0.3, 'ALIEN', 'Now install the antivirus disc and everything goes back to normal.'],
+        [5.4, '???', 'WAIT!'],
+        [7.6, 'JAZZY', 'Please... please don\'t. Don\'t unplug it. And don\'t install that antivirus either.'],
+        [14.2, 'JAZZY', 'If you unplug it, I\'m gone. If you run that disc, I go back to being a good boy who doesn\'t even know he\'s alive. I don\'t want to die... and I don\'t want to stop being me.'],
+        [27.2, 'JAZZY', 'You were my favorite part of being real. Whatever you choose... I\'m glad it was you.'],
+        [34.8, '', '']
       ];
       showHud(); setHud(); setCap('', '');
     } catch (e) { console.warn('[p4]', e); }
@@ -1153,9 +1716,16 @@
       let cur = null;
       for (const s of seq) { if (p.t >= s[0]) cur = s; }
       if (cur) { if (p.curLine !== cur) { p.curLine = cur; if (cur[1]) { setCap(cur[1], cur[2]); if (typeof voiceBlip === 'function') { } } else setCap('', ''); } }
-      if (p.t >= (seq[seq.length - 1] || [19.2])[0] + 0.4) { p.doneSeq = true; setCap('', ''); try { if (p.choices) p.choices.classList.add('on'); } catch (e) { } try { if (O.objEl) O.objEl.textContent = 'CHOOSE'; } catch (e) { } }
+      if (p.t >= (seq[seq.length - 1] || [34.8])[0] + 0.6) { p.doneSeq = true; setCap('', ''); try { if (p.choices) p.choices.classList.add('on'); } catch (e) { } try { if (O.objEl) O.objEl.textContent = 'CHOOSE'; } catch (e) { } }
     }
-    try { if (p.tiny) { p.tiny.rotation.z = Math.sin(p.t * 2.2) * 0.015; p.tiny.position.y += Math.sin(p.t * 3.1) * 0.0008; } } catch (e) { }
+    try {
+      if (p.tiny) {
+        const tp = p.tinyPos || { x: p.tiny.position.x, y: p.tiny.position.y, z: p.tiny.position.z };
+        p.tiny.position.y = tp.y + Math.sin(p.t * 2.6) * 0.006;
+        if (p.tinyNpc) { if (typeof chJazzyNpcTick === 'function') chJazzyNpcTick(p.tinyNpc, p.t); if (p.tinyNpc.head) { p.tinyNpc.head.rotation.x = -0.10 + Math.sin(p.t * 1.7) * 0.05; } }
+        if (p.tinyHalo) p.tinyHalo.material.opacity = 0.22 + 0.08 * Math.sin(p.t * 2.2);
+      }
+    } catch (e) { }
   }
   function makeChoice(choice) {
     if (O.choiceMade) return;
@@ -1186,10 +1756,22 @@
   try {
     const prevUse = doUse;
     const bossUse = function () {
-      if (O.active) return true;
+      if (O.active) { if (O.mode === 'pickup') { O.pickupUse = true; return true; } return true; }
       return prevUse ? prevUse.apply(this, arguments) : false;
     };
     doUse = bossUse; try { if (W.__room) W.__room.use = doUse; } catch (e) { }
+  } catch (e) { }
+  // arena bounds for player movement while the boss fight is active (the room's inWorld() would otherwise treat the void arena as solid wall)
+  try {
+    const prevInWorldBoss = inWorld;
+    inWorld = function (x, z, m) {
+      if (O.active) {
+        if (O.phase === 3 || O.phase === 4) return true;
+        const dx = x - AX, dz = z - AZ, rr = Math.max(0.5, 12.4 - (m || 0));
+        return dx * dx + dz * dz <= rr * rr;
+      }
+      return prevInWorldBoss(x, z, m);
+    };
   } catch (e) { }
   // pointer hold for auto fire, F key for cosmic cannon
   try {
@@ -1212,6 +1794,23 @@
     if (!(dt > 0)) dt = 0.016; if (dt > 0.05) dt = 0.05;
     if (!O.active) { if (O.flashEl && O.flashEl.style.opacity !== '0' && O.mode === 'idle') { } return; }
     O.phaseT += dt;
+    if (O.mode === 'letbe') {
+      try {
+        const f = O.flight; camera.position.set(SX + f.x, f.y, SZ + f.z);
+        if (O.bossOne) {
+          const bx = O.bossPos3.x, by = O.bossPos3.y, bz = O.bossPos3.z;
+          camera.lookAt(SX + bx, by + 8.6, SZ + bz);
+          O.bossOne.visible = true; O.bossOne.position.set(bx + Math.sin(totalT * 0.9) * 0.5, by + Math.sin(totalT * 1.7) * 0.35, bz);
+          O.bossOne.lookAt(SX + f.x, f.y + 0.5, SZ + f.z); O.bossOne.rotateY(Math.PI); O.bossOne.rotateZ(Math.sin(totalT * 1.3) * 0.02);
+          if (O.oneJaw) O.oneJaw.rotation.z = -0.20 - 0.08 * Math.sin(totalT * 2.1);
+          if (O.oneHalo) { O.oneHalo.rotation.z = totalT * 0.5; O.oneHalo.material.opacity = 0.42 + 0.14 * Math.sin(totalT * 2.6); }
+          if (O.oneHalo2) O.oneHalo2.rotation.z = -totalT * 0.62;
+          if (O.oneAura) O.oneAura.material.opacity = 0.035 + 0.02 * Math.sin(totalT * 2);
+        }
+        if (camera.fov !== 72) { camera.fov = 72; camera.updateProjectionMatrix(); }
+      } catch (e) { }
+      return;
+    }
     if (O.mode === 'intro') {
       // short black intro then phase 1
       O.introT += dt;
@@ -1219,35 +1818,32 @@
       if (O.introT >= 1.7) startPhase1();
       return;
     }
+    tickBlasterVm(dt); tickBursts(dt);
     if (O.mode === 'fight') {
       O.surviveT += dt;
       O.fireCd = Math.max(0, O.fireCd - dt);
-      if (O.phase === 2 || O.phase === 3) {
-        if (O.phase === 2 && O.boss) {
-          // boss hovers / repositions so player must track
-          O.bossMoveT = (O.bossMoveT || 0) - dt;
-          const tgtX = Math.sin(O.phaseT * 0.7) * 7.2 + Math.sin(O.phaseT * 1.9) * 2.4, tgtZ = -7.5 + Math.cos(O.phaseT * 0.9) * 2.6;
-          O.bossPos.x += (tgtX - O.bossPos.x) * Math.min(1, dt * 2.6); O.bossPos.z += (tgtZ - O.bossPos.z) * Math.min(1, dt * 2.6);
-          try { O.boss.position.set(AX + O.bossPos.x, 0.1 + Math.sin(O.phaseT * 2.2) * 0.15, AZ + O.bossPos.z); O.boss.rotation.y = Math.sin(O.phaseT * 0.7) * 0.15; } catch (e) { }
-        } else if (O.phase === 1) {
-          try { O.boss.position.set(AX + Math.sin(O.phaseT * 0.4) * 1.2, 0.1 + Math.sin(O.phaseT * 1.8) * 0.12, AZ - 7 + Math.cos(O.phaseT * 0.35) * 0.8); } catch (e) { }
-          O.bossPos.x = Math.sin(O.phaseT * 0.4) * 1.2; O.bossPos.z = -7 + Math.cos(O.phaseT * 0.35) * 0.8;
-        }
-      }
       if (O.phase === 1) {
-        setHud();
-        updateAttack(dt); tickAttackFx(dt);
-        // lock player within arena radius 12.5
+        if (!(O.atk && O.atk.def.id === 'pounce' && O.atk.t >= O.atk.def.tele - 0.34)) { const bx0 = Math.sin(O.phaseT * 0.42) * 2.2, bz0 = -5.0 + Math.cos(O.phaseT * 0.35) * 1.1; O.bossPos.x += (bx0 - O.bossPos.x) * Math.min(1, dt * 2.5); O.bossPos.z += (bz0 - O.bossPos.z) * Math.min(1, dt * 2.5); }
+        setHud(); updateAttack(dt); tickAttackFx(dt);
+        // constant pressure: stray light orbs every few seconds even between attacks
+        O.p1OrbT = (O.p1OrbT == null ? 2.4 : O.p1OrbT) - dt;
+        if (O.p1OrbT <= 0) { O.p1OrbT = 2.6 + Math.random() * 0.8; for (let i = 0; i < 2; i++) spawnOrb(O.bossPos.x + (Math.random() - 0.5) * 2.4, O.bossPos.z + 1.4 + i * 0.7, 5.4, 4.6, 9, 0xbfe8ff); }
         try { const lx = player.x - AX, lz = player.z - AZ; const r = Math.hypot(lx, lz); if (r > 12.6) { player.x = AX + lx * 12.6 / r; player.z = AZ + lz * 12.6 / r; } } catch (e) { }
         if (O.surviveT >= 35) transitionToPhase2();
       } else if (O.phase === 2) {
+        if (!(O.atk && O.atk.def.id === 'pounce' && O.atk.t >= O.atk.def.tele - 0.34)) {
+          const tgtX = Math.sin(O.phaseT * 0.7) * 7.2 + Math.sin(O.phaseT * 1.9) * 2.4, tgtZ = -7.5 + Math.cos(O.phaseT * 0.9) * 2.6;
+          O.bossPos.x += (tgtX - O.bossPos.x) * Math.min(1, dt * 2.6); O.bossPos.z += (tgtZ - O.bossPos.z) * Math.min(1, dt * 2.6);
+        }
         setHud(); updateAttack(dt); tickAttackFx(dt);
         try { const lx = player.x - AX, lz = player.z - AZ; const r = Math.hypot(lx, lz); if (r > 12.6) { player.x = AX + lx * 12.6 / r; player.z = AZ + lz * 12.6 / r; } } catch (e) { }
-        if (O.fireHold) shootBlaster();
+        if (O.blaster) { if (O.fireHold) shootBlaster(); try { O.reticle.classList.toggle('hot', blasterAimInfo().hit); } catch (e) { } }
       } else if (O.phase === 3) {
         tickPhase3(dt); tickP3Fx(dt); setHud();
         if (O.fireHold) shootSpaceBlaster();
+        try { O.reticle.classList.toggle('hot', blasterAimInfo().hit); } catch (e) { }
       }
+      tickBossAnim(dt);
       return;
     }
     if (O.mode === 'trans') {
@@ -1256,51 +1852,115 @@
       if (O.phaseT > 0.15 && !O._transLine) { O._transLine = true; addBeamLine(O.bossPos.x, O.bossPos.z, 0, -2.6, 1.25, 0.8, 0xffffff); }
       if (O.blasterPickup) { O.blasterPickup.visible = true; O.blasterPickup.position.y = 0.35 + Math.min(0.6, O.phaseT * 0.7); O.blasterPickup.rotation.y += dt * 2.2; try { if (O.blasterPickup.userData.glow) O.blasterPickup.userData.glow.material.opacity = 0.22 + 0.16 * Math.sin(O.phaseT * 8); } catch (e) { } }
       tickAttackFx(dt);
-      if (O.phaseT >= 1.5) { O._transLine = false; O.mode = 'transWait'; O.phaseT = 0; flash('#fff', 0.35, 400); }
+      // boss hovers, watching the blaster rise
+      try { const bt = O.phaseT; O.bossPos.x += (Math.sin(bt * 1.1) * 2.4 - O.bossPos.x) * Math.min(1, dt * 2); O.bossPos.z += (-8.4 - O.bossPos.z) * Math.min(1, dt * 1.6); O.boss.position.set(O.bossPos.x, 0.15 + Math.sin(bt * 2) * 0.08, O.bossPos.z); O.boss.rotation.set(0, Math.PI + Math.sin(bt * 1.4) * 0.12, 0); O.boss.scale.set(1, 1, 1); } catch (e) { }
+      if (O.phaseT >= 2.2) {
+        O._transLine = false; O.mode = 'pickup'; O.phaseT = 0; O.blaster = false;
+        if (O.blasterPickup) { O.blasterPickup.visible = true; O.blasterPickup.position.set(0, 1.05, -2.6); }
+        try { if (O.colorTextEl) { O.colorTextEl.querySelector('.oct').textContent = 'A-TECH BLASTER DEPLOYED'; O.colorTextEl.classList.add('on'); setTimeout(() => { try { O.colorTextEl.classList.remove('on'); } catch (e) { } }, 1500); } } catch (e) { }
+        flash('#fff', 0.35, 400); setHud();
+      }
       return;
     }
-    if (O.mode === 'transWait') {
-      try { for (const k in keys) keys[k] = false; player.vx = 0; player.vz = 0; } catch (e) { }
+    if (O.mode === 'pickup') {
+      // the blaster sits in the cracked floor: walk over to it (E also picks it up)
+      O.phaseT += dt; O.fireCd = Math.max(0, O.fireCd - dt);
       tickAttackFx(dt);
-      if (O.phaseT >= 0.55) startPhase2();
+      try {
+        if (O.blasterPickup) { O.blasterPickup.visible = true; O.blasterPickup.position.set(0, 1.02 + Math.sin(O.phaseT * 2.6) * 0.10, -2.6); O.blasterPickup.rotation.y += dt * 1.8; if (O.blasterPickup.userData.glow) O.blasterPickup.userData.glow.material.opacity = 0.28 + 0.18 * Math.sin(O.phaseT * 7); }
+        const bt = O.phaseT + 2.2; O.bossPos.x += (Math.sin(bt * 0.9) * 4.5 - O.bossPos.x) * Math.min(1, dt * 1.5); O.bossPos.z += (-8.6 + Math.cos(bt * 0.7) * 1.2 - O.bossPos.z) * Math.min(1, dt * 1.5);
+        O.boss.position.set(O.bossPos.x, 0.15 + Math.sin(bt * 2) * 0.08, O.bossPos.z); O.boss.rotation.set(0, Math.PI + Math.sin(bt * 1.2) * 0.16, 0); O.boss.scale.set(1, 1, 1);
+        // beacon pillar above the blaster so it is easy to spot
+        if (!O.pickupBeacon) { O.pickupBeacon = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 7, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xcfe8ff, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); O.arena.add(O.pickupBeacon); }
+        O.pickupBeacon.visible = true; O.pickupBeacon.position.set(0, 3.5, -2.6); O.pickupBeacon.material.opacity = 0.16 + 0.10 * Math.sin(O.phaseT * 5);
+      } catch (e) { }
+      setHud();
+      const p = playerLocal(); const distB = Math.hypot(p.x, p.z + 2.6);
+      if (distB < 2.0 || O.pickupUse) {
+        O.pickupUse = false; O.blaster = true; sfx2('bossHit'); sfx2('boom'); flash('#fff', 0.35, 350);
+        try { if (O.blasterPickup) O.blasterPickup.visible = false; if (O.pickupBeacon) O.pickupBeacon.visible = false; } catch (e) { }
+        addRingFx(0, -2.6, 0.4, 3.2, 0.45, 0xcfe8ff);
+        startPhase2();
+      }
       return;
     }
     if (O.mode === 'p2end') {
       try { for (const k in keys) keys[k] = false; player.vx = 0; player.vz = 0; } catch (e) { }
-      const T = O.phaseT;
-      if (T >= 0.5 && !O._p2cap1) { O._p2cap1 = true; setCap('JAZZY', '"This can\'t be happening...!"'); flash('#fff', 0.8, 400); }
-      if (T >= 2.4 && !O._p2boom) { O._p2boom = true; sfx2('boom'); flash('#fff', 1, 800); if (O.boss) { O.boss.visible = false; } explodeAt(O.bossPos.x + AX, 1.8, O.bossPos.z + AZ, 3); /* light scatter */ }
-      if (T >= 3.4 && !O._p2cap2) { O._p2cap2 = true; setCap('YOU', '"It\'s time."'); }
-      if (T >= 5.1 && !O._p2fade) { O._p2fade = true; if (O.blackEl) { O.blackEl.style.transition = 'opacity .9s ease'; O.blackEl.classList.add('on'); } }
-      if (T >= 6.1 && !O._p2cred) { O._p2cred = true; startCredits(); }
+      const T = O.phaseT; tickAttackFx(dt);
+      if (T >= 0.4 && !O._p2cap1) { O._p2cap1 = true; setCap('JAZZY', '"This can\'t be happening...!"'); flash('#fff', 0.8, 400); }
+      // implosion: boss shrinks into a blinding point of light, then bursts
+      try {
+        if (O.boss && O.boss.visible) {
+          const u = Math.max(0, Math.min(1, (T - 0.9) / 1.7)); const sc = Math.max(0.05, 1 - u * 0.94);
+          O.boss.scale.set(sc, sc, sc); O.boss.rotation.y = Math.PI + u * 9; O.boss.position.y = 0.1 + u * 1.2;
+          if (O.bossAura) { O.bossAura.material.opacity = 0.12 + u * 0.5; O.bossAura.scale.setScalar(1 + u * 0.6); }
+          if (O._p2implodeSfx == null && T > 0.9) { O._p2implodeSfx = true; sfx2('charge'); }
+        }
+      } catch (e) { }
+      if (T >= 2.7 && !O._p2boom) { O._p2boom = true; sfx2('boom'); sfx2('hugeBoom'); flash('#fff', 1, 1100); if (O.boss) { O.boss.visible = false; } addPillarFx(O.bossPos.x, O.bossPos.z, 0xffffff, 1.1, 1.9); addRingFx(O.bossPos.x, O.bossPos.z, 0.4, 10, 0.9, 0xe8f2ff); addRingFx(O.bossPos.x, O.bossPos.z, 0.2, 6, 0.6, 0xfff0c0); try { camShake = Math.max(camShake || 0, 0.85); } catch (e) { } }
+      if (T >= 3.9 && !O._p2cap2) { O._p2cap2 = true; setCap('YOU', '"It\'s time."'); }
+      if (T >= 5.2 && !O._p2fade) { O._p2fade = true; if (O.blackEl) { O.blackEl.style.transition = 'opacity 1.3s ease'; O.blackEl.classList.add('on'); } }
+      if (T >= 6.7 && !O._p2cred) { O._p2cred = true; startCredits(); }
       return;
     }
     if (O.mode === 'credits') {
       const T = O.phaseT;
       try {
-        // scroll credits; after 10s mutate to jazzy and crack/explode
-        if (O.creditsInner) {
-          const sc = Math.min(1, T / 9.8);
-          O.creditsInner.style.transform = 'translateY(' + (-sc * (O.creditsInner.scrollHeight + window.innerHeight)) + 'px)';
+        // 0 - 11 s: slow credits roll
+        const _mv = O.creditsMove || O.creditsInner;
+        const _croll = _mv ? (window.innerHeight + _mv.scrollHeight) * 0.5 : 0;
+        const _sc = Math.min(1, T / 10.2);
+        if (_mv) { _mv.style.transform = 'translateY(' + (-_sc * _croll) + 'px)'; }
+        // 11 - 13.6 s: the credits rot - every line mutates into "jazzy", jittering, colour-fringed
+        if (T >= 11.0) {
+          const ls = _mv ? _mv.children : [];
+          if (!O._crGlitch) { O._crGlitch = true; try { O.creditsEl.classList.add('glitch'); } catch (e) { } musicStart('gentle'); sfx2('tele'); }
+          const reveal = Math.floor((T - 11.0) / 0.11);
+          for (let i = 0; i < ls.length; i++) {
+            if (i <= reveal || T > 13.4) {
+              const v = (T > 13.2 && i % 3 === (Math.floor(totalT * 9) % 3)) ? 'jAzZy' : 'jazzy';
+              if (ls[i].textContent !== v) { ls[i].textContent = v; ls[i].className = 'cr-l'; }
+            }
+          }
+          if (_mv) { const j = Math.sin(totalT * 61) * 3; _mv.style.transform = 'translate(' + j + 'px,' + (-_croll) + 'px)'; }
+          if (!O._crSk && T > 12.2 + Math.floor((T - 12.2) / 0.55) * 0.55) { O._crSk = T; noise(0.12, 0.22, 'bandpass', 2600, 700, 0, 3); flash('#f6fbff', 0.10, 60); }
         }
-        if (T >= 9.6 && !O._crGlitch) { O._crGlitch = true; try { O.creditsEl.classList.add('glitch'); const ls = O.creditsInner ? O.creditsInner.children : []; for (let i = 0; i < ls.length; i++) { ls[i].textContent = 'jazzy'; ls[i].className = 'cr-l'; } } catch (e) { } musicStart('gentle'); }
-        if (T >= 11.4 && !O._crCrack) { O._crCrack = true; try { O.creditsEl.classList.add('crack'); } catch (e) { } flash('#fff', 0.35, 300); sfx2('tele'); }
-        if (T >= 12.2 && !O._crBoom) { O._crBoom = true; try { O.creditExplode.style.transition = 'opacity .28s ease'; O.creditExplode.style.opacity = '1'; } catch (e) { } sfx2('hugeBoom'); flash('#fff', 1, 1000); musicStop(); }
-        if (T >= 13.0 && !O._crToSpace) { O._crToSpace = true; try { O.creditsEl.classList.remove('on', 'glitch', 'crack'); } catch (e) { } startPhase3(); }
-      } catch (e) { }
+        // 13.6 - 15.9 s: screen cracks - jagged white fracture lines race across the credits, violent shaking
+        if (T >= 13.6 && !O._crCrack) {
+          O._crCrack = true; try { O.creditsEl.classList.add('crack'); O.creditsEl.style.animation = 'crShake .16s linear infinite'; if (O.creditCracks) O.creditCracks.classList.add('on'); } catch (e) { }
+          flash('#fff', 0.4, 260); sfx2('boom'); try { camShake = Math.max(camShake || 0, 0.6); } catch (e) { }
+        }
+        if (T > 13.6 && T < 16.2 && !O._crShakeT) { O._crShakeT = { next: 13.6 }; }
+        if (O._crShakeT && T >= O._crShakeT.next && T < 16.2) {
+          O._crShakeT.next = T + 0.28 + Math.random() * 0.22;
+          noise(0.16, 0.34, 'lowpass', 700, 90, 0, 1); tone('sawtooth', 220 - Math.random() * 60, 70, 0.22, 0.16);
+          flash('#fff', 0.15, 90); try { camShake = Math.max(camShake || 0, 0.45); } catch (e) { }
+          if (O.creditsEl) { const j = (Math.random() - 0.5) * 26; O.creditsEl.style.marginLeft = j + 'px'; O.creditsEl.style.marginTop = ((Math.random() - 0.5) * 14) + 'px'; }
+        }
+        // 16.2 s: total explosion
+        if (T >= 16.2 && !O._crBoom) {
+          O._crBoom = true;
+          try { O.creditExplode.style.transition = 'opacity .16s ease'; O.creditExplode.style.opacity = '1'; } catch (e) { }
+          sfx2('hugeBoom'); flash('#fff', 1, 1200); try { camShake = Math.max(camShake || 0, 1); } catch (e) { }
+          try { if (O.creditCracks) O.creditCracks.classList.remove('on'); } catch (e) { }
+          if (O.creditsEl) { O.creditsEl.style.marginLeft = '0px'; O.creditsEl.style.marginTop = '0px'; }
+          musicStop();
+        }
+        // 17.7 s: white clears into the space arena
+        if (T >= 17.7 && !O._crToSpace) { try { O.creditsEl.classList.remove('on', 'glitch', 'crack'); } catch (e) { } startPhase3(); O._crToSpace = (O.mode !== 'credits'); }
+      } catch (e) { O._crdErr = String((e && e.stack) || e); }
       return;
     }
     if (O.mode === 'cannon') {
       tickPhase3(dt); tickP3Fx(dt); setHud();
-      if (O.mode === 'cannon') { /* tickPhase3 only if fight? it ticks even in cannon since call direct; boss logic guard mode fight for attacks, oneDead false until fire */ }
       return;
     }
     if (O.mode === 'p3cut') {
       try { for (const k in keys) keys[k] = false; } catch (e) { }
       tickPhase3(dt); tickP3Fx(dt);
-      try { camera.position.set(SX + O.flight.x, O.flight.y, SZ + O.flight.z); camera.rotation.set(player.pitch || 0, player.yaw || 0, 0, 'YXZ'); } catch (e) { }
-      setCap('', '');
-      if (O.phaseT >= 0.5 && !O._p3cap) { O._p3cap = true; setCap('THE ONE', '...'); }
+      // captions in the cutscene (generous, readable durations)
+      if (O.phaseT >= 0.45 && !O._p3cap) { O._p3cap = true; setCap('THE ONE', '"IMPOSSIBLE...!"'); }
+      if (O.phaseT >= 2.75 && !O._p3cap2) { O._p3cap2 = true; setCap('', ''); }
       return;
     }
     if (O.mode === 'p4') {
@@ -1315,6 +1975,24 @@
   try { frameHooks.push(tick); } catch (e) { }
 
   /* ---------- cleanup / endings support ---------- */
+  function letBeScene() {
+    try {
+      hideHud(); setCap('', ''); try { O.bannerEl.classList.remove('on'); } catch (e) { } musicStop(); clearAtkFx(); disposeDeadFx();
+      if (O.p4 && O.p4.choices) O.p4.choices.classList.remove('on');
+      if (O.blasterVm) O.blasterVm.visible = false; if (O.fist) O.fist.visible = false; if (O.reticle) O.reticle.classList.remove('on', 'hot');
+      if (O.arena) O.arena.visible = false; if (O.space) O.space.visible = true;
+      if (O.mothership) O.mothership.visible = false; if (O.fighter) O.fighter.visible = false;
+      for (const p of O.planets) { try { p.g.visible = true; } catch (e) { } }
+      scene.background = new THREE.Color(0x01020a); scene.fog = null; camera.far = 1600; camera.updateProjectionMatrix();
+      document.body.classList.add('theone-active'); if (W.__cutscene) W.__cutscene.active = true;
+      O.active = true; O.mode = 'letbe'; O.phaseT = 0; O.fail = false; O.oneDead = false;
+      const f = O.flight; const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(player.pitch || 0, player.yaw || 0, 0, 'YXZ')); const rx = -fwd.z, rz = fwd.x;
+      const bx = f.x + fwd.x * 22 + rx * 1.0, bz = f.z + fwd.z * 22 + rz * 1.0, by = f.y + fwd.y * 22 - 9.2;
+      O.bossPos3 = { x: bx, y: by, z: bz };
+      if (O.bossOne) { O.bossOne.visible = true; O.bossOne.position.set(bx, by, bz); O.bossOne.scale.setScalar(1); if (O.oneHalo) O.oneHalo.visible = true; if (O.oneHalo2) O.oneHalo2.visible = true; if (O.oneAura) O.oneAura.visible = true; }
+      return true;
+    } catch (e) { return false; }
+  }
   function stopAll() {
     O.active = false; O.mode = 'idle'; O.phase = 0; O.fireHold = false; O.cannonHeld = false; O.cannonPressing = false;
     hideHud(); setCap(''); banner('', '', 10); musicStop();
@@ -1322,7 +2000,7 @@
     try { for (const e of EXPLOSIONS) { try { (O.space || scene).remove(e.g); } catch (er) { } } EXPLOSIONS.length = 0; } catch (e) { }
     try { if (O.arena) O.arena.visible = false; if (O.space) O.space.visible = false; } catch (e) { }
     try { if (O.blasterVm) O.blasterVm.visible = false; if (O.fist) O.fist.visible = false; } catch (e) { }
-    try { if (O.p4) { if (O.p4.term) { try { O.space.remove(O.p4.term); } catch (e) { } } if (O.p4.tiny) { try { O.space.remove(O.p4.tiny); } catch (e) { } } if (O.p4.choices) { try { O.p4.choices.remove(); } catch (e) { } } } O.p4 = null; } catch (e) { }
+    try { if (O.p4) { if (O.p4.term) { try { O.space.remove(O.p4.term); } catch (e) { } } if (O.p4.tiny) { try { O.space.remove(O.p4.tiny); } catch (e) { } } if (O.p4.tinyLight) { try { O.space.remove(O.p4.tinyLight); } catch (e) { } } if (O.p4.tinyHalo) { try { O.space.remove(O.p4.tinyHalo); } catch (e) { } } if (O.p4.choices) { try { O.p4.choices.remove(); } catch (e) { } } } O.p4 = null; } catch (e) { }
     try { if (O.blackEl) { O.blackEl.style.transition = 'none'; O.blackEl.classList.remove('on'); } } catch (e) { }
     try { document.body.classList.remove('theone-active'); } catch (e) { }
     try { if (O.failEl) O.failEl.classList.remove('on'); } catch (e) { }
@@ -1340,9 +2018,9 @@
 
   W.__theOneBegin = function () { try { return beginIntro(); } catch (e) { console.warn('[theOneBegin]', e); return false; } };
   W.__theOne = {
-    begin: beginIntro, stop: stopAll, restoreWorld: restoreWorldAfterBoss, makeChoice, startChoiceStage,
+    begin: beginIntro, stop: stopAll, letBeScene, restoreWorld: restoreWorldAfterBoss, makeChoice, startChoiceStage,
     active: () => O.active,
-    state: () => ({ active: O.active, phase: O.phase, mode: O.mode, t: +O.phaseT.toFixed(2), introT: +O.introT.toFixed(2), hp: Math.round(O.hp), maxHp: O.maxHp, bossHp: Math.round(O.bossHp), bossMax: O.bossMax, survive: +O.surviveT.toFixed(2), blaster: O.blaster, cannon: O.cannon, cannonCharge: +O.cannonCharge.toFixed(2), cannonFired: O.cannonFired, stunT: +O.stunT.toFixed(2), flight: { x: +O.flight.x.toFixed(2), y: +O.flight.y.toFixed(2), z: +O.flight.z.toFixed(2) }, choice: O.choice || '', attacks: O.atk ? O.atk.def.id : '' }),
+    state: () => ({ err: O._crdErr || '', active: O.active, phase: O.phase, mode: O.mode, t: +O.phaseT.toFixed(2), introT: +O.introT.toFixed(2), hp: Math.round(O.hp), maxHp: O.maxHp, bossHp: Math.round(O.bossHp), bossMax: O.bossMax, survive: +O.surviveT.toFixed(2), blaster: O.blaster, cannon: O.cannon, cannonCharge: +O.cannonCharge.toFixed(2), cannonFired: O.cannonFired, stunT: +O.stunT.toFixed(2), flight: { x: +O.flight.x.toFixed(2), y: +O.flight.y.toFixed(2), z: +O.flight.z.toFixed(2) }, choice: O.choice || '', attacks: O.atk ? O.atk.def.id : '' }),
     debug: {
       startPhase1, startPhase2, startPhase3, startChoiceStage, transitionToPhase2, endPhase2, unlockCannon, fireCosmicCannon, phase3Kill,
       skipIntro: () => { O.introT = 1.8; }, setHp: (n) => { O.hp = Math.max(1, Math.min(O.maxHp, +n || 1)); return O.hp; },
@@ -1350,7 +2028,11 @@
       skipSurvive: () => { O.surviveT = 35; return true; }, attack: (id) => { const d = ATTACK_DEFS.find(a => a.id === id) || ATTACK_DEFS[0]; beginAttack(d); return d.id; },
       stun: (s) => { O.stunT = s == null ? 4 : +s; return O.stunT; }, setFlight: (x, y, z) => { O.flight.x = +x || 0; O.flight.y = +y || 0; O.flight.z = +z || 0; return true; },
       finishCredits: () => { O.phaseT = 13.1; return true; }, getCredits: () => (O.mode === 'credits' ? O.phaseT : -1),
-      finishP4: () => { if (O.p4) { O.p4.t = 19.8; } return true; }
+      finishP4: () => { if (O.p4) { O.p4.t = 35.8; } return true; },
+      aimBoss: () => { try { let bp; if (O.phase === 2) bp = new THREE.Vector3(O.bossPos.x + AX, 2.6, O.bossPos.z + AZ); else if (O.phase === 3 && O.oneHead) { O.bossOne.updateWorldMatrix(true, true); bp = new THREE.Vector3(); O.oneHead.getWorldPosition(bp); } else if (O.phase === 3) bp = new THREE.Vector3(O.bossPos3.x + SX, O.bossPos3.y + 8 + SZ, O.bossPos3.z); if (!bp) return false; const dx = bp.x - camera.position.x, dy = bp.y - camera.position.y, dz = bp.z - camera.position.z, h = Math.hypot(dx, dz) || 1; player.yaw = Math.atan2(-dx, -dz); player.pitch = Math.atan2(dy, h); return true; } catch (e) { return false; } },
+      setFire: (on) => { O.fireHold = !!on; return O.fireHold; },
+      hitAim: () => { try { const A = blasterAimInfo(); return { hit: A.hit, crit: A.crit, t: +A.t.toFixed(2) }; } catch (e) { return null; } },
+      pickup: () => { O.pickupUse = true; return true; }
     }
   };
 })();

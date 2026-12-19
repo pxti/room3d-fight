@@ -155,76 +155,247 @@
     if (V.jazzy) return V.jazzy;
     const G = V.group; if (!G) return null;
     const root = new THREE.Group(); root.name = 'colossalJazzy';
-    const SCALE = 200;
-    function cropHeadGeo(geo, cut) {
+    const K = 26;            // world units per model unit: the head is ~135 m wide, ~75 m tall in the void
+    const D = 3.14 * K;      // camera distance to root origin (whole giant face in frame, nothing cropped)
+    const AIM = { y: -0.095 * K, z: -1.2 * K }; // look point: eyes upper third, maw + teeth lower edge
+    const M = new THREE.Group(); root.add(M); V.jazzyHead = M; // model space: face looks down -Z (toward the player), +Y up
+
+    function scruff(geo, amp, freq, seed) {
       try {
-        const pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv, idx = geo.index;
-        const P = [], N = [], U = [];
-        const tri = idx ? idx.count / 3 : pos.count / 3;
-        const getI = (t, k) => idx ? idx.getX(t * 3 + k) : t * 3 + k;
-        for (let t = 0; t < tri; t++) {
-          const ia = getI(t, 0), ib = getI(t, 1), ic = getI(t, 2);
-          const ya = pos.getY(ia), yb = pos.getY(ib), yc = pos.getY(ic);
-          if (ya < cut || yb < cut || yc < cut) continue;
-          for (const [i, k] of [[ia, 0], [ib, 1], [ic, 2]]) {
-            P.push(pos.getX(i), pos.getY(i), pos.getZ(i));
-            if (nor) N.push(nor.getX(i), nor.getY(i), nor.getZ(i)); else N.push(0, 1, 0);
-            if (uv) U.push(uv.getX(i), uv.getY(i)); else U.push(0, 0);
-          }
+        const p = geo.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+          const n = Math.sin(x * freq + seed) * Math.sin(y * freq * 1.31 + seed * 2.1) * Math.sin(z * freq * 0.93 + seed * 0.7)
+            + 0.5 * Math.sin(x * freq * 2.3 + y * freq * 1.7 + z * freq * 2.1 + seed * 4.2);
+          const k = 1 + amp * n;
+          p.setXYZ(i, x * k, y * k, z * k);
         }
-        const out = new THREE.BufferGeometry();
-        out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-        out.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
-        out.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
-        out.computeBoundingSphere();
-        return out;
-      } catch (e) { return geo; }
+        geo.computeVertexNormals();
+      } catch (e) { }
+      return geo;
     }
-    let headOnly = false;
-    try {
-      const src = (typeof DOG !== 'undefined' && DOG && DOG.rig && DOG.rig.glb) ? DOG.rig.glb : null;
-      const hs = src && src.getObjectByName ? src.getObjectByName('Jazzy_NeckHead') : null;
-      if (hs) {
-        const hc = hs.clone(true);
-        hc.position.set(0, 0, 0); hc.rotation.set(0, 0, 0); hc.scale.set(1, 1, 1);
-        hc.traverse((o) => {
-          if (!o.isMesh) return;
-          o.geometry = cropHeadGeo(o.geometry, 0.085); // keep the head + snout + ears, cut the neck/body away
-          try {
-            const nm = (o.material && o.material.name) || '';
-            if (/^(eye|pupil|glint)$/i.test(nm)) { o.material = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }); }
-            else { o.material = o.material.clone(); if (o.material.color) o.material.color.multiplyScalar(1.15); o.material.side = THREE.FrontSide; }
-          } catch (e) { }
-          o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
-        });
-        const wrap = new THREE.Group(); wrap.rotation.y = 0; wrap.scale.setScalar(SCALE);
-        wrap.add(hc); root.add(wrap);
-        // center the head bounding box on the root origin
-        root.updateMatrixWorld(true);
-        const bb = new THREE.Box3().setFromObject(root); const ctr = bb.getCenter(new THREE.Vector3());
-        wrap.position.sub(ctr);
-        root.updateMatrixWorld(true);
-        const bb2 = new THREE.Box3().setFromObject(root); const sz = bb2.getSize(new THREE.Vector3());
-        V.jazzyD = Math.max(sz.y / 1.25, sz.x / 2.4, sz.z / 2.0);
-        V.jazzySize = sz.toArray();
-        // key light placed toward the camera side of the giant head
-        try { const fl = new THREE.PointLight(0xf6f9ff, 6.0, 0, 0.55); fl.position.set(0.4 * sz.x, 0.25 * sz.y, -V.jazzyD * 0.55); root.add(fl); } catch (e) { }
-        headOnly = true;
+
+    // --- procedural textures (fur strands, wet nose pores, stained enamel) ---
+    let tSeed = 987654321;
+    const rnd = () => { tSeed = (tSeed * 1664525 + 1013904223) >>> 0; return tSeed / 4294967296; };
+    const makeTex = (w, h, draw) => {
+      try {
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const cx = cv.getContext('2d'); draw(cx, w, h);
+        const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
+      } catch (e) { return null; }
+    };
+    const drawFur = (col) => (x, w, h) => {
+      x.fillStyle = col ? '#2a130b' : '#1a1a1a'; x.fillRect(0, 0, w, h);
+      if (col) { // soft dark undercoat gradient bands so the coat isn't flat
+        for (let b = 0; b < 7; b++) {
+          const g = x.createLinearGradient(0, (b / 7) * h, 0, ((b + 1) / 7) * h);
+          g.addColorStop(0, `rgba(10,4,2,${0.10 + rnd() * 0.12})`); g.addColorStop(0.5, 'rgba(60,28,14,0.10)'); g.addColorStop(1, `rgba(8,3,1,${0.12 + rnd() * 0.12})`);
+          x.fillStyle = g; x.fillRect(0, (b / 7) * h, w, h / 7 + 1);
+        }
       }
-    } catch (e) { headOnly = false; }
-    if (!headOnly) {
-      // fallback giant head if GLB couldn't be cloned
-      const fur = new THREE.MeshStandardMaterial({ color: 0x4b1f0d, roughness: 0.85 });
-      const head = new THREE.Mesh(new THREE.SphereGeometry(1.5, 24, 18), fur); root.add(head);
-      const snout = new THREE.Mesh(new THREE.CapsuleGeometry(0.55, 1.0, 6, 12), fur); snout.rotation.x = Math.PI / 2; snout.position.set(0, -0.1, -1.35); root.add(snout);
-      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), new THREE.MeshStandardMaterial({ color: 0x0b0908, roughness: 0.25 })); nose.position.set(0, -0.02, -2.42); root.add(nose);
-      const em = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
-      for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), em); e.position.set(sx * 0.55, 0.5, -1.3); root.add(e); }
-      root.scale.setScalar(12);
-      V.jazzyD = 24; V.jazzySize = [12, 12, 16];
+      // long flowing fur strands (combed downward with a slight wave)
+      for (let i = 0; i < 15000; i++) {
+        const px = rnd() * w, py = rnd() * h, len = 14 + rnd() * 34;
+        const wave = Math.sin(px * 0.035 + py * 0.02) * 0.32 + (rnd() - 0.5) * 0.34;
+        const ang = Math.PI / 2 + wave;
+        const q = rnd();
+        if (col) x.strokeStyle = q < 0.42 ? `rgba(12,5,3,${0.40 + rnd() * 0.35})` : q < 0.80 ? `rgba(74,36,19,${0.30 + rnd() * 0.30})` : `rgba(128,70,38,${0.22 + rnd() * 0.28})`;
+        else x.strokeStyle = `rgba(${Math.floor(90 + q * 165)},${Math.floor(90 + q * 165)},${Math.floor(90 + q * 165)},0.9)`;
+        x.lineWidth = col ? (1.0 + rnd() * 1.9) : (0.8 + rnd() * 1.3);
+        x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + Math.cos(ang) * len * 0.5 + (rnd() - 0.5) * 4, py + Math.sin(ang) * len * 0.5, px + Math.cos(ang) * len, py + Math.sin(ang) * len); x.stroke();
+      }
+      // sparse matted knots (small and soft)
+      for (let i = 0; i < 26; i++) {
+        const px = rnd() * w, py = rnd() * h, r = 5 + rnd() * 12;
+        const g = x.createRadialGradient(px, py, 0, px, py, r);
+        if (col) { g.addColorStop(0, `rgba(8,3,1,${0.22 + rnd() * 0.2})`); g.addColorStop(1, 'rgba(0,0,0,0)'); }
+        else { g.addColorStop(0, 'rgba(0,0,0,0.45)'); g.addColorStop(1, 'rgba(0,0,0,0)'); }
+        x.fillStyle = g; x.beginPath(); x.arc(px, py, r, 0, 6.3); x.fill();
+      }
+    };
+    const furTex = makeTex(512, 512, drawFur(true));
+    const furBump = makeTex(512, 512, drawFur(false));
+    if (furTex) { furTex.repeat.set(3, 3); furTex.colorSpace = THREE.SRGBColorSpace; }
+    if (furBump) furBump.repeat.set(3, 3);
+    const furTexFine = furTex ? furTex.clone() : null; if (furTexFine) { furTexFine.needsUpdate = true; furTexFine.repeat.set(1.6, 1.6); }
+    const furBumpFine = furBump ? furBump.clone() : null; if (furBumpFine) { furBumpFine.needsUpdate = true; furBumpFine.repeat.set(1.6, 1.6); }
+
+    const noseTex = makeTex(256, 256, (x, w, h) => {
+      x.fillStyle = '#0d0b0b'; x.fillRect(0, 0, w, h);
+      for (let i = 0; i < 2600; i++) {
+        const px = rnd() * w, py = rnd() * h, r = 0.6 + rnd() * 2.4, q = rnd();
+        x.fillStyle = q < 0.5 ? `rgba(0,0,0,${0.35 + rnd() * 0.35})` : `rgba(52,50,54,${0.18 + rnd() * 0.28})`;
+        x.beginPath(); x.arc(px, py, r, 0, 6.3); x.fill();
+      }
+    });
+    const noseBump = makeTex(256, 256, (x, w, h) => {
+      x.fillStyle = '#666'; x.fillRect(0, 0, w, h);
+      for (let i = 0; i < 2600; i++) {
+        const px = rnd() * w, py = rnd() * h, r = 0.8 + rnd() * 3.0, q = rnd();
+        x.fillStyle = q < 0.55 ? `rgba(0,0,0,${0.4 + rnd() * 0.4})` : `rgba(255,255,255,${0.25 + rnd() * 0.4})`;
+        x.beginPath(); x.arc(px, py, r, 0, 6.3); x.fill();
+      }
+    });
+    if (noseTex) noseTex.repeat.set(2, 2); if (noseBump) noseBump.repeat.set(2, 2);
+
+    const toothTex = makeTex(256, 256, (x, w, h) => {
+      const g = x.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#b7a37d'); g.addColorStop(0.22, '#e6dcc4'); g.addColorStop(0.75, '#f3ecd9'); g.addColorStop(1, '#cfc3a6');
+      x.fillStyle = g; x.fillRect(0, 0, w, h);
+      for (let i = 0; i < 90; i++) { // vertical cracks / stains
+        const px = rnd() * w, py = rnd() * h * 0.6, len = 20 + rnd() * 120;
+        x.strokeStyle = rnd() < 0.5 ? `rgba(92,72,42,${0.10 + rnd() * 0.22})` : `rgba(255,250,236,${0.08 + rnd() * 0.16})`;
+        x.lineWidth = 0.6 + rnd() * 1.8; x.beginPath(); x.moveTo(px, py); x.lineTo(px + (rnd() - 0.5) * 10, py + len); x.stroke();
+      }
+    });
+    if (toothTex) toothTex.colorSpace = THREE.SRGBColorSpace;
+
+    // --- materials: matted dark fur, wet black nose, ivory teeth + glowing white eyes ---
+    const mkFur = (tint, fine, rough) => new THREE.MeshStandardMaterial({
+      color: tint, map: fine ? (furTexFine || furTex) : furTex, bumpMap: fine ? (furBumpFine || furBump) : furBump,
+      bumpScale: 0.05, roughness: rough == null ? 0.93 : rough, metalness: 0.0, envMapIntensity: 0.0
+    });
+    const furDark = mkFur(0x584c44, false, 0.95);
+    const furMid = mkFur(0x6c5a4e, true, 0.9);
+    const furWarm = mkFur(0x7e6552, true, 0.88);
+    const earIn = new THREE.MeshStandardMaterial({ color: 0x1c0e0a, map: furTex, bumpMap: furBump, bumpScale: 0.05, roughness: 0.72, metalness: 0.0 });
+    const noseMat = new THREE.MeshPhysicalMaterial({ color: 0x8e8e96, map: noseTex, bumpMap: noseBump, bumpScale: 0.07, roughness: 0.24, metalness: 0.0, clearcoat: 0.75, clearcoatRoughness: 0.18 });
+    const mawMat = new THREE.MeshBasicMaterial({ color: 0x020101, toneMapped: false });
+    const toothMat = new THREE.MeshPhysicalMaterial({ color: 0x8f8a7d, map: toothTex, bumpMap: toothTex, bumpScale: 0.025, roughness: 0.36, metalness: 0.0, clearcoat: 0.45, clearcoatRoughness: 0.24, emissive: 0x0c0a07, emissiveIntensity: 0.6 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+
+    // --- skull + scruffy silhouette tufts ---
+    const skull = new THREE.Mesh(scruff(new THREE.SphereGeometry(1, 48, 36), 0.028, 7.0, 1.3), furDark);
+    skull.scale.set(1.40, 1.275, 1.19); skull.position.set(0, 0.28, 0.05); M.add(skull);
+    // heavy brow ridge (menacing angle over the eyes)
+    for (const sgn of [-1, 1]) {
+      const brow = new THREE.Mesh(scruff(new THREE.SphereGeometry(1, 24, 16), 0.05, 9, 2 + sgn), furMid);
+      brow.scale.set(0.58, 0.21, 0.32); brow.position.set(sgn * 0.50, 0.81, -0.93); brow.rotation.z = -sgn * 0.20; M.add(brow);
     }
+    // ragged fur tufts around the crown / temples (jagged silhouette against the black void)
+    try {
+      const tuftMats = [furDark, furMid, furDark, furWarm];
+      for (let i = 0; i < 22; i++) {
+        const a = -Math.PI * 0.98 + (i / 21) * Math.PI * 0.96 + (Math.sin(i * 12.9898) * 0.04);
+        const rr = 1.02 + 0.05 * Math.sin(i * 3.7);
+        const len = 0.30 + 0.22 * Math.abs(Math.sin(i * 5.13));
+        const g = new THREE.ConeGeometry(0.085 + 0.03 * Math.abs(Math.sin(i * 2.3)), len, 5);
+        const tuft = new THREE.Mesh(g, tuftMats[i % 4]);
+        tuft.position.set(Math.cos(a) * 1.40 * rr, 0.28 + Math.sin(a) * 1.275 * rr, 0.10 + 0.32 * Math.sin(i * 1.9));
+        const droop = (Math.cos(a) > 0 ? 1 : -1) * 0.22; // droop slightly outward/down
+        tuft.rotation.z = a - Math.PI / 2 - droop;
+        tuft.rotation.x = 0.12 * Math.sin(i * 2.2);
+        M.add(tuft);
+      }
+      // cheek ruff tufts pointing out and down
+      for (const sgn of [-1, 1]) {
+        for (let i = 0; i < 5; i++) {
+          const g = new THREE.ConeGeometry(0.07, 0.30 + 0.09 * Math.sin(i * 1.7 + 1), 5);
+          const tuft = new THREE.Mesh(g, i % 2 ? furDark : furMid);
+          tuft.position.set(sgn * (1.28 - i * 0.05), 0.18 - i * 0.26, -0.28 + i * 0.10);
+          tuft.rotation.z = sgn * (Math.PI * 0.58 + i * 0.08);
+          M.add(tuft);
+        }
+      }
+    } catch (e) { }
+
+    // --- big floppy ears hanging down both sides ---
+    for (const sgn of [-1, 1]) {
+      const earG = new THREE.Group();
+      earG.position.set(sgn * 1.32, 1.00, -0.35);
+      earG.rotation.set(-0.16, sgn * 0.10, sgn * 0.36);
+      const ear = new THREE.Mesh(scruff(new THREE.SphereGeometry(1, 28, 22), 0.035, 6.5, 4 + sgn), furDark);
+      ear.scale.set(0.60, 1.42, 0.30); ear.position.set(0.10 * sgn, -1.08, 0); earG.add(ear);
+      const inner = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 16), earIn);
+      inner.scale.set(0.34, 1.15, 0.13); inner.position.set(0.02 * sgn, -1.12, -0.17); earG.add(inner);
+      M.add(earG);
+    }
+
+    // --- muzzle / jowls / bridge / nose ---
+    const jowl = new THREE.Mesh(scruff(new THREE.SphereGeometry(1, 36, 28), 0.03, 6.5, 7.7), furMid);
+    jowl.scale.set(1.05, 0.74, 0.80); jowl.position.set(0, -0.45, -0.92); M.add(jowl);
+    const bridge = new THREE.Mesh(scruff(new THREE.SphereGeometry(1, 28, 20), 0.03, 8.0, 9.1), furMid);
+    bridge.scale.set(0.42, 0.42, 0.52); bridge.position.set(0, 0.08, -1.02); M.add(bridge);
+    for (const sgn of [-1, 1]) {
+      const cheek = new THREE.Mesh(scruff(new THREE.SphereGeometry(1, 28, 20), 0.04, 7.5, 11 + sgn), furDark);
+      cheek.scale.set(0.62, 0.66, 0.56); cheek.position.set(sgn * 0.98, -0.22, -0.62); M.add(cheek);
+    }
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), noseMat);
+    nose.scale.set(0.325, 0.205, 0.19); nose.position.set(0, -0.02, -1.66); M.add(nose);
+    // --- huge dark grin (maw) with jagged white teeth ---
+    const MAW = { x: 0, y: -0.72, z: -1.42, rx: 0.97, ry: 0.31, rz: 0.40 };
+    const maw = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), mawMat);
+    maw.scale.set(MAW.rx, MAW.ry, MAW.rz); maw.position.set(MAW.x, MAW.y, MAW.z); M.add(maw);
+    const mawFront = (x, y) => {
+      const u = Math.min(0.97, (x / MAW.rx) * (x / MAW.rx) + ((y - MAW.y) / MAW.ry) * ((y - MAW.y) / MAW.ry));
+      return MAW.z - MAW.rz * Math.sqrt(Math.max(0.012, 1 - u));
+    };
+    const teeth = new THREE.Group(); M.add(teeth);
+    const mkTooth = (x, y, h, w, up, tilt) => {
+      const g = new THREE.ConeGeometry(w, h, 4, 1);
+      g.rotateY(Math.PI / 4); g.scale(1, 1, 0.5);
+      const t = new THREE.Mesh(g, toothMat);
+      t.position.set(x, y, mawFront(x, y + (up ? h * 0.2 : -h * 0.2)) - 0.025);
+      t.rotation.x = up ? Math.PI : 0;
+      t.rotation.z = tilt; // rotation order: z applied in world after x flip
+      t.rotation.order = 'ZXY';
+      teeth.add(t);
+    };
+    // lower row: jagged teeth rising from the bottom lip
+    try {
+      const N = 13;
+      for (let i = 0; i < N; i++) {
+        const x = -0.84 + (i / (N - 1)) * 1.68 + (Math.sin(i * 7.7) * 0.025);
+        const k = Math.sqrt(Math.max(0.04, 1 - (x / MAW.rx) * (x / MAW.rx)));
+        const yEdge = MAW.y - MAW.ry * k;
+        const h = 0.24 + 0.12 * Math.abs(Math.sin(i * 3.1 + 0.7)) + (i === 6 ? 0.07 : 0);
+        const w = 0.085 + 0.028 * Math.abs(Math.sin(i * 1.9));
+        mkTooth(x, yEdge + h * 0.36, h, w, true, -Math.sign(x) * 0.14);
+      }
+      // upper row: fangs hanging down at the corners / sides (centre is the nose)
+      const uxs = [-0.88, -0.74, -0.58, -0.42, 0.42, 0.58, 0.74, 0.88];
+      for (let i = 0; i < uxs.length; i++) {
+        const x = uxs[i] + Math.sin(i * 4.4) * 0.02;
+        const k = Math.sqrt(Math.max(0.04, 1 - (x / MAW.rx) * (x / MAW.rx)));
+        const yEdge = MAW.y + MAW.ry * k;
+        const h = 0.25 + 0.11 * Math.abs(Math.sin(i * 2.7 + 1.1));
+        const w = 0.085 + 0.025 * Math.abs(Math.sin(i * 2.3));
+        mkTooth(x, yEdge - h * 0.36, h, w, false, Math.sign(x) * 0.12);
+      }
+    } catch (e) { }
+
+    // --- glowing white eyes (pale slits under the brow) + soft bloom halo ---
+    let glowTex = null;
+    try {
+      const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
+      const cx = cv.getContext('2d'); const gr = cx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.28, 'rgba(235,240,255,0.55)'); gr.addColorStop(0.62, 'rgba(180,200,255,0.14)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      cx.fillStyle = gr; cx.fillRect(0, 0, 128, 128); glowTex = new THREE.CanvasTexture(cv);
+    } catch (e) { }
+    V.jazzyGlows = [];
+    for (const sgn of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.080, 20, 14), eyeMat);
+      eye.scale.set(1.22, 0.82, 0.42); eye.position.set(sgn * 0.50, 0.62, -1.045); eye.rotation.z = sgn * 0.10; M.add(eye);
+      if (glowTex) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xcfd8ee, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+        sp.position.set(sgn * 0.50, 0.62, -1.14); sp.scale.setScalar(0.62); M.add(sp); V.jazzyGlows.push(sp);
+      }
+    }
+
+    // He lives on his own light layer: the room/void lights never touch him. Only two dim mood lights do:
+    // a faint cold key from the player side so the fur/nose/enamel materials catch texture, plus a dying ember rim.
+    try {
+      M.traverse((o) => { if (o.isMesh || o.isSprite) o.layers.set(2); });
+      const fl = new THREE.PointLight(0xa8bbe0, 1.9, 0, 0.72); fl.position.set(-0.85, 0.95, -2.6); fl.layers.set(2); root.add(fl);
+      const rim = new THREE.PointLight(0x8a3a1a, 2.0, 0, 0.65); rim.position.set(1.15, 0.35, 1.25); rim.layers.set(2); root.add(rim);
+      if (typeof camera !== 'undefined' && camera && camera.layers) camera.layers.enable(2);
+    } catch (e) { }
+
+    root.scale.setScalar(K);
+    V.jazzyD = D; V.jazzyAim = { y: AIM.y, z: AIM.z }; V.jazzySize = [5.3 * K, 3.1 * K, 2.6 * K]; V.jazzyScale = K;
     root.visible = false;
-    G.add(root); V.jazzy = root; V.jazzyScale = SCALE;
+    G.add(root); V.jazzy = root;
     return root;
   }
 
@@ -315,6 +486,7 @@
     try {
       buildColossalJazzy();
       if (V.jazzy) { V.jazzy.visible = true; V.jazzy.position.set(player.x - VX, 1.55, player.z - VZ + (V.jazzyD || 42)); V.jazzy.rotation.y = 0; }
+      try { if (typeof camera !== 'undefined' && camera && camera.layers) camera.layers.enable(2); } catch (e) { }
       try { if (typeof viewG !== 'undefined' && viewG) viewG.visible = true; } catch (e) { }
     } catch (e) { }
   }
@@ -322,9 +494,10 @@
     try {
       if (!V.jazzy) return;
       const px = player.x - VX, pz = player.z - VZ;
-      const tx = (V.jazzy.position.x - px), tz = (V.jazzy.position.z - pz); // root origin = head bbox centre
+      const aim = V.jazzyAim || { y: 0, z: 0 };
+      const tx = (V.jazzy.position.x - px), tz = (V.jazzy.position.z + aim.z - pz); // aim at the eye line
       const wantYaw = Math.atan2(-tx, -tz);
-      const eyeY = V.jazzy.position.y;
+      const eyeY = V.jazzy.position.y + aim.y;
       const horiz = Math.hypot(tx, tz) || 1;
       const wantPitch = Math.atan2(eyeY - 1.62, horiz);
       let dy = wantYaw - player.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
@@ -397,7 +570,10 @@
       try { for (const k in keys) keys[k] = false; player.vx = 0; player.vz = 0; } catch (e) { }
       if (!V.jazzy) return;
       // subtle head tracking of the player
-      try { if (V.jazzyHead) V.jazzyHead.rotation.y = Math.max(-0.35, Math.min(0.35, Math.sin(totalT * 0.7) * 0.05)); } catch (e) { }
+      try {
+        if (V.jazzyHead) { V.jazzyHead.rotation.y = Math.sin(totalT * 0.55) * 0.022; V.jazzyHead.rotation.z = Math.sin(totalT * 0.41 + 1.0) * 0.008; V.jazzyHead.position.y = Math.sin(totalT * 0.8) * 0.05; }
+        if (V.jazzyGlows) for (let gi = 0; gi < V.jazzyGlows.length; gi++) { const gp = 0.40 + 0.14 * Math.sin(totalT * 1.7 + gi * 2.1); V.jazzyGlows[gi].material.opacity = gp; V.jazzyGlows[gi].scale.setScalar(0.60 + 0.06 * Math.sin(totalT * 1.7 + gi * 2.1)); }
+      } catch (e) { }
       const dot = faceDot();
       if (!V.sawJazzy) { if (dot > 0.32) { V.sawJazzy = true; V.silenceT = 0; } }
       else {
