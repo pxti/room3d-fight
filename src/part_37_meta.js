@@ -613,6 +613,36 @@ body.re-theme ::selection{background:#fff;color:#000}`;
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { try { applyAll(); } catch (e) { } });
   } catch (e) { }
 
+  /* ---------------- admin helpers (used by the admin console in part_35) ---------------- */
+  function adminSetMeta(patch) {
+    const meta = metaMutable(); if (!meta || !patch || typeof patch !== 'object') return false;
+    const m = normMeta(meta);
+    if (patch.trophies && typeof patch.trophies === 'object') {
+      for (const k of TROPHY_IDS) if (patch.trophies[k] !== undefined) m.trophies[k] = !!patch.trophies[k];
+      m.simDone = !!m.trophies.sim;
+    }
+    if (patch.simDone !== undefined && !(patch.trophies && patch.trophies.sim !== undefined)) m.simDone = !!patch.simDone;
+    if (patch.ending !== undefined) m.ending = (patch.ending === 'unplugged' || patch.ending === 'antivirus' || patch.ending === 'letbe') ? patch.ending : '';
+    if (patch.star !== undefined) m.star = !!patch.star;
+    if (patch.classicUI !== undefined) m.classicUI = !!patch.classicUI;
+    if (patch.jazzyWhiteEyes !== undefined) m.jazzyWhiteEyes = !!patch.jazzyWhiteEyes;
+    if (patch.bumpReset !== false) m.resetAt = Math.max(Date.now(), m.resetAt + 1);
+    M.meta = m;
+    try { if (CS && CS.casPersist) CS.casPersist(); } catch (e) { }
+    applyAll();
+    try { if (W.__metaChanged) W.__metaChanged(); } catch (e) { }
+    try { if (!patch.noSync) saveMeta(); } catch (e) { }
+    return m;
+  }
+  function adminApplyServerMeta(serverMeta) {
+    if (!M) return false;
+    const m = normMeta(serverMeta); M.meta = m;
+    try { if (CS && CS.casPersist) CS.casPersist(); } catch (e) { }
+    applyAll();
+    try { if (W.__metaChanged) W.__metaChanged(); } catch (e) { }
+    return m;
+  }
+
   /* ---------------- debug API ---------------- */
   W.__meta = {
     state: () => { const m = getMeta(); return { simDone: m.simDone, classicUI: m.classicUI, reTheme: isReTheme(m), trophies: Object.assign({}, m.trophies), allCollected: allTrophies(m), ending: m.ending, star: m.star, jazzyWhiteEyes: m.jazzyWhiteEyes, resetAt: m.resetAt, groups: Object.keys(TROPHY_GROUPS).length, visible: TROPHY_IDS.reduce((o, k) => { o[k] = !!(TROPHY_GROUPS[k] && TROPHY_GROUPS[k].visible); return o; }, {}) }; },
@@ -620,6 +650,13 @@ body.re-theme ::selection{background:#fff;color:#000}`;
     setUI: (mode) => forceUiMode(mode),
     setTrophyGlow: setTrophyGlow, textGlitch: () => { TXT_GLITCH.active = false; return textGlitchStart(); },
     endgame: { unplug: endgameUnplug, letbe: endgameLetBe, resetAntivirus: endgameResetAntivirus },
+    admin: {
+      set: (patch) => adminSetMeta(patch),
+      unban: () => adminSetMeta({ ending: '' }),
+      lock: () => adminSetMeta({ ending: 'unplugged' }),
+      applyServerMeta: (m) => adminApplyServerMeta(m),
+      resetProgress: () => { endgameResetAntivirus(); return true; }
+    },
     reset: () => { if (!M) return false; M.meta = normMeta(null); saveMeta(); applyAll(); return true; }
   };
 })();

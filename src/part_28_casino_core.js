@@ -149,7 +149,7 @@
       const base = (a.resetAt > b.resetAt) ? a : b, other = (a.resetAt > b.resetAt) ? b : a;
       const out = casNormMeta(base);
       out.star = !!(base.star || other.star);
-      if (!out.ending && other.ending) out.ending = other.ending;
+      // the newer resetAt epoch always wins for ending/lock state (admin unban / antivirus / new ending)
       return out;
     }
     let end = (a.ending === 'unplugged' || b.ending === 'unplugged') ? 'unplugged' : (a.ending || b.ending);

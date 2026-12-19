@@ -79,11 +79,20 @@
       try { applyUnplugLock(); } catch (e) { }
     };
   } catch (e) { }
-  // block all interaction once unplugged (capture phase) except debug reset
+  // block all interaction once unplugged (capture phase) except debug reset & the admin console (admins can lift the lock)
+  function admPass(e) {
+    try {
+      if (W.__adminOpen && W.__adminOpen()) return true;
+      const t = e && e.target;
+      if (t && t.closest && t.closest('#admin-menu,#admin-toggle')) return true;
+      if (e && e.type === 'keydown' && e.code === 'Backquote' && W.__admin && W.__admin.isAdmin && W.__admin.isAdmin()) return true;
+    } catch (er) { }
+    return false;
+  }
   try {
-    W.addEventListener('pointerdown', (e) => { const m = meta(); if (m && m.ending === 'unplugged') { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } } }, true);
-    W.addEventListener('keydown', (e) => { const m = meta(); if (m && m.ending === 'unplugged') { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } } }, true);
-    W.addEventListener('click', (e) => { const m = meta(); if (m && m.ending === 'unplugged') { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } } }, true);
+    W.addEventListener('pointerdown', (e) => { if (admPass(e)) return; const m = meta(); if (m && m.ending === 'unplugged') { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } } }, true);
+    W.addEventListener('keydown', (e) => { if (admPass(e)) return; const m = meta(); if (m && m.ending === 'unplugged') { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } } }, true);
+    W.addEventListener('click', (e) => { if (admPass(e)) return; const m = meta(); if (m && m.ending === 'unplugged') { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } } }, true);
   } catch (e) { }
 
   /* ---------- helpers for finishing ---------- */

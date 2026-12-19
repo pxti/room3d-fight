@@ -17,6 +17,7 @@
      GET  /admin/users                                  (admin)
      POST /admin/grant {username,role}                  (admin)
      POST /admin/money {amount,username?}               (admin)
+     POST /admin/user  {username, action, ...}          (admin: unban/lock/trophies/ending/meta/reset/xp/money/role)
 */
 const SESSION_DAYS = 30;
 const USERNAME_RE = /^[A-Za-z0-9_]{2,16}$/;
@@ -525,8 +526,88 @@ async function handleShopBuy(req, env, auth, body) {
 }
 async function handleAdminUsers(req, env, auth) {
   if (!auth || auth.user.role !== 'admin') return err('Admin only', 403);
-  const rows = await env.DB.prepare('SELECT id, username, role, created_at, last_login FROM users ORDER BY id LIMIT 500').all();
-  return json({ ok: true, users: (rows.results || []).map(r => ({ id: r.id, username: r.username, role: r.role, created: r.created_at, last: r.last_login })) });
+  const rows = await env.DB.prepare('SELECT u.id, u.username, u.role, u.created_at, u.last_login, w.money AS money, w.meta_json AS meta_json, p.xp AS xp FROM users u LEFT JOIN wallets w ON w.user_id = u.id LEFT JOIN progress p ON p.user_id = u.id ORDER BY u.id LIMIT 500').all();
+  return json({ ok: true, users: (rows.results || []).map(r => {
+    const m = normMeta(parseJson(r.meta_json, {}));
+    return { id: r.id, username: r.username, role: r.role, created: r.created_at, last: r.last_login, money: Math.max(0, int(r.money, 0)), xp: Math.max(0, int(r.xp, 0)), trophies: m.trophies, ending: m.ending, star: m.star, simDone: m.simDone, classicUI: m.classicUI, jazzyWhiteEyes: m.jazzyWhiteEyes, resetAt: m.resetAt };
+  }) });
+}
+// powerful per-user admin action endpoint: unban (clear the permanent UNPLUG lock), lock, trophies, ending, meta toggles, reset, xp, money, role
+async function handleAdminUser(req, env, auth, body) {
+  if (!auth || auth.user.role !== 'admin') return err('Admin only', 403);
+  const name = String(body.username || '').trim().toLowerCase().replace(/^@/, '');
+  if (!name) return err('username required');
+  const t = await env.DB.prepare('SELECT * FROM users WHERE username_lc = ?').bind(name).first();
+  if (!t) return err('No such user');
+  const action = String(body.action || '').trim().toLowerCase();
+  const w = await getWallet(env, t.id);
+  const wm = normMeta(w.meta);
+  const stamp = () => Math.max(nowMs(), wm.resetAt + 1);
+  const done = (extra) => json(Object.assign({ ok: true, username: t.username, action, role: t.role, wallet: w, meta: w.meta }, extra || {}));
+  if (action === 'unban' || action === 'clearlock' || action === 'unplugoff') {
+    wm.ending = ''; wm.resetAt = stamp(); w.meta = wm; await putWallet(env, t.id, w);
+    await logTx(env, auth.user.id, 'admin:unban', 0, { target: name });
+    return done();
+  }
+  if (action === 'lock' || action === 'unplug' || action === 'ban') {
+    wm.ending = 'unplugged'; wm.resetAt = stamp(); w.meta = wm; await putWallet(env, t.id, w);
+    await logTx(env, auth.user.id, 'admin:lock', 0, { target: name });
+    return done();
+  }
+  if (action === 'trophies') {
+    const tr = (body.trophies && typeof body.trophies === 'object') ? body.trophies : {};
+    for (const k of ['prophet', 'd4', 'sim', 'jazzy', 'red']) if (tr[k] !== undefined) wm.trophies[k] = !!tr[k];
+    wm.simDone = !!wm.trophies.sim;
+    wm.resetAt = stamp(); w.meta = wm; await putWallet(env, t.id, w);
+    await logTx(env, auth.user.id, 'admin:trophies', 0, { target: name, trophies: wm.trophies });
+    return done();
+  }
+  if (action === 'ending') {
+    const e = String(body.ending || '');
+    wm.ending = (e === 'unplugged' || e === 'antivirus' || e === 'letbe') ? e : '';
+    if (e === 'antivirus') wm.star = true;
+    wm.resetAt = stamp(); w.meta = wm; await putWallet(env, t.id, w);
+    await logTx(env, auth.user.id, 'admin:ending', 0, { target: name, ending: wm.ending });
+    return done();
+  }
+  if (action === 'meta') {
+    if (body.star !== undefined) wm.star = !!body.star;
+    if (body.classicUI !== undefined) wm.classicUI = !!body.classicUI;
+    if (body.jazzyWhiteEyes !== undefined) wm.jazzyWhiteEyes = !!body.jazzyWhiteEyes;
+    if (body.simDone !== undefined) wm.simDone = !!body.simDone;
+    wm.resetAt = stamp(); w.meta = wm; await putWallet(env, t.id, w);
+    await logTx(env, auth.user.id, 'admin:meta', 0, { target: name });
+    return done();
+  }
+  if (action === 'reset') {
+    const keepStar = body.keepStar !== false;
+    w.money = 0; w.peak = 0; w.losses = []; w.owned = {}; w.up = {}; w.stats = { earned: 0, lost: 0, won: 0, spins: 0, best: 0 }; w.debt = 0; w.loanDue = 0; w.defaulted = false; w.penalty = ''; w.drugs = normDrugs({});
+    w.meta = { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false, red: false }, ending: '', star: !!(keepStar && wm.star), jazzyWhiteEyes: false, resetAt: stamp() };
+    await putWallet(env, t.id, w);
+    await env.DB.prepare('INSERT INTO progress (user_id, xp, updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET xp = 0, updated_at = excluded.updated_at').bind(t.id, 0, nowMs()).run();
+    await logTx(env, auth.user.id, 'admin:reset', 0, { target: name });
+    return done({ progress: { xp: 0 } });
+  }
+  if (action === 'xp') {
+    const xp = clamp(int(body.xp, 0), 0, 100000000);
+    await env.DB.prepare('INSERT INTO progress (user_id, xp, updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET xp = excluded.xp, updated_at = excluded.updated_at').bind(t.id, xp, nowMs()).run();
+    await logTx(env, auth.user.id, 'admin:xp', 0, { target: name, xp });
+    return done({ progress: { xp } });
+  }
+  if (action === 'money') {
+    const amt = clamp(int(body.amount, 0), -10000000, 10000000);
+    w.money = Math.max(0, w.money + amt); if (w.money > w.peak) w.peak = w.money;
+    await putWallet(env, t.id, w);
+    await logTx(env, auth.user.id, 'admin:money', amt, { target: name });
+    return done({ amount: amt });
+  }
+  if (action === 'role') {
+    const role = body.role === 'admin' ? 'admin' : 'user';
+    await env.DB.prepare('UPDATE users SET role = ? WHERE id = ?').bind(role, t.id).run();
+    await logTx(env, auth.user.id, 'admin:role', 0, { target: name, role });
+    return json({ ok: true, username: t.username, action, role, wallet: w, meta: wm });
+  }
+  return err('unknown action');
 }
 async function handleAdminGrant(req, env, auth, body) {
   if (!auth || auth.user.role !== 'admin') return err('Admin only', 403);
@@ -641,6 +722,10 @@ export default {
       if (path === '/admin/money' && req.method === 'POST') {
         const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
         return respond(await handleAdminMoney(req, env, auth, body));
+      }
+      if (path === '/admin/user' && req.method === 'POST') {
+        const auth = await authUser(req, env); if (!auth) return respond(err('Not signed in', 401));
+        return respond(await handleAdminUser(req, env, auth, body));
       }
       return respond(err('Not found', 404));
     } catch (e) {

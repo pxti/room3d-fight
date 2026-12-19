@@ -76,6 +76,12 @@
 
   /* ---- keyboard: Alt = cursor (hold), Tab = toggle menu ---- */
   window.addEventListener('keydown', (e) => {
+    try {
+      if (window.__adminOpen && window.__adminOpen()) {
+        if (e.key === 'Alt' || e.code === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); }
+        return;
+      }
+    } catch (er) { }
     // the final boss locks the player in: no room menu, no cursor release, no pause/options shortcuts until he is beaten
     try {
       if (window.__theOne && window.__theOne.locked && window.__theOne.locked()) {
@@ -100,6 +106,7 @@
     }
   }, true);
   window.addEventListener('keyup', (e) => {
+    try { if (window.__adminOpen && window.__adminOpen()) { if (e.key === 'Alt') { e.preventDefault(); e.stopImmediatePropagation(); } return; } } catch (er) { }
     try { if (window.__theOne && window.__theOne.locked && window.__theOne.locked()) { e.preventDefault(); e.stopImmediatePropagation(); return; } } catch (er) { }
     if (e.key === 'Alt' && !Sbx.open && !IS_MOBILE) {
       const tgt = e.target;

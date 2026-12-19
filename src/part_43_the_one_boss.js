@@ -1712,10 +1712,10 @@
         const ang = Math.sin(t * 0.55) * 0.62 + 0.10, rad = 32 + Math.sin(t * 0.4) * 5, tx = f.x + Math.sin(ang) * rad, ty = -8.5 + Math.sin(t * 0.8) * 3.0, tz = f.z - Math.cos(ang) * rad;
         O.bossPos3.x += (tx - O.bossPos3.x) * Math.min(1, dt * 1.5); O.bossPos3.y += (ty - O.bossPos3.y) * Math.min(1, dt * 1.5); O.bossPos3.z += (tz - O.bossPos3.z) * Math.min(1, dt * 1.5);
         // attack lunge: a short surge toward the player along the attack kind
-        let lx = 0, ly = 0, lz = 0, ex = 0, ez = 0, ey = 0;
+        let lx = 0, ly = 0, lz = 0, ex = 0, ez = 0, ey = 0, sw = 0;
         const aa = O.oneAtkAnim;
         if (aa) {
-          aa.t += dt; const u = Math.min(1, aa.t / (aa.dur || 1.1)), sw = Math.sin(u * Math.PI), back = sw;
+          aa.t += dt; const u = Math.min(1, aa.t / (aa.dur || 1.1)); sw = Math.sin(u * Math.PI); const back = sw;
           const dxp = (f.x - O.bossPos3.x), dyp = (f.y - O.bossPos3.y), dzp = (f.z - O.bossPos3.z), lp = Math.hypot(dxp, dyp, dzp) || 1;
           const surge = aa.kind === 'breath' ? 8 : aa.kind === 'paw' ? 7 : aa.kind === 'roar' ? 2 : 4;
           lx = dxp / lp * surge * back; ly = dyp / lp * surge * back; lz = dzp / lp * surge * back;
@@ -2224,6 +2224,8 @@
       if (c) { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } makeChoice(c); }
     }, true);
     W.addEventListener('mousedown', (e) => {
+      if (window.__adminOpen && window.__adminOpen()) return;
+      if (e.target && e.target.closest && e.target.closest('#admin-menu,#admin-toggle')) return;
       if (!O.active || O.mode !== 'fight') return;
       if (O.phase === 2 || (O.phase === 3 && !(O.cannon && (e.button === 2 || O.cannonHeld)))) { if (e.button === 0) O.fireHold = true; if (O.phase === 3 && O.cannon && e.button === 2) O.cannonHeld = true; }
     }, true);
@@ -2244,7 +2246,9 @@
     O.phaseT += dt;
     // ---- lock-in: no menus, no cursor release, no leaving until he is beaten ----
     try {
-      const cursorOk = (O.mode === 'p4' || O.mode === 'choice' || O.mode === 'letbe');
+      const adminOpen = !!(window.__adminOpen && window.__adminOpen());
+      const cursorOk = (O.mode === 'p4' || O.mode === 'choice' || O.mode === 'letbe' || adminOpen);
+      if (adminOpen && typeof playing !== 'undefined' && !playing) { try { setPlaying(true); } catch (e) { } }
       if (!cursorOk) {
         if (window.__sbx && (window.__sbx.open || window.__sbx.cursor)) { try { window.__sbxApi.setMenu(false); window.__sbxApi.cursorOff(); } catch (e) { } }
         if (typeof playing !== 'undefined' && !playing) { try { setPlaying(true); } catch (e) { } }

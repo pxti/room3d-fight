@@ -10868,6 +10868,7 @@ function setThirdPerson(v) {
 
 /* --- collision: circle vs AABB; colliders taller than feet+STEP block, low ones are hoppable --- */
 function hits(x, z, feetY = player.y) {
+  if (window.__noclip) return false;
   const r = player.radius;
   if (!inWorld(x, z, r + 0.04)) return true;
   for (let i = 0; i < colliders.length; i++) {
@@ -10894,7 +10895,7 @@ function doJump() {
   if (seated) { standUp(); return; }
   if (MOVE.stunT > 0) return;
   if (!player.onGround || MOVE.rollT > 0 || MOVE.blocking) return;
-  player.vy = JUMP_V; player.onGround = false;
+  player.vy = JUMP_V * (window.__adminJumpMul || 1); player.onGround = false;
 }
 function resetPlayer() {
   player.x = START.x; player.z = START.z; player.yaw = START.yaw; player.pitch = START.pitch; player.vx = player.vz = 0;
@@ -11421,6 +11422,7 @@ function frame(now) {
   let dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
   const rawDt = dt;
   if (typeof globalTimeScale === 'function') { const ts = globalTimeScale(); if (ts > 0 && ts !== 1) dt *= ts; }
+  try { const ats = window.__adminTimeScale; if (ats && ats > 0 && ats !== 1) dt *= ats; } catch (e) { }
   totalT += dt;
 
   // --- input & horizontal movement ---
@@ -11448,7 +11450,7 @@ function frame(now) {
   eyeH = EYE_STAND + (EYE_CROUCH - EYE_STAND) * crouchAmt;
 
   const blocking = MOVE.blocking;
-  const sp = ((keys.ShiftLeft || keys.ShiftRight || TOUCH.run) ? player.sprint : player.speed) * (1 - 0.55 * crouchAmt) * (player.onGround ? 1 : 0.94) * (blocking ? 0.55 : 1) * joyMag * (typeof speedMul === 'function' ? speedMul() : 1);
+  const sp = ((keys.ShiftLeft || keys.ShiftRight || TOUCH.run) ? player.sprint : player.speed) * (1 - 0.55 * crouchAmt) * (player.onGround ? 1 : 0.94) * (blocking ? 0.55 : 1) * joyMag * (typeof speedMul === 'function' ? speedMul() : 1) * (window.__adminSpeedMul || 1);
   const len = Math.hypot(mf, ms) || 1;
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
   let tvx = (fx * mf + rx * ms) / len * sp * (playing ? 1 : 0), tvz = (fz * mf + rz * ms) / len * sp * (playing ? 1 : 0);
@@ -39707,6 +39709,12 @@ window.__models22Apply = applyModels22;
 
   /* ---- keyboard: Alt = cursor (hold), Tab = toggle menu ---- */
   window.addEventListener('keydown', (e) => {
+    try {
+      if (window.__adminOpen && window.__adminOpen()) {
+        if (e.key === 'Alt' || e.code === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); }
+        return;
+      }
+    } catch (er) { }
     // the final boss locks the player in: no room menu, no cursor release, no pause/options shortcuts until he is beaten
     try {
       if (window.__theOne && window.__theOne.locked && window.__theOne.locked()) {
@@ -39731,6 +39739,7 @@ window.__models22Apply = applyModels22;
     }
   }, true);
   window.addEventListener('keyup', (e) => {
+    try { if (window.__adminOpen && window.__adminOpen()) { if (e.key === 'Alt') { e.preventDefault(); e.stopImmediatePropagation(); } return; } } catch (er) { }
     try { if (window.__theOne && window.__theOne.locked && window.__theOne.locked()) { e.preventDefault(); e.stopImmediatePropagation(); return; } } catch (er) { }
     if (e.key === 'Alt' && !Sbx.open && !IS_MOBILE) {
       const tgt = e.target;
@@ -42069,7 +42078,7 @@ window.__models22Apply = applyModels22;
       const base = (a.resetAt > b.resetAt) ? a : b, other = (a.resetAt > b.resetAt) ? b : a;
       const out = casNormMeta(base);
       out.star = !!(base.star || other.star);
-      if (!out.ending && other.ending) out.ending = other.ending;
+      // the newer resetAt epoch always wins for ending/lock state (admin unban / antivirus / new ending)
       return out;
     }
     let end = (a.ending === 'unplugged' || b.ending === 'unplugged') ? 'unplugged' : (a.ending || b.ending);
@@ -49102,47 +49111,67 @@ window.__models22Apply = applyModels22;
 ;
 ;try { if (window.__boot) await window.__boot.step('ADMIN MODE · HAKI', 88); } catch (e) { }
 ;
-/* PART 35 — ADMIN MODE: admin menu, Conqueror's Haki wave, admin tools, MP sync */
+/* PART 35 — ADMIN CONSOLE: server-backed admin tools, story stage selector, remote user management
+   (unplug unban / locks / trophies / endings / resets / money / roles), local meta + cheat tools, Haki wave, MP sync.
+   Admin permission comes ONLY from the server account role (users.role = 'admin'). */
 (() => {
   'use strict';
   const W = window, $c = (id) => document.getElementById(id);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  /* Admin permission comes ONLY from the server account role (users.role = 'admin').
-     No localStorage self-bootstrap, no 'local' wildcard, no keyboard self-grant, and peers cannot overwrite the list. */
   const selfId = () => (typeof MP !== 'undefined' && MP.myId) ? MP.myId : '';
-  const selfName = () => (typeof MP !== 'undefined' && MP.name) ? MP.name : '';
+  const selfName = () => { try { const CS = W.__casino && W.__casino.CS; return (CS && CS.user && CS.user.username) || ''; } catch (e) { return ''; } };
   function isAdmin(id) {
-    // id argument kept for API compatibility: remote ids are never trusted as admin
-    if (id != null) return false;
+    if (id != null) return false; // remote ids are never trusted as admin
     try { const CS = W.__casino && W.__casino.CS; return !!(CS && CS.user && CS.role === 'admin'); } catch (e) { return false; }
   }
   function casApi() { try { return W.__casino && W.__casino.CS && W.__casino.CS.api; } catch (e) { return null; } }
   function serverOn() { const a = casApi(); return !!(a && a.enabled && a.enabled()); }
+  function toast(txt, rare) { try { if (typeof showToast === 'function') showToast(txt, !!rare, !!rare); } catch (e) { } }
+
   async function grant(id) {
     id = String(id || '').trim().replace(/^@/, '');
-    if (!serverOn()) { if (typeof showToast === 'function') showToast('ADMIN REQUIRES A SERVER ACCOUNT', false); return false; }
+    if (!serverOn()) { toast('ADMIN REQUIRES A SERVER ACCOUNT'); setStatus('SERVER REQUIRED', false); return false; }
     const rr = await casApi().req('POST', '/admin/grant', { username: id, role: 'admin' });
-    if (!rr.ok) { if (typeof showToast === 'function') showToast((rr.err || 'GRANT FAILED').toUpperCase(), false); return false; }
-    if (typeof showToast === 'function') showToast('GRANTED: ' + id, true);
-    return true;
+    if (!rr.ok) { toast((rr.err || 'GRANT FAILED').toUpperCase()); setStatus((rr.err || 'GRANT FAILED').toUpperCase(), false); return false; }
+    toast('GRANTED ADMIN: ' + id, true); setStatus('GRANTED ADMIN: ' + id, true); refreshUsers(); return true;
   }
   async function revoke(id) {
     id = String(id || '').trim().replace(/^@/, '');
-    if (!serverOn()) return false;
+    if (!serverOn()) { setStatus('SERVER REQUIRED', false); return false; }
     const rr = await casApi().req('POST', '/admin/grant', { username: id, role: 'user' });
-    if (!rr.ok) { if (typeof showToast === 'function') showToast((rr.err || 'REVOKE FAILED').toUpperCase(), false); return false; }
-    return true;
+    if (rr.ok) { setStatus('REVOKED ADMIN: ' + id, true); toast('REVOKED ADMIN: ' + id, true); refreshUsers(); }
+    else setStatus((rr.err || 'REVOKE FAILED').toUpperCase(), false);
+    return !!rr.ok;
   }
   function list() { try { const CS = W.__casino && W.__casino.CS; return CS && CS.user && CS.role === 'admin' ? [CS.user] : []; } catch (e) { return []; } }
+
+  // generic per-user server admin action (unban / lock / trophies / ending / meta / reset / xp / money / role)
+  async function adminUser(username, action, payload) {
+    const name = String(username || '').trim().replace(/^@/, '');
+    if (!name) { setStatus('ENTER A TARGET USERNAME', false); return { ok: false, err: 'username required' }; }
+    if (!serverOn()) { setStatus('REMOTE USER ACTIONS REQUIRE THE SERVER', false); return { ok: false, err: 'offline' }; }
+    let rr;
+    try { rr = await casApi().req('POST', '/admin/user', Object.assign({ username: name, action: action }, payload || {})); }
+    catch (e) { rr = { ok: false, err: String(e && e.message || e) }; }
+    if (!rr.ok) { setStatus(('FAILED ' + action + ': ' + (rr.err || 'ERROR')).toUpperCase(), false); return rr; }
+    setStatus(('OK — ' + action.toUpperCase() + ' @' + ((rr.data && rr.data.username) || name)).toUpperCase(), true);
+    // apply server truth locally when we changed our own account
+    try {
+      const me = selfName();
+      if (me && me.toLowerCase() === name.toLowerCase()) {
+        if (rr.data && rr.data.meta && W.__meta && W.__meta.admin) W.__meta.admin.applyServerMeta(rr.data.meta);
+        if (rr.data && rr.data.wallet && casApi() && casApi().applyWallet) casApi().applyWallet(rr.data.wallet);
+      }
+    } catch (e) { }
+    try { refreshUsers(); } catch (e) { }
+    return rr;
+  }
 
   /* ---------------- handleExtraMsg wrapper ---------------- */
   function handleAdminMsg(d) {
     if (!d || d.t !== 'admin') return false;
-    // admin list sync / stun / kick packets from peers are ignored — they were spoofable
-    if (d.act === 'haki') {
-      try { applyHakiWave(d.x, d.z, d.r || 30, d.from); } catch (e) { }
-      return true;
-    }
+    if (d.act === 'haki') { try { applyHakiWave(d.x, d.z, d.r || 30, d.from); } catch (e) { } return true; }
     if (d.act === 'admins' || d.act === 'stun' || d.act === 'kick') return true;
     return true;
   }
@@ -49154,173 +49183,587 @@ window.__models22Apply = applyModels22;
   /* ---------------- stun ---------------- */
   let stunUntil = 0;
   function stunPlayer(dur) { stunUntil = Date.now() + (dur || 3) * 1000; }
-  // frame hook zeroes input during stun
-  // (registered below)
 
   /* ---------------- Haki wave ---------------- */
   let hakiFx = null;
   function buildHakiFx() {
     if (hakiFx) return hakiFx;
     const g = new THREE.Group();
-    // sphere shells
     const inner = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6, side: THREE.DoubleSide, blending: THREE.NormalBlending, depthWrite: false, fog: false }));
     const outer = new THREE.Mesh(new THREE.SphereGeometry(1.05, 24, 16), new THREE.MeshBasicMaterial({ color: 0x8b0000, transparent: true, opacity: 0.35, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
     g.add(inner); g.add(outer);
-    // lightning lines
     const lns = [];
     for (let i = 0; i < 18; i++) {
-      const pts = [];
-      const a = Math.random() * Math.PI * 2, b = Math.random() * Math.PI;
-      for (let j = 0; j < 6; j++) {
-        const t = j / 5;
-        const r = 0.6 + Math.random() * 0.6;
-        pts.push(new THREE.Vector3(Math.cos(a) * Math.sin(b) * r * t, Math.cos(b) * r * t, Math.sin(a) * Math.sin(b) * r * t));
-      }
+      const pts = []; const a = Math.random() * Math.PI * 2, b = Math.random() * Math.PI;
+      for (let j = 0; j < 6; j++) { const t = j / 5, r = 0.6 + Math.random() * 0.6; pts.push(new THREE.Vector3(Math.cos(a) * Math.sin(b) * r * t, Math.cos(b) * r * t, Math.sin(a) * Math.sin(b) * r * t)); }
       const geo = new THREE.BufferGeometry().setFromPoints(pts);
       const mat = new THREE.LineBasicMaterial({ color: Math.random() < 0.5 ? 0x000000 : 0xff2020, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
-      const line = new THREE.Line(geo, mat);
-      g.add(line); lns.push(line);
+      const line = new THREE.Line(geo, mat); g.add(line); lns.push(line);
     }
-    g.visible = false;
-    scene.add(g);
+    g.visible = false; scene.add(g);
     hakiFx = { g, inner, outer, lns, active: false, t: 0, dur: 1.4, r: 30, origin: new THREE.Vector3() };
     return hakiFx;
   }
-
   function triggerHaki() {
     if (!isAdmin()) return;
-    const fx = buildHakiFx();
-    fx.active = true; fx.t = 0; fx.r = 30;
-    fx.origin.set(player.x, 1.2, player.z);
-    fx.g.position.copy(fx.origin);
-    fx.g.scale.setScalar(0.1);
-    fx.g.visible = true;
-    fx.inner.material.opacity = 0.6;
-    fx.outer.material.opacity = 0.35;
-    // audio: deep boom + crackle
+    const fx = buildHakiFx(); fx.active = true; fx.t = 0; fx.r = 30; fx.origin.set(player.x, 1.2, player.z); fx.g.position.copy(fx.origin); fx.g.scale.setScalar(0.1); fx.g.visible = true;
+    fx.inner.material.opacity = 0.6; fx.outer.material.opacity = 0.35;
     try {
       const a = (typeof casOut === 'function') ? casOut() : null;
       const ctx = a ? a.ctx : (typeof audioCtx === 'function' ? audioCtx() : null);
       if (ctx) {
-        const out = a ? a.out : ctx.destination;
-        const t0 = ctx.currentTime;
-        const o = ctx.createOscillator(), g = ctx.createGain();
-        o.type = 'sine'; o.frequency.setValueAtTime(60, t0); o.frequency.exponentialRampToValueAtTime(28, t0 + 0.9);
-        g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.9, t0 + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.1);
-        o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + 1.2);
-        // crackle
-        for (let i = 0; i < 6; i++) {
-          const n = ctx.createOscillator(), ng = ctx.createGain();
-          n.type = 'sawtooth'; n.frequency.value = 200 + Math.random() * 800;
-          ng.gain.setValueAtTime(0.25, t0 + i * 0.12); ng.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.12 + 0.1);
-          n.connect(ng); ng.connect(out); n.start(t0 + i * 0.12); n.stop(t0 + i * 0.12 + 0.12);
-        }
+        const out = a ? a.out : ctx.destination, t0 = ctx.currentTime;
+        const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(60, t0); o.frequency.exponentialRampToValueAtTime(28, t0 + 0.9);
+        g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.9, t0 + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.1); o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + 1.2);
+        for (let i = 0; i < 6; i++) { const n = ctx.createOscillator(), ng = ctx.createGain(); n.type = 'sawtooth'; n.frequency.value = 200 + Math.random() * 800; ng.gain.setValueAtTime(0.25, t0 + i * 0.12); ng.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.12 + 0.1); n.connect(ng); ng.connect(out); n.start(t0 + i * 0.12); n.stop(t0 + i * 0.12 + 0.12); }
       }
     } catch (e) { }
-    // camera shake
     try { if (typeof camShake !== 'undefined') camShake = Math.max(camShake || 0, 1.6); } catch (e) { }
-    // broadcast visual wave only (no remote stun/kick packets — peers cannot verify sender permissions)
     try { extraSend({ t: 'admin', act: 'haki', from: selfId(), x: player.x, z: player.z, r: 30 }); } catch (e) { }
   }
-
   function applyHakiWave(x, z, r, from) {
-    const fx = buildHakiFx();
-    fx.active = true; fx.t = 0; fx.r = r;
-    fx.origin.set(x, 1.2, z);
-    fx.g.position.copy(fx.origin);
-    fx.g.scale.setScalar(0.1);
-    fx.g.visible = true;
-    fx.inner.material.opacity = 0.6;
-    fx.outer.material.opacity = 0.35;
-    // visual wave only: no automatic stun from untrusted peer packets
+    const fx = buildHakiFx(); fx.active = true; fx.t = 0; fx.r = r; fx.origin.set(x, 1.2, z); fx.g.position.copy(fx.origin); fx.g.scale.setScalar(0.1); fx.g.visible = true;
+    fx.inner.material.opacity = 0.6; fx.outer.material.opacity = 0.35;
   }
 
-  /* ---------------- admin menu UI ---------------- */
+  /* =========================================================================================
+     UI
+     ========================================================================================= */
+  const STAGES = [
+    ['COLOSSEUM — GLADIATOR STORY', 'glad_ambush', 'Full intro — Loan Shark ambush → colosseum'],
+    ['COLOSSEUM — GLADIATOR STORY', 'glad_r1', 'Round 1'],
+    ['COLOSSEUM — GLADIATOR STORY', 'glad_r5', 'Round 5'],
+    ['COLOSSEUM — GLADIATOR STORY', 'glad_r9', 'Round 9'],
+    ['COLOSSEUM — GLADIATOR STORY', 'glad_boss1', 'Champion Boss — Phase 1'],
+    ['COLOSSEUM — GLADIATOR STORY', 'glad_boss2', 'Champion Boss — Phase 2 (armoured bull)'],
+    ['COLOSSEUM — GLADIATOR STORY', 'glad_boss3', 'Champion Boss — Phase 3 (air cuts)'],
+    ['COLOSSEUM — GLADIATOR STORY', 'glad_win', 'Instant Champion victory (red trophy)'],
+    ['SIDE ENCOUNTERS', 'prophet', 'The Prophet — TV boss'],
+    ['SIDE ENCOUNTERS', 'd4_suck', 'D4N1GX-48 — monitor suck-in cutscene'],
+    ['SIDE ENCOUNTERS', 'd4_fight', 'D4N1GX-48 — arena boss fight'],
+    ['SIDE ENCOUNTERS', 'jazzy_boss', 'Jazzy secret boss'],
+    ['SIDE ENCOUNTERS', 'peta', 'PETA cutscene'],
+    ['SIMULATION', 'sim_enter', 'Enter the Sim (REALITY.CABLE)'],
+    ['SIMULATION', 'sim_cutscene', 'Sim cinematic intro'],
+    ['SIMULATION', 'sim_cable', 'REALITY.CABLE minigame'],
+    ['SIMULATION', 'sim_exit', 'Exit the Sim'],
+    ['BED / VOID', 'bed_midnight', 'Bed — Midnight scene (glowing trophies + disc)'],
+    ['BED / VOID', 'bed_wake', 'Bed — Wake up (morning)'],
+    ['BED / VOID', 'void_start', 'The Void — terminal + spotlight'],
+    ['BED / VOID', 'void_jazzy', 'The Void — turn around to colossal Jazzy'],
+    ['FINAL BOSS — THE ONE', 'one_p1', 'Phase 1 — Survive (???)'],
+    ['FINAL BOSS — THE ONE', 'one_p2', 'Phase 2 — A-TECH BLASTER duel'],
+    ['FINAL BOSS — THE ONE', 'one_p3', 'Phase 3 — THE ONE (space)'],
+    ['FINAL BOSS — THE ONE', 'one_p4', 'Phase 4 — The Choice'],
+    ['ENDINGS', 'end_antivirus', 'Ending — Install the Antivirus (rewind reset)'],
+    ['ENDINGS', 'end_letbe', 'Ending — Let Things Be'],
+    ['ENDINGS', 'end_unplug', 'Ending — Unplug the cable (permanent lock)']
+  ];
+  const TROPHY_KEYS = ['prophet', 'd4', 'sim', 'jazzy', 'red'];
+  const TROPHY_LABEL = { prophet: 'PROPHET', d4: 'D4N1', sim: 'SIM', jazzy: 'JAZZY', red: 'RED' };
+  const TELEPORTS = [
+    ['Bedroom — spawn', () => { const s = (typeof START !== 'undefined') ? START : { x: -0.58 * 1.25, z: 0.46 * 1.25, yaw: -0.24, pitch: -0.04 }; return [s.x, s.z, s.yaw, s.pitch]; }],
+    ['Bedroom — desk', () => [-0.25, -0.35, 3.1, -0.1]],
+    ['Living room — centre', () => [0.2, 5.4, 3.14, -0.04]],
+    ['Living room — glass door', () => [1.05, 8.1, 3.14, -0.05]],
+    ['Kitchen', () => [-2.35, 6.4, 1.2, -0.05]],
+    ['Pantry door (living)', () => [-3.0, 6.2, 1.57, -0.05]],
+    ['Hallway', () => [5.3, 3.9, 3.14, -0.04]],
+    ['Spare game room (PS4)', () => [6.4, 6.3, 3.6, -0.08]],
+    ['Bathroom', () => [11.6, 0.4, 3.14, -0.05]],
+    ['Casino — entrance (inside)', () => { try { const CS = W.__casino.CS; if (!CS.inCasino) W.__casino.enter({ guest: true }); } catch (e) { } return [null]; }]
+  ];
+
   const menu = document.createElement('div');
   menu.id = 'admin-menu';
-  menu.style.cssText = 'position:fixed;top:10px;right:10px;z-index:99999;display:none;flex-direction:column;gap:6px;padding:10px;background:rgba(0,0,0,0.94);border:1px solid rgba(255,255,255,0.75);border-radius:4px;box-shadow:0 12px 34px rgba(0,0,0,0.65);max-width:260px;max-height:80vh;overflow:auto;font-family:monospace;color:#fff;';
-  menu.innerHTML = '<div style="font-weight:bold;color:#fff;margin-bottom:6px;letter-spacing:.12em;">ADMIN MENU</div>' +
-    '<button class="adm-btn" data-act="haki">🌊 CONQUEROR\'S HAKI</button>' +
-    '<button class="adm-btn" data-act="god">🛡 GOD MODE TOGGLE</button>' +
-    '<button class="adm-btn" data-act="fly">🪽 FLY TOGGLE</button>' +
-    '<button class="adm-btn" data-act="money">💰 GIVE $10000</button>' +
-    '<button class="adm-btn" data-act="heal">❤️ HEAL TO FULL</button>' +
-    '<button class="adm-btn" data-act="dealer">🕶 DEALER SPAWN</button>' +
-    '<button class="adm-btn" data-act="jackpot">🎰 TRIGGER JACKPOT FX</button>' +
-    '<button class="adm-btn" data-act="teleport">📍 TELEPORT TO 0,0</button>' +
-    '<div style="margin-top:8px;font-size:11px;color:#bdbdbd;">Grant admin (server account):</div>' +
-    '<input id="adm-grant" placeholder="player name/id" style="width:100%;padding:4px;background:#000;color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:2px;" />' +
-    '<button class="adm-btn" data-act="grant">GRANT ADMIN</button>' +
-    '<button class="adm-btn" data-act="close">CLOSE</button>';
+  const st = document.createElement('style'); st.id = 'admin-style';
+  st.textContent =
+    '#admin-menu{position:fixed;top:8px;right:8px;width:min(96vw,430px);max-height:calc(100vh - 68px);z-index:2147483600;display:none;flex-direction:column;background:rgba(5,7,13,.975);border:1px solid rgba(150,190,255,.55);border-radius:8px;box-shadow:0 22px 70px rgba(0,0,0,.85),inset 0 0 0 1px rgba(255,255,255,.05);font-family:Consolas,"Courier New",monospace;color:#e8f0ff;font-size:12px;overflow:hidden}' +
+    '#admin-menu.on{display:flex}' +
+    '#admin-menu *{box-sizing:border-box}' +
+    '#admin-menu .adm-head{display:flex;align-items:center;gap:8px;padding:9px 10px;background:linear-gradient(90deg,rgba(40,70,130,.55),rgba(10,14,24,.6));border-bottom:1px solid rgba(150,190,255,.3);font-weight:900;letter-spacing:.14em;font-size:12px}' +
+    '#admin-menu .adm-who{margin-left:auto;font-weight:400;font-size:10px;color:#9fc2ff;letter-spacing:.05em;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '#admin-menu .adm-x{flex:0 0 auto;width:24px;height:24px;border-radius:4px;border:1px solid rgba(255,255,255,.4);background:rgba(255,255,255,.06);color:#fff;cursor:pointer;font-weight:900}' +
+    '#admin-menu .adm-x:hover{background:#fff;color:#000}' +
+    '#admin-menu .adm-status{padding:5px 10px;font-size:10.5px;letter-spacing:.06em;background:rgba(255,255,255,.045);border-bottom:1px solid rgba(255,255,255,.08);color:#9fe6b5;min-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '#admin-menu .adm-status.bad{color:#ff8f8f}' +
+    '#admin-menu .adm-tabs{display:flex;gap:4px;padding:7px 8px 0;flex-wrap:wrap}' +
+    '#admin-menu .adm-tab{flex:1 1 auto;padding:6px 6px;border:1px solid rgba(255,255,255,.22);border-bottom:none;border-radius:5px 5px 0 0;background:rgba(255,255,255,.04);color:#b9c9e6;font:800 10px Consolas,monospace;letter-spacing:.1em;cursor:pointer}' +
+    '#admin-menu .adm-tab.on{background:rgba(120,170,255,.22);color:#fff;border-color:rgba(150,190,255,.6)}' +
+    '#admin-menu .adm-body{overflow:auto;padding:9px 10px 12px;flex:1 1 auto;scrollbar-width:thin}' +
+    '#admin-menu .adm-pane{display:none}' +
+    '#admin-menu .adm-pane.on{display:block}' +
+    '#admin-menu .adm-sec{margin:10px 0 5px;font:900 10px Consolas,monospace;letter-spacing:.18em;color:#8fb6ff;text-transform:uppercase;border-bottom:1px solid rgba(120,160,255,.22);padding-bottom:3px}' +
+    '#admin-menu .adm-sec:first-child{margin-top:0}' +
+    '#admin-menu .adm-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}' +
+    '#admin-menu .adm-grid.g3{grid-template-columns:1fr 1fr 1fr}' +
+    '#admin-menu .adm-btn{display:block;width:100%;padding:7px 8px;border:1px solid rgba(160,195,255,.32);border-radius:4px;background:rgba(20,28,46,.75);color:#e8f0ff;font:700 11px Consolas,monospace;text-align:left;cursor:pointer;letter-spacing:.02em}' +
+    '#admin-menu .adm-btn:hover{background:#e8f0ff;color:#0a0e18;border-color:#fff}' +
+    '#admin-menu .adm-btn.on{background:rgba(90,220,140,.25);border-color:rgba(120,255,170,.7);color:#c9ffdc}' +
+    '#admin-menu .adm-btn.danger{border-color:rgba(255,110,110,.55);color:#ffb3b3}' +
+    '#admin-menu .adm-btn.danger:hover{background:#ff5a5a;color:#1a0000}' +
+    '#admin-menu .adm-btn.good{border-color:rgba(120,255,170,.5);color:#c1ffd6}' +
+    '#admin-menu .adm-btn.sm{padding:5px 6px;font-size:10px}' +
+    '#admin-menu .adm-row{display:flex;gap:5px;align-items:center;margin:5px 0}' +
+    '#admin-menu .adm-row > *{min-width:0}' +
+    '#admin-menu input[type=text],#admin-menu input[type=number],#admin-menu select{flex:1 1 auto;padding:6px 7px;border-radius:4px;border:1px solid rgba(160,195,255,.35);background:#070b14;color:#eaf2ff;font:600 11px Consolas,monospace;outline:none;min-width:0}' +
+    '#admin-menu input:focus,#admin-menu select:focus{border-color:#8fb6ff}' +
+    '#admin-menu .adm-chk{display:inline-flex;align-items:center;gap:4px;padding:4px 6px;border:1px solid rgba(160,195,255,.25);border-radius:4px;background:rgba(20,28,46,.5);font-size:10.5px;cursor:pointer;user-select:none}' +
+    '#admin-menu .adm-chk input{accent-color:#6f9fff}' +
+    '#admin-menu .adm-note{font-size:10px;color:#8fa3c7;line-height:1.45;margin:4px 0}' +
+    '#admin-menu .adm-kv{font-size:10.5px;color:#b9c9e6;line-height:1.55;white-space:pre-wrap;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:4px;padding:6px 8px;margin:5px 0}' +
+    '#admin-menu .adm-u{display:flex;align-items:center;gap:6px;padding:5px 6px;border:1px solid rgba(255,255,255,.1);border-radius:4px;margin:4px 0;cursor:pointer;background:rgba(255,255,255,.025)}' +
+    '#admin-menu .adm-u:hover{border-color:#8fb6ff;background:rgba(120,170,255,.12)}' +
+    '#admin-menu .adm-u b{color:#fff}' +
+    '#admin-menu .adm-u small{color:#93a8c9;font-size:9.5px;margin-left:auto;text-align:right;white-space:nowrap}' +
+    '#admin-menu .adm-pill{display:inline-block;padding:1px 5px;border-radius:3px;font-size:9px;font-weight:800;background:rgba(120,170,255,.25);margin-left:4px}' +
+    '#admin-menu .adm-pill.lock{background:rgba(255,90,90,.3);color:#ffb8b8}' +
+    '#admin-menu .adm-pill.admin{background:rgba(255,210,90,.28);color:#ffe6a8}' +
+    '#admin-toggle{position:fixed;bottom:10px;right:10px;z-index:2147483500;padding:8px 12px;background:#fff;color:#000;border:1px solid #fff;border-radius:4px;font:900 12px Consolas,monospace;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.55);letter-spacing:.06em}' +
+    '#admin-toggle:hover{background:#dbe8ff}' +
+    'body.admin-open #hint,body.admin-open #prompt{opacity:0!important;pointer-events:none!important}';
+  (document.head || document.head).appendChild(st);
   document.body.appendChild(menu);
-  // styles
-  const st = document.createElement('style');
-  st.textContent = '.adm-btn{background:rgba(0,0,0,.5);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:2px;padding:6px 8px;cursor:pointer;text-align:left;font-size:12px;} .adm-btn:hover{background:#fff;color:#000;border-color:#fff;}';
-  document.head.appendChild(st);
+
+  function chk(id, label) { return '<label class="adm-chk"><input type="checkbox" id="' + id + '" />' + label + '</label>'; }
+  menu.innerHTML =
+    '<div class="adm-head"><span>⚙ ADMIN CONSOLE</span><span class="adm-who" id="adm-who"></span><button class="adm-x" data-act="close">✕</button></div>' +
+    '<div class="adm-status" id="adm-status">READY</div>' +
+    '<div class="adm-tabs">' +
+    '<button class="adm-tab on" data-tab="player">PLAYER</button><button class="adm-tab" data-tab="story">STORY</button><button class="adm-tab" data-tab="cheats">CHEATS</button><button class="adm-tab" data-tab="users">USERS</button><button class="adm-tab" data-tab="meta">META</button>' +
+    '</div>' +
+    '<div class="adm-body">' +
+    // ---------------- PLAYER ----------------
+    '<div class="adm-pane on" data-pane="player">' +
+      '<div class="adm-sec">Local player</div>' +
+      '<div class="adm-grid">' +
+        '<button class="adm-btn" data-act="god" id="adm-b-god">🛡 GOD MODE: OFF</button>' +
+        '<button class="adm-btn" data-act="fly" id="adm-b-fly">🪽 FLY: OFF</button>' +
+        '<button class="adm-btn" data-act="noclip" id="adm-b-noclip">👻 NOCLIP: OFF</button>' +
+        '<button class="adm-btn" data-act="heal">❤️ HEAL + REVIVE</button>' +
+        '<button class="adm-btn" data-act="haki">🌊 CONQUEROR\'S HAKI</button>' +
+        '<button class="adm-btn" data-act="dealer">🕶 SPAWN DEALER</button>' +
+        '<button class="adm-btn" data-act="jackpot">🎰 JACKPOT FX</button>' +
+        '<button class="adm-btn" data-act="textglitch">👁 TEXT GLITCH</button>' +
+        '<button class="adm-btn" data-act="peta">🐾 PETA CUTSCENE</button>' +
+        '<button class="adm-btn" data-act="drugs_fill">💊 FILL DRUG STASH</button>' +
+      '</div>' +
+      '<div class="adm-sec">Money</div>' +
+      '<div class="adm-row"><input type="number" id="adm-money-amt" value="10000" step="1000" /><button class="adm-btn sm" data-act="money_apply" style="width:auto">GIVE $</button><button class="adm-btn sm" data-act="money_zero" style="width:auto">SET $0</button></div>' +
+      '<div class="adm-note">Signed in: server wallet via /admin/money. Guest: local wallet.</div>' +
+      '<div class="adm-sec">Teleport</div>' +
+      '<div class="adm-row"><select id="adm-tp"></select><button class="adm-btn sm" data-act="tp_go" style="width:auto">GO</button></div>' +
+      '<div class="adm-row"><button class="adm-btn sm" data-act="casino_enter">🎲 ENTER CASINO (as guest)</button><button class="adm-btn sm" data-act="casino_exit">🚪 EXIT CASINO</button></div>' +
+    '</div>' +
+    // ---------------- STORY ----------------
+    '<div class="adm-pane" data-pane="story">' +
+      '<div class="adm-sec">Story stage selector</div>' +
+      '<div class="adm-note">Pick any stage and hit LAUNCH. Ends of the finale require a clear arena, so finale/void states are cleaned up first. Use ABORT if a stage wedges.</div>' +
+      '<div class="adm-row"><select id="adm-stage"></select></div>' +
+      '<div class="adm-row"><button class="adm-btn good" data-act="stage_go">▶ LAUNCH STAGE</button><button class="adm-btn danger" data-act="stage_abort">■ ABORT CURRENT</button></div>' +
+      '<div class="adm-sec">Live stage status</div>' +
+      '<div class="adm-kv" id="adm-stage-now">—</div>' +
+    '</div>' +
+    // ---------------- CHEATS ----------------
+    '<div class="adm-pane" data-pane="cheats">' +
+      '<div class="adm-sec">Speed / jump / time</div>' +
+      '<div class="adm-row"><select id="adm-speed"><option value="1">speed ×1</option><option value="0.5">speed ×0.5</option><option value="2">speed ×2</option><option value="4">speed ×4</option><option value="8">speed ×8</option></select><span class="adm-note" style="margin:0">MOVE</span></div>' +
+      '<div class="adm-row"><select id="adm-jump"><option value="1">jump ×1</option><option value="1.5">jump ×1.5</option><option value="2">jump ×2</option><option value="4">jump ×4</option></select><span class="adm-note" style="margin:0">JUMP</span></div>' +
+      '<div class="adm-row"><select id="adm-time"><option value="1">time ×1</option><option value="0.1">slow-mo ×0.1</option><option value="0.25">slow-mo ×0.25</option><option value="0.5">slow-mo ×0.5</option><option value="2">fast ×2</option></select><span class="adm-note" style="margin:0">TIME</span></div>' +
+      '<div class="adm-row"><button class="adm-btn sm good" data-act="cheat_apply">APPLY CHEAT SETTINGS</button><button class="adm-btn sm" data-act="cheat_reset">RESET (×1)</button></div>' +
+      '<div class="adm-sec">World / corruption</div>' +
+      '<div class="adm-grid g3">' +
+        '<button class="adm-btn sm" data-act="corrupt_stage" data-val="0">STAGE 0</button><button class="adm-btn sm" data-act="corrupt_stage" data-val="1">STAGE 1</button><button class="adm-btn sm" data-act="corrupt_stage" data-val="2">STAGE 2</button>' +
+        '<button class="adm-btn sm" data-act="corrupt_stage" data-val="3">STAGE 3</button><button class="adm-btn sm" data-act="corrupt_stage" data-val="4">STAGE 4</button><button class="adm-btn sm" data-act="corrupt_fire" data-val="prop">GLITCH PROP</button>' +
+        '<button class="adm-btn sm" data-act="corrupt_fire" data-val="light">FLICKER</button><button class="adm-btn sm" data-act="corrupt_fire" data-val="whisper">WHISPER</button><button class="adm-btn sm" data-act="corrupt_reset">RESET</button>' +
+      '</div>' +
+      '<div class="adm-kv" id="adm-corrupt-info">—</div>' +
+      '<div class="adm-sec">Quick toggles</div>' +
+      '<div class="adm-grid">' +
+        '<button class="adm-btn" data-act="meta_toggle" data-field="classicUI" id="adm-b-classic">CLASSIC UI</button>' +
+        '<button class="adm-btn" data-act="meta_toggle" data-field="jazzyWhiteEyes" id="adm-b-eyes">WHITE EYES</button>' +
+        '<button class="adm-btn" data-act="meta_toggle" data-field="star" id="adm-b-star">STAR BADGE</button>' +
+        '<button class="adm-btn" data-act="meta_toggle" data-field="simDone" id="adm-b-simdone">SIM DONE (corrupt)</button>' +
+      '</div>' +
+    '</div>' +
+    // ---------------- USERS ----------------
+    '<div class="adm-pane" data-pane="users">' +
+      '<div class="adm-sec">Target account (any username)</div>' +
+      '<div class="adm-row"><input type="text" id="adm-user-name" placeholder="username (e.g. xeti)" autocomplete="off" spellcheck="false" /><button class="adm-btn sm" data-act="users_refresh" style="width:auto">⟳ RELOAD</button></div>' +
+      '<div class="adm-row" style="flex-wrap:wrap;gap:4px">' + TROPHY_KEYS.map((k) => chk('adm-ut-' + k, TROPHY_LABEL[k])).join('') + '</div>' +
+      '<div class="adm-row"><button class="adm-btn sm good" data-act="user_trophies_set">SET TROPHIES</button><button class="adm-btn sm" data-act="user_unban">🔓 UNBAN UNPLUG</button><button class="adm-btn sm danger" data-act="user_lock">🔒 LOCK UNPLUG</button></div>' +
+      '<div class="adm-row"><select id="adm-user-ending"><option value="">ending: none</option><option value="letbe">ending: let things be</option><option value="antivirus">ending: antivirus</option><option value="unplugged">ending: unplugged (LOCK)</option></select><button class="adm-btn sm" data-act="user_ending_set" style="width:auto">SET ENDING</button></div>' +
+      '<div class="adm-row"><input type="number" id="adm-user-amt" value="10000" step="1000" /><button class="adm-btn sm" data-act="user_money_add" style="width:auto">±$</button></div>' +
+      '<div class="adm-row"><button class="adm-btn sm" data-act="user_role_admin">MAKE ADMIN</button><button class="adm-btn sm" data-act="user_role_user">DEMOTE TO USER</button></div>' +
+      '<div class="adm-row"><input type="number" id="adm-user-xp" value="0" step="500" /><button class="adm-btn sm" data-act="user_xp_set" style="width:auto">SET XP</button></div>' +
+      '<div class="adm-row"><button class="adm-btn sm danger" data-act="user_reset">RESET PROGRESS (keep star)</button></div>' +
+      '<div class="adm-row"><label class="adm-chk"><input type="checkbox" id="adm-user-star" />STAR</label><label class="adm-chk"><input type="checkbox" id="adm-user-classic" />CLASSIC UI</label><label class="adm-chk"><input type="checkbox" id="adm-user-eyes" />WHITE EYES</label><button class="adm-btn sm" data-act="user_meta_set" style="width:auto">SET FLAGS</button></div>' +
+      '<div class="adm-note">Server changes apply immediately on the server; the target sees them on their next sync / re-login. Changes to your own account apply right away.</div>' +
+      '<div class="adm-sec">Accounts</div>' +
+      '<div id="adm-user-list" class="adm-note">Press RELOAD to load accounts.</div>' +
+    '</div>' +
+    // ---------------- META ----------------
+    '<div class="adm-pane" data-pane="meta">' +
+      '<div class="adm-sec">Local account / guest meta</div>' +
+      '<div class="adm-kv" id="adm-meta-info">—</div>' +
+      '<div class="adm-row" style="flex-wrap:wrap;gap:4px">' + TROPHY_KEYS.map((k) => chk('adm-mt-' + k, TROPHY_LABEL[k])).join('') + '</div>' +
+      '<div class="adm-row"><button class="adm-btn sm" data-act="meta_trophies_apply">APPLY TROPHIES</button><button class="adm-btn sm good" data-act="meta_all">UNLOCK ALL</button><button class="adm-btn sm danger" data-act="meta_clear">CLEAR ALL</button></div>' +
+      '<div class="adm-row"><select id="adm-meta-ending"><option value="">ending: none</option><option value="letbe">ending: let things be</option><option value="antivirus">ending: antivirus</option><option value="unplugged">ending: unplugged (LOCK)</option></select><button class="adm-btn sm" data-act="meta_ending_apply" style="width:auto">SET ENDING</button></div>' +
+      '<div class="adm-sec">Unplug lock</div>' +
+      '<div class="adm-note">UNPLUG is a permanent lock for the account/device. Admins can lift it here or remotely for any username in the USERS tab.</div>' +
+      '<div class="adm-row"><button class="adm-btn good" data-act="meta_unplug_remove">🔓 REMOVE UNPLUG LOCK (LOCAL + SERVER)</button></div>' +
+      '<div class="adm-row"><button class="adm-btn sm danger" data-act="meta_unplug_lock">🔒 APPLY UNPLUG LOCK (LOCAL)</button></div>' +
+      '<div class="adm-sec">Progress reset</div>' +
+      '<div class="adm-row"><button class="adm-btn sm danger" data-act="meta_reset">RESET ALL PROGRESS (keeps star)</button><button class="adm-btn sm danger" data-act="meta_reset_unlock">RESET + CLEAR ENDING</button></div>' +
+      '<div class="adm-row"><button class="adm-btn sm" data-act="meta_reset_meta">FACTORY DEFAULT META</button></div>' +
+    '</div>' +
+    '</div>';
+  // populate teleport + stage selects
+  try {
+    const tpSel = $c('adm-tp');
+    TELEPORTS.forEach((t, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = t[0]; tpSel.appendChild(o); });
+    const stgSel = $c('adm-stage'); const groups = {};
+    STAGES.forEach((s) => {
+      if (!groups[s[0]]) { const g = document.createElement('optgroup'); g.label = s[0]; stgSel.appendChild(g); groups[s[0]] = g; }
+      const o = document.createElement('option'); o.value = s[1]; o.textContent = s[2]; groups[s[0]].appendChild(o);
+    });
+    const mtSel = $c('adm-meta-ending'), utSel = $c('adm-user-ending');
+    if (mtSel) mtSel.value = ''; if (utSel) utSel.value = '';
+  } catch (e) { }
 
   const toggleBtn = document.createElement('button');
-  toggleBtn.id = 'admin-toggle';
-  toggleBtn.textContent = '⚙ ADMIN';
-  toggleBtn.style.cssText = 'position:fixed;bottom:10px;right:10px;z-index:99998;display:none;padding:8px 12px;background:#fff;color:#000;border:1px solid #fff;border-radius:3px;font-weight:bold;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,0.5);';
+  toggleBtn.id = 'admin-toggle'; toggleBtn.textContent = '⚙ ADMIN';
+  toggleBtn.title = 'Admin console (`)';
   document.body.appendChild(toggleBtn);
+
+  let menuOpen = false;
+  function setStatus(txt, ok) {
+    const el = $c('adm-status'); if (!el) return; el.textContent = String(txt || ''); el.classList.toggle('bad', ok === false);
+  }
+  function openMenu() {
+    if (menuOpen) return;
+    menuOpen = true; menu.classList.add('on');
+    try { document.body.classList.add('admin-open'); } catch (e) { }
+    try { if (W.__sbxApi && !(W.__sbx && W.__sbx.cursor)) W.__sbxApi.cursorOn(); } catch (e) { }
+    refreshMetaUI(); refreshStatusLine();
+    if (serverOn() && ($c('adm-user-list').textContent || '').indexOf('Press') >= 0) refreshUsers();
+  }
+  function closeMenu() {
+    if (!menuOpen) return;
+    menuOpen = false; menu.classList.remove('on');
+    try { document.body.classList.remove('admin-open'); } catch (e) { }
+    try { if (W.__sbxApi && W.__sbx && W.__sbx.cursor) W.__sbxApi.cursorOff(); } catch (e) { }
+    try { if (typeof keys !== 'undefined') for (const k in keys) keys[k] = false; } catch (e) { }
+  }
+  W.__adminOpen = () => menuOpen;
+  function toggleMenuAdmin() { if (menuOpen) closeMenu(); else openMenu(); }
 
   function updateMenuVisibility() {
     const a = isAdmin();
     toggleBtn.style.display = a ? 'block' : 'none';
-    if (!a) menu.style.display = 'none';
+    if (!a) { try { closeMenu(); } catch (e) { } }
+    try { const w = $c('adm-who'); if (w) { const cs = W.__casino && W.__casino.CS; w.textContent = (cs && cs.user ? '@' + cs.user.username + ' · ' + (cs.role || 'user') : 'not signed in') + (serverOn() ? ' · online' : ' · offline'); } } catch (e) { }
   }
-  updateMenuVisibility();
+  toggleBtn.onclick = () => { if (!isAdmin()) return; toggleMenuAdmin(); };
 
-  toggleBtn.onclick = () => { menu.style.display = (menu.style.display === 'flex') ? 'none' : 'flex'; };
-  menu.addEventListener('click', (e) => {
-    const btn = e.target.closest('.adm-btn'); if (!btn) return;
+  /* ---------------- helpers ---------------- */
+  function metaState() { try { return (W.__meta && W.__meta.state) ? W.__meta.state() : null; } catch (e) { return null; } }
+  function applyPose(x, z, yaw, pitch) {
+    try {
+      const CS = W.__casino && W.__casino.CS;
+      if (CS && (CS.inCasino || CS.inMine)) { try { W.__casino.exit(); } catch (e) { } }
+      if (typeof seated !== 'undefined' && seated) { try { standUp(); } catch (e) { } }
+      player.x = x; player.z = z; player.y = 0; player.vx = 0; player.vz = 0; player.vy = 0; player.onGround = true;
+      if (yaw != null) player.yaw = yaw; if (pitch != null) player.pitch = pitch;
+      if (typeof yVis !== 'undefined') yVis = 0;
+      if (typeof applyPose === 'function') { try { applyPose(); } catch (e) { } }
+    } catch (e) { }
+  }
+  function curMaxHp() { let mh = 300; try { if (typeof maxHp === 'function') mh = maxHp(); else if (typeof maxHpVal === 'function') mh = maxHpVal(); } catch (e) { } return mh || 300; }
+  function healPlayer() {
+    try {
+      if (typeof FIGHT !== 'undefined' && FIGHT) {
+        if (typeof resetSelf === 'function') { try { resetSelf(); } catch (e) { } }
+        FIGHT.hp = curMaxHp(); FIGHT.dead = false; FIGHT.downed = false;
+        if (typeof FIGHT.hp === 'number') FIGHT.hp = curMaxHp();
+      }
+    } catch (e) { }
+    try { if (W.__theOne && W.__theOne.active && W.__theOne.active()) { W.__theOne.debug.setHp(9999); if (W.__theOne.state().mode === 'fail') W.__theOne.debug.respawn(); } } catch (e) { }
+  }
+  function localMoney(amt) {
+    try { const M = W.__casino && W.__casino.M; if (!M) return false; M.money = Math.max(0, (Math.round(+M.money) || 0) + Math.round(amt)); if (M.money > (M.peak || 0)) M.peak = M.money; const CS = W.__casino.CS; try { if (CS.casPersist) CS.casPersist(); if (CS.casHud) CS.casHud(); } catch (e) { } return true; } catch (e) { return false; }
+  }
+  async function moneyApply(amt) {
+    amt = Math.round(+amt || 0); if (!amt) return;
+    if (serverOn() && selfName()) {
+      const rr = await adminUser(selfName(), 'money', { amount: amt });
+      if (rr && rr.ok) { toast((amt > 0 ? '+' : '') + '$' + Math.abs(amt).toLocaleString() + ' (SERVER)', true); return; }
+    }
+    if (localMoney(amt)) { setStatus((amt > 0 ? '+' : '') + '$' + Math.abs(amt).toLocaleString() + ' (LOCAL)', true); toast((amt > 0 ? '+' : '') + '$' + Math.abs(amt).toLocaleString(), true); }
+  }
+  function toggleFlag(field) {
+    try { const m = metaState(); if (!m) return; let val; if (field === 'classicUI') val = !m.classicUI; else if (field === 'jazzyWhiteEyes') val = !m.jazzyWhiteEyes; else if (field === 'star') val = !m.star; else if (field === 'simDone') val = !m.simDone; const patch = {}; patch[field] = val; W.__meta.admin.set(patch); setStatus(field.toUpperCase() + ': ' + (val ? 'ON' : 'OFF'), true); refreshMetaUI(); } catch (e) { setStatus('TOGGLE FAILED', false); }
+  }
+  function localUnplugRemove() {
+    try {
+      W.__meta.admin.unban();
+      try { toast('UNPLUG LOCK REMOVED', true); } catch (e) { }
+      setStatus('UNPLUG LOCK REMOVED (LOCAL)', true); refreshMetaUI();
+    } catch (e) { setStatus('UNBAN FAILED', false); }
+  }
+  async function unplugRemove() {
+    // server account: lift the lock server-side first (sticky), then apply the server truth locally
+    if (serverOn() && selfName()) {
+      const rr = await adminUser(selfName(), 'unban', {});
+      if (rr && rr.ok) { toast('UNPLUG LOCK REMOVED', true); return true; }
+      setStatus('SERVER UNBAN FAILED — REMOVING LOCALLY', false);
+    }
+    localUnplugRemove(); return true;
+  }
+
+  /* ---------------- story stages ---------------- */
+  async function abortStage() {
+    const done = [];
+    try { if (W.__theOne && W.__theOne.active && W.__theOne.active()) { W.__theOne.restoreWorld(); done.push('finale'); } } catch (e) { }
+    try { if (W.__void && W.__void.state && W.__void.state().active && W.__voidCleanup) { W.__voidCleanup(true); done.push('void'); } } catch (e) { }
+    try { if (W.__ending && W.__ending.state && W.__ending.state().active) { try { W.__ending.debug.finishAntivirus(); } catch (e) { } done.push('ending'); } } catch (e) { }
+    try { if (W.__bedSleep && W.__bedSleep.state) { const bs = W.__bedSleep.state(); if (bs && (bs.busy || bs.midnight)) { W.__bedSleep.restore(); done.push('bed'); } } } catch (e) { }
+    try { if (W.__gladiatorStory && W.__gladiatorStory.state().active) { W.__gladiatorStory.end(); done.push('colosseum'); } } catch (e) { }
+    try { if (W.__d4Stage && W.__d4Stage.active) { W.__d4Stage.stop(); done.push('d4'); } } catch (e) { }
+    try { if (W.__bossStage && W.__bossStage.active) { W.__bossStage.stop(); done.push('prophet'); } } catch (e) { }
+    try { if (W.__jazzyBoss && W.__jazzyBoss.state && W.__jazzyBoss.state().active) { const st = W.__jazzyBoss; if (st.debug && st.debug.abort) st.debug.abort(); else if (st.stop) st.stop(); done.push('jazzy'); } } catch (e) { }
+    try { if (W.__peta && W.__peta.abort) { W.__peta.abort(); done.push('peta'); } } catch (e) { }
+    try { const S = W.__sim && W.__sim.S; if (S && S.phase && S.phase !== 'off' && S.phase !== 'idle') { W.__sim.exit(); done.push('sim'); } } catch (e) { }
+    try { const CS = W.__casino && W.__casino.CS; if (CS && (CS.inCasino || CS.inMine)) { W.__casino.exit(); done.push('casino'); } } catch (e) { }
+    setStatus(done.length ? 'ABORTED: ' + done.join(', ').toUpperCase() : 'NOTHING TO ABORT', true);
+    refreshStatusLine();
+    return done;
+  }
+  async function startStage(id) {
+    setStatus('LAUNCHING ' + id + '…', true);
+    closeMenu();
+    await sleep(140);
+    // clean conflicting finale / void / bed states unless the chosen stage belongs to them
+    if (!/^one_|^end_/.test(id)) { try { if (W.__theOne && W.__theOne.active && W.__theOne.active()) W.__theOne.restoreWorld(); } catch (e) { } }
+    if (!/^void_/.test(id)) { try { if (W.__void && W.__void.state && W.__void.state().active && W.__voidCleanup) W.__voidCleanup(true); } catch (e) { } }
+    if (!/^bed_/.test(id)) { try { const bs = W.__bedSleep && W.__bedSleep.state(); if (bs && (bs.busy || bs.midnight)) W.__bedSleep.restore(); } catch (e) { } }
+    try { const CS = W.__casino && W.__casino.CS; if (CS && (CS.inCasino || CS.inMine) && id !== 'sim_enter') { try { W.__casino.exit(); } catch (e) { } } } catch (e) { }
+    let ok = false;
+    const sOK = (v) => v !== false;
+    try {
+      switch (id) {
+        case 'glad_ambush': if (!W.__gladiatorStory) break; if (W.__gladiatorStory.state().active) { setStatus('COLOSSEUM ALREADY RUNNING', false); return false; } ok = sOK(W.__gladiatorStory.beginAmbush ? W.__gladiatorStory.beginAmbush() : W.__gladiatorStory.start()); break;
+        case 'glad_r1': ok = !!(W.__gladiatorStory && W.__gladiatorStory.startRound(1, false)); break;
+        case 'glad_r5': ok = !!(W.__gladiatorStory && W.__gladiatorStory.startRound(5, false)); break;
+        case 'glad_r9': ok = !!(W.__gladiatorStory && W.__gladiatorStory.startRound(9, false)); break;
+        case 'glad_boss1': ok = !!(W.__gladiatorStory && (W.__gladiatorStory.state().active ? W.__gladiatorStory.setPhase(1) : W.__gladiatorStory.skipToBoss())); break;
+        case 'glad_boss2': if (W.__gladiatorStory) { if (!W.__gladiatorStory.state().active) W.__gladiatorStory.skipToBoss(); await sleep(900); ok = sOK(W.__gladiatorStory.setPhase(2)); } break;
+        case 'glad_boss3': if (W.__gladiatorStory) { if (!W.__gladiatorStory.state().active) W.__gladiatorStory.skipToBoss(); await sleep(900); ok = sOK(W.__gladiatorStory.setPhase(3)); } break;
+        case 'glad_win': if (W.__gladiatorStory) { if (!W.__gladiatorStory.state().active) { W.__gladiatorStory.skipToBoss(); await sleep(1100); } ok = sOK(W.__gladiatorStory.win()); } break;
+        case 'prophet': { if (!W.__bossStage) break; try { if (W.__bossStage.active) W.__bossStage.stop(); } catch (e) { } await sleep(180); ok = sOK(W.__bossStage.start()); break; }
+        case 'd4_suck': ok = sOK(W.__d4Stage && W.__d4Stage.beginSuck(0)); break;
+        case 'd4_fight': ok = sOK(W.__d4Stage && W.__d4Stage.start()); break;
+        case 'jazzy_boss': ok = sOK(W.__jazzyBoss && W.__jazzyBoss.start()); break;
+        case 'peta': ok = sOK(W.__peta && W.__peta.trigger()); break;
+        case 'sim_enter': ok = sOK(W.__sim && W.__sim.enter(0)); break;
+        case 'sim_cutscene': ok = sOK(W.__sim && W.__sim.cutscene()); break;
+        case 'sim_cable': ok = sOK(W.__sim && W.__sim.cable()); break;
+        case 'sim_exit': ok = sOK(W.__sim && W.__sim.exit()); break;
+        case 'bed_midnight': ok = sOK(W.__bedSleep && W.__bedSleep.debug && W.__bedSleep.debug.skipToMidnight()); break;
+        case 'bed_wake': ok = sOK(W.__bedSleep && W.__bedSleep.wakeMorning()); break;
+        case 'void_start': if (W.__voidBegin) { W.__voidBegin(); await sleep(400); if (W.__void && W.__void.skipDark) W.__void.skipDark(); ok = true; } break;
+        case 'void_jazzy': if (W.__voidBegin) { W.__voidBegin(); await sleep(250); if (W.__void) { W.__void.skipDark(); W.__void.setPos(0, 2.6); W.__void.poof(); await sleep(1500); W.__void.turnToJazzy(); } ok = true; } break;
+        case 'one_p1': if (W.__theOne) { try { if (W.__theOne.active && W.__theOne.active()) W.__theOne.restoreWorld(); } catch (e) { } await sleep(220); ok = sOK(W.__theOne.begin()); } break;
+        case 'one_p2': if (W.__theOne) { try { if (W.__theOne.active && W.__theOne.active()) W.__theOne.restoreWorld(); } catch (e) { } await sleep(220); W.__theOne.begin(); await sleep(350); W.__theOne.debug.skipIntro(); await sleep(350); ok = sOK(W.__theOne.debug.startPhase2()); } break;
+        case 'one_p3': if (W.__theOne) { try { if (W.__theOne.active && W.__theOne.active()) W.__theOne.restoreWorld(); } catch (e) { } await sleep(220); W.__theOne.begin(); await sleep(350); W.__theOne.debug.skipIntro(); await sleep(350); ok = sOK(W.__theOne.debug.startPhase3()); } break;
+        case 'one_p4': if (W.__theOne) { try { if (W.__theOne.active && W.__theOne.active()) W.__theOne.restoreWorld(); } catch (e) { } await sleep(220); W.__theOne.begin(); await sleep(350); W.__theOne.debug.skipIntro(); await sleep(350); W.__theOne.debug.startPhase3(); await sleep(450); ok = sOK(W.__theOne.debug.startChoiceStage()); } break;
+        case 'end_antivirus': ok = sOK(W.__ending && (W.__ending.antivirus ? W.__ending.antivirus() : W.__ending.choose('antivirus'))); break;
+        case 'end_letbe': ok = sOK(W.__ending && (W.__ending.letbe ? W.__ending.letbe() : W.__ending.choose('letbe'))); break;
+        case 'end_unplug': ok = sOK(W.__ending && (W.__ending.unplug ? W.__ending.unplug() : W.__ending.choose('unplug'))); break;
+      }
+    } catch (e) { console.warn('[admin stage]', id, e); ok = false; }
+    toast((ok ? 'STAGE: ' : 'STAGE FAILED: ') + id.toUpperCase(), ok);
+  }
+
+  /* ---------------- server user list ---------------- */
+  async function refreshUsers() {
+    const box = $c('adm-user-list'); if (!box) return;
+    if (!serverOn()) { box.textContent = 'Offline — sign in on a server account with role admin to manage users.'; return; }
+    box.textContent = 'Loading…';
+    try {
+      const rr = await casApi().req('GET', '/admin/users');
+      if (!rr.ok) { box.textContent = 'Failed: ' + (rr.err || 'error'); setStatus('USERS: ' + (rr.err || 'FAILED').toUpperCase(), false); return; }
+      const users = (rr.data && rr.data.users) || [];
+      if (!users.length) { box.textContent = 'No accounts.'; return; }
+      box.innerHTML = '';
+      for (const k in USERS) delete USERS[k];
+      for (const u of users) {
+        try { USERS[String(u.username).toLowerCase()] = u; } catch (e) { }
+        const tr = u.trophies || {}; const tcount = TROPHY_KEYS.reduce((n, k) => n + (tr[k] ? 1 : 0), 0);
+        const div = document.createElement('div'); div.className = 'adm-u'; div.dataset.act = 'user_pick'; div.dataset.user = u.username;
+        const pills = (u.role === 'admin' ? '<span class="adm-pill admin">ADMIN</span>' : '') + (u.ending === 'unplugged' ? '<span class="adm-pill lock">UNPLUG-LOCKED</span>' : '') + (u.star ? '<span class="adm-pill">★</span>' : '');
+        div.innerHTML = '<b>@' + String(u.username).replace(/[<>&]/g, '') + '</b>' + pills + '<small>🎖' + tcount + '/5 · $' + Math.round(u.money || 0).toLocaleString() + (u.ending && u.ending !== 'unplugged' ? ' · ' + u.ending : '') + '</small>';
+        box.appendChild(div);
+      }
+    } catch (e) { box.textContent = 'Failed: ' + (e && e.message || e); }
+  }
+  function fillUserForm(u) {
+    try {
+      const nameEl = $c('adm-user-name'); if (nameEl) nameEl.value = u ? ('@' + u.username) : '';
+      if (!u) return;
+      const tr = u.trophies || {}; TROPHY_KEYS.forEach((k) => { const c = $c('adm-ut-' + k); if (c) c.checked = !!tr[k]; });
+      const es = $c('adm-user-ending'); if (es) es.value = (u.ending === 'unplugged' || u.ending === 'antivirus' || u.ending === 'letbe') ? u.ending : '';
+      const st = $c('adm-user-star'); if (st) st.checked = !!u.star;
+      const cl = $c('adm-user-classic'); if (cl) cl.checked = !!u.classicUI;
+      const ey = $c('adm-user-eyes'); if (ey) ey.checked = !!u.jazzyWhiteEyes;
+      const xp = $c('adm-user-xp'); if (xp) xp.value = String(u.xp || 0);
+      setStatus('SELECTED @' + u.username + (u.ending === 'unplugged' ? ' (UNPLUG-LOCKED)' : ''), true);
+    } catch (e) { }
+  }
+  const USERS = {};
+  function targetUser() { const el = $c('adm-user-name'); return el ? String(el.value || '').trim().replace(/^@/, '') : ''; }
+  function userTrophiesPayload() { const tr = {}; TROPHY_KEYS.forEach((k) => { const c = $c('adm-ut-' + k); tr[k] = !!(c && c.checked); }); return tr; }
+
+  /* ---------------- live status / meta UI ---------------- */
+  function refreshMetaUI() {
+    try {
+      const m = metaState(); if (!m) return;
+      const t = m.trophies || {};
+      TROPHY_KEYS.forEach((k) => { const c = $c('adm-mt-' + k); if (c) c.checked = !!t[k]; });
+      const es = $c('adm-meta-ending'); if (es && document.activeElement !== es) es.value = (m.ending === 'unplugged' || m.ending === 'antivirus' || m.ending === 'letbe') ? m.ending : '';
+      const info = $c('adm-meta-info');
+      if (info) info.textContent = 'trophies: ' + TROPHY_KEYS.filter((k) => t[k]).map((k) => TROPHY_LABEL[k]).join(', ') + (TROPHY_KEYS.some((k) => t[k]) ? '' : 'none') + '\nending: ' + (m.ending || 'none') + (m.ending === 'unplugged' ? '  ← PERMANENT LOCK' : '') + '   star: ' + (m.star ? '★' : '—') + '   simDone: ' + (m.simDone ? 'yes' : 'no') + '\nUI: ' + (m.reTheme ? 'REALITY.ENGINE' : 'classic') + '   whiteEyes: ' + (m.jazzyWhiteEyes ? 'yes' : 'no') + '   resetAt: ' + (m.resetAt || 0);
+      const B = (id, on, label) => { const b = $c(id); if (b) { b.classList.toggle('on', !!on); if (label) b.textContent = label; } };
+      B('adm-b-god', W.__godMode, '🛡 GOD MODE: ' + (W.__godMode ? 'ON' : 'OFF'));
+      B('adm-b-fly', W.__flyMode, '🪽 FLY: ' + (W.__flyMode ? 'ON' : 'OFF'));
+      B('adm-b-noclip', W.__noclip, '👻 NOCLIP: ' + (W.__noclip ? 'ON' : 'OFF'));
+      B('adm-b-classic', m.reTheme, 'CLASSIC UI: ' + (m.reTheme ? 'OFF' : 'ON'));
+      B('adm-b-eyes', m.jazzyWhiteEyes, 'WHITE EYES: ' + (m.jazzyWhiteEyes ? 'ON' : 'OFF'));
+      B('adm-b-star', m.star, 'STAR BADGE: ' + (m.star ? 'ON' : 'OFF'));
+      B('adm-b-simdone', m.simDone, 'SIM DONE (corrupt): ' + (m.simDone ? 'ON' : 'OFF'));
+      const sp = $c('adm-speed'), jp = $c('adm-jump'), tm = $c('adm-time');
+      if (sp && document.activeElement !== sp) sp.value = String(W.__adminSpeedMul || 1);
+      if (jp && document.activeElement !== jp) jp.value = String(W.__adminJumpMul || 1);
+      if (tm && document.activeElement !== tm) tm.value = String(W.__adminTimeScale || 1);
+      const ci = $c('adm-corrupt-info');
+      if (ci) { let cs = null; try { cs = W.__simCorrupt && W.__simCorrupt.state ? W.__simCorrupt.state() : null; } catch (e) { } ci.textContent = cs ? ('corruption: ' + (cs.active ? 'ACTIVE' : 'off') + ' · stage ' + cs.stage + '/4 · satMul ' + cs.satMul + ' · simDone ' + cs.simDone + ' · props ' + cs.props) : 'corruption module not loaded'; }
+    } catch (e) { }
+  }
+  function refreshStatusLine() {
+    const el = $c('adm-stage-now'); if (!el) return;
+    const lines = [];
+    try { const g = W.__gladiatorStory && W.__gladiatorStory.state(); if (g && g.active) lines.push('colosseum: ' + g.mode + ' · round ' + g.round + ' · boss phase ' + g.phase); } catch (e) { }
+    try { if (W.__bossStage && W.__bossStage.active) lines.push('prophet: ' + (W.__bossStage.state ? W.__bossStage.state().sub || 'active' : 'active')); } catch (e) { }
+    try { if (W.__d4Stage && W.__d4Stage.active) lines.push('d4n1gx-48: ' + (W.__d4Stage.state ? W.__d4Stage.state().sub || 'active' : 'active')); } catch (e) { }
+    try { const jb = W.__jazzyBoss && W.__jazzyBoss.state && W.__jazzyBoss.state(); if (jb && jb.active) lines.push('jazzy boss: ' + (jb.sub || 'active')); } catch (e) { }
+    try { const S = W.__sim && W.__sim.S; if (S && S.phase && S.phase !== 'off') lines.push('sim: ' + S.phase + (S.mgActive ? ' (minigame r' + (S.mgRound + 1) + ')' : '')); } catch (e) { }
+    try { const bs = W.__bedSleep && W.__bedSleep.state(); if (bs && (bs.busy || bs.midnight || bs.mode !== 'awake')) lines.push('bed: ' + bs.mode + (bs.midnight ? ' (midnight)' : '')); } catch (e) { }
+    try { const v = W.__void && W.__void.state && W.__void.state(); if (v && v.active) lines.push('void: ' + v.mode); } catch (e) { }
+    try { const o = W.__theOne && W.__theOne.state && W.__theOne.state(); if (o && o.active) lines.push('the one: phase ' + o.phase + ' · ' + o.mode + ' · hp ' + o.hp + '/' + o.maxHp + (o.bossMax ? ' · boss ' + o.bossHp + '/' + o.bossMax : '')); } catch (e) { }
+    try { const e = W.__ending && W.__ending.state && W.__ending.state(); if (e && e.active) lines.push('ending: ' + e.kind + ' · t ' + e.t); } catch (e) { }
+    try { const CS = W.__casino && W.__casino.CS; if (CS && (CS.inCasino || CS.inMine)) lines.push('casino: ' + (CS.inMine ? 'mine' : 'inside')); } catch (e) { }
+    el.textContent = lines.length ? lines.join('\n') : 'idle — no story stage active';
+  }
+
+  /* ---------------- menu events ---------------- */
+  menu.addEventListener('click', async (e) => {
+    const tab = e.target.closest('.adm-tab');
+    if (tab) {
+      menu.querySelectorAll('.adm-tab').forEach((b) => b.classList.toggle('on', b === tab));
+      menu.querySelectorAll('.adm-pane').forEach((p) => p.classList.toggle('on', p.dataset.pane === tab.dataset.tab));
+      if (tab.dataset.tab === 'meta' || tab.dataset.tab === 'cheats') refreshMetaUI();
+      if (tab.dataset.tab === 'story') refreshStatusLine();
+      return;
+    }
+    const btn = e.target.closest('[data-act]'); if (!btn) return;
     const act = btn.dataset.act;
-    if (act === 'close') { menu.style.display = 'none'; return; }
-    if (act === 'haki') { triggerHaki(); menu.style.display = 'none'; return; }
-    if (act === 'god') { W.__godMode = !W.__godMode; try { if (typeof showToast === 'function') showToast('GOD MODE ' + (W.__godMode ? 'ON' : 'OFF'), true); } catch (e) { } return; }
-    if (act === 'fly') { W.__flyMode = !W.__flyMode; try { if (typeof showToast === 'function') showToast('FLY ' + (W.__flyMode ? 'ON' : 'OFF'), true); } catch (e) { } return; }
-    if (act === 'money') {
-      if (!isAdmin()) return;
-      (async () => {
-        if (serverOn()) {
-          const rr = await casApi().req('POST', '/admin/money', { amount: 10000 });
-          if (rr.ok && rr.data && rr.data.wallet) { casApi().applyWallet(rr.data.wallet); try { if (typeof showToast === 'function') showToast('+$10,000 (SERVER)', true); } catch (e) { } }
-          else { try { if (typeof showToast === 'function') showToast((rr.err || 'ADMIN MONEY FAILED').toUpperCase(), false); } catch (e) { } }
-        } else { try { if (typeof showToast === 'function') showToast('ADMIN MONEY REQUIRES A SERVER ACCOUNT', false); } catch (e) { } }
-      })();
-      return;
+    if (act === 'close') { closeMenu(); return; }
+    if (act === 'haki') { triggerHaki(); return; }
+    if (act === 'god') { W.__godMode = !W.__godMode; toast('GOD MODE ' + (W.__godMode ? 'ON' : 'OFF'), true); refreshMetaUI(); return; }
+    if (act === 'fly') { W.__flyMode = !W.__flyMode; if (W.__flyMode) { try { player.onGround = false; } catch (er) { } } toast('FLY ' + (W.__flyMode ? 'ON' : 'OFF'), true); refreshMetaUI(); return; }
+    if (act === 'noclip') { W.__noclip = !W.__noclip; toast('NOCLIP ' + (W.__noclip ? 'ON' : 'OFF'), true); refreshMetaUI(); return; }
+    if (act === 'heal') { healPlayer(); setStatus('HEALED', true); toast('HEALED', true); return; }
+    if (act === 'textglitch') { try { W.__textGlitch && W.__textGlitch.fire(); } catch (er) { } return; }
+    if (act === 'peta') { try { W.__peta && W.__peta.trigger(); } catch (er) { } closeMenu(); return; }
+    if (act === 'dealer') { try { if (W.__dealer) { const ok = W.__dealer.spawn(); if (!ok && W.__dealer.DEALER) { W.__dealer.DEALER.spawnCd = 0; } setStatus('DEALER SPAWN ' + (ok ? 'OK' : 'REQUESTED'), true); } } catch (er) { } return; }
+    if (act === 'jackpot') { try { if (W.__casino && W.__casino.CS && W.__casino.CS.casWinFx) W.__casino.CS.casWinFx(10, 9999); } catch (er) { } return; }
+    if (act === 'drugs_fill') { try { const M = W.__casino && W.__casino.M; if (M) { M.drugs = { turbo: 9, moon: 9, demon: 9 }; const CS = W.__casino.CS; try { CS.casPersist && CS.casPersist(); } catch (er) { } toast('DRUG STASH FILLED', true); setStatus('DRUG STASH FILLED', true); } } catch (er) { } return; }
+    if (act === 'money_apply') { moneyApply(+($c('adm-money-amt').value || 0)); return; }
+    if (act === 'money_zero') { moneyApply(-(W.__casino && W.__casino.M ? (W.__casino.M.money || 0) : 0)); return; }
+    if (act === 'tp_go') { const i = +($c('adm-tp').value || 0); const fn = TELEPORTS[i] && TELEPORTS[i][1]; if (fn) { const c = fn(); if (c && c[0] != null) { applyPose(c[0], c[1], c[2], c[3]); toast('TELEPORTED: ' + TELEPORTS[i][0].toUpperCase(), true); closeMenu(); } else { closeMenu(); } } return; }
+    if (act === 'casino_enter') { closeMenu(); try { W.__casino.enter({ guest: true }); } catch (er) { setStatus('CASINO ENTER FAILED', false); } return; }
+    if (act === 'casino_exit') { try { W.__casino.exit(); } catch (er) { } return; }
+    if (act === 'stage_go') { const v = $c('adm-stage').value; if (v) startStage(v); return; }
+    if (act === 'stage_abort') { abortStage(); return; }
+    if (act === 'cheat_apply') {
+      W.__adminSpeedMul = Math.max(0.1, +($c('adm-speed').value || 1)); W.__adminJumpMul = Math.max(0.1, +($c('adm-jump').value || 1)); W.__adminTimeScale = Math.max(0.02, +($c('adm-time').value || 1));
+      setStatus('CHEATS: speed ×' + W.__adminSpeedMul + ' · jump ×' + W.__adminJumpMul + ' · time ×' + W.__adminTimeScale, true); toast('CHEATS APPLIED', true); return;
     }
-    if (act === 'heal') { try { if (typeof FIGHT !== 'undefined' && FIGHT) FIGHT.hp = (typeof maxHpVal === 'function' ? maxHpVal() : FIGHT.hp); } catch (e) { } return; }
-    if (act === 'dealer') { try { if (W.__dealer && typeof W.__dealer.spawn === 'function') W.__dealer.spawn(); else if (W.__dealer && W.__dealer.DEALER) { W.__dealer.DEALER.spawnCd = 0; } } catch (e) { } return; }
-    if (act === 'jackpot') { try { if (W.__casino && W.__casino.CS && W.__casino.CS.casWinFx) W.__casino.CS.casWinFx(10, 9999); } catch (e) { } return; }
-    if (act === 'teleport') { try { player.x = 0; player.z = 0; player.y = 0; } catch (e) { } return; }
-    if (act === 'grant') {
-      const v = ($c('adm-grant').value || '').trim();
-      if (v) { (async () => { const ok = await grant(v); if (ok) $c('adm-grant').value = ''; })(); }
-      return;
-    }
+    if (act === 'cheat_reset') { W.__adminSpeedMul = 1; W.__adminJumpMul = 1; W.__adminTimeScale = 1; W.__godMode = false; W.__flyMode = false; W.__noclip = false; refreshMetaUI(); setStatus('CHEATS RESET', true); return; }
+    if (act === 'corrupt_stage') { try { W.__simCorrupt.setStage(+btn.dataset.val); refreshMetaUI(); setStatus('CORRUPTION STAGE ' + btn.dataset.val, true); } catch (er) { } return; }
+    if (act === 'corrupt_fire') { try { W.__simCorrupt.fire(btn.dataset.val); } catch (er) { } return; }
+    if (act === 'corrupt_reset') { try { W.__simCorrupt.reset(); refreshMetaUI(); setStatus('CORRUPTION RESET', true); } catch (er) { } return; }
+    if (act === 'meta_toggle') { toggleFlag(btn.dataset.field); return; }
+    if (act === 'users_refresh') { refreshUsers(); return; }
+    if (act === 'user_pick') { const uname = btn.dataset.user || ''; $c('adm-user-name').value = '@' + uname; fillUserForm(USERS[uname.toLowerCase()] || null); setStatus('TARGET: @' + uname, true); return; }
+    if (act === 'user_unban') { adminUser(targetUser(), 'unban', {}); return; }
+    if (act === 'user_lock') { adminUser(targetUser(), 'lock', {}); return; }
+    if (act === 'user_trophies_set') { adminUser(targetUser(), 'trophies', { trophies: userTrophiesPayload() }); return; }
+    if (act === 'user_ending_set') { adminUser(targetUser(), 'ending', { ending: $c('adm-user-ending').value || '' }); return; }
+    if (act === 'user_money_add') { adminUser(targetUser(), 'money', { amount: Math.round(+($c('adm-user-amt').value || 0)) }); return; }
+    if (act === 'user_role_admin') { grant(targetUser()); return; }
+    if (act === 'user_role_user') { revoke(targetUser()); return; }
+    if (act === 'user_xp_set') { adminUser(targetUser(), 'xp', { xp: Math.max(0, Math.round(+($c('adm-user-xp').value || 0))) }); return; }
+    if (act === 'user_reset') { adminUser(targetUser(), 'reset', { keepStar: true }); return; }
+    if (act === 'user_meta_set') { adminUser(targetUser(), 'meta', { star: !!$c('adm-user-star').checked, classicUI: !!$c('adm-user-classic').checked, jazzyWhiteEyes: !!$c('adm-user-eyes').checked }); return; }
+    if (act === 'meta_trophies_apply') { const tr = {}; TROPHY_KEYS.forEach((k) => { const c = $c('adm-mt-' + k); tr[k] = !!(c && c.checked); }); try { W.__meta.admin.set({ trophies: tr }); setStatus('TROPHIES UPDATED', true); } catch (er) { setStatus('TROPHY UPDATE FAILED', false); } refreshMetaUI(); return; }
+    if (act === 'meta_all') { try { W.__meta.admin.set({ trophies: { prophet: true, d4: true, sim: true, jazzy: true, red: true } }); setStatus('ALL TROPHIES UNLOCKED', true); toast('ALL TROPHIES UNLOCKED', true); } catch (er) { } refreshMetaUI(); return; }
+    if (act === 'meta_clear') { try { W.__meta.admin.set({ trophies: { prophet: false, d4: false, sim: false, jazzy: false, red: false } }); setStatus('TROPHIES CLEARED', true); } catch (er) { } refreshMetaUI(); return; }
+    if (act === 'meta_ending_apply') { try { W.__meta.admin.set({ ending: $c('adm-meta-ending').value || '' }); setStatus('ENDING SET', true); } catch (er) { } refreshMetaUI(); return; }
+    if (act === 'meta_unplug_remove') { unplugRemove(); return; }
+    if (act === 'meta_unplug_lock') { try { W.__meta.admin.lock(); setStatus('UNPLUG LOCK APPLIED (LOCAL)', true); } catch (er) { } refreshMetaUI(); return; }
+    if (act === 'meta_reset') { try { W.__meta.admin.resetProgress(); setStatus('PROGRESS RESET (ANTIVIRUS STYLE)', true); } catch (er) { } refreshMetaUI(); return; }
+    if (act === 'meta_reset_unlock') { try { W.__meta.admin.resetProgress(); W.__meta.admin.set({ ending: '', bumpReset: true }); setStatus('PROGRESS RESET + ENDING CLEARED', true); } catch (er) { } refreshMetaUI(); return; }
+    if (act === 'meta_reset_meta') { try { W.__meta.reset(); setStatus('META RESET TO FACTORY DEFAULT', true); } catch (er) { } refreshMetaUI(); return; }
   });
-
   // keyboard toggle: backtick (admin only; no self-grant shortcut)
   W.addEventListener('keydown', (e) => {
-    if (e.code === 'Backquote' && isAdmin()) { e.preventDefault(); menu.style.display = (menu.style.display === 'flex') ? 'none' : 'flex'; }
-  }, true);
+    const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (e.code === 'Backquote' && isAdmin() && !e.repeat) { e.preventDefault(); toggleMenuAdmin(); }
+  });
 
-  // god mode / fly application in frame hook
+  // periodic refresh while the menu is open + status
+  setInterval(() => {
+    try { if (!isAdmin()) { updateMenuVisibility(); return; } } catch (e) { }
+    if (!menuOpen) return;
+    refreshMetaUI(); refreshStatusLine();
+    try { const w = $c('adm-who'); const cs = W.__casino && W.__casino.CS; if (w) w.textContent = (cs && cs.user ? '@' + cs.user.username + ' · ' + (cs.role || 'user') : 'not signed in') + (serverOn() ? ' · online' : ' · offline'); } catch (e) { }
+  }, 700);
+
+  /* ---------------- frame hook: stun, god, fly, cheats, haki ---------------- */
+  let godT = 0;
   frameHooks.push(function (dt) {
-    // stun
-    if (Date.now() < stunUntil) {
-      for (const k in keys) keys[k] = false;
-      try { player.vx = 0; player.vz = 0; } catch (e) { }
+    if (Date.now() < stunUntil) { for (const k in keys) keys[k] = false; try { player.vx = 0; player.vz = 0; } catch (e) { } }
+    if (menuOpen) { try { for (const k in keys) keys[k] = false; player.vx = 0; player.vz = 0; } catch (e) { } }
+    if (W.__godMode) {
+      godT -= dt;
+      if (godT <= 0) {
+        godT = 0.1;
+        try { if (typeof FIGHT !== 'undefined' && FIGHT) { if (FIGHT.dead || FIGHT.downed) { try { if (typeof resetSelf === 'function') resetSelf(); } catch (e) { } FIGHT.dead = false; FIGHT.downed = false; } if (typeof FIGHT.hp === 'number') FIGHT.hp = Math.max(FIGHT.hp, curMaxHp()); } } catch (e) { }
+        try { if (W.__theOne && W.__theOne.active && W.__theOne.active()) { const s = W.__theOne.state(); if (s.mode === 'fail') W.__theOne.debug.respawn(); else W.__theOne.debug.setHp(9999); } } catch (e) { }
+        try { if (typeof D4N !== 'undefined') { } } catch (e) { }
+      }
     }
-    // god mode
-    if (W.__godMode) { try { player.hp = player.maxHp || 100; } catch (e) { } }
-    // fly
-    if (W.__flyMode) { try { player.vy = (keys['Space'] ? 6 : (keys['ShiftLeft'] ? -6 : 0)); } catch (e) { } }
-    // haki fx update
+    if (W.__flyMode) {
+      try {
+        player.onGround = false;
+        const up = keys['Space'] ? 5 : ((keys['ShiftLeft'] || keys['ControlLeft'] || keys['KeyC']) ? -5 : 0);
+        player.vy = up; if (player.y <= 0 && up <= 0) { player.y = 0; }
+        if (player.y > 10) { player.y = 10; player.vy = 0; }
+      } catch (e) { }
+    }
     if (hakiFx && hakiFx.active) {
-      hakiFx.t += dt;
-      const k = Math.min(1, hakiFx.t / 0.35);
+      hakiFx.t += dt; const k = Math.min(1, hakiFx.t / 0.35);
       hakiFx.g.scale.setScalar(0.1 + (hakiFx.r / 10) * k);
       hakiFx.inner.material.opacity = Math.max(0, 0.6 * (1 - hakiFx.t / hakiFx.dur));
       hakiFx.outer.material.opacity = Math.max(0, 0.35 * (1 - hakiFx.t / hakiFx.dur));
@@ -49333,7 +49776,14 @@ window.__models22Apply = applyModels22;
   W.__adminRefresh = function () { try { updateMenuVisibility(); } catch (e) { } };
   updateMenuVisibility();
 
-  W.__admin = { isAdmin, grant, revoke, list, triggerHaki, stunPlayer, serverOn };
+  W.__admin = {
+    isAdmin, grant, revoke, list, triggerHaki, stunPlayer, serverOn,
+    open: openMenu, close: closeMenu, toggle: toggleMenuAdmin,
+    adminUser, unban: (username) => adminUser(username, 'unban', {}), lock: (username) => adminUser(username, 'lock', {}),
+    users: refreshUsers, stages: STAGES.map((s) => ({ group: s[0], id: s[1], label: s[2] })), startStage, abortStage,
+    setSpeed: (n) => { W.__adminSpeedMul = +n || 1; return W.__adminSpeedMul; }, setTimeScale: (n) => { W.__adminTimeScale = +n || 1; return W.__adminTimeScale; },
+    setJump: (n) => { W.__adminJumpMul = +n || 1; return W.__adminJumpMul; }
+  };
 })();
 
 ;
@@ -50188,6 +50638,36 @@ body.re-theme ::selection{background:#fff;color:#000}`;
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { try { applyAll(); } catch (e) { } });
   } catch (e) { }
 
+  /* ---------------- admin helpers (used by the admin console in part_35) ---------------- */
+  function adminSetMeta(patch) {
+    const meta = metaMutable(); if (!meta || !patch || typeof patch !== 'object') return false;
+    const m = normMeta(meta);
+    if (patch.trophies && typeof patch.trophies === 'object') {
+      for (const k of TROPHY_IDS) if (patch.trophies[k] !== undefined) m.trophies[k] = !!patch.trophies[k];
+      m.simDone = !!m.trophies.sim;
+    }
+    if (patch.simDone !== undefined && !(patch.trophies && patch.trophies.sim !== undefined)) m.simDone = !!patch.simDone;
+    if (patch.ending !== undefined) m.ending = (patch.ending === 'unplugged' || patch.ending === 'antivirus' || patch.ending === 'letbe') ? patch.ending : '';
+    if (patch.star !== undefined) m.star = !!patch.star;
+    if (patch.classicUI !== undefined) m.classicUI = !!patch.classicUI;
+    if (patch.jazzyWhiteEyes !== undefined) m.jazzyWhiteEyes = !!patch.jazzyWhiteEyes;
+    if (patch.bumpReset !== false) m.resetAt = Math.max(Date.now(), m.resetAt + 1);
+    M.meta = m;
+    try { if (CS && CS.casPersist) CS.casPersist(); } catch (e) { }
+    applyAll();
+    try { if (W.__metaChanged) W.__metaChanged(); } catch (e) { }
+    try { if (!patch.noSync) saveMeta(); } catch (e) { }
+    return m;
+  }
+  function adminApplyServerMeta(serverMeta) {
+    if (!M) return false;
+    const m = normMeta(serverMeta); M.meta = m;
+    try { if (CS && CS.casPersist) CS.casPersist(); } catch (e) { }
+    applyAll();
+    try { if (W.__metaChanged) W.__metaChanged(); } catch (e) { }
+    return m;
+  }
+
   /* ---------------- debug API ---------------- */
   W.__meta = {
     state: () => { const m = getMeta(); return { simDone: m.simDone, classicUI: m.classicUI, reTheme: isReTheme(m), trophies: Object.assign({}, m.trophies), allCollected: allTrophies(m), ending: m.ending, star: m.star, jazzyWhiteEyes: m.jazzyWhiteEyes, resetAt: m.resetAt, groups: Object.keys(TROPHY_GROUPS).length, visible: TROPHY_IDS.reduce((o, k) => { o[k] = !!(TROPHY_GROUPS[k] && TROPHY_GROUPS[k].visible); return o; }, {}) }; },
@@ -50195,6 +50675,13 @@ body.re-theme ::selection{background:#fff;color:#000}`;
     setUI: (mode) => forceUiMode(mode),
     setTrophyGlow: setTrophyGlow, textGlitch: () => { TXT_GLITCH.active = false; return textGlitchStart(); },
     endgame: { unplug: endgameUnplug, letbe: endgameLetBe, resetAntivirus: endgameResetAntivirus },
+    admin: {
+      set: (patch) => adminSetMeta(patch),
+      unban: () => adminSetMeta({ ending: '' }),
+      lock: () => adminSetMeta({ ending: 'unplugged' }),
+      applyServerMeta: (m) => adminApplyServerMeta(m),
+      resetProgress: () => { endgameResetAntivirus(); return true; }
+    },
     reset: () => { if (!M) return false; M.meta = normMeta(null); saveMeta(); applyAll(); return true; }
   };
 })();
@@ -58226,10 +58713,10 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         const ang = Math.sin(t * 0.55) * 0.62 + 0.10, rad = 32 + Math.sin(t * 0.4) * 5, tx = f.x + Math.sin(ang) * rad, ty = -8.5 + Math.sin(t * 0.8) * 3.0, tz = f.z - Math.cos(ang) * rad;
         O.bossPos3.x += (tx - O.bossPos3.x) * Math.min(1, dt * 1.5); O.bossPos3.y += (ty - O.bossPos3.y) * Math.min(1, dt * 1.5); O.bossPos3.z += (tz - O.bossPos3.z) * Math.min(1, dt * 1.5);
         // attack lunge: a short surge toward the player along the attack kind
-        let lx = 0, ly = 0, lz = 0, ex = 0, ez = 0, ey = 0;
+        let lx = 0, ly = 0, lz = 0, ex = 0, ez = 0, ey = 0, sw = 0;
         const aa = O.oneAtkAnim;
         if (aa) {
-          aa.t += dt; const u = Math.min(1, aa.t / (aa.dur || 1.1)), sw = Math.sin(u * Math.PI), back = sw;
+          aa.t += dt; const u = Math.min(1, aa.t / (aa.dur || 1.1)); sw = Math.sin(u * Math.PI); const back = sw;
           const dxp = (f.x - O.bossPos3.x), dyp = (f.y - O.bossPos3.y), dzp = (f.z - O.bossPos3.z), lp = Math.hypot(dxp, dyp, dzp) || 1;
           const surge = aa.kind === 'breath' ? 8 : aa.kind === 'paw' ? 7 : aa.kind === 'roar' ? 2 : 4;
           lx = dxp / lp * surge * back; ly = dyp / lp * surge * back; lz = dzp / lp * surge * back;
@@ -58738,6 +59225,8 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       if (c) { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } makeChoice(c); }
     }, true);
     W.addEventListener('mousedown', (e) => {
+      if (window.__adminOpen && window.__adminOpen()) return;
+      if (e.target && e.target.closest && e.target.closest('#admin-menu,#admin-toggle')) return;
       if (!O.active || O.mode !== 'fight') return;
       if (O.phase === 2 || (O.phase === 3 && !(O.cannon && (e.button === 2 || O.cannonHeld)))) { if (e.button === 0) O.fireHold = true; if (O.phase === 3 && O.cannon && e.button === 2) O.cannonHeld = true; }
     }, true);
@@ -58758,7 +59247,9 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     O.phaseT += dt;
     // ---- lock-in: no menus, no cursor release, no leaving until he is beaten ----
     try {
-      const cursorOk = (O.mode === 'p4' || O.mode === 'choice' || O.mode === 'letbe');
+      const adminOpen = !!(window.__adminOpen && window.__adminOpen());
+      const cursorOk = (O.mode === 'p4' || O.mode === 'choice' || O.mode === 'letbe' || adminOpen);
+      if (adminOpen && typeof playing !== 'undefined' && !playing) { try { setPlaying(true); } catch (e) { } }
       if (!cursorOk) {
         if (window.__sbx && (window.__sbx.open || window.__sbx.cursor)) { try { window.__sbxApi.setMenu(false); window.__sbxApi.cursorOff(); } catch (e) { } }
         if (typeof playing !== 'undefined' && !playing) { try { setPlaying(true); } catch (e) { } }
@@ -59130,11 +59621,20 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       try { applyUnplugLock(); } catch (e) { }
     };
   } catch (e) { }
-  // block all interaction once unplugged (capture phase) except debug reset
+  // block all interaction once unplugged (capture phase) except debug reset & the admin console (admins can lift the lock)
+  function admPass(e) {
+    try {
+      if (W.__adminOpen && W.__adminOpen()) return true;
+      const t = e && e.target;
+      if (t && t.closest && t.closest('#admin-menu,#admin-toggle')) return true;
+      if (e && e.type === 'keydown' && e.code === 'Backquote' && W.__admin && W.__admin.isAdmin && W.__admin.isAdmin()) return true;
+    } catch (er) { }
+    return false;
+  }
   try {
-    W.addEventListener('pointerdown', (e) => { const m = meta(); if (m && m.ending === 'unplugged') { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } } }, true);
-    W.addEventListener('keydown', (e) => { const m = meta(); if (m && m.ending === 'unplugged') { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } } }, true);
-    W.addEventListener('click', (e) => { const m = meta(); if (m && m.ending === 'unplugged') { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } } }, true);
+    W.addEventListener('pointerdown', (e) => { if (admPass(e)) return; const m = meta(); if (m && m.ending === 'unplugged') { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } } }, true);
+    W.addEventListener('keydown', (e) => { if (admPass(e)) return; const m = meta(); if (m && m.ending === 'unplugged') { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } } }, true);
+    W.addEventListener('click', (e) => { if (admPass(e)) return; const m = meta(); if (m && m.ending === 'unplugged') { try { e.preventDefault(); e.stopImmediatePropagation(); } catch (er) { } } }, true);
   } catch (e) { }
 
   /* ---------- helpers for finishing ---------- */

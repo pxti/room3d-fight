@@ -381,6 +381,7 @@ function setThirdPerson(v) {
 
 /* --- collision: circle vs AABB; colliders taller than feet+STEP block, low ones are hoppable --- */
 function hits(x, z, feetY = player.y) {
+  if (window.__noclip) return false;
   const r = player.radius;
   if (!inWorld(x, z, r + 0.04)) return true;
   for (let i = 0; i < colliders.length; i++) {
@@ -407,7 +408,7 @@ function doJump() {
   if (seated) { standUp(); return; }
   if (MOVE.stunT > 0) return;
   if (!player.onGround || MOVE.rollT > 0 || MOVE.blocking) return;
-  player.vy = JUMP_V; player.onGround = false;
+  player.vy = JUMP_V * (window.__adminJumpMul || 1); player.onGround = false;
 }
 function resetPlayer() {
   player.x = START.x; player.z = START.z; player.yaw = START.yaw; player.pitch = START.pitch; player.vx = player.vz = 0;
@@ -934,6 +935,7 @@ function frame(now) {
   let dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
   const rawDt = dt;
   if (typeof globalTimeScale === 'function') { const ts = globalTimeScale(); if (ts > 0 && ts !== 1) dt *= ts; }
+  try { const ats = window.__adminTimeScale; if (ats && ats > 0 && ats !== 1) dt *= ats; } catch (e) { }
   totalT += dt;
 
   // --- input & horizontal movement ---
@@ -961,7 +963,7 @@ function frame(now) {
   eyeH = EYE_STAND + (EYE_CROUCH - EYE_STAND) * crouchAmt;
 
   const blocking = MOVE.blocking;
-  const sp = ((keys.ShiftLeft || keys.ShiftRight || TOUCH.run) ? player.sprint : player.speed) * (1 - 0.55 * crouchAmt) * (player.onGround ? 1 : 0.94) * (blocking ? 0.55 : 1) * joyMag * (typeof speedMul === 'function' ? speedMul() : 1);
+  const sp = ((keys.ShiftLeft || keys.ShiftRight || TOUCH.run) ? player.sprint : player.speed) * (1 - 0.55 * crouchAmt) * (player.onGround ? 1 : 0.94) * (blocking ? 0.55 : 1) * joyMag * (typeof speedMul === 'function' ? speedMul() : 1) * (window.__adminSpeedMul || 1);
   const len = Math.hypot(mf, ms) || 1;
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
   let tvx = (fx * mf + rx * ms) / len * sp * (playing ? 1 : 0), tvz = (fz * mf + rz * ms) / len * sp * (playing ? 1 : 0);
