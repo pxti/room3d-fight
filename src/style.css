@@ -2430,3 +2430,37 @@ body.sim-cutscene::before,body.sim-cutscene::after{
 }
 body.sim-cutscene::before{top:0}
 body.sim-cutscene::after{bottom:0}
+
+/* ---------- UI intuitiveness pass: key-chip prompts, grouped HUD stack, roomier menus ---------- */
+/* interaction prompt: key/action chip reads at a glance */
+html body #prompt .prompt-key{
+  display:inline-block;margin-right:9px;padding:3px 10px;border-radius:7px;vertical-align:1px;
+  border:1px solid rgba(255,214,140,.65);border-bottom-width:2px;background:rgba(255,205,125,.16);
+  color:#fff0cf;font-family:var(--ui-mono);font-size:11px;font-weight:700;letter-spacing:.08em;white-space:nowrap;
+}
+html body.re-theme #prompt .prompt-key{border-radius:0;background:#fff;color:#000;border-color:#fff}
+body.mobile #prompt .prompt-key{margin-right:6px;padding:2px 7px;font-size:10px}
+body.tabheld #prompt{opacity:0 !important}   /* controls overlay replaces the prompt while held */
+/* hint bar: keys as kbd chips, titled group */
+html body #hint{gap:7px 12px}
+html body #hint .hint-title{font-family:var(--ui-display);font-weight:800;font-size:10px;letter-spacing:.3em;color:var(--ui-accent-strong);margin-right:2px}
+html body #hint b{
+  display:inline-block;margin-right:6px;padding:2px 7px;border-radius:6px;vertical-align:1px;
+  border:1px solid rgba(255,214,140,.45);border-bottom-width:2px;background:rgba(255,205,125,.1);
+  color:#ffe6ad;font-family:var(--ui-mono);font-size:10.5px;font-weight:700;letter-spacing:.05em;white-space:nowrap;
+}
+html body.re-theme #hint .hint-title,html body.re-theme #hint b{color:#fff;border-color:#fff;border-radius:0;background:transparent}
+/* bottom-left stack reads as one unit (prog above selfcard) */
+html body #prog{border-radius:14px 14px 6px 6px}
+html body #selfcard{border-radius:6px 6px 14px 14px}
+body.tabheld #drug-stash{opacity:0 !important;pointer-events:none !important}   /* room menu owns the top-left while open */
+/* room menu: bigger targets, status wraps instead of truncating */
+html body #mp{width:262px}
+html body #mp button{min-height:34px}
+html body #mp button.mp-half{font-size:10.5px;padding:9px 6px}
+html body #mp input{padding:9px 10px;font-size:12px}
+html body #mp-status{white-space:normal;line-height:1.45;min-height:28px}
+html body #mp button:focus-visible,html body #mp input:focus-visible{outline:2px solid var(--ui-accent);outline-offset:1px}
+@media (max-width:640px){
+  #minimap{width:132px;height:132px;right:12px;top:12px}
+}

@@ -1420,7 +1420,7 @@
       if (want && promptText !== want) {
         promptText = want; lastGrabPrompt = want;
         const el = $('#prompt');
-        if (el) { el.textContent = want; el.classList.add('show'); }
+        if (el) { el.innerHTML = window.__promptHTML ? window.__promptHTML(want) : want; el.classList.add('show'); }
       }
     }
 

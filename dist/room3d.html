@@ -2439,6 +2439,40 @@ body.sim-cutscene::before,body.sim-cutscene::after{
 body.sim-cutscene::before{top:0}
 body.sim-cutscene::after{bottom:0}
 
+/* ---------- UI intuitiveness pass: key-chip prompts, grouped HUD stack, roomier menus ---------- */
+/* interaction prompt: key/action chip reads at a glance */
+html body #prompt .prompt-key{
+  display:inline-block;margin-right:9px;padding:3px 10px;border-radius:7px;vertical-align:1px;
+  border:1px solid rgba(255,214,140,.65);border-bottom-width:2px;background:rgba(255,205,125,.16);
+  color:#fff0cf;font-family:var(--ui-mono);font-size:11px;font-weight:700;letter-spacing:.08em;white-space:nowrap;
+}
+html body.re-theme #prompt .prompt-key{border-radius:0;background:#fff;color:#000;border-color:#fff}
+body.mobile #prompt .prompt-key{margin-right:6px;padding:2px 7px;font-size:10px}
+body.tabheld #prompt{opacity:0 !important}   /* controls overlay replaces the prompt while held */
+/* hint bar: keys as kbd chips, titled group */
+html body #hint{gap:7px 12px}
+html body #hint .hint-title{font-family:var(--ui-display);font-weight:800;font-size:10px;letter-spacing:.3em;color:var(--ui-accent-strong);margin-right:2px}
+html body #hint b{
+  display:inline-block;margin-right:6px;padding:2px 7px;border-radius:6px;vertical-align:1px;
+  border:1px solid rgba(255,214,140,.45);border-bottom-width:2px;background:rgba(255,205,125,.1);
+  color:#ffe6ad;font-family:var(--ui-mono);font-size:10.5px;font-weight:700;letter-spacing:.05em;white-space:nowrap;
+}
+html body.re-theme #hint .hint-title,html body.re-theme #hint b{color:#fff;border-color:#fff;border-radius:0;background:transparent}
+/* bottom-left stack reads as one unit (prog above selfcard) */
+html body #prog{border-radius:14px 14px 6px 6px}
+html body #selfcard{border-radius:6px 6px 14px 14px}
+body.tabheld #drug-stash{opacity:0 !important;pointer-events:none !important}   /* room menu owns the top-left while open */
+/* room menu: bigger targets, status wraps instead of truncating */
+html body #mp{width:262px}
+html body #mp button{min-height:34px}
+html body #mp button.mp-half{font-size:10.5px;padding:9px 6px}
+html body #mp input{padding:9px 10px;font-size:12px}
+html body #mp-status{white-space:normal;line-height:1.45;min-height:28px}
+html body #mp button:focus-visible,html body #mp input:focus-visible{outline:2px solid var(--ui-accent);outline-offset:1px}
+@media (max-width:640px){
+  #minimap{width:132px;height:132px;right:12px;top:12px}
+}
+
 </style>
 <style>
 /* ---------- black terminal landing + terminal log loader + white flash + unplug blackout ---------- */
@@ -8932,7 +8966,7 @@ ui.innerHTML = `
 <div id="prompt"></div>
 <canvas id="minimap" width="340" height="340"></canvas>
 <div id="fps"></div>
-<div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>LMB</b> light attack</span><span><b>RMB</b> heavy attack</span><span><b>Q</b> block</span><span><b>V</b> kick</span><span><b>X</b> dodge</span><span><b>Space</b> jump</span><span><b>Shift</b> sprint</span><span><b>T</b> third person</span><span><b>G</b> drop</span><span><b>H</b> throw</span><span><b>N</b> talk</span><span><b>B</b> emotes</span><span><b>K</b> cam lock</span><span><b>Enter</b> chat</span><span><b>E</b> use</span><span><b>C</b> crouch</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
+<div id="hint"><span class="hint-title">CONTROLS</span><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>LMB</b> light attack</span><span><b>RMB</b> heavy attack</span><span><b>Q</b> block</span><span><b>V</b> kick</span><span><b>X</b> dodge</span><span><b>Space</b> jump</span><span><b>Shift</b> sprint</span><span><b>T</b> third person</span><span><b>G</b> drop</span><span><b>H</b> throw</span><span><b>N</b> talk</span><span><b>B</b> emotes</span><span><b>K</b> cam lock</span><span><b>Enter</b> chat</span><span><b>E</b> use</span><span><b>4–7</b> use item</span><span><b>C</b> crouch</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
 <div id="overlay">
   <div class="ui-menu" id="ui-menu">
     <div class="um-kicker"><span></span>1V1 DEATH BATTLE · BEDROOM ARENA<span></span></div>
@@ -8961,6 +8995,7 @@ ui.innerHTML = `
         <div class="um-k"><kbd class="k-r">X</kbd><span>Dodge roll</span></div></div>
       <div class="um-grp"><div class="um-gh">ROOM</div>
         <div class="um-k"><kbd>E</kbd><span>Use / pick up</span></div>
+        <div class="um-k"><kbd>4</kbd>–<kbd>7</kbd><span>Use item</span></div>
         <div class="um-k"><kbd>N</kbd><span>Talk</span></div>
         <div class="um-k"><kbd>B</kbd><span>Emotes</span></div>
         <div class="um-k"><kbd>T</kbd><span>Third person</span></div>
@@ -8995,6 +9030,14 @@ ui.innerHTML = `
   </div>
 </div>
 <div id="err"></div>`;
+/* interaction prompt formatter: turns "E — pick up X" into a key chip + action text (shared by all prompt setters) */
+window.__promptHTML = function (txt) {
+  const s = String(txt == null ? '' : txt);
+  const esc = (v) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const m = s.match(/^(.{1,34}?)\s*(?:—|–|-)\s*(.+)$/);
+  if (!m) return esc(s);
+  return '<span class="prompt-key">' + esc(m[1].trim()) + '</span><span class="prompt-act">' + esc(m[2].trim()) + '</span>';
+};
 /* admin-only corner error toasts: non-admins never see technical error text (errors still go to console);
    messages raised before part_35 defines window.__admin are queued and flushed when an admin panel/session opens */
 (function () {
@@ -13923,7 +13966,7 @@ function frame(now) {
   } else refreshFocus();
   if (wantPrompt !== promptText) {
     promptText = wantPrompt; const el = $('#prompt');
-    el.textContent = wantPrompt; el.classList.toggle('show', !!wantPrompt);
+    el.innerHTML = window.__promptHTML ? window.__promptHTML(wantPrompt) : wantPrompt; el.classList.toggle('show', !!wantPrompt);
   }
   // crosshair highlight: CSS reacts to body.look-target (never write inline transforms on #crosshair)
   const lookTarget = playing && !seated && !focusBlocked() && !!FOCUS.def;
@@ -31593,7 +31636,7 @@ window.__hangout = {
       if (want && promptText !== want) {
         promptText = want; lastGrabPrompt = want;
         const el = $('#prompt');
-        if (el) { el.textContent = want; el.classList.add('show'); }
+        if (el) { el.innerHTML = window.__promptHTML ? window.__promptHTML(want) : want; el.classList.add('show'); }
       }
     }
 
@@ -34058,7 +34101,7 @@ frameHooks.push((dt) => {
     if (PC16.osModalOwned && !document.body.classList.contains('modal-open')) document.body.classList.add('modal-open');
   } else if (playing && seated && !anyModalOpen() && !promptText) {
     promptText = IS_MOBILE ? 'TAP USE — USE THE PC' : 'E — use the PC';
-    const el = document.querySelector('#prompt'); if (el) { el.textContent = promptText; el.classList.add('show'); }
+    const el = document.querySelector('#prompt'); if (el) { el.innerHTML = window.__promptHTML ? window.__promptHTML(promptText) : promptText; el.classList.add('show'); }
   }
   if (!PC16.monitorBuilt) return;
   PC16.drawAcc += (dt > 0 && dt < 0.5 ? dt : 0.016);
@@ -34279,7 +34322,7 @@ function set17BuildModal() {
           <button id="set-ultra" class="ghost-btn" style="border-color:rgba(255,255,255,.75)">⚠ ULTRA+ · OFF</button>
           <button id="set-lockkeys" class="ghost-btn">TAB-KEY LOCK · OFF</button>
         </div>
-        <div class="set-note">Sensitivity and FOV apply instantly. Volume / mute (also F8) controls all game audio. Vibration: light haptics on mobile for hits, crits, parries and button taps. Smart Lock: soft camera assist that keeps the opponent framed (also V). Auto Quality: automatically steps resolution, shadows, MSAA, SSAO and bloom down if frame times drop. Quality 1-10 scales pixel ratio, MSAA anti-aliasing (2x at 5-7, 4x at 8+), shadows, bloom, light rays and SSAO ambient occlusion (half-res AO at 6-7, full-res at 8-9, 10 = max raster). Retro FX = low-res pixelation + ordered dither + posterize + lens/wobble (default 0.3, dither on). Color Grade cycles 10 film-grade presets live. O opens the Settings app on the PC.</div>
+        <div class="set-note">Sensitivity and FOV apply instantly. Volume / mute (also F8) controls all game audio. Vibration: light haptics on mobile for hits, crits, parries and button taps. Smart Lock: soft camera assist that keeps the opponent framed (also V). Auto Quality: automatically steps resolution, shadows, MSAA, SSAO and bloom down if frame times drop. Quality 1-10 scales pixel ratio, MSAA anti-aliasing (2x at 5-6, 4x at 7+), shadows, bloom, light rays and SSAO ambient occlusion (half-res AO at 6-7, full-res at 8-9, 10 = max raster). Retro FX = low-res pixelation + ordered dither + posterize + lens/wobble (default 0.3, dither on). Color Grade cycles 10 film-grade presets live. O opens the Settings app on the PC.</div>
       </div>
       <div class="modal-foot"><span></span><button class="primary-btn" id="set-done">DONE</button></div>
     </div>`;
@@ -34287,9 +34330,10 @@ function set17BuildModal() {
   const st = document.createElement('style');
   st.textContent = `.set-card{width:min(520px,94vw);max-height:94vh;padding:14px 16px 12px}
     .set-body{display:flex;flex-direction:column;gap:7px;position:relative;z-index:1}
-    .set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 11px;border-radius:2px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.2);font-size:9.5px;letter-spacing:.15em;color:#cfcfcf;font-weight:700}
-    .set-row input[type=range]{flex:1;accent-color:#fff;height:4px;cursor:pointer;background:transparent}
-    .set-row b{min-width:44px;text-align:right;color:#fff;font-size:11px;letter-spacing:.02em}
+    .set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:8px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.2);font-size:10.5px;letter-spacing:.13em;color:#cfcfcf;font-weight:700}
+    .set-row>span{flex:0 0 auto}
+    .set-row input[type=range]{flex:1;accent-color:#fff;height:6px;cursor:pointer;background:transparent}
+    .set-row b{min-width:48px;text-align:right;color:#fff;font-size:11px;letter-spacing:.02em;padding:3px 8px;border-radius:6px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14)}
     .set-btns{gap:8px;justify-content:flex-start;background:transparent;border:0;padding:0}
     .set-btns button{flex:1;height:36px}
     .set-grade-row{gap:8px}

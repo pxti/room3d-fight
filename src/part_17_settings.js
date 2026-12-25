@@ -152,7 +152,7 @@ function set17BuildModal() {
           <button id="set-ultra" class="ghost-btn" style="border-color:rgba(255,255,255,.75)">⚠ ULTRA+ · OFF</button>
           <button id="set-lockkeys" class="ghost-btn">TAB-KEY LOCK · OFF</button>
         </div>
-        <div class="set-note">Sensitivity and FOV apply instantly. Volume / mute (also F8) controls all game audio. Vibration: light haptics on mobile for hits, crits, parries and button taps. Smart Lock: soft camera assist that keeps the opponent framed (also V). Auto Quality: automatically steps resolution, shadows, MSAA, SSAO and bloom down if frame times drop. Quality 1-10 scales pixel ratio, MSAA anti-aliasing (2x at 5-7, 4x at 8+), shadows, bloom, light rays and SSAO ambient occlusion (half-res AO at 6-7, full-res at 8-9, 10 = max raster). Retro FX = low-res pixelation + ordered dither + posterize + lens/wobble (default 0.3, dither on). Color Grade cycles 10 film-grade presets live. O opens the Settings app on the PC.</div>
+        <div class="set-note">Sensitivity and FOV apply instantly. Volume / mute (also F8) controls all game audio. Vibration: light haptics on mobile for hits, crits, parries and button taps. Smart Lock: soft camera assist that keeps the opponent framed (also V). Auto Quality: automatically steps resolution, shadows, MSAA, SSAO and bloom down if frame times drop. Quality 1-10 scales pixel ratio, MSAA anti-aliasing (2x at 5-6, 4x at 7+), shadows, bloom, light rays and SSAO ambient occlusion (half-res AO at 6-7, full-res at 8-9, 10 = max raster). Retro FX = low-res pixelation + ordered dither + posterize + lens/wobble (default 0.3, dither on). Color Grade cycles 10 film-grade presets live. O opens the Settings app on the PC.</div>
       </div>
       <div class="modal-foot"><span></span><button class="primary-btn" id="set-done">DONE</button></div>
     </div>`;
@@ -160,9 +160,10 @@ function set17BuildModal() {
   const st = document.createElement('style');
   st.textContent = `.set-card{width:min(520px,94vw);max-height:94vh;padding:14px 16px 12px}
     .set-body{display:flex;flex-direction:column;gap:7px;position:relative;z-index:1}
-    .set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 11px;border-radius:2px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.2);font-size:9.5px;letter-spacing:.15em;color:#cfcfcf;font-weight:700}
-    .set-row input[type=range]{flex:1;accent-color:#fff;height:4px;cursor:pointer;background:transparent}
-    .set-row b{min-width:44px;text-align:right;color:#fff;font-size:11px;letter-spacing:.02em}
+    .set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:8px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.2);font-size:10.5px;letter-spacing:.13em;color:#cfcfcf;font-weight:700}
+    .set-row>span{flex:0 0 auto}
+    .set-row input[type=range]{flex:1;accent-color:#fff;height:6px;cursor:pointer;background:transparent}
+    .set-row b{min-width:48px;text-align:right;color:#fff;font-size:11px;letter-spacing:.02em;padding:3px 8px;border-radius:6px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14)}
     .set-btns{gap:8px;justify-content:flex-start;background:transparent;border:0;padding:0}
     .set-btns button{flex:1;height:36px}
     .set-grade-row{gap:8px}

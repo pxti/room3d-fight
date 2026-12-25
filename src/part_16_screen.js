@@ -1418,7 +1418,7 @@ frameHooks.push((dt) => {
     if (PC16.osModalOwned && !document.body.classList.contains('modal-open')) document.body.classList.add('modal-open');
   } else if (playing && seated && !anyModalOpen() && !promptText) {
     promptText = IS_MOBILE ? 'TAP USE — USE THE PC' : 'E — use the PC';
-    const el = document.querySelector('#prompt'); if (el) { el.textContent = promptText; el.classList.add('show'); }
+    const el = document.querySelector('#prompt'); if (el) { el.innerHTML = window.__promptHTML ? window.__promptHTML(promptText) : promptText; el.classList.add('show'); }
   }
   if (!PC16.monitorBuilt) return;
   PC16.drawAcc += (dt > 0 && dt < 0.5 ? dt : 0.016);

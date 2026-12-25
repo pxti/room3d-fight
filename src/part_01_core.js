@@ -95,7 +95,7 @@ ui.innerHTML = `
 <div id="prompt"></div>
 <canvas id="minimap" width="340" height="340"></canvas>
 <div id="fps"></div>
-<div id="hint"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>LMB</b> light attack</span><span><b>RMB</b> heavy attack</span><span><b>Q</b> block</span><span><b>V</b> kick</span><span><b>X</b> dodge</span><span><b>Space</b> jump</span><span><b>Shift</b> sprint</span><span><b>T</b> third person</span><span><b>G</b> drop</span><span><b>H</b> throw</span><span><b>N</b> talk</span><span><b>B</b> emotes</span><span><b>K</b> cam lock</span><span><b>Enter</b> chat</span><span><b>E</b> use</span><span><b>C</b> crouch</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
+<div id="hint"><span class="hint-title">CONTROLS</span><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>LMB</b> light attack</span><span><b>RMB</b> heavy attack</span><span><b>Q</b> block</span><span><b>V</b> kick</span><span><b>X</b> dodge</span><span><b>Space</b> jump</span><span><b>Shift</b> sprint</span><span><b>T</b> third person</span><span><b>G</b> drop</span><span><b>H</b> throw</span><span><b>N</b> talk</span><span><b>B</b> emotes</span><span><b>K</b> cam lock</span><span><b>Enter</b> chat</span><span><b>E</b> use</span><span><b>4–7</b> use item</span><span><b>C</b> crouch</span><span><b>M</b> map</span><span><b>R</b> reset</span></div>
 <div id="overlay">
   <div class="ui-menu" id="ui-menu">
     <div class="um-kicker"><span></span>1V1 DEATH BATTLE · BEDROOM ARENA<span></span></div>
@@ -124,6 +124,7 @@ ui.innerHTML = `
         <div class="um-k"><kbd class="k-r">X</kbd><span>Dodge roll</span></div></div>
       <div class="um-grp"><div class="um-gh">ROOM</div>
         <div class="um-k"><kbd>E</kbd><span>Use / pick up</span></div>
+        <div class="um-k"><kbd>4</kbd>–<kbd>7</kbd><span>Use item</span></div>
         <div class="um-k"><kbd>N</kbd><span>Talk</span></div>
         <div class="um-k"><kbd>B</kbd><span>Emotes</span></div>
         <div class="um-k"><kbd>T</kbd><span>Third person</span></div>
@@ -158,6 +159,14 @@ ui.innerHTML = `
   </div>
 </div>
 <div id="err"></div>`;
+/* interaction prompt formatter: turns "E — pick up X" into a key chip + action text (shared by all prompt setters) */
+window.__promptHTML = function (txt) {
+  const s = String(txt == null ? '' : txt);
+  const esc = (v) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const m = s.match(/^(.{1,34}?)\s*(?:—|–|-)\s*(.+)$/);
+  if (!m) return esc(s);
+  return '<span class="prompt-key">' + esc(m[1].trim()) + '</span><span class="prompt-act">' + esc(m[2].trim()) + '</span>';
+};
 /* admin-only corner error toasts: non-admins never see technical error text (errors still go to console);
    messages raised before part_35 defines window.__admin are queued and flushed when an admin panel/session opens */
 (function () {

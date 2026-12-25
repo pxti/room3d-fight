@@ -1265,7 +1265,7 @@ function frame(now) {
   } else refreshFocus();
   if (wantPrompt !== promptText) {
     promptText = wantPrompt; const el = $('#prompt');
-    el.textContent = wantPrompt; el.classList.toggle('show', !!wantPrompt);
+    el.innerHTML = window.__promptHTML ? window.__promptHTML(wantPrompt) : wantPrompt; el.classList.toggle('show', !!wantPrompt);
   }
   // crosshair highlight: CSS reacts to body.look-target (never write inline transforms on #crosshair)
   const lookTarget = playing && !seated && !focusBlocked() && !!FOCUS.def;
