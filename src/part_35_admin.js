@@ -727,7 +727,7 @@
     if (act === 'peta') { try { W.__peta && W.__peta.trigger(); } catch (er) { } closeMenu(); return; }
     if (act === 'dealer') { try { if (W.__dealer) { const ok = W.__dealer.spawn(); if (!ok && W.__dealer.DEALER) { W.__dealer.DEALER.spawnCd = 0; } setStatus('DEALER SPAWN ' + (ok ? 'OK' : 'REQUESTED'), true); } } catch (er) { } return; }
     if (act === 'jackpot') { try { if (W.__casino && W.__casino.CS && W.__casino.CS.casWinFx) W.__casino.CS.casWinFx(10, 9999); } catch (er) { } return; }
-    if (act === 'drugs_fill') { try { const M = W.__casino && W.__casino.M; if (M) { M.drugs = { turbo: 9, moon: 9, demon: 9 }; const CS = W.__casino.CS; try { CS.casPersist && CS.casPersist(); } catch (er) { } toast('DRUG STASH FILLED', true); setStatus('DRUG STASH FILLED', true); } } catch (er) { } return; }
+    if (act === 'drugs_fill') { try { const M = W.__casino && W.__casino.M; if (M) { const prevRed = Math.max(0, Math.round(+(M.drugs && M.drugs.redDrink) || 0)); M.drugs = { turbo: 9, moon: 9, demon: 9, redDrink: prevRed, order: ['turbo', 'moon', 'demon'].concat(prevRed > 0 ? ['redDrink'] : []) }; const CS = W.__casino.CS; try { CS.casPersist && CS.casPersist(); } catch (er) { } try { if (W.__consumables && W.__consumables.setRedDrinkCount) W.__consumables.setRedDrinkCount(prevRed); } catch (er) { } try { if (W.__dealer && W.__dealer.renderStash) W.__dealer.renderStash(true); } catch (er) { } toast('DRUG STASH FILLED', true); setStatus('DRUG STASH FILLED', true); } } catch (er) { } return; }
     if (act === 'money_apply') { moneyApply(+($c('adm-money-amt').value || 0)); return; }
     if (act === 'money_zero') { moneyApply(-(W.__casino && W.__casino.M ? (W.__casino.M.money || 0) : 0)); return; }
     if (act === 'tp_go') {

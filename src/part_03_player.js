@@ -711,7 +711,7 @@ function toggleLockOn(v) {
 })();
 
 /* ---------- dynamic resolution / FPS guard (auto step-down of pixel ratio + shadows) ---------- */
-const FPSG = { ema: 1 / 60, slowT: 0, fastT: 0, coolT: 0, step: 0, basePR: 1, shadowLow: false, auto: true, warm: 0, steps: [1, 1, 1, 1], postLevel: -1 };
+const FPSG = { ema: 1 / 60, slowT: 0, fastT: 0, coolT: 0, step: 0, basePR: 1, shadowLow: false, auto: true, warm: 0, steps: [1, 1, 1, 1], postLevel: -1, transGrace: 0, _transSig: 0 };
 (function initFpsGuard() {
   try {
     // base pixel ratio = what is actually drawn (renderer pixel ratio), never the raw quality cap
@@ -762,7 +762,22 @@ function fpsGuardApply() {
 }
 function fpsGuardTick(rawDt) {
   if (!(rawDt > 0) || rawDt > 0.25) return;            // hidden tab / tab-switch spikes
-  if (FPSG.warm < 1.4) { FPSG.warm += rawDt; return; } // don't judge while shaders still compile
+  if (FPSG.warm < 2.5) { FPSG.warm += rawDt; FPSG.slowT = 0; return; } // ~2.5s post-load grace: shaders compile / first frames hitch
+  // stage-transition grace (~1.5s): poll body-class flags cheaply; a newly-appearing flag restarts the grace
+  // so cutscene/arena entry hitches never trigger a quality step-down right at the transition.
+  try {
+    const cl = document.body && document.body.classList;
+    let sig = 0;
+    if (cl) {
+      if (cl.contains('theone-active')) sig |= 1;
+      if (cl.contains('glad-active')) sig |= 2;
+      if (cl.contains('d4-active')) sig |= 4;
+      if (cl.contains('cas-mine-on')) sig |= 8;
+    }
+    if (typeof window !== 'undefined' && window.__cutscene && window.__cutscene.active) sig |= 16;
+    if (sig !== FPSG._transSig) { if (sig !== 0) FPSG.transGrace = 1.5; FPSG._transSig = sig; }
+  } catch (e) { }
+  if (FPSG.transGrace > 0) { FPSG.transGrace -= rawDt; FPSG.slowT = 0; return; }
   FPSG.ema += (rawDt - FPSG.ema) * 0.06;
   if (FPSG.coolT > 0) { FPSG.coolT -= rawDt; return; }
   if (!FPSG.auto) return;
@@ -799,6 +814,9 @@ $('#overlay').addEventListener('click', requestPlay);
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === renderer.domElement;
   if (locked) setPlaying(true);
+  // tab switch / hidden tab drops pointer lock but must NOT pause: keep playing state so background
+  // audio (main song, radio, boss loops) keeps running seamlessly. Genuine unlock while visible still pauses.
+  else if (document.hidden || document.visibilityState === 'hidden') { /* hidden: keep playing for audio continuity */ }
   else if (QS.get('nolock') !== '1') { if (window.__sbxCursor) return; setPlaying(false); $('#overlay').querySelector('.cta').textContent = 'ENTER'; }
 });
 const pitchLo = () => thirdPerson ? -0.95 : (seated ? -0.95 : -1.25);

@@ -7,9 +7,9 @@
 
   /* ---------------- drugs ---------------- */
   const DRUGS = [
-    { id: 'turbo', name: 'TURBO KIBBLE', price: 220, high: 8, crash: 4, color: 0xff6b2e, label: '2x SPEED + GIANT FISTS' },
-    { id: 'moon', name: 'MOON DUST', price: 340, high: 8, crash: 3, color: 0x9df3ff, label: 'LOW GRAV MEGA JUMPS' },
-    { id: 'demon', name: 'DEMON ESPRESSO', price: 280, high: 6, crash: 4, color: 0xff2b55, label: 'RAPID PUNCH + RED EYES' }
+    { id: 'turbo', name: 'TURBO KIBBLE', price: 220, high: 8, crash: 2.5, color: 0xff6b2e, label: '2x SPEED + GIANT FISTS' },
+    { id: 'moon', name: 'MOON DUST', price: 340, high: 8, crash: 2, color: 0x9df3ff, label: 'LOW GRAV MEGA JUMPS' },
+    { id: 'demon', name: 'DEMON ESPRESSO', price: 280, high: 6, crash: 2.5, color: 0xff2b55, label: 'RAPID PUNCH + RED EYES' }
   ];
   const DRUG_BY_ID = {}; for (const d of DRUGS) DRUG_BY_ID[d.id] = d;
 
@@ -27,12 +27,50 @@
     try { if (typeof showToast === 'function') showToast((label || 'ITEM') + ' COOLING DOWN · ' + Math.ceil(rem) + 's', false); } catch (e) { }
     return true;
   }
+  /* acquisition-order hotbar: item ids in first-acquired order; keys 4..7 follow the live owned list,
+     so depleting an item removes it and later items shift up into earlier slots */
+  const CONSUMABLE_IDS = ['turbo', 'moon', 'demon', 'redDrink'];
+  const HOTBAR_KEYS = ['4', '5', '6', '7'];
+  function itemCount(id) {
+    if (id === 'redDrink') return Math.max(0, Math.round(+(M && M.drugs && M.drugs.redDrink) || 0)) || Math.max(0, RED_DRINK.count | 0);
+    return Math.max(0, Math.round(+(M && M.drugs && M.drugs[id]) || 0));
+  }
+  function syncRedToDrugs() { try { if (M) { if (!M.drugs) M.drugs = { turbo: 0, moon: 0, demon: 0, redDrink: 0, order: [] }; M.drugs.redDrink = Math.max(0, Math.min(99, RED_DRINK.count | 0)); } } catch (e) { } }
+  function ownedSlots() {
+    const ord = [];
+    try {
+      const raw = (M && M.drugs && Array.isArray(M.drugs.order)) ? M.drugs.order : [];
+      for (const id of raw) { if (CONSUMABLE_IDS.indexOf(id) >= 0 && ord.indexOf(id) < 0 && itemCount(id) > 0) ord.push(id); }
+    } catch (e) { }
+    for (const id of CONSUMABLE_IDS) { if (itemCount(id) > 0 && ord.indexOf(id) < 0) ord.push(id); }
+    return ord.slice(0, 4);
+  }
+  function noteAcquired(id, prevCount) {
+    try {
+      if (!M) return;
+      if (!M.drugs) M.drugs = { turbo: 0, moon: 0, demon: 0, redDrink: 0, order: [] };
+      if (!Array.isArray(M.drugs.order)) M.drugs.order = [];
+      const ord = M.drugs.order.filter(x => CONSUMABLE_IDS.indexOf(x) >= 0);
+      if ((prevCount | 0) <= 0 && itemCount(id) > 0 && ord.indexOf(id) < 0) ord.push(id);
+      M.drugs.order = ord.filter(x => itemCount(x) > 0);
+    } catch (e) { }
+  }
+  function noteDepleted(id) {
+    try { if (M && M.drugs && Array.isArray(M.drugs.order)) M.drugs.order = M.drugs.order.filter(x => x !== id); } catch (e) { }
+  }
   function redDrinkCount() { return Math.max(0, RED_DRINK.count | 0); }
   function addRedDrink(n) {
     const add = (n == null ? 1 : n) | 0;
-    RED_DRINK.count = Math.min(99, redDrinkCount() + Math.max(0, add));
+    const prev = redDrinkCount();
+    RED_DRINK.count = Math.min(99, prev + Math.max(0, add));
+    syncRedToDrugs(); noteAcquired('redDrink', prev);
+    try { if (CS && typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { }
     try { renderStash(true); } catch (e) { }
     return RED_DRINK.count;
+  }
+  function useItem(id) {
+    if (id === 'redDrink') return useRedDrink();
+    return useDrug(id);
   }
 
   /* ---------------- dealer state ---------------- */
@@ -82,31 +120,32 @@
   /* ---------------- DOM ---------------- */
   const drugHud = document.createElement('div'); drugHud.id = 'drug-hud'; document.body.appendChild(drugHud);
   const drugStash = document.createElement('div'); drugStash.id = 'drug-stash'; document.body.appendChild(drugStash);
-  const DRUG_KEYS = ['4', '5', '6'], DRINK_KEY = '7';
   function drugCount(kind) { return Math.max(0, Math.round(+(M && M.drugs && M.drugs[kind]) || 0)); }
   let _stashSig = '';
   function renderStash(force) {
-    const drugCd = Math.ceil(cdRemain('drug')), drinkCd = Math.ceil(cdRemain('drink')), rc = redDrinkCount();
-    const sig = DRUGS.map(d => drugCount(d.id)).join('|') + '|' + rc + '|' + drugCd + '|' + drinkCd;
+    const drugCd = Math.ceil(cdRemain('drug')), drinkCd = Math.ceil(cdRemain('drink'));
+    const slots = ownedSlots();
+    const sig = slots.join(',') + '|' + slots.map(id => itemCount(id)).join('|') + '|' + drugCd + '|' + drinkCd;
     if (!force && sig === _stashSig) return;
     _stashSig = sig;
-    const any = DRUGS.some(d => drugCount(d.id) > 0) || rc > 0;
+    const any = slots.length > 0;
     drugStash.classList.toggle('show', any);
     if (!any) { if (drugStash.innerHTML !== '') drugStash.innerHTML = ''; return; }
     let h = '';
-    for (let i = 0; i < DRUGS.length; i++) {
-      const d = DRUGS[i], n = drugCount(d.id);
-      h += '<div class="ds-slot' + (n > 0 ? '' : ' empty') + (drugCd > 0 ? ' cooling' : '') + '" data-drug="' + d.id + '" title="' + d.name + ' — ' + d.label + '"><span class="ds-key">' + DRUG_KEYS[i] + '</span><span class="ds-name">' + d.name + '</span>' + (drugCd > 0 ? '<span class="ds-cd">' + drugCd + 's</span>' : '') + '<span class="ds-count">x' + n + '</span></div>';
-    }
-    if (rc > 0 || drinkCd > 0) {
-      h += '<div class="ds-slot' + (rc > 0 ? '' : ' empty') + (drinkCd > 0 ? ' cooling' : '') + '" data-drink="red" title="RED DRINK — +20% MAX HP"><span class="ds-key">' + DRINK_KEY + '</span><span class="ds-name">RED DRINK</span>' + (drinkCd > 0 ? '<span class="ds-cd">' + drinkCd + 's</span>' : '') + '<span class="ds-count">x' + rc + '</span></div>';
+    for (let i = 0; i < slots.length; i++) {
+      const id = slots[i], n = itemCount(id);
+      const isDrink = id === 'redDrink';
+      const d = isDrink ? null : DRUG_BY_ID[id];
+      const nm = isDrink ? 'RED DRINK' : d.name;
+      const title = isDrink ? 'RED DRINK — +20% MAX HP' : (d.name + ' — ' + d.label);
+      const cd = isDrink ? drinkCd : drugCd;
+      h += '<div class="ds-slot' + (cd > 0 ? ' cooling' : '') + '" data-item="' + id + '" title="' + title + '"><span class="ds-key">' + HOTBAR_KEYS[i] + '</span><span class="ds-name">' + nm + '</span>' + (cd > 0 ? '<span class="ds-cd">' + cd + 's</span>' : '') + '<span class="ds-count">x' + n + '</span></div>';
     }
     drugStash.innerHTML = h;
     drugStash.querySelectorAll('.ds-slot').forEach(el => {
       el.onclick = (ev) => {
         ev.preventDefault(); ev.stopPropagation();
-        if (el.getAttribute('data-drink')) useRedDrink();
-        else useDrug(el.getAttribute('data-drug'));
+        useItem(el.getAttribute('data-item'));
       };
     });
   }
@@ -227,7 +266,7 @@
     const html = '<div class="cas-head"><h3 class="cas-title" style="color:#fff">SHADY DOG · DEALER</h3><button class="cas-x" id="cas-x">✕</button></div>' +
       '<div class="cas-note" style="margin-bottom:8px">"Heh heh. Don\'t tell Jazzy. Cash only, no refunds, no regrets... maybe regrets."</div>' +
       '<div class="cas-shop-list" id="dealer-list"></div>' +
-      '<div class="cas-note">Bought drugs go into your STASH. Close the shop and use 4 / 5 / 6 in-game (or tap a stash slot on mobile) to consume them. Effects are short, comedowns are brutal.</div>';
+      '<div class="cas-note">Bought drugs go into your STASH. Keys 4-7 follow the order you picked things up — when one runs out, the next item moves up. Effects are short, comedowns are mild now.</div>';
     if (CS && typeof CS.casOpenModal === 'function') {
       CS.casOpenModal(html);
       const list = $c('dealer-list') || document.getElementById('dealer-list');
@@ -236,7 +275,7 @@
           const card = document.createElement('div');
           card.className = 'cas-item dealer';
           card.innerHTML = '<h4>' + d.name + '</h4><p>' + d.label + '</p>' +
-            '<p style="font-size:10px;opacity:.7">High ' + d.high + 's · Crash ' + d.crash + 's · Key ' + DRUG_KEYS[DRUGS.indexOf(d)] + '</p>' +
+            '<p style="font-size:10px;opacity:.7">High ' + d.high + 's · Mild crash ' + d.crash + 's · Takes the first free stash slot (keys 4-7)</p>' +
             '<div class="cas-row"><span class="cas-price dealer-price">$' + d.price + '</span>' +
             '<span style="font-size:10px;font-weight:800;letter-spacing:.5px" data-owned="' + d.id + '">IN STASH x' + drugCount(d.id) + '</span>' +
             '<button class="cas-btn red sm" data-drug="' + d.id + '">BUY</button></div>';
@@ -269,6 +308,7 @@
       return;
     }
     let ok = false;
+    const prevCount = drugCount(kind);
     if (M) {
       if (CS && CS.api && CS.api.enabled && CS.api.enabled()) {
         const rr = await CS.api.req('POST', '/drugs/buy', { kind: kind });
@@ -288,10 +328,12 @@
       }
     }
     if (!ok) return;
+    noteAcquired(kind, prevCount);
+    try { if (CS && typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { }
     try { if (CS && typeof CS.casSfx === 'function') CS.casSfx('click'); } catch (e) { }
     renderStash(true);
     updateDealerCounts();
-    try { if (typeof showToast === 'function') showToast(d.name + ' ADDED TO STASH — PRESS ' + DRUG_KEYS[DRUGS.indexOf(d)] + ' TO USE', true); } catch (e) { }
+    try { const si = ownedSlots().indexOf(kind); showToast(d.name + ' ADDED TO STASH — PRESS ' + (si >= 0 ? HOTBAR_KEYS[si] : '4') + ' TO USE', true); } catch (e) { }
   }
   /* consume a drug from the inventory stash on demand (desktop 4/5/6, mobile tap on the stash slot) */
   function useDrug(kind) {
@@ -314,6 +356,7 @@
       try { if (prev.kind === 'turbo') setSelfFists(1.0); if (prev.kind === 'demon') ensureSelfEye(false); } catch (e) { }
     }
     M.drugs[kind] = drugCount(kind) - 1;
+    if (drugCount(kind) <= 0) noteDepleted(kind);
     CD.drugUntil = performance.now() + CONSUMABLE_CD.drug * 1000;
     try { if (CS && typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { }
     if (CS && CS.api && CS.api.enabled && CS.api.enabled()) {
@@ -356,6 +399,9 @@
       return false;
     }
     RED_DRINK.count = Math.max(0, redDrinkCount() - 1);
+    syncRedToDrugs();
+    if (RED_DRINK.count <= 0) noteDepleted('redDrink');
+    try { if (CS && typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { }
     if (typeof FIGHT !== 'undefined' && FIGHT) FIGHT.hp = Math.min(mx, before + Math.ceil(mx * 0.20));
     CD.drinkUntil = performance.now() + CONSUMABLE_CD.drink * 1000;
     // plastic bottle cue (no glass clink), heal chime, pickup chirp
@@ -431,7 +477,7 @@
         if (dr.kind === 'turbo') m *= 2.0;
         else if (dr.kind === 'demon') m *= 1.15;
       } else if (dr && dr.phase === 'crash') {
-        m *= 0.45;
+        m *= 0.78;
       }
       return m;
     };
@@ -448,7 +494,9 @@
           return;
         }
         if (DRUG.self && DRUG.self.phase === 'crash') {
-          // no jumping during crash
+          // mild crash: jumping still works (only a soft hop)
+          origJump();
+          try { player.vy = (player.vy || 0) * 0.55; } catch (e) { }
           return;
         }
         return origJump();
@@ -476,7 +524,7 @@
         // broadcast crash
         try { extraSend({ t: 'drug', act: 'crash', i: (MP ? MP.myId : 'local'), kind: ds.kind }); } catch (e) { }
         try { if (typeof showToast === 'function') showToast('CRASH · ' + ds.kind.toUpperCase(), false); } catch (e) { }
-        try { if (typeof camShake !== 'undefined') camShake = Math.max(camShake || 0, 0.4); } catch (e) { }
+        try { if (typeof camShake !== 'undefined') camShake = Math.max(camShake || 0, 0.15); } catch (e) { }
       } else if (ds.phase === 'crash' && ds.t <= 0) {
         // end
         try { extraSend({ t: 'drug', act: 'end', i: (MP ? MP.myId : 'local'), kind: ds.kind }); } catch (e) { }
@@ -507,13 +555,10 @@
     if (ds && ds.phase === 'high' && ds.kind === 'moon') {
       try { player.vy += 6 * dt; } catch (e) { } // reduce gravity effect
     }
-    // pass-out crash: zero movement + camera drop
-    if (ds && ds.phase === 'crash' && ds.kind === 'demon') {
-      try { player.vx = 0; player.vz = 0; keys.KeyW = keys.KeyA = keys.KeyS = keys.KeyD = false; } catch (e) { }
-    }
-    // moon dust crash: sideways ragdoll
+    // demon crash is now just a mild slowdown (speedMul 0.78 + short duration) — no pass-out, no key clearing
+    // moon dust crash: gentle sideways wobble only
     if (ds && ds.phase === 'crash' && ds.kind === 'moon') {
-      try { player.vx += (Math.random() - 0.5) * 8 * dt; player.vz += (Math.random() - 0.5) * 8 * dt; } catch (e) { }
+      try { player.vx += (Math.random() - 0.5) * 2.5 * dt; player.vz += (Math.random() - 0.5) * 2.5 * dt; } catch (e) { }
     }
     // turbo crash: dizzy slow-mo already via speed; camera wobble
   }
@@ -532,10 +577,10 @@
           try { camera.fov = Math.min(90, baseFov + 4); camera.updateProjectionMatrix(); } catch (e) { }
         }
       } else if (ds.phase === 'crash') {
-        // wobble
+        // gentle wobble (much milder than before)
         try {
-          camera.rotation.z = Math.sin(totalT * 12) * 0.06;
-          camera.fov = Math.max(55, baseFov - 8);
+          camera.rotation.z = Math.sin(totalT * 6) * 0.02;
+          camera.fov = Math.max(55, baseFov - 3);
           camera.updateProjectionMatrix();
         } catch (e) { }
       }
@@ -551,7 +596,7 @@
       if (CF) {
         let f = '';
         if (ds && ds.phase === 'high' && ds.kind === 'demon') f = 'saturate(1.6) hue-rotate(-15deg)';
-        else if (ds && ds.phase === 'crash') f = 'saturate(0.6) brightness(0.85)';
+        else if (ds && ds.phase === 'crash') f = 'saturate(0.85) brightness(0.96)';
         if (CF.drug !== f) { CF.drug = f; CF.apply(); }
       }
     } catch (e) { }
@@ -605,9 +650,9 @@
         } else {
           if (P) { if (P.armL) P.armL.scale.setScalar(1); if (P.armR) P.armR.scale.setScalar(1); }
         }
-        // collapse on crash (demon pass-out)
+        // mild crash sway only (no collapse/pass-out)
         if (dr.phase === 'crash' && (dr.kind === 'demon' || dr.kind === 'moon')) {
-          char.rotation.x = 1.35;
+          char.rotation.x = 0.18;
           if (char.position) char.position.y = 0.05;
         } else {
           char.rotation.x = 0;
@@ -891,22 +936,24 @@
     }
   });
 
-  /* ---------------- stash hotkeys (desktop 4/5/6 drugs + 7 red drink) ---------------- */
+  /* ---------------- stash hotkeys (4-7 follow acquisition order; depleted items shift up) ---------------- */
   try {
     W.addEventListener('keydown', (e) => {
       if (typeof W.__uiTyping === 'function' && W.__uiTyping(e)) return;
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      let idx = -1, isDrink = false;
+      let idx = -1;
       if (e.code === 'Digit4' || e.code === 'Numpad4') idx = 0;
       else if (e.code === 'Digit5' || e.code === 'Numpad5') idx = 1;
       else if (e.code === 'Digit6' || e.code === 'Numpad6') idx = 2;
-      else if (e.code === 'Digit7' || e.code === 'Numpad7') isDrink = true;
+      else if (e.code === 'Digit7' || e.code === 'Numpad7') idx = 3;
       else return;
       if (typeof playing !== 'undefined' && !playing) return;
       if (CS && CS.modal) return;
       try { if (W.__sim && W.__sim.S && W.__sim.S.phase && W.__sim.S.phase !== 'off' && W.__sim.S.locked) return; } catch (er) { }
+      const slots = ownedSlots();
+      if (idx >= slots.length) return;
       e.preventDefault(); e.stopPropagation();
-      if (isDrink) useRedDrink(); else useDrug(DRUGS[idx].id);
+      useItem(slots[idx]);
     }, true);
   } catch (e) { }
 
@@ -915,18 +962,22 @@
   // hide initially
   if (DEALER.g) DEALER.g.visible = false;
   // pick up any red drinks collected before this module finished loading (normally zero)
-  try { if (W.__pendingRedDrinks) { RED_DRINK.count += Math.max(0, W.__pendingRedDrinks | 0); W.__pendingRedDrinks = 0; } } catch (e) { }
+  try { if (W.__pendingRedDrinks) { const pn = Math.max(0, W.__pendingRedDrinks | 0); W.__pendingRedDrinks = 0; if (pn > 0) addRedDrink(pn); } } catch (e) { }
+  // adopt any server/local red-drink count loaded into M.drugs before this module ran
+  try { const mc = Math.max(0, Math.round(+(M && M.drugs && M.drugs.redDrink) || 0)); if (mc > RED_DRINK.count) { RED_DRINK.count = mc; noteAcquired('redDrink', 0); } } catch (e) { }
   try { renderStash(true); } catch (e) { }
 
   /* unified consumables API (red drink pickup in part_14 + tests/admin): cooldown + counts */
   W.__consumables = {
     addRedDrink, useRedDrink, redDrinkCount,
-    drugCount, useDrug,
+    drugCount, useDrug, useItem, itemCount, ownedSlots,
+    order: () => ownedSlots(),
+    slots: () => ownedSlots().map((id, i) => ({ id: id, key: HOTBAR_KEYS[i], count: itemCount(id) })),
     cooldownRemaining: (kind) => cdRemain(kind),
     cooldownMax: CONSUMABLE_CD,
     resetCooldowns: () => { CD.drugUntil = 0; CD.drinkUntil = 0; renderStash(true); },
-    setRedDrinkCount: (n) => { RED_DRINK.count = Math.max(0, Math.min(99, n | 0)); renderStash(true); return RED_DRINK.count; },
-    state: () => ({ redDrink: redDrinkCount(), drugCd: +cdRemain('drug').toFixed(2), drinkCd: +cdRemain('drink').toFixed(2), counts: DRUGS.reduce((o, d) => { o[d.id] = drugCount(d.id); return o; }, {}) })
+    setRedDrinkCount: (n) => { const prev = RED_DRINK.count; RED_DRINK.count = Math.max(0, Math.min(99, n | 0)); syncRedToDrugs(); if (prev <= 0 && RED_DRINK.count > 0) noteAcquired('redDrink', prev); if (RED_DRINK.count <= 0) noteDepleted('redDrink'); try { if (CS && typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { } renderStash(true); return RED_DRINK.count; },
+    state: () => ({ redDrink: redDrinkCount(), drugCd: +cdRemain('drug').toFixed(2), drinkCd: +cdRemain('drink').toFixed(2), counts: Object.assign({ redDrink: redDrinkCount() }, DRUGS.reduce((o, d) => { o[d.id] = drugCount(d.id); return o; }, {})), order: ownedSlots(), slots: ownedSlots().map((id, i) => ({ id: id, key: HOTBAR_KEYS[i], count: itemCount(id) })) })
   };
 
   /* ---------------- prewarm task ---------------- */
@@ -943,7 +994,7 @@
   /* ---------------- exports ---------------- */
   W.__dealer = {
     DEALER, DRUG, DRUGS, startDrug, buyDrug, useDrug, drugCount, renderStash, openDealerModal, dealerNear,
-    isWatched: dealerIsWatched, useNear: () => useDrug(DRUGS[0].id),
+    isWatched: dealerIsWatched, useNear: () => { const s = ownedSlots(); return s.length ? useItem(s[0]) : useDrug(DRUGS[0].id); },
     spawn: () => dealerSpawn(), hide: (forced) => dealerHide(false, !!forced)
   };
 })();

@@ -1,5 +1,5 @@
 /* ================= PART 43 - BOSS "???" -> THE ONE (4-phase final encounter) =================
-   Phase 1: survive 35 s vs 12 telegraphed Jazzy attacks (no damage possible) -> A-TECH BLASTER spawns.
+   Phase 1: survive 20 s vs 12 telegraphed Jazzy attacks (no damage possible) -> A-TECH BLASTER spawns.
    Phase 2: shoot Jazzy with the A-TECH BLASTER while he flies/dodges + uses the attack kit -> he explodes into light,
             sad music, player says "It's time.", fake credits 10 s mutate into "jazzy" and explode.
    Phase 3: space flight vs THE ONE (gigantic scruffy white-jawed Jazzy) - paw swipes, eye beams, breath wave,
@@ -411,9 +411,19 @@
   function musicTick() {
     if (!O.music) return; const c = actx(); if (!c) return;
     const stepDur = 60 / O.music.bpm / 4, now = c.currentTime;
-    if (!O._mNext || O._mNext < now - 0.25) O._mNext = now + 0.06;
+    // >=2s lookahead (timer stays 55ms): hidden-tab timer throttling cannot starve/drop beats, and
+    // there is no hidden-stop — the schedule simply stays ahead. Late wake: accumulate missed step
+    // durations (musicStep + _mNext advance together, phase kept, no burst replay); >2s behind
+    // resyncs to now+0.06 once via the same accumulation. tone()/noise() take relative delays (t below).
+    if (!O._mNext || O._mNext < now + 0.06) {
+      if (O._mNext) {
+        const missed = Math.ceil((now + 0.06 - O._mNext) / stepDur);
+        if (missed > 0 && isFinite(missed)) { O.musicStep = (O.musicStep || 0) + missed; O._mNext += missed * stepDur; }
+      }
+      if (!O._mNext || O._mNext < now + 0.06) O._mNext = now + 0.06;
+    }
     let guard = 0;
-    while (O._mNext < now + 0.2 && guard++ < 10) {
+    while (O._mNext < now + 2.0 && guard++ < 64) {
       const t = Math.max(0, O._mNext - now), st = (O.musicStep || 0), s = st & 15, bar = (st >> 4) & 7, kind = O.music.kind, inten = O.musicIntensity == null ? 0.5 : O.musicIntensity;
       if (kind === 'gentle' || kind === 'choice') {
         const ch = [[220, 261.6, 329.6], [196, 246.9, 293.7], [174.6, 220, 261.6], [164.8, 207.7, 246.9]][bar & 3];
@@ -1147,6 +1157,9 @@
   /* ---------- combat helpers ---------- */
   function setOneDither(v) { try { W.__oneDither = Math.max(0, Math.min(1, +v || 0)); } catch (e) { } }
   function clearPlayerLocks() {
+    // never carry seated/PC-focus state into the fight: seated zeroes movement input every frame in part_03
+    try { if (typeof seated !== 'undefined' && seated && typeof standUp === 'function') standUp(); } catch (e) { }
+    try { if (typeof PC16 !== 'undefined' && PC16 && PC16.focus && typeof pc16ExitFocus === 'function') pc16ExitFocus(true); } catch (e) { }
     try { if (typeof MOVE !== 'undefined' && MOVE) { MOVE.stunT = 0; MOVE.rollT = 0; MOVE.blocking = false; MOVE.invuln = 0; MOVE.guardBreak = 0; } } catch (e) { }
     try {
       if (typeof FIGHT !== 'undefined' && FIGHT) {
@@ -1158,6 +1171,7 @@
   }
   // cheap per-frame guard while the boss fight is live: stray room PvP/prop hits can never leave us stunned/dead
   function guardFightLocks() {
+    try { if (typeof seated !== 'undefined' && seated && typeof standUp === 'function') standUp(); } catch (e) { }
     try { if (typeof MOVE !== 'undefined' && MOVE && MOVE.stunT > 0) MOVE.stunT = 0; } catch (e) { }
     try {
       if (typeof FIGHT !== 'undefined' && FIGHT && (FIGHT.dead || FIGHT.downed)) {
@@ -1249,7 +1263,7 @@
       const hp = Math.max(0, Math.round(O.hp)); O.phpTxt.textContent = hp + ' / ' + O.maxHp; O.phpBar.style.width = (hp / Math.max(1, O.maxHp) * 100) + '%';
       O.reticle.classList.toggle('on', O.phase === 2 || O.phase === 3);
       if (O.phase === 1 && O.mode === 'pickup') { const p = playerLocal(); const d = Math.hypot(p.x, p.z + 2.6); O.objEl.textContent = 'GRAB THE A-TECH BLASTER ? ' + Math.round(d) + 'm'; }
-      else if (O.phase === 1) O.objEl.textContent = 'SURVIVE ' + Math.max(0, 35 - O.surviveT).toFixed(1) + 's';
+      else if (O.phase === 1) O.objEl.textContent = 'SURVIVE ' + Math.max(0, 20 - O.surviveT).toFixed(1) + 's';
       else if (O.phase === 2) O.objEl.textContent = O.blaster ? 'A-TECH BLASTER ? HOLD LMB' : 'GRAB THE A-TECH BLASTER';
       else if (O.phase === 3) {
         if (O.cannon) O.objEl.textContent = O.cannonCharge > 0 ? 'COSMIC CANNON CHARGING...' : (O.stunT > 0 ? 'THE ONE STUNNED ' + O.stunT.toFixed(1) + 's' : 'HOLD F / RIGHT CLICK ? COSMIC CANNON');
@@ -1735,6 +1749,7 @@
     return true;
   }
   function startPhase1() {
+    try { if (W.__cutscene) W.__cutscene.active = false; } catch (e) { }
     resetArenaState();
     O.phase = 1; O.mode = 'fight'; O.phaseT = 0; O.surviveT = 0; O.maxHp = 300; O.hp = 300; O.blaster = false; O.cannon = false; O.cannonPressing = false; O.cannonHeld = false; O.fireHold = false;
     O.bossYaw = Math.PI;
@@ -1763,6 +1778,7 @@
     showHud(); showPhp(true); setHud();
   }
   function startPhase2() {
+    try { if (W.__cutscene) W.__cutscene.active = false; } catch (e) { }
     O.bossMax = 2800; O.bossHp = 2800;
     resetArenaState();
     O.phase = 2; O.mode = 'fight'; O.phaseT = 0; O.bossMax = 2800; O.bossHp = 2800; O.maxHp = 300; O.hp = 300; O.blaster = true; O.cannon = false; O.cannonPressing = false; O.cannonHeld = false; O.fireHold = false;
@@ -1805,6 +1821,7 @@
     } catch (e) { }
   }
   function startPhase3() {
+    try { if (W.__cutscene) W.__cutscene.active = false; } catch (e) { }
     resetArenaState();
     O.phase = 3; O.mode = 'fight'; O.phaseT = 0; O.bossMax = 6000; O.bossHp = 6000; O.maxHp = 280; O.hp = 280; O.blaster = true; O.cannon = false; O.cannonPressing = false; O.cannonHeld = false; O.fireHold = false; O.cannonCharge = 0; O.cannonFired = false; O.stunT = 0;
     O.shipT = 8 + Math.random() * 5; O.shipBusy = 0; O.shipMissile = 0; O.p3AtkCd = 1.5; O.oneDead = false; O.oneBoomDone = false; O.oneBoom1 = false; O.oneBoom2 = false; O.p4Ready = false; O.oneEnraged = false;
@@ -2080,10 +2097,31 @@
           if (aa.kind === 'paw') { ez = Math.sin(u * Math.PI * 3) * 0.28 * back; }
           if (u >= 1) O.oneAtkAnim = null;
         }
-        O.bossOne.position.set(O.bossPos3.x + lx, O.bossPos3.y + ly + Math.sin(t * 2.4) * 0.6, O.bossPos3.z + lz);
-        try { O.bossOne.lookAt(SX + f.x, f.y + 1.0, SZ + f.z); O.bossOne.rotateY(Math.PI); O.bossOne.rotateZ(ez + Math.sin(t * 3) * 0.025); O.bossOne.rotateX(ex); } catch (e) { }
+        // orbit dash: every ~8s THE ONE surges to the mirrored side of the player (keeps space flight honest)
+        let dashK = 1.5;
+        try {
+          if (O._p3DashT == null) O._p3DashT = 6 + Math.random() * 3;
+          O._p3DashT -= dt;
+          if (O._p3DashT <= 0 && O.mode === 'fight') {
+            O._p3DashT = 7 + Math.random() * 4; O._p3Dash = 0.55;
+            try { sfx2('whoosh', 0.7); } catch (e) { }
+          }
+          if (O._p3Dash > 0) { O._p3Dash -= dt; dashK = 5.2; }
+        } catch (e) { }
+        let dtx = tx, dty = ty, dtz = tz;
+        if (O._p3Dash > 0) {
+          dtx = f.x * 2 - O.bossPos3.x; dty = f.y + (Math.random() - 0.5) * 10; dtz = f.z * 2 - O.bossPos3.z;
+          const tr2 = Math.hypot(dtx - f.x, dty - f.y, dtz - f.z) || 1, tmax = 46;
+          if (tr2 > tmax) { dtx = f.x + (dtx - f.x) * tmax / tr2; dty = f.y + (dty - f.y) * tmax / tr2; dtz = f.z + (dtz - f.z) * tmax / tr2; }
+        }
+        O.bossPos3.x += (dtx - O.bossPos3.x) * Math.min(1, dt * dashK); O.bossPos3.y += (dty - O.bossPos3.y) * Math.min(1, dt * dashK); O.bossPos3.z += (dtz - O.bossPos3.z) * Math.min(1, dt * dashK);
+        if (O.oneRig) poseBossRig(O.oneRig, dt, 0.48 + (O.oneEnraged ? 0.3 : 0) + (O._p3Dash > 0 ? 0.45 : 0), aa ? { kind: aa.kind === 'paw' ? 'paw' : (aa.kind === 'breath' ? 'rear' : 'roar'), t: aa.t, tele: (aa.dur || 1.1) * 0.45, total: aa.dur || 1.1 } : null, 0);
+        // apply the rig's root motion (lean/bank/bob) that was previously discarded for THE ONE
+        let rPitch = 0, rRoll = 0, rY = 0;
+        try { if (O.oneRig) { rPitch = O.oneRig.rootPitch || 0; rRoll = O.oneRig.rootRoll || 0; rY = Math.max(-1.6, Math.min(2.2, (O.oneRig.rootY || 0) * 4)); } } catch (e) { }
+        O.bossOne.position.set(O.bossPos3.x + lx, O.bossPos3.y + ly + Math.sin(t * 2.4) * 0.6 + rY, O.bossPos3.z + lz);
+        try { O.bossOne.lookAt(SX + f.x, f.y + 1.0, SZ + f.z); O.bossOne.rotateY(Math.PI); O.bossOne.rotateZ(ez + Math.sin(t * 3) * 0.025 + rRoll * 0.7); O.bossOne.rotateX(ex + rPitch * 0.55); } catch (e) { }
         if (O.oneJaw) O.oneJaw.rotation.z = -0.14 - 0.12 * (0.5 + 0.5 * Math.sin(t * 2.3)) - ((aa && (aa.kind === 'breath' || aa.kind === 'roar' || aa.kind === 'paw')) ? 0.34 * sw : 0);
-        if (O.oneRig) poseBossRig(O.oneRig, dt, 0.48 + (O.oneEnraged ? 0.3 : 0), aa ? { kind: aa.kind === 'paw' ? 'paw' : (aa.kind === 'breath' ? 'rear' : 'roar'), t: aa.t, tele: (aa.dur || 1.1) * 0.45, total: aa.dur || 1.1 } : null, 0);
       }
       try {
         if (O.oneHalo) { O.oneHalo.rotation.z = totalT * 0.4; O.oneHalo.material.opacity = 0.42 + 0.16 * Math.sin(t * 3.1); }
@@ -2219,8 +2257,9 @@
     if (!O.bossOne || O.oneDead) return;
     sfx2('tele');
     const f = O.flight, b = O.bossPos3;
-    const kinds = O.oneEnraged ? ['paw', 'eyeBeams', 'breath', 'missiles', 'planet', 'paw', 'nova', 'meteor', 'sweep', 'breath', 'eyeBeams', 'meteor'] : ['paw', 'eyeBeams', 'breath', 'missiles', 'planet', 'paw', 'nova', 'eyeBeams', 'breath'];
+    const kinds = O.oneEnraged ? ['paw', 'eyeBeams', 'breath', 'missiles', 'planet', 'paw', 'nova', 'meteor', 'sweep', 'breath', 'eyeBeams', 'meteor', 'comet', 'comet'] : ['paw', 'eyeBeams', 'breath', 'missiles', 'planet', 'paw', 'nova', 'eyeBeams', 'breath', 'comet'];
     const kind = kinds[Math.floor(Math.random() * kinds.length)];
+    try { atkHint('\u26A1 ' + ({ paw: 'VOID PAW', eyeBeams: 'EYE BEAMS', breath: 'STAR BREATH', missiles: 'SEEKERS', planet: 'PLANETS', nova: 'NOVA', meteor: 'METEOR STORM', sweep: 'EYE SWEEP', comet: 'COMET BARRAGE' }[kind] || kind.toUpperCase())); } catch (e) { }
     O.oneAtkAnim = { kind: kind === 'paw' ? 'paw' : (kind === 'breath' || kind === 'nova') ? 'breath' : kind === 'eyeBeams' ? 'roar' : (kind === 'meteor' || kind === 'sweep') ? 'roar' : 'paw', t: 0, dur: 1.2 };
     try {
       if (kind === 'meteor') {
@@ -2237,6 +2276,22 @@
           const cm = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.4, 110, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); O.space.add(cm); cores.push(cm);
         }
         O.p3Beams = { t: 0, charge: 0.62, dur: 1.35, ox: ex, oy: ey, oz: ez, dx: dx / L, dy: dy / L, dz: dz / L, hitT: -1, beams, cores, sweep: (Math.random() < 0.5 ? 1 : -1) * 0.75 };
+      } else if (kind === 'comet') {
+        // comet barrage: fast burning heads fanned across the player's predicted path (dodge between streaks)
+        for (let i = 0; i < 5; i++) {
+          const rad = 1.15;
+          const cm = new THREE.Mesh(new THREE.SphereGeometry(rad, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffc98a, toneMapped: false }));
+          const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xffa04a, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); gl.scale.set(rad * 7, rad * 7, 1); cm.add(gl);
+          const ox2 = b.x + (Math.random() - 0.5) * 7, oy2 = b.y + 3 + (Math.random() - 0.5) * 5, oz2 = b.z + (Math.random() - 0.5) * 7;
+          cm.position.set(ox2, oy2, oz2); O.space.add(cm);
+          const spread = (i - 2) * 0.16, lead = 0.42 + i * 0.07;
+          const tx2 = f.x + f.vx * lead + Math.cos(spread) * 0 - (-Math.sin(player.yaw)) * (i - 2) * 3.2;
+          const ty2 = f.y + f.vy * lead + (i - 2) * 1.6;
+          const tz2 = f.z + f.vz * lead - (-Math.cos(player.yaw)) * (i - 2) * 3.2;
+          const dx = tx2 - ox2, dy = ty2 - oy2, dz = tz2 - oz2, L = Math.hypot(dx, dy, dz) || 1, sp = 40 + i * 2;
+          O.projectiles.push({ m: cm, x: ox2, y: oy2, z: oz2, vx: dx / L * sp, vy: dy / L * sp, vz: dz / L * sp, dmg: 26, ttl: 4.5, r: rad + 0.9, kind: 'comet', spin: 0.8 });
+          try { sfx2('alienMissile', 0.35); } catch (e) { }
+        }
       } else if (kind === 'planet') {
         const n = 3;
         for (let i = 0; i < n; i++) {
@@ -2834,7 +2889,7 @@
       let _od = 0;
       if (O.mode === 'intro') _od = 0.35;
       else if (O.mode === 'fight') {
-        if (O.phase === 1) _od = 0.22 + (O.p1Rage ? 0.18 : 0) + (O.bossHowlT > 0 ? 0.14 : 0) + (O.surviveT >= 17 ? 0.08 : 0);
+        if (O.phase === 1) _od = 0.22 + (O.p1Rage ? 0.18 : 0) + (O.bossHowlT > 0 ? 0.14 : 0) + (O.surviveT >= 10 ? 0.08 : 0);
         else if (O.phase === 2) { const _k = 1 - Math.max(0, Math.min(1, O.bossHp / Math.max(1, O.bossMax))); _od = 0.45 + 0.22 * _k + (O.bossStaggerT > 0 ? 0.16 : 0) + (O.bossHowlT > 0 ? 0.16 : 0); }
         else if (O.phase === 3) _od = 0.58 + (O.oneEnraged ? 0.22 : 0) + (O.stunT > 0 ? 0.08 : 0) + (O.cannon ? 0.12 : 0);
       }
@@ -2892,7 +2947,7 @@
           if (O.phase === 2 && O.blaster) { if (O.fireHold) shootBlaster(); try { O.reticle.classList.toggle('hot', blasterAimInfo().hit); } catch (e) { } }
           if (O.bossStaggerT <= 0) { O.bossStaggerT = 0; O.bossAnim = null; O.atkCd = 0.3; }
         } else {
-          if (O.phase === 1 && O.surviveT >= 17 && !O.p1Howled) { O.p1Howled = true; bossHowl(2.0); banner('THE VOID HOWLS', 'IT GETS WORSE', 1600); tickAttackFx(dt); tickBossAnim(dt, 0); }
+          if (O.phase === 1 && O.surviveT >= 10 && !O.p1Howled) { O.p1Howled = true; bossHowl(2.0); banner('THE VOID HOWLS', 'IT GETS WORSE', 1400); tickAttackFx(dt); tickBossAnim(dt, 0); }
           else {
             bossProwlAI(dt, O.phase);
             setHud(); updateAttack(dt); tickAttackFx(dt);
@@ -2905,7 +2960,7 @@
             if (O.p1OrbT <= 0) { O.p1OrbT = (O.p1Rage ? 1.75 : 2.4) + Math.random() * 0.8; const n = O.p1Rage ? 4 : 3; for (let i = 0; i < n; i++) spawnOrb(O.bossPos.x + (Math.random() - 0.5) * 2.8, O.bossPos.z + 1.2 + i * 0.7, 6.3, 4.8, 10, 0xbfe8ff); sfx2('orb', 0.6); }
           }
           try { const lx = player.x - AX, lz = player.z - AZ; const r = Math.hypot(lx, lz); if (r > PLAYER_R) { player.x = AX + lx * PLAYER_R / r; player.z = AZ + lz * PLAYER_R / r; } } catch (e) { }
-          if (O.surviveT >= 35) transitionToPhase2();
+          if (O.surviveT >= 20) transitionToPhase2();
         } else {
           O.musicIntensity = 0.45 + 0.55 * Math.max(0, 1 - O.bossHp / Math.max(1, O.bossMax));
           if (!O.bossHowlT && !O.bossStaggerT) {
@@ -3108,7 +3163,7 @@
       startPhase1, startPhase2, startPhase3, startChoiceStage, transitionToPhase2, endPhase2, unlockCannon, fireCosmicCannon, phase3Kill,
       skipIntro: () => { O.introT = 1.8; }, setHp: (n) => { O.hp = Math.max(1, Math.min(O.maxHp, +n || 1)); return O.hp; },
       setBossHp: (n) => { O.bossHp = Math.max(0, Math.min(O.bossMax, +n || 0)); if (O.phase === 3 && O.bossMax > 0 && O.bossHp / O.bossMax <= 0.05 && !O.cannon) unlockCannon(); return O.bossHp; },
-      skipSurvive: () => { O.surviveT = 35; return true; }, attack: (id) => { const d = ATTACK_DEFS.find(a => a.id === id) || ATTACK_DEFS[0]; beginAttack(d); return d.id; },
+      skipSurvive: () => { O.surviveT = 20; return true; }, attack: (id) => { const d = ATTACK_DEFS.find(a => a.id === id) || ATTACK_DEFS[0]; beginAttack(d); return d.id; },
       stun: (s) => { O.stunT = s == null ? 4 : +s; return O.stunT; }, setFlight: (x, y, z) => { O.flight.x = +x || 0; O.flight.y = +y || 0; O.flight.z = +z || 0; return true; },
       finishCredits: () => { O.phaseT = 16.0; return true; }, getCredits: () => (O.mode === 'credits' ? O.phaseT : -1),
       finishP4: () => { if (O.p4) { O.p4.t = 35.8; } return true; },

@@ -166,9 +166,16 @@
   function jzMusicSchedule() {
     const c = (typeof AUDIO !== 'undefined') ? AUDIO.ctx : null, M = JZ_M;
     if (!M.on || !c || !M.gain) return;
-    if (M.next < c.currentTime - 0.06) M.next = c.currentTime + 0.06;
+    const now = c.currentTime;
+    // >=2s lookahead (timer stays 60ms): tab-out timer throttling cannot starve/drop beats.
+    // Late wake: accumulate missed step durations (step counter + next time advance together, phase kept,
+    // no burst replay); >2s behind resyncs to now+0.06 via the same accumulation.
+    if (M.next < now + 0.06) {
+      const missed = Math.ceil((now + 0.06 - M.next) / JZ_STEP);
+      if (missed > 0 && isFinite(missed)) { M.step += missed; M.next += missed * JZ_STEP; if (M.next < now + 0.06) M.next = now + 0.06; }
+    }
     let guard = 0;
-    while (M.next < c.currentTime + 0.24 && guard++ < 8) {
+    while (M.next < now + 2.0 && guard++ < 48) {
       try { jzMusicHit(M.step, M.next, M.gain); } catch (e) { }
       M.next += JZ_STEP; M.step++;
     }

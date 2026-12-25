@@ -31,7 +31,8 @@
   addSkip(typeof winBeam !== 'undefined' && winBeam);
   addSkip(window.__deskMouseProc);          // part_22 swaps in the Razer Viper GLB and hides this fallback
   addSkip(window.__deskHpProc);             // part_22 swaps in the FiiO FT1 GLB and hides this fallback
-  const isSkipped = (o) => { for (let p = o; p; p = p.parent) if (skipRoots.indexOf(p) >= 0) return true; return false; };
+  addSkip(window.__livingPantryDoor && window.__livingPantryDoor.pivot); // white pantry leaf must swing with its pivot, never bake static
+  const isSkipped = (o) => { for (let p = o; p; p = p.parent) { if (skipRoots.indexOf(p) >= 0) return true; if (p.userData && p.userData.noMerge) return true; } return false; };
 
   const sigOf = (m) => [
     m.type, m.color ? m.color.getHexString() : '', m.roughness, m.metalness,

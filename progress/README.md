@@ -28,6 +28,16 @@ Live browser captures from the local test build (`dist/`), grouped by workstream
 - `antivirus/jazzy-glass-door.png` — Antivirus ending: Jazzy sits at the glass door looking up; ordinary house sim.
 - `unplug/pitch-black.png` — refresh after Unplug: instant pitch black (no landing page/loader/UI).
 
+## Performance / Bug-fix verification (second pass)
+- `final-boss/prophet-hud.png` / `final-boss/prophet-beaks.png` — Prophet arena prebuilt in loader (start() ~3ms, no trigger freeze); beak-spike attack casts with `BEAKS — JUMP!` warning.
+- `final-boss/phase3.png` — THE ONE Phase 3 with rig root-motion lean applied, comet barrage + attack-name hints, orbit-dash repositioning.
+- `koteltancos/whirlwind.png` — Phase 3 Champion whirlwind: fast axe-out tornado spin advancing on the player.
+- `antivirus/sim-minigame.png` — REALITY.CABLE memory test with 3-lives hearts in the round header (retry round per mistake; third fail resets all rounds).
+- `antivirus/sim-cutscene.png` — SIM void after the alien cutscene (confused YOU dialogue lines play over the cutscene, e.g. "…what?" → "The cable. I need that cable—").
+- `room/plinko-multi.png` — multi-ball Plinko (concurrent balls, per-ball landing commits, results feed).
+- `room/loan-shark.png` — Loan Shark modal reachable again via its station interaction target (take loan → refuse → exit gate unseals → ambush knockout → Colosseum).
+- `room/pantry-door.png` — white pantry door physically swinging on its hinge pivot (merge-exempt; walk-through into the casino with no fade/teleport).
+
 ## Mobile
 - `mobile/final-boss-mobile.png` — mobile final boss fight: clean non-overlapping HUD/vitality/banner lanes, touch joystick/look/actions visible (no RUN button; full stick deflect sprints).
 

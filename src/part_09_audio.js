@@ -87,10 +87,32 @@ function blip(dest, t, type, f0, f1, dur, peak, attack = 0.005, cutoff = 0) {
   else o.connect(g);
   g.connect(dest); o.start(t); o.stop(t + dur + rel + 0.05);
 }
-/* filtered noise burst: whooshes, impacts, hats, claps */
-function burst(dest, t, dur, peak, ftype, f0, f1, q) {
+/* pink-ish noise (one-pole lowpassed white, generated once as plain data so prewarm needs no AudioContext):
+   used for footstep scuff/rustle/crunch layers where white noise reads too hissy. */
+function buildPinkData() {
+  if (AUDIO.pinkData) return AUDIO.pinkData;
+  const sr = (AUDIO.ctx && AUDIO.ctx.sampleRate) ? AUDIO.ctx.sampleRate : 44100;
+  const n = Math.floor(sr * 1.0), d = new Float32Array(n);
+  let b0 = 0, b1 = 0, b2 = 0;
+  for (let i = 0; i < n; i++) {
+    const w = Math.random() * 2 - 1;
+    b0 = 0.997 * b0 + 0.029591276 * w; b1 = 0.985 * b1 + 0.032534218 * w; b2 = 0.95 * b2 + 0.0480569 * w;
+    d[i] = (b0 + b1 + b2 + w * 0.05) * 0.55;
+  }
+  AUDIO.pinkData = d; return d;
+}
+function pinkBuffer() {
+  const c = AUDIO.ctx; if (!c) return null;
+  if (AUDIO.pink) return AUDIO.pink;
+  const d = buildPinkData(), len = d.length;
+  const buf = c.createBuffer(1, len, c.sampleRate);
+  buf.getChannelData(0).set(d);
+  AUDIO.pink = buf; return buf;
+}
+/* filtered noise burst: whooshes, impacts, hats, claps (optional buf overrides the white-noise buffer) */
+function burst(dest, t, dur, peak, ftype, f0, f1, q, buf) {
   const c = AUDIO.ctx, src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-  src.buffer = noiseBuffer(); src.loop = true;
+  src.buffer = buf || noiseBuffer(); src.loop = true;
   const rel = Math.min(0.1, dur * 0.5), a = 0.004;
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(Math.max(0.0003, peak), t + a);
@@ -112,10 +134,65 @@ const STEP_PITCH = {
   step_out: [1.000, 0.940, 1.060, 0.970],
   step_creak: [1.000, 0.960, 1.040, 0.980]
 };
+/* ---- dedicated footstep foley: layered heel->toe contact per surface (max 4 layers local, 2 far) ----
+   opts: { pan (-1..1, stereo node per step, mono fallback), shoe ('sneakers'|'canvas'), foot (-1|1 alternation),
+           speed (m/s, shapes toe-scuff delay), farSteps (true => thump+scuff only) }.
+   Per-step continuous jitter (gains/freqs ±10%, toe ±8ms, offsets ±3ms) via inline Math.random — no tables/allocs beyond nodes.
+   'out' uses the sand profile (no sand rect exists in surfaceAt; outdoor/arena ground is not wood/tile/carpet). */
+function footFoley(destBase, t0, surf, vol, pitch, opts) {
+  const c = AUDIO.ctx; if (!c) return;
+  opts = opts || {};
+  let dest = destBase;
+  const pan = opts.pan;
+  if (pan != null && pan !== 0 && c.createStereoPanner) {
+    try { const p = c.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); p.connect(destBase); dest = p; } catch (e) { dest = destBase; }
+  }
+  const pink = pinkBuffer();
+  const sp = (pitch > 0 ? pitch : 1) * (0.94 + Math.random() * 0.12);
+  const v = Math.max(0, vol);
+  const foot = opts.foot === 1 ? 1 : opts.foot === -1 ? -1 : 0;
+  const footG = foot > 0 ? 1.0 : foot < 0 ? 0.94 : 1.0;
+  const sf = Math.max(0, Math.min(1, ((opts.speed || 1.8) - 0.4) / 2.6));
+  const toe = 0.012 + 0.016 * sf + (Math.random() * 0.016 - 0.008);
+  const t = t0 + (Math.random() * 0.006 - 0.003);
+  const canvas = opts.shoe === 'canvas';
+  const thumpG = (canvas ? 0.85 : 1.0) * footG, tickG = canvas ? 0.7 : 1.0, scuffG = canvas ? 1.25 : 1.0;
+  const J = () => 0.9 + Math.random() * 0.2; // ±10% layer-gain / freq jitter
+  if (surf === 'carpet') {
+    blip(dest, t, 'sine', 96 * sp * J(), 48 * sp, 0.095, 0.100 * v * thumpG * J(), 0.004);
+    if (!opts.farSteps) burst(dest, t, 0.090, 0.070 * v * J(), 'lowpass', 340 * sp * J(), 120 * sp, 0.85);
+    burst(dest, t + toe, 0.080, 0.035 * v * scuffG * J(), 'bandpass', 650 * sp * J(), 420 * sp, 0.9, pink);
+  } else if (surf === 'tile') {
+    blip(dest, t, 'sine', (118 + Math.random() * 22) * sp, 54 * sp, 0.075, 0.095 * v * thumpG * J(), 0.003);
+    if (!opts.farSteps) {
+      burst(dest, t, 0.020, 0.090 * v * tickG * J(), 'bandpass', 2600 * sp * J(), 1750 * sp, 2.5);
+      blip(dest, t, 'triangle', 1650 * sp * J(), 1180 * sp, 0.030, 0.020 * v * J(), 0.001);
+      blip(dest, t, 'sine', 182 * sp * J(), 114 * sp, 0.042, 0.050 * v * J(), 0.002);
+    }
+    burst(dest, t + toe, 0.045, 0.028 * v * scuffG * J(), 'bandpass', 1800 * sp * J(), 1300 * sp, 1.1, pink);
+  } else if (surf === 'out' || surf === 'sand') {
+    blip(dest, t, 'sine', 106 * sp * J(), 52 * sp, 0.085, 0.090 * v * thumpG * J(), 0.003);
+    if (!opts.farSteps) burst(dest, t, 0.060, 0.065 * v * J(), 'bandpass', 1150 * sp * J(), 700 * sp, 1.0, pink);
+    burst(dest, t + toe, 0.075, 0.050 * v * scuffG * J(), 'bandpass', 820 * sp * J(), 480 * sp, 1.1, pink);
+  } else { // wood (default)
+    blip(dest, t, 'sine', (112 + Math.random() * 26) * sp, 55 * sp, 0.080, 0.110 * v * thumpG * J(), 0.003);
+    if (!opts.farSteps) {
+      burst(dest, t, 0.030, 0.100 * v * J(), 'bandpass', 950 * sp * J(), 560 * sp, 2.4);
+      blip(dest, t, 'triangle', 185 * sp * J(), 124 * sp, 0.048, 0.052 * v * J(), 0.002);
+      burst(dest, t, 0.015, 0.030 * v * tickG * J(), 'highpass', 2900 * sp * J(), 0, 0.8);
+      if (Math.random() < 0.18) { // occasional quiet board creak
+        blip(dest, t + 0.008, 'sawtooth', 230 * sp * J(), 172 * sp, 0.070, 0.013 * v * J(), 0.012, 720);
+        burst(dest, t + 0.010, 0.055, 0.017 * v * J(), 'bandpass', 880 * sp * J(), 620 * sp, 3.0, pink);
+      }
+    }
+    burst(dest, t + toe, 0.050, 0.038 * v * scuffG * J(), 'bandpass', 810 * sp * J(), 520 * sp, 1.2, pink);
+  }
+}
 /* one-shot game sound by name.
    Optional: pitch multiplies all frequencies (surface steps, crouch/sprint), far 0..1 routes the call through the
-   low-passed distance bus for remote / far events (volume drops as far -> 1). */
-function sfx(name, vol = 1, pitch = 1, far = 0) {
+   low-passed distance bus for remote / far events (volume drops as far -> 1).
+   opts (foot_* keys only): { pan, shoe, foot, speed, farSteps } — see footFoley. */
+function sfx(name, vol = 1, pitch = 1, far = 0, opts) {
   const c = audioCtx(); if (!c || !AUDIO.ready) return;
   const t = c.currentTime + 0.006;
   const pm = (pitch > 0) ? pitch : 1;
@@ -124,6 +201,9 @@ function sfx(name, vol = 1, pitch = 1, far = 0) {
   const v = Math.max(0, vol) * (useFar ? Math.max(0.18, 1 - 0.62 * (far > 1 ? 1 : far)) : 1);
   const vr = 0.92 + Math.random() * 0.16;    // ±8% volume jitter (combat / impact families)
   const dr = 0.94 + Math.random() * 0.12;    // ±6% pitch jitter
+  // dedicated footstep foley (part_20 stepSfx / remotes): 'foot_<surface>' -> layered heel-toe synth.
+  // Legacy 'step_*' cases below stay untouched for prop/finisher/bath callers; generic 'step' unchanged.
+  if (name && name.indexOf('foot_') === 0) { footFoley(d, t, name.slice(5), v * (opts && opts.noJitter ? 1 : vr), pm, opts); return; }
   switch (name) {
     case 'step': {
       // global alias kept for older callers: neutral, balanced shoe thud (4-variant round robin)
@@ -393,10 +473,17 @@ function radioHit(step, t) {
 }
 function radioSchedule() {
   const c = AUDIO.ctx; if (!c || !RADIO.on) return;
-  // if the timer was throttled (background tab), skip missed steps instead of firing them all at once
-  if (RADIO.next < c.currentTime - 0.05) { RADIO.next = c.currentTime + 0.05; }
+  const now = c.currentTime;
+  // Long lookahead (>=2s): a throttled background timer (1s+ wakes) must never starve the schedule.
+  // Late wake: advance step+time by accumulating step durations from the last scheduled time — pattern
+  // phase is preserved (missed steps are skipped arithmetically, never burst-fired). Behind by >2s, the
+  // same accumulation resyncs to now+0.05 (sub-step remainder clamped once).
+  if (RADIO.next < now + 0.05) {
+    const missed = Math.ceil((now + 0.05 - RADIO.next) / RADIO_STEP);
+    if (missed > 0) { RADIO.step += missed; RADIO.next += missed * RADIO_STEP; if (RADIO.next < now + 0.05) RADIO.next = now + 0.05; }
+  }
   let guard = 0;
-  while (RADIO.next < c.currentTime + 0.24 && guard++ < 8) {
+  while (RADIO.next < now + 2.0 && guard++ < 48) {
     radioHit(RADIO.step, RADIO.next);
     RADIO.next += RADIO_STEP; RADIO.step++;
   }
@@ -431,8 +518,12 @@ frameHooks.push((dt) => {
     const ph = Math.floor(player.bob / Math.PI);
     if (ph !== audioBobStep) {
       audioBobStep = ph;
-      // surface-aware step (part_20): wooden tap / carpet thud / tile click, volume+pitch follow speed & crouch
-      if (typeof stepSfx === 'function') stepSfx(player.x, player.z, Math.hypot(player.vx, player.vz), typeof crouchAmt === 'number' ? crouchAmt : 0);
+      // rolling produces no footsteps (bob phase still tracked above so no burst fires on roll exit);
+      // crouch stays softer via the crouch amount passed to stepSfx.
+      const rolling = (typeof MOVE !== 'undefined' && MOVE && MOVE.rollT > 0);
+      if (rolling) { /* silent roll */ }
+      // surface-aware step (part_20): layered foot foley, volume+pitch follow speed & crouch
+      else if (typeof stepSfx === 'function') stepSfx(player.x, player.z, Math.hypot(player.vx, player.vz), typeof crouchAmt === 'number' ? crouchAmt : 0);
       else sfx('step', 0.75 + 0.25 * bobAmp);
     }
   } else { audioBobStep = Math.floor(player.bob / Math.PI); }

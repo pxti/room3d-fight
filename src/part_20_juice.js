@@ -39,13 +39,17 @@ function stepSfx(x, z, speed, crouch) {
   const sp = Math.max(0.35, speed || 1.55), cr = Math.max(0, Math.min(1, crouch || 0));
   const sprint = Math.max(0, Math.min(1, (sp - 1.85) / 0.75));
   const walk = Math.max(0, Math.min(1, (sp - 0.45) / 1.15));
-  const surf = surfaceAt(x, z);
+  const surf = surfaceAt(x, z); // 'out' -> sand-like foley profile in part_09 (no sand rect exists; none invented)
   const surfPitch = surf === 'tile' ? 1.025 : surf === 'carpet' ? 0.955 : surf === 'out' ? 0.98 : 1.0;
   const vol = Math.max(0.22, 0.40 + 0.17 * walk + 0.22 * sprint - 0.16 * cr);
   STEP_ALT = -STEP_ALT;
-  const foot = STEP_ALT > 0 ? 1.018 : 0.982;
-  const pitch = (1 - 0.09 * cr + 0.045 * sprint) * surfPitch * foot;
-  sfx('step_' + surf, vol, pitch);
+  const footPitch = STEP_ALT > 0 ? 1.018 : 0.982;
+  const pitch = (1 - 0.09 * cr + 0.045 * sprint) * surfPitch * footPitch;
+  let shoe = 'sneakers';
+  try { const L = (typeof PLAYER_LOOK !== 'undefined') ? PLAYER_LOOK : null; if (L && L.shoeStyle === 'canvas') shoe = 'canvas'; } catch (e) { }
+  // local stereo: foot side ±0.12 + small jitter (part_09 creates the panner; mono fallback if unsupported)
+  const pan = STEP_ALT * 0.12 + (Math.random() * 0.06 - 0.03);
+  sfx('foot_' + surf, vol, pitch, 0, { pan: pan, shoe: shoe, foot: STEP_ALT, speed: sp });
 }
 
 (function initJuice20() {
@@ -53,12 +57,27 @@ function stepSfx(x, z, speed, crouch) {
   const CLAT = { bottle: 'clat_plastic', can: 'clat_plastic', cup: 'clat_plastic', plate: 'clat_ceramic', box: 'clat_cardboard', dumbbell: 'clat_metal' };
 
   /* ---------- positional sfx: inverse-distance gain + far-bus (lowpass) mix by listener distance ---------- */
-  function sfxAt(name, x, z, vol, pitch) {
+  function sfxAt(name, x, z, vol, pitch, opts) {
     if (typeof sfx !== 'function') return;
     const dx = x - player.x, dz = z - player.z;
-    const dist = Math.sqrt(dx * dx + dz * dz);
+    const d2 = dx * dx + dz * dz;
+    const dist = Math.sqrt(d2);
+    const isFoot = name && name.indexOf('foot_') === 0;
+    if (isFoot && d2 > 256) return; // 16m cutoff: inaudible steps cost no nodes
     const att = 1 / (1 + 0.16 * dist);
     const far = dist > 1.0 ? Math.min(1, (dist - 1.0) / 6.5) : 0;
+    if (isFoot) {
+      // bearing pan: right-vector dot delta, clamped ±0.55; far steps (>6m) drop to thump+scuff (2 layers)
+      let pan = 0;
+      if (dist > 0.3) {
+        const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+        pan = (dx * rx + dz * rz) / dist * 0.55;
+        if (pan > 0.55) pan = 0.55; else if (pan < -0.55) pan = -0.55;
+      }
+      const o = { pan: pan, farSteps: dist > 6, shoe: (opts && opts.shoe) || 'sneakers', foot: opts ? opts.foot : 0, speed: opts ? opts.speed : 1.8 };
+      sfx(name, vol * att, pitch || 1, far, o);
+      return;
+    }
     sfx(name, vol * att, pitch || 1, far);
   }
 
@@ -152,7 +171,7 @@ function stepSfx(x, z, speed, crouch) {
         const surf = surfaceAt(c.x, c.z);
         const surfPitch = surf === 'tile' ? 1.025 : surf === 'carpet' ? 0.955 : surf === 'out' ? 0.98 : 1.0;
         const foot = (ph & 1) ? 1.016 : 0.985;
-        sfxAt('step_' + surf, c.x, c.z, Math.max(0.16, 0.38 + 0.17 * walk + 0.22 * sprint - 0.16 * crR), (1 - 0.09 * crR + 0.04 * sprint) * surfPitch * foot);
+        sfxAt('foot_' + surf, c.x, c.z, Math.max(0.16, 0.38 + 0.17 * walk + 0.22 * sprint - 0.16 * crR), (1 - 0.09 * crR + 0.04 * sprint) * surfPitch * foot, { foot: (ph & 1) ? 1 : -1, speed: c.v });
       }
     }
     s.ph = ph; s.seen = true;
@@ -263,6 +282,7 @@ function stepSfx(x, z, speed, crouch) {
   (window.__prewarm = window.__prewarm || []).push({
     run: function () {
       try { if (typeof buildRoomIR === 'function') buildRoomIR(); } catch (e) { }
+      try { if (typeof buildPinkData === 'function') buildPinkData(); } catch (e) { } // pink scuff data (no ctx needed)
       try { initPropTrack(); } catch (e) { }
     }
   });
@@ -270,6 +290,15 @@ function stepSfx(x, z, speed, crouch) {
   /* ---------- debug / test surface ---------- */
   window.__juice20 = {
     surfaceAt: surfaceAt, sfxAt: sfxAt, step: stepSfx, CLAT: CLAT, selfSpr: selfSpr,
+    footstep: function (surface) {
+      try {
+        const surf = surface || surfaceAt(player.x, player.z);
+        let shoe = 'sneakers';
+        try { const L = (typeof PLAYER_LOOK !== 'undefined') ? PLAYER_LOOK : null; if (L && L.shoeStyle === 'canvas') shoe = 'canvas'; } catch (e) { }
+        sfx('foot_' + surf, 0.7, 1, 0, { pan: (Math.random() * 0.2 - 0.1), shoe: shoe, foot: STEP_ALT, speed: 1.8 });
+        return surf;
+      } catch (e) { return String(e && e.message || e); }
+    },
     sfxCall: function (n, v, p, f) { try { sfx(n, v, p, f); return true; } catch (e) { return String(e && e.message || e); } },
     crit: function () { try { playCritSfx(); return 'ok'; } catch (e) { return String(e && e.message || e); } },
     state: function () { return { self: { ox: +selfSpr.ox.toFixed(4), oy: +selfSpr.oy.toFixed(4), oz: +selfSpr.oz.toFixed(4), on: selfSpr.on }, clatter: clatT, surface: surfaceAt(player.x, player.z) }; }

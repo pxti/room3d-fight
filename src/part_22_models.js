@@ -28,11 +28,20 @@ const MODELS22 = (() => {
     for (let i = 0; i < n; i++) u8[i] = bin.charCodeAt(i);
     return u8.buffer;
   }
-  function parseOne(name, b64) {
+  function parseOne(name, buf) {
     return new Promise((resolve, reject) => {
       if (typeof THREE.GLTFLoader !== 'function') { reject(new Error('THREE.GLTFLoader missing')); return; }
-      new THREE.GLTFLoader().parse(decodeB64(b64), '', gltf => resolve(gltf), err => reject(err || new Error('GLB parse failed')));
+      new THREE.GLTFLoader().parse(buf, '', gltf => resolve(gltf), err => reject(err || new Error('GLB parse failed')));
     });
+  }
+  function glbBufFor(name, b64) {
+    const assets = (typeof window !== 'undefined' && window.__GLB_ASSETS && window.__GLB_ASSETS.models) || null;
+    const url = assets && assets[name];
+    if (url && typeof fetch === 'function') {
+      return fetch(url).then(r => { if (!r.ok) throw new Error('GLB fetch ' + r.status + ' ' + url); return r.arrayBuffer(); })
+        .catch(e => { if (b64) { console.warn('[models22] ' + name + ' external GLB failed, using embedded', e); return decodeB64(b64); } throw e; });
+    }
+    return Promise.resolve(b64 ? decodeB64(b64) : null);
   }
 
   /* Crane bottle: Blender exports the PET shell as a transmission material and the liquid as a milky base colour.
@@ -61,7 +70,9 @@ const MODELS22 = (() => {
   }
 
   async function loadOne(name, b64) {
-    const gltf = await parseOne(name, b64);
+    const buf = await glbBufFor(name, b64);
+    if (!buf) throw new Error('GLB missing');
+    const gltf = await parseOne(name, buf);
     const proto = gltf.scene || (gltf.scenes && gltf.scenes[0]);
     if (!proto) throw new Error('no scene in gltf');
     proto.updateMatrixWorld(true);
@@ -103,12 +114,14 @@ const MODELS22 = (() => {
     if (loading) return loading;
     loading = (async () => {
       const src = (typeof window !== 'undefined' && window.__MODEL_GLB_B64) || null;
-      if (src) {
-        for (let i = 0; i < NAMES.length; i++) {
-          const name = NAMES[i], b64 = src[name];
-          if (!b64) continue;
+      const assets = (typeof window !== 'undefined' && window.__GLB_ASSETS && window.__GLB_ASSETS.models) || null;
+      if (src || assets) {
+        // fetch+parse in parallel: external GLBs download overlapped instead of sequential base64 decodes
+        await Promise.all(NAMES.map(async (name) => {
+          const b64 = src ? src[name] : null;
+          if (!b64 && !(assets && assets[name])) return;
           try { await loadOne(name, b64); } catch (e) { console.warn('[models22] ' + name + ' failed — procedural fallback stays', e); }
-        }
+        }));
       }
       loaded = true;
       api.ready = true;

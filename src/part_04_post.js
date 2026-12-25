@@ -809,7 +809,16 @@ function applyMSAA(level, on, ssaoOn) {
   }
 }
 let fxaaBase = false;
+let _postPlanSig = '';
 function applyPostPlan(level, on, forceNoSSAO) {
+  /* no-op fast path: transient same-plan calls (FPS-guard cascades, boot re-applies) must not churn
+     pass enables / SSAO resizes / MSAA target dispose+recreate. The signature covers every input the
+     plan derives from; external one-off enable tweaks (ultra/retro) set their flags themselves and use
+     a different signature phase when they re-enter here. */
+  const sig = [level, on ? 1 : 0, forceNoSSAO ? 1 : 0, composer ? 1 : 0, ssaoPass ? 1 : 0,
+    bloomPass ? 1 : 0, godPass ? 1 : 0, fxaaPass ? 1 : 0, beautyPass ? 1 : 0, RETRO._pixelOn ? 1 : 0].join('|');
+  if (sig === _postPlanSig) return;
+  _postPlanSig = sig;
   const ao = (on && !forceNoSSAO && ssaoPass) ? ssaoPlan(level) : null;
   const ssaoOn = !!ao;
   if (ssaoPass) ssaoPass.enabled = ssaoOn;
@@ -1047,7 +1056,9 @@ function buildIBL() {
     });
   } catch (err) { console.warn('IBL setup failed', err); }
 }
-if (typeof window !== 'undefined' && window.__boot && typeof window.__boot.step === 'function') { try { await window.__boot.step('CAPTURING IMAGE-BASED LIGHTING', 42); } catch (e) { } }
+/* 44/45 align with build.py's cumulative boot step for this part (44): __boot.step keeps pct monotonic anyway */
+if (typeof window !== 'undefined' && window.__boot && typeof window.__boot.step === 'function') { try { await window.__boot.step('CAPTURING IMAGE-BASED LIGHTING', 44); } catch (e) { } }
+try { if (typeof window !== 'undefined' && window.__bootPause === 'function') await window.__bootPause(); } catch (e) { }
 try { window.__warmNormalizeMats(); } catch (e) { }
 buildIBL();
 
@@ -1319,8 +1330,12 @@ if (POST.available) {
     }
   };
   composer.addPass(finalPass);
-  // passes now exist: re-apply the initial quality level so pass enables (SSAO/bloom/god/fxaa) match the level chosen before the IBL capture
-  try { applyQualityLevel(QLEVEL.level, true); } catch (e) { }
+  // passes now exist: apply ONLY the post plan so pass enables (SSAO/bloom/god/fxaa) + MSAA samples match the
+  // level chosen before the IBL capture. The full applyQualityLevel() already ran in qlevelInit (pixel ratio,
+  // shadows, tone mapping, sizePost targets were all set then; the composer was sized above) - re-running it
+  // here just churned renderer sizing/shadow/MSAA targets for no state change. applyPostPlan's signature
+  // guard makes any later same-plan call a no-op.
+  try { applyPostPlan(QLEVEL.level, POST.on && !!composer); } catch (e) { }
   try { applyRetroState(); } catch (e) { }
 }
 
@@ -1778,6 +1793,14 @@ window.__warmCompile = () => {
     const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     const before = (renderer.info && renderer.info.programs) ? renderer.info.programs.length : 0;
     warmEnsureMatKit();
+    /* Temporarily force hidden pooled objects visible for the compile, then restore their visibility exactly.
+       r147 compile() traverses materials regardless of visibility, but its LIGHT state comes from the visible
+       graph - and other engines/versions skip invisible objects entirely - so forcing (groups WITH lights are
+       skipped by __warmForceAll, preserving the light count; a distinct light context still needs a show())
+       makes this a complete compile for run-only prewarm pools (part_10/20/45 style: built, never shown).
+       compile() draws nothing, so no spoiled frame can paint with the forced state. */
+    let savedVis = null;
+    try { if (typeof window.__warmForceAll === 'function') savedVis = window.__warmForceAll(); } catch (e) { savedVis = null; }
     // The live game renders the 3D scene into post-processing render targets (linear output encoding = 3000),
     // whereas a bare compile()/render-to-screen uses the canvas encoding (sRGB = 3001) and would compile the
     // WRONG program variants – the real linear-context programs then compile lazily on the first camera turn.
@@ -1790,7 +1813,10 @@ window.__warmCompile = () => {
     try {
       renderer.compile(scene, camera);
       if (vmReady) { try { renderer.compile(vmScene, camera); } catch (e) { } }   // viewmodel has its own 3-light rig
-    } finally { try { if (renderer.setRenderTarget) renderer.setRenderTarget(prevTarget); } catch (e) { } }
+    } finally {
+      try { if (renderer.setRenderTarget) renderer.setRenderTarget(prevTarget); } catch (e) { }
+      try { if (savedVis && typeof window.__warmRestoreAll === 'function') window.__warmRestoreAll(savedVis); } catch (e) { }
+    }
     // compile() never uploads texture pixels: push every material map / shader uniform texture to the GPU now
     window.__warmUploadTextures();
     const after = (renderer.info && renderer.info.programs) ? renderer.info.programs.length : 0;
@@ -2021,8 +2047,25 @@ function ultraEnvIntensity(mult) {
   });
 }
 function ultraBakeGI(iter) {
-  // bounced captures: each pass re-lights the room with its own bounce map -> fake multi-bounce GI
-  try { for (let i = 0; i < iter; i++) buildIBL(); if (vmReady && envRT) vmScene.environment = envRT.texture; } catch (e) { }
+  // bounced captures: each pass re-lights the room with its own bounce map -> fake multi-bounce GI.
+  // The FIRST capture is synchronous (the env map must exist before the next frame renders); the extra
+  // refinement captures are deferred to idle/timeout slices so a manual/auto ULTRA boot does not stall
+  // the loader (or a settings toggle) on 2-3 back-to-back IBL cube captures. Chain stops if ULTRA turns off.
+  try {
+    buildIBL();
+    if (vmReady && envRT) vmScene.environment = envRT.texture;
+    let extra = Math.max(0, (Math.round(+iter || 1) || 1) - 1);
+    const stepRefine = () => {
+      extra--;
+      try { buildIBL(); if (vmReady && envRT) vmScene.environment = envRT.texture; } catch (e) { }
+      if (extra > 0 && ULTRA.on) scheduleRefine();
+    };
+    const scheduleRefine = () => {
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(stepRefine, { timeout: 600 });
+      else setTimeout(stepRefine, 60);
+    };
+    if (extra > 0 && ULTRA.on) scheduleRefine();
+  } catch (e) { }
 }
 function ultraImpact(s) {
   if (!ULTRA.on) return;

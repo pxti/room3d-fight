@@ -220,7 +220,15 @@
         const vy = S.prevVy || 0;
         if (vy < -2.4) {
           landing(vy);
-          try { if (typeof sfx === 'function') sfx('step_' + (typeof surfaceAt === 'function' ? surfaceAt(player.x, player.z) : 'wood'), Math.min(0.9, 0.45 + Math.abs(vy) * 0.06), 0.8); } catch (e) { }
+          try {
+            if (typeof sfx === 'function') {
+              const lf = Math.min(1, Math.abs(vy) / 5.5);
+              const lsurf = (typeof surfaceAt === 'function') ? surfaceAt(player.x, player.z) : 'wood';
+              // dedicated landing: scaled 'land' thud + quiet surface foley tick layer (no pitched-down step)
+              sfx('land', Math.min(0.95, 0.45 + 0.5 * lf));
+              sfx('foot_' + lsurf, 0.18 + 0.30 * lf, 0.85, 0, { pan: 0, speed: 0.6 });
+            }
+          } catch (e) { }
           if (typeof screenFxPulse === 'function') screenFxPulse('land', Math.min(1, Math.abs(vy) / 6.0));
         }
       }

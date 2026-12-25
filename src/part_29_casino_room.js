@@ -38,6 +38,46 @@
     }
     return best;
   }
+  // reusable station interact target (replace-by-id via __interact.add): later parts push stations after this
+  // file loads, so registration must be callable any time, not only in the one-shot loop at the bottom.
+  function casRegisterStationTarget(st) {
+    try {
+      const I = W.__interact;
+      if (!I || typeof I.add !== 'function' || !st || !st.id) return false;
+      const pre = () => ((typeof IS_MOBILE !== 'undefined' && IS_MOBILE) ? 'TAP USE — ' : 'E — ');
+      I.add({
+        id: 'casino_station_' + st.id, owner: 'casino',
+        pos: () => [[CX + st.lx, 1.0, CZ + st.lz]],
+        reach: st.r, dot: -1.1,
+        score: (dot, hd) => 2 - Math.min(hd, 5),
+        can: () => !casAntivirus() && CS.inCasino && !CS.inMine && !CS.stationMode && !CS.modal && playing && !seated && !(typeof propCarrying === 'function' && propCarrying()) && casNearestStation() === st,
+        prompt: () => {
+          if (casAntivirus() || !CS.inCasino || CS.modal || casNearestStation() !== st) return '';
+          return pre() + st.label;
+        },
+        use: () => {
+          if (casAntivirus() || casNearestStation() !== st) return false;
+          try { CS.casSfx('chip', 0.7); } catch (e) { }
+          st.fn(); return true;
+        }
+      });
+      return true;
+    } catch (e) { return false; }
+  }
+  CS.registerStationTarget = casRegisterStationTarget;
+  function casSweepStationTargets() {
+    try {
+      const I = W.__interact;
+      if (!I || !Array.isArray(I.targets) || !Array.isArray(CS.stations)) return 0;
+      let n = 0;
+      for (const st of CS.stations) {
+        const id = 'casino_station_' + st.id;
+        if (!I.targets.some(t => t && t.id === id)) { if (casRegisterStationTarget(st)) n++; }
+      }
+      return n;
+    } catch (e) { return 0; }
+  }
+  CS.sweepStationTargets = casSweepStationTargets;
 
   /* ---------------- build the room ---------------- */
   function cm(color, o) { return new THREE.MeshStandardMaterial(Object.assign({ color: color, roughness: 0.62, metalness: 0.08, envMapIntensity: 0.65 }, o || {})); }
@@ -1484,12 +1524,25 @@
       { x1: CX + 10.2, x2: CX + 11, z1: CZ - 4.45, z2: CZ - 0.95, top: 4.4, off: 0 }
     ]);
     if (CS.exitDoor) CS.exitDoor.collider = exitCol;
-    // appear just inside the casino's own entrance doorway, aligned with the door axis and facing into the room;
-    // a walk-in preserves the forward motion (no pop / no coloured flash).
+    // appear just inside the casino's own entrance doorway, aligned with the door axis and facing into the room.
+    // A walk crossing maps the pantry-doorway offsets into the casino entrance in the same frame (no fade/teleport):
+    // penetration west of PX becomes penetration north of the casino door line (CZ+7.82), lateral dz becomes x offset.
+    try { casSweepStationTargets(); } catch (e) { }
     const fromWalk = !!(opt && opt.fromWalk);
     const speed = Math.min(3.4, Math.max(0.9, +(opt && opt.speed) || 1.8));
-    player.x = CX; player.z = CZ + 6.98; player.y = 0; player.yaw = 0; player.pitch = -0.04;
-    if (player.vx != null) { player.vx = 0; player.vz = fromWalk ? -speed : 0; }
+    let nvx = 0, nvz = fromWalk ? -speed : 0;
+    if (fromWalk && opt.walk) {
+      const w = opt.walk;
+      player.x = CX + Math.max(-0.45, Math.min(0.45, +w.dz || 0));
+      player.z = Math.max(CZ + 6.90, Math.min(CZ + 7.55, CZ + 7.82 + (+w.dx || 0)));
+      player.yaw = 0; if (opt.pitch != null) player.pitch = opt.pitch;
+      nvx = -(+w.vz || 0); nvz = +w.vx || 0;   // rotate house velocity into casino axes (westward -> northward)
+      if (!nvx && !nvz) nvz = -1.2;
+    } else {
+      player.x = CX; player.z = CZ + 6.98; player.yaw = 0; player.pitch = -0.04;
+    }
+    player.y = 0;
+    if (player.vx != null) { player.vx = nvx; player.vz = nvz; }
     try { if (typeof yVis !== 'undefined') yVis = 0; } catch (e) { }
     try { sfx('door', 0.75); } catch (e) { }
     try { CS.casHud(); } catch (e) { }
@@ -1503,11 +1556,24 @@
     CS.stage.visible = false;
     if (CS.exitDoor) { CS.exitDoor.open = false; CS.exitDoor.k = 0; CS.exitDoor.vel = 0; if (CS.exitDoor.pL) { CS.exitDoor.pL.rotation.y = 0; CS.exitDoor.pR.rotation.y = 0; } if (CS.exitDoor.collider) CS.exitDoor.collider = null; }
     casRemoveCols(); casRestoreEnv();
-    // keep the pantry door open (it's the actual way back into the house) and land aligned just inside the living room
+    // keep the pantry door open (it's the actual way back into the house) and land aligned just inside the living room.
+    // A walk crossing maps the casino exit-doorway offsets back into the house doorway in the same frame (no fade):
+    // penetration south of CZ+7.82 becomes east of PX, lateral dx becomes z offset.
     const fromWalk = !!(opt && opt.fromWalk);
     const speed = Math.min(3.4, Math.max(0.9, +(opt && opt.speed) || 1.8));
-    player.x = PX + 0.52; player.z = PZ; player.y = 0; player.yaw = -Math.PI / 2; player.pitch = 0;
-    if (player.vx != null) { player.vx = fromWalk ? speed : 0; player.vz = 0; }
+    let nvx = fromWalk ? speed : 0, nvz = 0;
+    if (fromWalk && opt.walk) {
+      const w = opt.walk;
+      player.x = Math.max(PX + 0.30, Math.min(PX + 0.65, PX + 0.52 + (+w.dz || 0)));
+      player.z = PZ + Math.max(-0.45, Math.min(0.45, +w.dx || 0));
+      player.yaw = -Math.PI / 2; if (opt.pitch != null) player.pitch = opt.pitch;
+      nvx = +w.vz || 0; nvz = -(+w.vx || 0);   // rotate casino velocity into house axes (southward -> eastward)
+      if (!nvx && !nvz) nvx = 1.2;
+    } else {
+      player.x = PX + 0.52; player.z = PZ; player.yaw = -Math.PI / 2; player.pitch = 0;
+    }
+    player.y = 0;
+    if (player.vx != null) { player.vx = nvx; player.vz = nvz; }
     try { if (typeof yVis !== 'undefined') yVis = 0; } catch (e) { }
     try { if (typeof CS.casAmbStop === 'function') CS.casAmbStop(); } catch (e) { }
     try { sfx('door', 0.75); } catch (e) { }
@@ -1654,25 +1720,26 @@
   let tN = 0;
   frameHooks.push(function (dt) {
     tN += dt;
+    try { casSweepStationTargets(); } catch (e) { }
     // doors animate every frame (entry door lives in the living room, exit door inside the casino)
     try { casDoorStep(CS.entryDoor, dt, false); } catch (e) { }
     if (CS.inCasino) { try { casDoorStep(CS.exitDoor, dt, true); } catch (e) { } }
     // walking through the open doors enters / leaves the casino (sealed until the D4N1GX-48 trophy unlocks the Lucky Room)
     if (!CS.inCasino && CS.entryDoor && (!casUnlocked() || casAntivirus())) CS.entryDoor.open = false;
-    if (!CS.inCasino && !CS.inMine && playing && !casFadePortal.busy && CS.entryDoor && CS.entryDoor.open && !casAntivirus()) {
-      if (player.x < PX - 0.24 && Math.abs(player.z - PZ) < 0.34 && player.y < 0.8) {
+    // seamless walk crossings: same-frame stage swap at the threshold (no black fade, velocity/pitch preserved).
+    // Entry only once the pantry leaf is visually open (k>0.7); the player may wait inside the doorway band until then.
+    if (!CS.inCasino && !CS.inMine && playing && CS.entryDoor && CS.entryDoor.open && CS.entryDoor.k > 0.7 && !casAntivirus()) {
+      if (player.x < PX - 0.10 && Math.abs(player.z - PZ) < 0.42 && player.y < 0.8) {
         if (!CS.user) {
           player.x = PX + 0.8; player.z = PZ; player.vx = 0; player.vz = 0;
           openAccountModal('Create an account or sign in to enter the Lucky Room.');
         } else {
-          const sp = Math.min(3.4, Math.max(1.15, Math.hypot(player.vx, player.vz)));
-          casQuickFade(() => { enterCasino({ fromWalk: true, speed: sp }); });
+          enterCasino({ fromWalk: true, pitch: player.pitch, walk: { dx: player.x - PX, dz: player.z - PZ, vx: player.vx || 0, vz: player.vz || 0 } });
         }
       }
-    } else if (CS.inCasino && !CS.inMine && !CS.stationMode && !casFadePortal.busy && CS.exitDoor && CS.exitDoor.open && CS.exitDoor.k > 0.35) {
+    } else if (CS.inCasino && !CS.inMine && !CS.stationMode && CS.exitDoor && CS.exitDoor.open && CS.exitDoor.k > 0.5) {
       if (Math.abs(player.x - CX) < 0.52 && player.z > CZ + 7.86 && player.y < 0.8) {
-        const sp = Math.min(3.4, Math.max(1.15, Math.hypot(player.vx, player.vz)));
-        casQuickFade(() => { casExitCasino({ fromWalk: true, speed: sp }); });
+        casExitCasino({ fromWalk: true, pitch: player.pitch, walk: { dx: player.x - CX, dz: player.z - (CZ + 7.82), vx: player.vx || 0, vz: player.vz || 0 } });
         return;
       }
     }
@@ -1747,24 +1814,7 @@
           casToggleExitDoor(); return true;
         }
       });
-      for (const st of CS.stations) {
-        I.add({
-          id: 'casino_station_' + st.id, owner: 'casino',
-          pos: () => [[CX + st.lx, 1.0, CZ + st.lz]],
-          reach: st.r, dot: -1.1,
-          score: (dot, hd) => 2 - Math.min(hd, 5),
-          can: () => !casAntivirus() && CS.inCasino && !CS.inMine && !CS.stationMode && !CS.modal && playing && !seated && !(typeof propCarrying === 'function' && propCarrying()) && casNearestStation() === st,
-          prompt: () => {
-            if (casAntivirus() || !CS.inCasino || CS.modal || casNearestStation() !== st) return '';
-            return pre() + st.label;
-          },
-          use: () => {
-            if (casAntivirus() || casNearestStation() !== st) return false;
-            try { CS.casSfx('chip', 0.7); } catch (e) { }
-            st.fn(); return true;
-          }
-        });
-      }
+      for (const st of CS.stations) casRegisterStationTarget(st);
     }
   } catch (e) { }
 

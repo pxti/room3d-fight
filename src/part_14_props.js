@@ -370,7 +370,7 @@
     } catch (e) { }
     try { if (typeof sfx === 'function') { sfx('clat_plastic', 0.6, 1.18); sfx('pickup', 0.85); } } catch (e) { }
     try { if (typeof poseAct === 'function') poseAct('use', 0.45); } catch (e) { }
-    try { if (typeof showToast === 'function') showToast('RED DRINK COLLECTED — PRESS 7 / TAP STASH TO DRINK', true); } catch (e) { }
+    try { if (typeof showToast === 'function') showToast('RED DRINK COLLECTED - DRINK IT FROM YOUR STASH (KEYS 4-7)', true); } catch (e) { }
     return true;
   }
   // three collectibles: bedroom floor near spawn, living dining table, kitchen sink counter

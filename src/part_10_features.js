@@ -579,13 +579,24 @@ function attachDogFallback() {
 function startDogGLB() {
   try {
     const b64 = (typeof window !== 'undefined' && window.__JAZZY_GLB_B64) || '';
-    if (!b64 || typeof THREE.GLTFLoader !== 'function' || typeof atob !== 'function') { attachDogFallback(); return; }
+    const extUrl = (typeof window !== 'undefined' && window.__GLB_ASSETS && window.__GLB_ASSETS.jazzy) || '';
+    if ((!b64 && !extUrl) || typeof THREE.GLTFLoader !== 'function') { attachDogFallback(); return; }
     DOG.pending = true;
-    const bin = atob(b64), n = bin.length, u8 = new Uint8Array(n);
-    for (let i = 0; i < n; i++) u8[i] = bin.charCodeAt(i);
-    new THREE.GLTFLoader().parse(u8.buffer, '', gltf => {
-      try { attachDogGLB(gltf); } catch (e) { console.warn('[Jazzy] GLB attach failed — using procedural dog', e); DOG.pending = false; attachDogFallback(); }
-    }, err => { console.warn('[Jazzy] GLB parse failed — using procedural dog', err); DOG.pending = false; attachDogFallback(); });
+    const parseBuf = (buf) => {
+      new THREE.GLTFLoader().parse(buf, '', gltf => {
+        try { attachDogGLB(gltf); } catch (e) { console.warn('[Jazzy] GLB attach failed — using procedural dog', e); DOG.pending = false; attachDogFallback(); }
+      }, err => { console.warn('[Jazzy] GLB parse failed — using procedural dog', err); DOG.pending = false; attachDogFallback(); });
+    };
+    const fromB64 = () => {
+      const bin = atob(b64), n = bin.length, u8 = new Uint8Array(n);
+      for (let i = 0; i < n; i++) u8[i] = bin.charCodeAt(i);
+      parseBuf(u8.buffer);
+    };
+    if (extUrl && typeof fetch === 'function') {
+      fetch(extUrl).then(r => { if (!r.ok) throw new Error('jazzy GLB fetch ' + r.status); return r.arrayBuffer(); })
+        .then(parseBuf)
+        .catch(e => { if (b64) { try { fromB64(); } catch (e2) { console.warn('[Jazzy] GLB load failed — using procedural dog', e2); DOG.pending = false; attachDogFallback(); } } else { console.warn('[Jazzy] GLB load failed — using procedural dog', e); DOG.pending = false; attachDogFallback(); } });
+    } else fromB64();
   } catch (e) { console.warn('[Jazzy] GLB load failed — using procedural dog', e); DOG.pending = false; attachDogFallback(); }
 }
 /* ---------- shared Jazzy GLB NPC helpers (dealer dog, shopkeeper, sim-room dog) ----------

@@ -5,7 +5,15 @@
   const CS = W.__casino.CS, M = W.__casino.M;
 
   /* ---------------- loan state helpers ---------------- */
+  let _loanPersistDebt = NaN, _loanPersistDue = NaN;
   function loanUpdate() {
+    // persist immediately whenever debt/due changed (take-loan sets debt after casAddMoney's own persist)
+    try {
+      if (M && (M.debt !== _loanPersistDebt || M.loanDue !== _loanPersistDue)) {
+        _loanPersistDebt = M.debt; _loanPersistDue = M.loanDue;
+        if (CS && typeof CS.casPersist === 'function') CS.casPersist();
+      }
+    } catch (e) { }
     try { if (CS && typeof CS.casHud === 'function') CS.casHud(); } catch (e) { }
     try { if (CS && CS.api && CS.api.syncState) CS.api.syncState(); } catch (e) { }
     // broadcast penalty status
@@ -36,7 +44,25 @@
   let STORY = { refused: false, completed: false, ambushAt: 0 };
   let ambushRemainMs = -1;          // -1 = no ambush ticking; >= 0 = ms left while in the normal world
   let ambushBusyRetry = 0;          // retry delay when beginAmbush() is temporarily unavailable
-  let ambushPersistT = 0, ambushPausedPrev = null, ambushFired = false;
+  let ambushPersistT = 0, ambushPausedPrev = null, ambushFired = false, lastAmbushFail = null;
+  function ambushFailSnapshot(gs) {
+    try {
+      let av = false;
+      try { av = !!((typeof W.__antivirusMode === 'function' && W.__antivirusMode()) || (typeof W.__endingMode === 'function' && W.__endingMode() === 'antivirus')); } catch (e) { }
+      let reason = 'beginAmbush returned false';
+      try { if (gs) reason = (typeof gs.lastAmbushFail === 'function' ? gs.lastAmbushFail() : gs.lastAmbushFail) || reason; } catch (e) { }
+      let gsActive = null, gsBusy = null, ambOn = null, noArena = null;
+      try { if (gs && typeof gs.state === 'function') { const s = gs.state(); gsActive = !!(s && s.active); ambOn = reason.indexOf('ambOn') >= 0; noArena = !(s && s.arenaReady); } } catch (e) { }
+      try { if (gs && typeof gs.isBusy === 'function') gsBusy = !!gs.isBusy(); } catch (e) { }
+      try { if (gs && typeof gs.arenaGroup === 'function') noArena = !gs.arenaGroup(); } catch (e) { }
+      return {
+        reason: reason, antivirus: av, gsActive: gsActive, gsBusy: gsBusy, ambOn: ambOn,
+        playing: (typeof playing !== 'undefined') ? !!playing : null,
+        hidden: (typeof document !== 'undefined') ? !!document.hidden : null,
+        noArena: noArena
+      };
+    } catch (e) { return { reason: 'snapshot failed' }; }
+  }
   let prevInCasino = false, gateToastAt = -99, gateZoneWas = false;
 
   function storyAcctKey() { try { return (CS && CS.user) ? ('u:' + CS.user) : 'guest'; } catch (e) { return 'guest'; } }
@@ -138,7 +164,7 @@
   /* ---------------- story flag helpers ---------------- */
   function clearDebtAndStory() {
     M.debt = 0; M.defaulted = false; M.penalty = ''; M.loanDue = 0;
-    STORY.refused = false; STORY.ambushAt = 0; ambushRemainMs = -1; ambushBusyRetry = 0;
+    STORY.refused = false; STORY.completed = false; STORY.ambushAt = 0; ambushRemainMs = -1; ambushBusyRetry = 0; ambushFired = false; ambushPausedPrev = null;
     saveStory();
     try { W.__loanClearPenalty(); } catch (e) { }
     try { if (CS && typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { }
@@ -146,7 +172,7 @@
   }
   function finishStory() {
     // called by the gladiator story on victory: the Shark got his money, the debt + refusal flags are cleared
-    STORY.completed = true; STORY.refused = false; STORY.ambushAt = 0; ambushRemainMs = -1; ambushBusyRetry = 0; ambushFired = false;
+    STORY.completed = true; STORY.refused = false; STORY.ambushAt = 0; ambushRemainMs = -1; ambushBusyRetry = 0; ambushFired = false; ambushPausedPrev = null;
     saveStory();
     try { if (M) { M.debt = 0; M.defaulted = false; M.penalty = ''; M.loanDue = 0; } } catch (e) { }
     try { W.__loanClearPenalty(); } catch (e) { }
@@ -174,6 +200,10 @@
       if (W.__cutscene && W.__cutscene.active) return false;
       const cs = W.__colosseum; if (cs && typeof cs.active === 'function' && cs.active()) return false;
       if (W.__screen && typeof W.__screen.state === 'function') { const ss = W.__screen.state(); if (ss && ss.focus) return false; }
+      const one = W.__theOne; if (one && typeof one.active === 'function' && one.active()) return false;
+      const en = W.__ending; if (en && typeof en.state === 'function') { const es = en.state(); if (es && (es.active || es.locked)) return false; }
+      const bs = W.__bedSleep; if (bs && typeof bs.state === 'function') { const bss = bs.state(); if (bss && (bss.busy || bss.midnight)) return false; }
+      if (CS.modal || CS.stationMode) return false;
       return true;
     } catch (e) { return false; }
   }
@@ -181,22 +211,36 @@
     // account switch: reload this account's story record
     const acct = storyAcctKey();
     if (acct !== STORY_ACCT) { loadStory(); }
+    // storage cleared under us (e.g. part_37 endgameResetAntivirus removes the key): resync in-memory STORY
+    // to fresh so the arc is replayable instead of a stale permanent completed/refused record.
+    try {
+      if (STORY_ACCT && localStorage.getItem(LS_STORY) == null && (STORY.refused || STORY.completed || STORY.ambushAt > 0 || ambushRemainMs >= 0)) {
+        STORY = { refused: false, completed: false, ambushAt: 0 };
+        ambushRemainMs = -1; ambushBusyRetry = 0; ambushFired = false; ambushPausedPrev = null; lastAmbushFail = null;
+        saveStory();
+      }
+    } catch (e) { }
     if (!(dt > 0)) return;
     // debt cleared elsewhere (skimmed off winnings / paid in the modal): drop refusal + pending ambush
     if (M.debt <= 0 && (STORY.refused || ambushRemainMs >= 0 || STORY.ambushAt > 0)) {
       STORY.refused = false; ambushRemainMs = -1; ambushBusyRetry = 0; STORY.ambushAt = 0; ambushFired = false; saveStory();
     }
     const inCas = !!(CS && CS.inCasino && !CS.inMine);
-    // leaving the casino while refused: arm the ambush if it is not already ticking
-    if (STORY.refused && !STORY.completed && M.debt > 0 && !inCas && ambushRemainMs < 0 && !ambushFired) {
+    // leaving the casino while refused: arm the ambush if it is not already ticking.
+    // ambushFired alone no longer blocks re-arm: after an aborted/finished-without-victory ambush (gs idle
+    // again, debt still owed) the arc re-arms instead of staying stuck until reload.
+    if (STORY.refused && !STORY.completed && M.debt > 0 && !inCas && ambushRemainMs < 0) {
       const gs = W.__gladiatorStory;
       if (!(gs && typeof gs.isBusy === 'function' && gs.isBusy())) armAmbush(AMBUSH_DELAY_MS, true);
     }
     if (ambushBusyRetry > 0) {
       ambushBusyRetry -= dt;
-      if (ambushBusyRetry <= 0) { if (STORY.refused && !STORY.completed && M.debt > 0 && ambushRemainMs < 0) armAmbush(AMBUSH_DELAY_MS, true); }
+      if (ambushBusyRetry <= 0) {
+        ambushBusyRetry = 0;
+        if (STORY.refused && !STORY.completed && M.debt > 0 && ambushRemainMs < 0) ambushRemainMs = 0;
+      }
     }
-    if (ambushRemainMs >= 0) {
+    if (ambushRemainMs >= 0 && ambushBusyRetry <= 0) {
       const ok = ambushWorldOk();
       const paused = inCas || !ok;
       if (paused) {
@@ -212,12 +256,12 @@
             let started = false;
             try { started = !!gs.beginAmbush('loan'); } catch (e) { started = false; }
             if (started) {
-              ambushRemainMs = -1; STORY.ambushAt = 0; ambushFired = true; saveStory();
+              ambushRemainMs = -1; STORY.ambushAt = 0; ambushFired = true; lastAmbushFail = null; saveStory();
             } else {
-              ambushRemainMs = 0; ambushBusyRetry = 2.5; // try again shortly
+              ambushRemainMs = 0; ambushBusyRetry = 2.5; lastAmbushFail = ambushFailSnapshot(gs); persistAmbushClock();
             }
           } else {
-            ambushRemainMs = 0; ambushBusyRetry = 2.5;
+            ambushRemainMs = 0; ambushBusyRetry = 2.5; lastAmbushFail = { reason: 'no __gladiatorStory.beginAmbush' }; persistAmbushClock();
           }
         }
       }
@@ -286,9 +330,15 @@
 
   /* ---------------- Loan Shark NPC station ---------------- */
   try {
-    if (CS && Array.isArray(CS.stations) && !CS.stations.some(s => s.id === 'loan')) {
-      CS.stations.push({ id: 'loan', lx: -8.6, lz: 4.6, r: 2.2, label: 'LOAN SHARK (SKETCHY)', fn: () => { openLoanModal(); } });
-      CS.openLoanModal = openLoanModal;
+    if (CS && Array.isArray(CS.stations)) {
+      let st = CS.stations.find(s => s.id === 'loan');
+      if (!st) {
+        st = { id: 'loan', lx: -8.6, lz: 4.6, r: 2.2, label: 'LOAN SHARK (SKETCHY)', fn: () => { openLoanModal(); } };
+        CS.stations.push(st);
+        CS.openLoanModal = openLoanModal;
+      }
+      // part_29 registered targets for its own stations at load; this one arrived later, so register explicitly
+      try { if (typeof CS.registerStationTarget === 'function') CS.registerStationTarget(st); } catch (e) { }
     }
   } catch (e) { }
 
@@ -405,6 +455,7 @@
         M.debt = amt; M.loanDue = Date.now() + 300000;
         // taking a fresh loan resets any previous refusal / pending ambush
         STORY.refused = false; STORY.ambushAt = 0; ambushRemainMs = -1; ambushFired = false; saveStory();
+        try { if (typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { }
         CS.casSfx('coin'); CS.casCoinBurst(18, false);
         loanUpdate(); CS.casCloseModal();
       };
@@ -465,6 +516,7 @@
         applyPenaltyVisual(true);
         try { CS.casSfx('lose'); CS.casBanner('DEFAULTED!', 'DUNCE CAP — PAY THE SHARK TO CLEAR IT', 'lose'); } catch (e) { }
         try { extraSend({ t: 'loan', act: 'default', i: (MP ? MP.myId : 'local') }); } catch (e) { }
+        try { if (typeof CS.casPersist === 'function') CS.casPersist(); } catch (e) { }
         loanUpdate();
       }
     }
@@ -696,10 +748,16 @@
 
   /* ---------------- story debug / persistence hooks ---------------- */
   function storyState() {
+    let av = false, ending = null, arenaReady = false, gsBusy = null;
+    try { av = !!((typeof W.__antivirusMode === 'function' && W.__antivirusMode()) || (typeof W.__endingMode === 'function' && W.__endingMode() === 'antivirus')); } catch (e) { }
+    try { const en = W.__ending; if (en && typeof en.state === 'function') ending = en.state(); } catch (e) { }
+    try { const gs = W.__gladiatorStory; if (gs) { if (typeof gs.arenaGroup === 'function') arenaReady = !!gs.arenaGroup(); else if (typeof gs.state === 'function') arenaReady = !!(gs.state() && gs.state().arenaReady); if (typeof gs.isBusy === 'function') gsBusy = !!gs.isBusy(); } } catch (e) { }
     return {
       refused: !!STORY.refused, completed: !!STORY.completed, armed: ambushRemainMs >= 0, remainMs: Math.max(0, Math.round(ambushRemainMs)),
       debt: M.debt, gateLocked: exitGateLocked(), inCasino: !!CS.inCasino, inMine: !!CS.inMine, normalWorld: ambushWorldOk(), acct: STORY_ACCT,
-      busyRetry: +Math.max(0, ambushBusyRetry).toFixed(2)
+      busyRetry: +Math.max(0, ambushBusyRetry).toFixed(2), ambushFired: !!ambushFired,
+      antivirus: av, ending: ending, arenaReady: arenaReady, gsBusy: gsBusy,
+      playing: (typeof playing !== 'undefined') ? !!playing : null, lastAmbushFail: lastAmbushFail
     };
   }
   function debugSetDebt(n) {
@@ -707,7 +765,7 @@
     M.debt = v;
     if (v > 0) {
       M.loanDue = Date.now() + 300000; M.defaulted = false; M.penalty = '';
-      STORY.refused = false; STORY.completed = false; STORY.ambushAt = 0; ambushRemainMs = -1; ambushFired = false; ambushBusyRetry = 0;
+      STORY.refused = false; STORY.completed = false; STORY.ambushAt = 0; ambushRemainMs = -1; ambushFired = false; ambushBusyRetry = 0; ambushPausedPrev = null; lastAmbushFail = null;
       saveStory();
     } else clearDebtAndStory();
     try { loanUpdate(); } catch (e) { }
@@ -723,9 +781,9 @@
     openLoanModal, jackpotFX, applyPenaltyVisual, loanUpdate, isBroke, refuseLoanShark,
     story: storyState, exitGateLocked, exitDoorPoint, finishStory, setDebt: debugSetDebt,
     armAmbush: (ms) => armAmbush(ms == null ? AMBUSH_DELAY_MS : ms, false),
-    cancelAmbush: () => { ambushRemainMs = -1; ambushBusyRetry = 0; STORY.ambushAt = 0; saveStory(); return true; },
+    cancelAmbush: () => { ambushRemainMs = -1; ambushBusyRetry = 0; ambushFired = false; ambushPausedPrev = null; STORY.ambushAt = 0; saveStory(); return true; },
     beginAmbushNow: () => { try { const gs = W.__gladiatorStory; return !!(gs && gs.beginAmbush && gs.beginAmbush('loan')); } catch (e) { return false; } },
-    clearStory: () => { STORY.refused = false; STORY.completed = false; STORY.ambushAt = 0; ambushRemainMs = -1; ambushFired = false; saveStory(); return true },
+    clearStory: () => { STORY.refused = false; STORY.completed = false; STORY.ambushAt = 0; ambushRemainMs = -1; ambushFired = false; ambushBusyRetry = 0; ambushPausedPrev = null; lastAmbushFail = null; saveStory(); return true },
     sharkVoice
   };
 })();

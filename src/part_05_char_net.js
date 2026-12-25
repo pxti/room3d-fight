@@ -1860,15 +1860,16 @@ function chHeroLoad() {
   if (HERO.loading) return HERO.loading;
   HERO.loading = new Promise((resolve) => {
     const b64 = (typeof window !== 'undefined' && window.__HERO_GLB_B64) || '';
-    if (!b64 || typeof THREE.GLTFLoader !== 'function') { HERO.failed = true; resolve(false); return; }
+    const extUrl = (typeof window !== 'undefined' && window.__GLB_ASSETS && window.__GLB_ASSETS.hero) || '';
+    if ((!b64 && !extUrl) || typeof THREE.GLTFLoader !== 'function') { HERO.failed = true; resolve(false); return; }
     let settled = false;
     const done = (ok, err) => {
       if (settled) return; settled = true;
       if (!ok) { HERO.failed = true; console.warn('[hero] ' + (err && err.message ? err.message : 'load failed') + ' — procedural characters stay'); }
       resolve(!!ok);
     };
-    try {
-      new THREE.GLTFLoader().parse(chHeroDecodeB64(b64), '', gltf => {
+    const parseBuf = (buf) => { try {
+      new THREE.GLTFLoader().parse(buf, '', gltf => {
         try {
           const proto = gltf.scene || (gltf.scenes && gltf.scenes[0]);
           if (!proto) { done(false, new Error('no scene')); return; }
@@ -1880,7 +1881,14 @@ function chHeroLoad() {
           done(true);
         } catch (e) { done(false, e); }
       }, err => done(false, err || new Error('GLB parse failed')));
-    } catch (e) { done(false, e); }
+    } catch (e) { done(false, e); } };
+    if (extUrl && typeof fetch === 'function') {
+      fetch(extUrl).then(r => { if (!r.ok) throw new Error('hero GLB fetch ' + r.status); return r.arrayBuffer(); })
+        .then(parseBuf)
+        .catch(e => { if (b64) { try { parseBuf(chHeroDecodeB64(b64)); } catch (e2) { done(false, e2); } } else done(false, e); });
+    } else if (b64) {
+      try { parseBuf(chHeroDecodeB64(b64)); } catch (e) { done(false, e); }
+    } else done(false, new Error('hero GLB missing'));
   });
   return HERO.loading;
 }

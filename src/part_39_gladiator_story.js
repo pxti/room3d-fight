@@ -54,7 +54,7 @@ const OP_DMG_MUL = 1.30;                    // round 1..N-1 bots hit 30% harder 
 const BULL_STUN_DUR = 6.0;                  // bull self-stun after a missed charge / parry
 const BULL_AIM_DUR = 1.68;                  // 0.5 s more reaction time after the bull locks on (lock at 0.78)
   /* round 9 miniboss (THE KOTELTANCOS) tuning */
-  const MINI_P1_HP = 650, MINI_P2_HP = 800, MINI_DMG_MUL = 1.45, TURTLE_HP = 115, TURTLE_DMG_MUL = 1.55;
+  const MINI_P1_HP = 650, MINI_P2_HP = 480, MINI_DMG_MUL = 1.45, TURTLE_HP = 115, TURTLE_DMG_MUL = 1.55;
   const MINI_TAUNT_CD = 11.0, MINI_ROPE_CD = 4.6, MINI_ROPE_CD2 = 12.5;
   const VIC_FREED_START = 7.2, VIC_CARD_T = 13.1, VIC_DONE_T = 13.5, VIC_END_T = 21.8;
   const LS_KT_FREED = 'room3d_koteltancosFreed_v1';
@@ -67,17 +67,17 @@ const BULL_AIM_DUR = 1.68;                  // 0.5 s more reaction time after th
      0a. GAUNTLET ROSTER — 8 arena fighters + the round 9 miniboss THE KOTELTANCOS (your dad); round 10 is the Champion
      ================================================================================================================ */
   const ROUNDS = [
-    { name: 'MARCUS', title: 'THE ROOKIE', style: 'BRAWLER', tag: 'FISTS · EAGER TO PLEASE', hp: 95, dmg: 6, spd: 1.92, hold: 1.5, cdMin: 1.05, cdMax: 1.75, combo: 1, heavy: 0.06, kick: 0, block: 0.04, dodge: 0.04, counter: 0.0, react: 0.42, guard: 1, poise: 0.1, wantW: 0.2, wPrefs: ['bat', 'crowbar'], weapons: ['bat', 'crowbar'], special: '', enrage: 0,
+    { name: 'MARCUS', title: 'THE ROOKIE', style: 'BRAWLER', tag: 'FISTS · EAGER TO PLEASE', hp: 114, dmg: 6, spd: 1.92, hold: 1.5, cdMin: 1.05, cdMax: 1.75, combo: 1, heavy: 0.06, kick: 0, block: 0.04, dodge: 0.04, counter: 0.0, react: 0.42, guard: 1, poise: 0.1, wantW: 0.2, wPrefs: ['bat', 'crowbar'], weapons: ['bat', 'crowbar'], special: '', enrage: 0,
       look: { skin: 0xd49a6a, shirt: 0xc9a24a, pants: 0x4a3a2a, shoes: 0x2a2018, hair: 0x3a2416, eye: 0x3a5a7a, body: 'average', height: 1.0, hairStyle: 'buzz', top: 'tee', bottom: 'shorts', shoeStyle: 'canvas', belt: false }, acc: 'band', desc: 'Green as the sand, but he swings like he means it.' },
-    { name: 'SILAS', title: 'THE DODGER', style: 'COUNTER · EVASION', tag: 'SLIPS YOUR SWINGS', hp: 122, dmg: 8, spd: 2.1, hold: 2.0, cdMin: 0.9, cdMax: 1.5, combo: 2, heavy: 0.04, kick: 0.08, block: 0.04, dodge: 0.62, counter: 0.72, react: 0.2, guard: 1, poise: 0.05, wantW: 0.4, wPrefs: ['knife', 'katana'], weapons: ['knife', 'bat'], special: '', enrage: 0,
+    { name: 'SILAS', title: 'THE DODGER', style: 'COUNTER · EVASION', tag: 'SLIPS YOUR SWINGS', hp: 146, dmg: 8, spd: 2.1, hold: 2.0, cdMin: 0.9, cdMax: 1.5, combo: 2, heavy: 0.04, kick: 0.08, block: 0.04, dodge: 0.62, counter: 0.72, react: 0.2, guard: 1, poise: 0.05, wantW: 0.4, wPrefs: ['knife', 'katana'], weapons: ['knife', 'bat'], special: '', enrage: 0,
       look: { skin: 0xe8c09a, shirt: 0x2f7f86, pants: 0x23252e, shoes: 0x1a1c22, hair: 0x1a1410, eye: 0x3a7a52, body: 'slim', height: 0.99, hairStyle: 'short', top: 'tee', bottom: 'jeans', shoeStyle: 'sneakers', belt: false }, acc: 'scarf', desc: 'Fast hands, faster feet. Punishes every whiff.' },
-    { name: 'KIRA', title: 'THE KICKBOXER', style: 'KICKER · RANGE', tag: 'LONG-REACH KICKS', hp: 140, dmg: 10, spd: 2.2, hold: 2.55, cdMin: 0.85, cdMax: 1.45, combo: 2, heavy: 0.08, kick: 0.74, block: 0.08, dodge: 0.22, counter: 0.35, react: 0.24, guard: 2, poise: 0.15, wantW: 0.3, wPrefs: ['golf', 'bat'], weapons: ['golf', 'crowbar'], special: '', enrage: 0,
+    { name: 'KIRA', title: 'THE KICKBOXER', style: 'KICKER · RANGE', tag: 'LONG-REACH KICKS', hp: 168, dmg: 10, spd: 2.2, hold: 2.55, cdMin: 0.85, cdMax: 1.45, combo: 2, heavy: 0.08, kick: 0.74, block: 0.08, dodge: 0.22, counter: 0.35, react: 0.24, guard: 2, poise: 0.15, wantW: 0.3, wPrefs: ['golf', 'bat'], weapons: ['golf', 'crowbar'], special: '', enrage: 0,
       look: { skin: 0xdba078, shirt: 0xb8282e, pants: 0x1c1d24, shoes: 0xd8d4cc, hair: 0x2a1610, eye: 0x4a3221, body: 'athletic', height: 1.0, hairStyle: 'long', top: 'tee', bottom: 'shorts', shoeStyle: 'sneakers', belt: false }, acc: 'shin', desc: 'Stays at kicking range and punishes you for walking in.' },
-    { name: 'BRUTUS', title: 'THE BRUISER', style: 'WEAPON BRUISER', tag: 'GOES STRAIGHT FOR THE BAT', hp: 168, dmg: 11, spd: 2.05, hold: 2.2, cdMin: 1.0, cdMax: 1.65, combo: 2, heavy: 0.34, kick: 0.05, block: 0.16, dodge: 0.06, counter: 0.2, react: 0.28, guard: 2, poise: 0.35, wantW: 1.0, wPrefs: ['sledge', 'bat', 'crowbar', 'wrench'], weapons: ['bat', 'crowbar'], special: '', enrage: 0, wSkill: 1.3,
+    { name: 'BRUTUS', title: 'THE BRUISER', style: 'WEAPON BRUISER', tag: 'GOES STRAIGHT FOR THE BAT', hp: 202, dmg: 11, spd: 2.05, hold: 2.2, cdMin: 1.0, cdMax: 1.65, combo: 2, heavy: 0.34, kick: 0.05, block: 0.16, dodge: 0.06, counter: 0.2, react: 0.28, guard: 2, poise: 0.35, wantW: 1.0, wPrefs: ['sledge', 'bat', 'crowbar', 'wrench'], weapons: ['bat', 'crowbar'], special: '', enrage: 0, wSkill: 1.3,
       look: { skin: 0xb97a4f, shirt: 0x5a4636, pants: 0x2a2620, shoes: 0x141210, hair: 0x1a1410, eye: 0x2c2c2c, body: 'heavy', height: 1.07, hairStyle: 'buzz', top: 'jacket', bottom: 'jeans', shoeStyle: 'sneakers', belt: true }, acc: 'pauldron', desc: 'A walking battering ram — armed given half a chance.' },
-    { name: 'OTHO', title: 'THE WALL', style: 'HEAVY TANK', tag: 'BLOCKS ALMOST EVERYTHING', hp: 215, dmg: 13, spd: 1.72, hold: 1.9, cdMin: 1.2, cdMax: 1.9, combo: 1, heavy: 0.42, kick: 0.06, block: 0.82, dodge: 0.0, counter: 0.45, react: 0.26, guard: 5, poise: 0.85, wantW: 0.25, wPrefs: ['dumbbell', 'sledge'], weapons: ['crowbar', 'bat'], special: 'turtle', enrage: 0,
+    { name: 'OTHO', title: 'THE WALL', style: 'HEAVY TANK', tag: 'BLOCKS ALMOST EVERYTHING', hp: 258, dmg: 13, spd: 1.72, hold: 1.9, cdMin: 1.2, cdMax: 1.9, combo: 1, heavy: 0.42, kick: 0.06, block: 0.82, dodge: 0.0, counter: 0.45, react: 0.26, guard: 5, poise: 0.85, wantW: 0.25, wPrefs: ['dumbbell', 'sledge'], weapons: ['crowbar', 'bat'], special: 'turtle', enrage: 0,
       look: { skin: 0x8a5a3a, shirt: 0x3a4a3a, pants: 0x2f2c28, shoes: 0x17140f, hair: 0x12100c, eye: 0x2a2018, body: 'heavy', height: 1.04, hairStyle: 'buzz', top: 'tee', bottom: 'jeans', shoeStyle: 'sneakers', belt: true }, acc: 'belt', desc: 'A slab of meat with a guard like a portcullis. Break it.' },
-    { name: 'FENRIS', title: 'THE BERSERKER', style: 'RELENTLESS COMBO', tag: 'LEAPS · ENRAGES', hp: 192, dmg: 12, spd: 2.35, hold: 1.35, cdMin: 0.55, cdMax: 1.0, combo: 4, heavy: 0.24, kick: 0.1, block: 0.0, dodge: 0.04, counter: 0.0, react: 0.3, guard: 1, poise: 0.4, wantW: 0.3, wPrefs: ['knife', 'dumbbell'], weapons: ['bat', 'golf'], special: 'leap', enrage: 0.36,
+    { name: 'FENRIS', title: 'THE BERSERKER', style: 'RELENTLESS COMBO', tag: 'LEAPS · ENRAGES', hp: 230, dmg: 12, spd: 2.35, hold: 1.35, cdMin: 0.55, cdMax: 1.0, combo: 4, heavy: 0.24, kick: 0.1, block: 0.0, dodge: 0.04, counter: 0.0, react: 0.3, guard: 1, poise: 0.4, wantW: 0.3, wPrefs: ['knife', 'dumbbell'], weapons: ['bat', 'golf'], special: 'leap', enrage: 0.36,
       look: { skin: 0xd09a70, shirt: 0x3a2a20, pants: 0x241c16, shoes: 0x14100c, hair: 0x6a2a14, eye: 0x4a6a2a, body: 'athletic', height: 1.05, hairStyle: 'long', top: 'jacket', bottom: 'jeans', shoeStyle: 'canvas', belt: true }, acc: 'warpaint', desc: 'Never blocks. Never stops. Gets scarier when hurt.' },
     { name: 'VEX', title: 'THE PHANTOM', style: 'TACTICAL BLOCKER', tag: 'WAITS · PUNISHES', hp: 205, dmg: 13, spd: 2.25, hold: 2.2, cdMin: 0.85, cdMax: 1.4, combo: 2, heavy: 0.14, kick: 0.12, block: 0.58, dodge: 0.42, counter: 0.85, react: 0.14, guard: 3, poise: 0.25, wantW: 0.55, wPrefs: ['katana', 'knife'], weapons: ['knife', 'golf'], special: 'feint', enrage: 0,
       look: { skin: 0xc9a07a, shirt: 0x2a2c3c, pants: 0x1a1c26, shoes: 0x0f1016, hair: 0x101014, eye: 0x5a4a8a, body: 'slim', height: 1.0, hairStyle: 'bun', top: 'jacket', bottom: 'jeans', shoeStyle: 'sneakers', belt: true }, acc: 'mask', desc: 'Patient, precise and always one move ahead.' },
@@ -325,7 +325,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     lockMove: false, dmgMul: DMG_MUL_OPP, fearT: 0, fearMax: 4.6,
     killCount: 0, roundFightT: 0, roundEndT: 0, roundEndReason: '', defeatT: 0, defeatShown: false,
     bossIntroT: 0, victoryT: 0, victoryDone: false, victoryReturnT: 0, victoryShownCard: false, victoryAwarded: false,
-    ambush: null, ambushDone: false,
+    ambush: null, ambushDone: false, lastAmbushFail: '',
     music: '', crowd: false, debugInfinite: false, debugNoCut: false,
     sx: 0, sy: 0, cineOn: false, fpsT: 0
   };
@@ -741,11 +741,15 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     const c = GA.ctx, M_ = GA.mu; if (!c || !M_.on || !M_.kind || !GA.mus) return;
     const pat = MUS_PAT[M_.kind] || MUS_PAT.fight, d = GA.mus;
     try {
-      if (document.hidden) { M_.nextT = c.currentTime + 0.1; return; }
-      if (M_.nextT < c.currentTime - 0.25) M_.nextT = c.currentTime + 0.06;
       const stepDur = 60 / M_.bpm / 4;
+      const now = c.currentTime;
+      // late wake (hidden tab / throttled timer): carry nextT forward by whole steps (phase preserved), never schedule in the past
+      if (M_.nextT < now) {
+        const skip = Math.ceil((now + 0.06 - M_.nextT) / stepDur);
+        if (skip > 0) { M_.nextT += skip * stepDur; M_.step += skip; }
+      }
       let guard = 0;
-      while (M_.nextT < c.currentTime + 0.24 && guard++ < 8) {
+      while (M_.nextT < now + 2.0 && guard++ < 64) {
         const t = M_.nextT, s = M_.step & 15, bar = (M_.step >> 4) & 3;
         const kick = pat.kick[s];
         if (kick) {
@@ -3135,6 +3139,26 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       J.armRx = 0.64 - 0.5 * cw + 0.92 * sw; J.armRz = 0.38 + 0.4 * cw - 0.5 * sw; J.foreRx = 1.12 - 0.4 * cw - 1.32 * sw; J.handRx = 0.22 + 0.25 * cw;
       J.armLx = 0.4 + 0.3 * cw + 0.45 * sw; J.foreLx = 1.12 - 0.2 * cw - 0.85 * sw;
       J.y = -0.1 - 0.18 * cw - 0.12 * sw; J.bz = -0.5 * sw; J.legLx = 0.16 + 0.52 * sw; J.kneeL = -0.32 - 0.42 * sw - 0.3 * cw; J.legRx = -0.12 - 0.45 * sw; J.kneeR = -0.3 - 0.16 * sw - 0.28 * cw;
+    } else if (act === 'whirlwind') {
+      if (at < 0.5) {
+        // windup coil: crouch, twist back, axe pulled in — then the spin erupts
+        const cw = sm(Math.min(1, at / 0.42));
+        J.torsoY = -1.05 * cw; J.torsoX = -0.09 - 0.22 * cw; J.headY = 0.4 * cw;
+        J.armRx = 0.64 - 0.3 * cw; J.armRz = 0.38 + 0.35 * cw; J.foreRx = 1.12 + 0.35 * cw;
+        J.armLx = 0.4 - 0.25 * cw; J.armLz = -0.4 - 0.3 * cw; J.foreLx = 1.12 + 0.3 * cw;
+        J.y = -0.1 - 0.3 * cw; J.kneeL = -0.32 - 0.55 * cw; J.kneeR = -0.3 - 0.5 * cw; J.legLz = -0.13 - 0.18 * cw; J.legRz = 0.13 + 0.18 * cw;
+      } else {
+        // tornado spin: axe horizontal, arms wide, torso whipping, legs driving
+        const w = Math.min(1, (at - 0.5) / 0.18) * (1 - sm(Math.max(0, (at - (BS.dur || 2.3) + 0.3)) / 0.3));
+        J.torsoY = Math.sin(t * 16) * 0.55 * w; J.torsoX = -0.09 - 0.3 * w; J.torsoZ = Math.sin(t * 16 + 1.2) * 0.14 * w;
+        J.headY = Math.sin(t * 16 + 0.6) * 0.3 * w; J.headX = 0.05 + 0.18 * w;
+        J.armRx = 0.64 + 0.35 * w; J.armRz = 0.38 + 1.15 * w; J.foreRx = 1.12 - 0.55 * w; J.handRx = 0.22;
+        J.armLx = 0.4 + 0.3 * w; J.armLz = -0.4 - 1.15 * w; J.foreLx = 1.12 - 0.55 * w; J.handLx = 0.22;
+        J.legLx = 0.16 + Math.sin(t * 13) * 0.4 * w; J.legRx = -0.12 - Math.sin(t * 13) * 0.4 * w;
+        J.legLz = -0.13 - 0.22 * w; J.legRz = 0.13 + 0.22 * w;
+        J.kneeL = -0.32 - 0.35 * w; J.kneeR = -0.3 - 0.35 * w;
+        J.y = -0.1 - 0.12 * w + Math.abs(Math.sin(t * 13)) * 0.05 * w;
+      }
     } else if (act === 'airCharge' || act === 'airRecover') {
       const hold = (act === 'airCharge');
       const coil = hold ? sm(Math.min(1, at / 0.34)) : 1;
@@ -3245,6 +3269,13 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     bsSetAct('punch', dur || 0.66, hitT || 0.4, variant || 0);
     gsfx('bossSwing', 0.55);
   }
+  function startWhirlwind() {
+    setChampWeapon('big');
+    bsSetAct('whirlwind', 2.3, 0.5);
+    BS.whirlCd = 6.5; BS.whirlHitCd = 0; BS.whirlEmit = 0;
+    floatNum('WHIRLWIND!', 'info', 50, 28);
+    gsfx('powerCharge', 0.9); gsfx('whoosh', 0.5); crowdCheer(0.5, 1.0);
+  }
   function startBossAxeAtk(act) {
     const dx = player.x - BS.x, dz = player.z - BS.z, d = Math.hypot(dx, dz) || 1e-3;
     BS.atkDX = dx / d; BS.atkDZ = dz / d; BS.lungeDone = 0; BS.lungeDist = act === 'axeLunge' ? 2.3 : Math.min(0.6, Math.max(0, d - 2.5));
@@ -3344,7 +3375,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
   /* main boss tick (phase 1 & 3 on foot). Phase 16 rider pose is driven from bullTick. */
   function champBossTick(dt) {
     if (!GR.root || !GR.root.visible) return;
-    BS.actT += dt; BS.flashT = Math.max(0, BS.flashT - dt); BS.flinchT = Math.max(0, BS.flinchT - dt); BS.invuln = Math.max(0, BS.invuln - dt);
+    BS.actT += dt; BS.flashT = Math.max(0, BS.flashT - dt); BS.flinchT = Math.max(0, BS.flinchT - dt); BS.invuln = Math.max(0, BS.invuln - dt); BS.whirlCd = Math.max(0, (BS.whirlCd || 0) - dt);
     if (GS.bossHold || GS.mode !== 'bossFight' || GS.phase === 2) return;
     BS.cd = Math.max(0, BS.cd - dt); BS.airCd = Math.max(0, BS.airCd - dt);
     const dx = player.x - BS.x, dz = player.z - BS.z, d = Math.hypot(dx, dz) || 1e-3, dirx = dx / d, dirz = dz / d;
@@ -3382,7 +3413,35 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       if (BS.actT >= BS.dur) { bsSetAct('idle', 0); BS.cd = rnd(0.72, 1.18); }
       BS.speed = 0; BS.yaw += angDiff(faceYaw, BS.yaw) * Math.min(1, dt * 9); champAnim(dt); return;
     }
-    if (BS.act === 'toCache') {
+    if (BS.act === 'whirlwind') {
+      BS.whirlHitCd = Math.max(0, (BS.whirlHitCd || 0) - dt);
+      if (BS.actT < 0.5) {
+        // windup: coil toward the player, axe pulled back
+        faceYaw = Math.atan2(-dirx, -dirz);
+        GS.shake = Math.max(GS.shake, 0.12);
+      } else {
+        // spin fast like a tornado, advancing on the player with the axe held horizontal
+        faceYaw = BS.yaw + dt * 15;
+        moveX = dirx; moveZ = dirz; spd = 3.1;
+        BS.whirlEmit = (BS.whirlEmit || 0) + dt;
+        if (BS.whirlEmit > 0.07) {
+          BS.whirlEmit = 0;
+          const a = Math.random() * Math.PI * 2;
+          spawnDust(BS.x - CX + Math.cos(a) * 1.6, BS.z - CZ + Math.sin(a) * 1.6, 3, 1.1, 1.0, 0.3, 0.5);
+          if (Math.random() < 0.4) gsfx('whoosh', 0.22);
+        }
+        if (BS.whirlHitCd <= 0 && d < 3.05 && player.y < 0.95) {
+          BS.whirlHitCd = 0.9;
+          const m = maxHp();
+          const res = playerHurt(m * 0.09, { kx: dirx, kz: dirz, kb: 5.6, heavy: true, blockMul: 0.35, shake: 1.1 });
+          if (res === 'hit' || res === 'blocked') {
+            gsfx('axeHit', 0.9); spawnSparks(BS.x - CX + dirx * 1.8, 1.3, BS.z - CZ + dirz * 1.8, 12, 0xffc080, 6, 0.45, 7);
+            crowdCheer(0.45, 0.9); GS.shake = Math.max(GS.shake, 0.7);
+          } else if (res === 'dodged') floatNum('DODGED', 'info', 50, 58);
+        }
+      }
+      if (BS.actT >= BS.dur) { bsSetAct('idle', 0); BS.cd = Math.max(BS.cd, 0.55); }
+    } else if (BS.act === 'toCache') {
       const c = AR.caches[BS.cacheIdx % AR.caches.length];
       if (!c) { bsSetAct('idle', 0); BS.cd = 0.8; }
       else {
@@ -3446,6 +3505,8 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
         if (d > 8.2 && BS.airCd <= 0) {
           bsSetAct('airCharge', 0.82, 0.82); BS.airLocked = false; BS.chargeGlow = 0; BS.hitDone = false;
           gsfx('powerCharge', 0.85); floatNum('CHARGING', 'info', 50, 28); crowdCheer(0.4, 0.9);
+        } else if (d < 6.5 && BS.cd <= 0 && (BS.whirlCd || 0) <= 0 && Math.random() < 0.34) {
+          startWhirlwind();
         } else if (d < 3.75 && BS.cd <= 0) {
           const r = Math.random(); const a = r < 0.36 ? 'axeSweep' : (r < 0.68 ? 'axeOverhead' : (d > 2.3 ? 'axeLunge' : 'axeOverhead'));
           startBossAxeAtk(a);
@@ -4035,7 +4096,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     const jaw = new THREE.Group(); jaw.position.set(0, -0.075, -0.20); head.add(jaw);
     add(jaw, SP(1, 14, 8), skinDk, 0, -0.055, -0.235, 0, 0, 0, 0.195, 0.08, 0.275);
     add(jaw, SP(1, 10, 6), bellyM, 0, -0.02, -0.20, 0, 0, 0, 0.15, 0.045, 0.22);
-    add(jaw, SP(1, 8, 5), new THREE.MeshBasicMaterial({ color: 0x7a2530, roughness: 0.9 }), 0, -0.005, -0.15, 0, 0, 0, 0.12, 0.03, 0.17);
+    add(jaw, SP(1, 8, 5), new THREE.MeshStandardMaterial({ color: 0x7a2530, roughness: 0.9 }), 0, -0.005, -0.15, 0, 0, 0, 0.12, 0.03, 0.17);
     for (const sx of [-1, 1]) add(jaw, CN(0.022, 0.07, 5), clawM, sx * 0.11, 0.0, -0.44, PI / 2, 0, 0);
     // four clawed limbs
     const legs = [];
@@ -5853,12 +5914,13 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     AMB.goon = null; AMB.char = null; AMB.P = null; AMB.pose = null; AMB.act = null; AMB.on = false;
   }
   function beginAmbush(src) {
-    if (antivirusActive()) return false;   // ANTIVIRUS ending: the house stays ordinary, no ambush / colosseum story
-    if (GS.active || AMB.on) return false;
+    if (antivirusActive()) { GS.lastAmbushFail = 'antivirus'; return false; }   // ANTIVIRUS ending: the house stays ordinary, no ambush / colosseum story
+    if (GS.active || AMB.on) { GS.lastAmbushFail = 'busy:' + (GS.active ? 'gsActive' : 'ambOn'); return false; }
     if (!GS.arenaReady || !AR.group) { try { ensureArena(); } catch (e) { } }
-    if (!AR.group) return false;
-    if (typeof playing === 'undefined' || !playing) return false;
-    if (typeof document !== 'undefined' && document.hidden) return false;
+    if (!AR.group) { GS.lastAmbushFail = 'noArena'; return false; }
+    if (typeof playing === 'undefined' || !playing) { GS.lastAmbushFail = 'notPlaying'; return false; }
+    if (typeof document !== 'undefined' && document.hidden) { GS.lastAmbushFail = 'hidden'; return false; }
+    GS.lastAmbushFail = '';
     // close a legacy PvP arena session first (restores its saved position/environment cleanly)
     try { const col = W.__colosseum; if (col && typeof col.active === 'function' && col.active()) col.exit(); } catch (e) { }
     if (GS.envOn) { try { setArenaEnv(false); } catch (e) { } }
@@ -6745,7 +6807,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       breaks: (AR.breaks || []).map(x => ({ type: x.type, broken: !!x.broken })),
       mini: { phase: MINI.phase, state: MINI.state, hp: Math.round(MINI.hp), maxHp: MINI.maxHp, x: +(MINI.x - CX).toFixed(2), z: +(MINI.z - CZ).toFixed(2), y: +(MINI.y || 0).toFixed(2), act: MINI.act, guard: +MINI.guard.toFixed(1), guardMax: MINI.guardMax, guardUp: !!MINI.guardUp, guardBroken: !!MINI.guardBroken, staggerT: +MINI.staggerT.toFixed(2), bleedT: +MINI.bleedT.toFixed(2), ropeStage: MINI.ropeStage, invuln: +MINI.invuln.toFixed(2), visible: !!(MINI.root && MINI.root.visible), freeOn: !!MINI.freeOn, freeDone: !!MINI.freeDone },
       turtles: TURTLES.map(t => ({ i: t.i, alive: !!t.alive, active: !!t.active, state: t.state, hp: Math.round(t.hp), maxHp: t.maxHp, x: +(t.x - CX).toFixed(2), z: +(t.z - CZ).toFixed(2), respawnT: +t.respawnT.toFixed(1) })),
-      ktFreed: ktFreedGet(),
+      ktFreed: ktFreedGet(), lastAmbushFail: GS.lastAmbushFail || '', arenaReady: !!GS.arenaReady,
       arenaOn: !!GS.arenaOn, envOn: !!GS.envOn, cine: !!GS.cineOn, music: GS.music, crowd: CROWD.n, excite: +GS.excite.toFixed(2), dog: DOG.state,
       saved: GS.saved ? { x: +GS.saved.x.toFixed(2), z: +GS.saved.z.toFixed(2) } : null
     };
@@ -6800,6 +6862,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       setInfinite: (v) => { GS.debugInfinite = !!v; return GS.debugInfinite; },
       clearBlur, blur: (s, p) => { blurScreen(s == null ? 0.5 : +s, p == null ? 6 : +p); return GS.blurT; },
       forcePunch: (v) => { if (GS.mode === 'bossFight' && GS.phase !== 2 && !GS.bossHold) { startBossPunch((v == null ? 0 : v | 0) % 3, 0.66, 0.4); return true; } return false; },
+      forceWhirlwind: () => { if (GS.mode === 'bossFight' && GS.phase === 3 && !GS.bossHold) { BS.whirlCd = 0; startWhirlwind(); return true; } return false; },
       forceAxe: (a) => { if (GS.mode === 'bossFight' && GS.phase === 3 && !GS.bossHold) { startBossAxeAtk(a || 'axeOverhead'); return true; } return false; },
       forceLeap: () => { if (GS.mode === 'bossFight' && GS.phase === 1 && !GS.bossHold) { BS.act = 'idle'; champLeapStart(); return true; } return false; },
       forceAirCharge: () => { if (GS.mode === 'bossFight' && GS.phase === 3 && !GS.bossHold) { bsSetAct('airCharge', 0.82, 0.82); BS.airLocked = false; BS.chargeGlow = 0; BS.hitDone = false; gsfx('powerCharge', 0.85); return true; } return false; },

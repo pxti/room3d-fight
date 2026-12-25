@@ -237,10 +237,19 @@ body.unplug-checking #landing,body.unplug-checking #loader-screen{visibility:hid
     });
   }
   var lastYield = 0;
-  function nextFrame() { return new Promise(function (r) { requestAnimationFrame(function () { setTimeout(r, 0); }); }); }
-  function maybeYield() {
+  /* timestamp is stamped when the yielded frame has actually painted (inside nextFrame),
+     not when the yield is requested — otherwise a step() throttle window measured from the
+     request time lets the next heavy part start before the new label ever painted. */
+  function nextFrame() {
+    return new Promise(function (r) {
+      requestAnimationFrame(function () {
+        setTimeout(function () { lastYield = performance.now(); r(); }, 0);
+      });
+    });
+  }
+  function maybeYield(force) {
     var now = performance.now();
-    if (now - lastYield >= 55) { lastYield = now; return nextFrame(); }
+    if (force || now - lastYield >= 55) return nextFrame();
     return Promise.resolve();
   }
   /* cooperative yield for heavy single-part boot phases: parts call `await __bootPause()` at safe top-level points
@@ -249,8 +258,11 @@ body.unplug-checking #landing,body.unplug-checking #loader-screen{visibility:hid
   window.__boot = {
     get pct() { return pct; }, get started() { return started; }, get done() { return done; }, get hidden() { return hiddenBoot; },
     /* called between game setup stages (build.py injected): advances the terminal percentage + logs the stage label, yielding only
-       every ~55 ms so the loader stays responsive without adding artificial delay to every stage */
-    step: function (label, target) {
+       every ~55 ms so the loader stays responsive without adding artificial delay to every stage.
+       Percentage is monotonic: a target below the current pct (e.g. a part's internal step after the cumulative
+       build step already passed it) keeps the max pct and only updates the label. `force` (heavy stages only)
+       always paints one frame before the heavy synchronous part runs. */
+    step: function (label, target, force) {
       var t = Math.min(100, Math.max(pct, +target || pct));
       if (t > pct) pct = t;
       if (label) {
@@ -258,7 +270,7 @@ body.unplug-checking #landing,body.unplug-checking #loader-screen{visibility:hid
         appendLog('> [ ' + String(Math.round(pct)).padStart(3, ' ') + '% ] ' + labelText, false);
       }
       render();
-      return maybeYield();
+      return maybeYield(!!force);
     },
     /* staged warm-up progress: moves between 97% and 99.5% while yielding occasionally and emits warm status text without a new label */
     warm: function (doneN, total) {

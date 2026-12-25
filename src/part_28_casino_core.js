@@ -104,7 +104,7 @@
   let stateSyncT = 0;
   function casSyncStateNow() {
     if (!(API.base && API.token && CS.user)) return;
-    const body = { debt: M.debt, loanDue: M.loanDue, defaulted: M.defaulted, penalty: M.penalty, losses: M.losses.slice(-120), meta: casNormMeta(M.meta) };
+    const body = { debt: M.debt, loanDue: M.loanDue, defaulted: M.defaulted, penalty: M.penalty, losses: M.losses.slice(-120), meta: casNormMeta(M.meta), drugs: casNormDrugs(M.drugs) };
     try { if (typeof PROG !== 'undefined' && PROG) body.xp = Math.max(0, Math.round(PROG.xp || 0)); } catch (e) { }
     apiReq('POST', '/state', body).catch(() => { });
   }
@@ -119,7 +119,7 @@
     const gd = casNormDrugs(g && g.drugs);
     const gm = casNormMeta(g && g.meta);
     const gmAny = !!(gm.simDone || gm.classicUI || gm.ending || gm.star || gm.jazzyWhiteEyes || gm.trophies.prophet || gm.trophies.d4 || gm.trophies.sim || gm.trophies.jazzy || gm.trophies.red);
-    const has = g && ((+g.money || 0) > 0 || Object.keys(g.owned || {}).length || Object.keys(g.up || {}).length || (g.stats && (+g.stats.spins || +g.stats.earned)) || (Array.isArray(g.losses) && g.losses.length) || gd.turbo > 0 || gd.moon > 0 || gd.demon > 0 || gmAny);
+    const has = g && ((+g.money || 0) > 0 || Object.keys(g.owned || {}).length || Object.keys(g.up || {}).length || (g.stats && (+g.stats.spins || +g.stats.earned)) || (Array.isArray(g.losses) && g.losses.length) || gd.turbo > 0 || gd.moon > 0 || gd.demon > 0 || gd.redDrink > 0 || gmAny);
     if (!has && !xp) return null;
     return { money: Math.max(0, Math.round(+g.money || 0)), owned: g.owned || {}, up: g.up || {}, stats: g.stats || {}, losses: Array.isArray(g.losses) ? g.losses : [], drugs: casNormDrugs(g.drugs), meta: casNormMeta(g.meta), xp: Math.max(0, xp) };
   }
@@ -146,6 +146,7 @@
     if (w.up && typeof w.up === 'object') M.up = Object.assign({}, w.up);
     if (w.stats && typeof w.stats === 'object') M.stats = Object.assign({ earned: 0, lost: 0, won: 0, spins: 0, best: 0 }, w.stats);
     // debt / loan fields sync separately through /state (avoids races right after taking a loan)
+    casWalletBump();
     casHud();
   }
   function casApplySession(data, token) {
@@ -183,12 +184,89 @@
   const CS = {
     user: null, role: 'user', inCasino: false, inMine: false, modal: false, wasLocked: false, timer: [],
     offerArmed: false, stage: null, mineStage: null, built: false, mineBuilt: false,
-    cols: [], saved: null, env: null
+    cols: [], saved: null, env: null, _pendingStake: 0
   };
-  const M = { money: 0, peak: 0, losses: [], owned: {}, up: {}, stats: {}, debt: 0, loanDue: 0, defaulted: false, penalty: '', drugs: { turbo: 0, moon: 0, demon: 0 }, meta: { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false, red: false }, ending: '', star: false, jazzyWhiteEyes: false, resetAt: 0 } };
+  const M = { money: 0, peak: 0, losses: [], owned: {}, up: {}, stats: {}, debt: 0, loanDue: 0, defaulted: false, penalty: '', drugs: { turbo: 0, moon: 0, demon: 0, redDrink: 0, order: [] }, walletVersion: 0, meta: { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false, red: false }, ending: '', star: false, jazzyWhiteEyes: false, resetAt: 0 } };
+  const CAS_CONSUMABLE_IDS = ['turbo', 'moon', 'demon', 'redDrink'];
   function casNormDrugs(o) {
     o = (o && typeof o === 'object') ? o : {};
-    return { turbo: Math.max(0, Math.round(+o.turbo || 0)), moon: Math.max(0, Math.round(+o.moon || 0)), demon: Math.max(0, Math.round(+o.demon || 0)) };
+    const out = {
+      turbo: Math.max(0, Math.min(999, Math.round(+o.turbo || 0))),
+      moon: Math.max(0, Math.min(999, Math.round(+o.moon || 0))),
+      demon: Math.max(0, Math.min(999, Math.round(+o.demon || 0))),
+      redDrink: Math.max(0, Math.min(99, Math.round(+o.redDrink || 0))),
+      order: []
+    };
+    // order = owned ids only: provided acquisition order first, then missing owned ids in canonical order (legacy 3-count objects migrate this way)
+    const ord = [];
+    if (Array.isArray(o.order)) {
+      for (const raw of o.order) {
+        const id = String(raw);
+        if (CAS_CONSUMABLE_IDS.includes(id) && !ord.includes(id) && out[id] > 0) ord.push(id);
+      }
+    }
+    for (const id of CAS_CONSUMABLE_IDS) if (out[id] > 0 && !ord.includes(id)) ord.push(id);
+    out.order = ord;
+    return out;
+  }
+  /* Wallet versioning + pending-stake reservations for deferred game commits (part_30):
+     M.money is always the last COMMITTED balance. Bets in flight reserve stake in CS._pendingStake;
+     affordability is M.money - pending. Game wallets commit at animation reveal via casCommitGameWallet. */
+  function casWalletBump() { M.walletVersion = (M.walletVersion | 0) + 1; return M.walletVersion; }
+  function casWalletVersion() { return M.walletVersion | 0; }
+  function casPendingStake() { return Math.max(0, Math.round(+CS._pendingStake || 0)); }
+  function casAvailableMoney() { return (M.money || 0) - casPendingStake(); }
+  function casReserveStake(n) { n = Math.max(0, Math.round(+n || 0)); CS._pendingStake = casPendingStake() + n; return CS._pendingStake; }
+  function casReleaseStake(n) { n = Math.max(0, Math.round(+n || 0)); CS._pendingStake = Math.max(0, casPendingStake() - n); return CS._pendingStake; }
+  function casCommitGameWallet(wallet, delta, versionAtReq, opts) {
+    opts = opts || {};
+    let committed = false;
+    const versionUnchanged = versionAtReq != null && ((M.walletVersion | 0) === (versionAtReq | 0));
+    if (wallet && !opts.forceDelta && versionUnchanged) {
+      casApplyServerWallet(wallet);
+      committed = true;
+    } else if (delta && typeof delta === 'object') {
+      const dm = Math.round(+delta.money || 0);
+      if (dm) M.money = Math.max(0, (M.money || 0) + dm);
+      if (wallet && typeof wallet.peak === 'number') M.peak = Math.max(M.peak || 0, Math.round(wallet.peak));
+      if (M.money > (M.peak || 0)) M.peak = M.money;
+      if (delta.loss && typeof delta.loss.a === 'number') {
+        M.losses.push({ t: Math.round(+delta.loss.t || Date.now()), a: Math.round(delta.loss.a) });
+        casPrune();
+      }
+      if (delta.stats && typeof delta.stats === 'object') {
+        M.stats.earned = (M.stats.earned || 0) + Math.round(+delta.stats.earned || 0);
+        M.stats.lost = (M.stats.lost || 0) + Math.round(+delta.stats.lost || 0);
+        M.stats.spins = (M.stats.spins || 0) + Math.round(+delta.stats.spins || 0);
+        if (typeof delta.stats.best === 'number') M.stats.best = Math.max(M.stats.best || 0, Math.round(delta.stats.best));
+      } else if (+delta.bet > 0 || +delta.pay > 0) {
+        M.stats.spins = (M.stats.spins || 0) + 1;
+        M.stats.earned = (M.stats.earned || 0) + Math.max(0, dm + Math.round(+delta.bet || 0));
+        if (+delta.pay > (M.stats.best || 0)) M.stats.best = Math.round(+delta.pay);
+      }
+      committed = true;
+    } else if (wallet) {
+      if (typeof wallet.peak === 'number') M.peak = Math.max(M.peak || 0, Math.round(wallet.peak));
+      casApplyServerWallet(wallet);
+      committed = true;
+    }
+    if (delta && +delta.debt > 0) {
+      M.debt = Math.max(0, (M.debt || 0) - Math.round(+delta.debt));
+      if (!M.debt) {
+        M.defaulted = false; M.penalty = '';
+        try { if (typeof window.__loanClearPenalty === 'function') window.__loanClearPenalty(); } catch (e) { }
+      }
+      try { if (typeof window.__loanUpdate === 'function') window.__loanUpdate(); } catch (e) { }
+    }
+    if (committed) { casWalletBump(); casHud(); casPersist(); }
+    return committed;
+  }
+  async function casRefreshFromServer() {
+    if (!API.base || !API.token || !CS.user) return false;
+    const r = await apiReq('GET', '/me');
+    if (r.ok && r.data && r.data.user) { casApplySession(r.data, null); return true; }
+    if (r.ok && r.data && r.data.wallet) { casApplyServerWallet(r.data.wallet); return true; }
+    return false;
   }
   function casNormMeta(o) {
     o = (o && typeof o === 'object') ? o : {};
@@ -545,9 +623,16 @@
     const ctx = AUDIO.ctx; if (!ctx || ctx.state === 'suspended') return;
     try {
       const now = ctx.currentTime;
-      if (CAS_AMB.nextNote < now) CAS_AMB.nextNote = now + 0.06;
+      // >=2s lookahead survives background-tab timer throttling; on a late wake, skip elapsed beats silently
+      // (advance the step counter to stay beat-aligned) instead of bursting them at wrong times.
+      if (CAS_AMB.nextNote <= 0) CAS_AMB.nextNote = now + 0.06;
+      else if (CAS_AMB.nextNote < now) {
+        const missed = Math.floor((now - CAS_AMB.nextNote) / CAS_BEAT);
+        if (missed > 0) { CAS_AMB.step += missed; CAS_AMB.nextNote += missed * CAS_BEAT; }
+        if (CAS_AMB.nextNote < now) CAS_AMB.nextNote = now + 0.06;
+      }
       let guard = 0;
-      while (CAS_AMB.nextNote < now + 0.45 && guard++ < 16) {
+      while (CAS_AMB.nextNote < now + 2.2 && guard++ < 32) {
         const step = CAS_AMB.step, t = CAS_AMB.nextNote, beat = step % 4, bar = Math.floor(step / 4) % 6;
         if (beat === 0 || (beat === 2 && (step >> 2) % 2 === 0)) {
           const ch = CAS_CHORDS[bar];
@@ -567,13 +652,13 @@
       }
       if (CAS_AMB.nextVoice < now) CAS_AMB.nextVoice = now + 0.35;
       guard = 0;
-      while (CAS_AMB.nextVoice < now + 0.5 && guard++ < 4) {
+      while (CAS_AMB.nextVoice < now + 2.0 && guard++ < 8) {
         casAmbChatter(ctx, CAS_AMB.nextVoice);
         CAS_AMB.nextVoice += 0.42 + casAmbSee() * 0.72;
       }
       if (CAS_AMB.nextFoley < now) CAS_AMB.nextFoley = now + 1.2;
       guard = 0;
-      while (CAS_AMB.nextFoley < now + 0.5 && guard++ < 3) {
+      while (CAS_AMB.nextFoley < now + 2.0 && guard++ < 4) {
         const r = casAmbSee();
         if (r < 0.42) casAmbClink(ctx, CAS_AMB.nextFoley);
         else if (r < 0.78) casAmbChips(ctx, CAS_AMB.nextFoley);
@@ -678,6 +763,8 @@
     M.loanDue = (rec && rec.loanDue) || 0;
     M.defaulted = !!(rec && rec.defaulted);
     M.penalty = (rec && rec.penalty) || '';
+    casWalletBump();
+    CS._pendingStake = 0;
     casPrune();
     try { if (typeof window.__metaChanged === 'function') window.__metaChanged(); } catch (e) { }
     try {
@@ -686,6 +773,7 @@
   }
   function casGuestRec() { try { return JSON.parse(localStorage.getItem(GUEST_KEY) || 'null'); } catch (e) { return null; } }
   function casPersist() {
+    casWalletBump(); // any persisted wallet mutation invalidates whole-snapshot deferred commits (delta path stays correct)
     if (CS.user) {
       const all = casLoadAll(); const r = all[CS.user];
       if (r) { r.money = M.money; r.peak = M.peak; r.losses = M.losses.slice(-120); r.owned = M.owned; r.up = M.up; r.stats = M.stats; r.debt = M.debt; r.loanDue = M.loanDue; r.defaulted = M.defaulted; r.penalty = M.penalty; r.drugs = casNormDrugs(M.drugs); r.meta = casNormMeta(M.meta); r.last = Date.now(); all[CS.user] = r; casStoreAll(all); }
@@ -696,6 +784,7 @@
   }
   function casAddMoney(n, opts) {
     n = Math.round(+n || 0); if (!n) return;
+    casWalletBump();
     // Loan Shark skim: repay debt from winnings (skip loan payout itself)
     if (n > 0 && M.debt > 0 && !(opts && opts.loan)) {
       const skim = Math.min(M.debt, Math.round(n * 0.30));
@@ -718,6 +807,7 @@
           if (typeof sw.money === 'number') M.money = Math.max(0, Math.round(sw.money));
           if (typeof sw.peak === 'number') M.peak = Math.max(M.money, Math.round(sw.peak));
           if (sw.stats && typeof sw.stats === 'object') M.stats = Object.assign({ earned: 0, lost: 0, wins: 0, spins: 0, best: 0 }, sw.stats);
+          casWalletBump();
           casHud();
         }
       }).catch(() => { });
@@ -727,7 +817,7 @@
   function casSpend(n) {
     n = Math.round(+n || 0); if (n <= 0) return true;
     if (M.money < n) { casSfx('err'); return false; }
-    M.money -= n; casPersist(); casHud(); return true;
+    M.money -= n; casWalletBump(); casPersist(); casHud(); return true;
   }
   function casRecordLoss(amt) {
     amt = Math.round(+amt || 0); if (amt <= 0) return;
@@ -764,7 +854,7 @@
     if (all[key]) return { ok: false, err: 'That name already exists. Try sign in.' };
     const salt = Math.random().toString(16).slice(2) + Date.now().toString(16);
     const hash = await casHash(String(pass), salt);
-    all[key] = { name: name, pass: hash, salt: salt, created: Date.now(), last: Date.now(), money: 0, peak: 0, losses: [], owned: {}, up: {}, stats: { earned: 0, lost: 0, won: 0, spins: 0, best: 0 }, drugs: { turbo: 0, moon: 0, demon: 0 }, meta: { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false, red: false } } };
+    all[key] = { name: name, pass: hash, salt: salt, created: Date.now(), last: Date.now(), money: 0, peak: 0, losses: [], owned: {}, up: {}, stats: { earned: 0, lost: 0, won: 0, spins: 0, best: 0 }, drugs: { turbo: 0, moon: 0, demon: 0, redDrink: 0, order: [] }, meta: { simDone: false, classicUI: false, trophies: { prophet: false, d4: false, sim: false, jazzy: false, red: false } } };
     casStoreAll(all);
     const ok = await casLogin(name, pass);
     return ok;
@@ -785,7 +875,18 @@
     CS.user = key; CS.role = 'user'; API.role = 'user'; try { localStorage.setItem(CUR_KEY, key); } catch (e) { }
     casSetWallet(r);
     if (guest && guest.money > 0 && !r._merged) { r._merged = true; M.money += Math.round(guest.money); if (M.money > M.peak) M.peak = M.money; try { localStorage.removeItem(GUEST_KEY); } catch (e) { } }
-    if (guest && guest.drugs && typeof guest.drugs === 'object') { const gd = casNormDrugs(guest.drugs); for (const k of ['turbo', 'moon', 'demon']) M.drugs[k] = Math.min(999, (M.drugs[k] || 0) + (gd[k] || 0)); }
+    if (guest && guest.drugs && typeof guest.drugs === 'object') {
+      const gd = casNormDrugs(guest.drugs);
+      const before = casNormDrugs(M.drugs);
+      const newly = gd.order.filter(id => !(before[id] > 0) && gd[id] > 0);
+      for (const k of CAS_CONSUMABLE_IDS) {
+        const cap = k === 'redDrink' ? 99 : 999;
+        M.drugs[k] = Math.min(cap, (before[k] || 0) + (gd[k] || 0));
+      }
+      M.drugs.redDrink = Math.min(99, M.drugs.redDrink || 0);
+      M.drugs.order = before.order.concat(newly.filter(id => !before.order.includes(id)));
+      M.drugs = casNormDrugs(M.drugs);
+    }
     if (guest && guest.meta && typeof guest.meta === 'object') M.meta = casMergeMeta(M.meta, guest.meta);
     try { if (typeof window.__metaChanged === 'function') window.__metaChanged(); } catch (e) { }
     if (!r.created) r.created = Date.now();
@@ -1155,14 +1256,15 @@
     if (e.code === 'KeyU' && !CS.modal && !CS.stationMode) { e.preventDefault(); e.stopPropagation(); casOpenAccount(); }
   }, true);
 
-  Object.assign(CS, { casNormMeta, casMergeMeta, casHud, casPersist, casAddMoney, casSpend, casRecordLoss, casRecentLoss, casWinMul, casEarnMul, casApplyCosmetics, casSfx, casOpenModal, casCloseModal, casBalanceHtml, casOpenAccount, casRenderAccount, casFlash, casCoinBurst, casBanner, casShake, casWinFx, casLoseFx, casRegister, casLogin, casLogout, casInitAccount, casHudInit, casReleaseCursor, casRelockCursor, casTimers, casTone, casAmbStart, casAmbStop });
+  Object.assign(CS, { casNormMeta, casMergeMeta, casNormDrugs, casHud, casPersist, casAddMoney, casSpend, casRecordLoss, casRecentLoss, casWinMul, casEarnMul, casApplyCosmetics, casSfx, casOpenModal, casCloseModal, casBalanceHtml, casOpenAccount, casRenderAccount, casFlash, casCoinBurst, casBanner, casShake, casWinFx, casLoseFx, casRegister, casLogin, casLogout, casInitAccount, casHudInit, casReleaseCursor, casRelockCursor, casTimers, casTone, casAmbStart, casAmbStop, casWalletBump, casWalletVersion, casPendingStake, casAvailableMoney, casReserveStake, casReleaseStake, casCommitGameWallet, casRefreshFromServer, casSetWallet });
   CS.api = {
     base: () => API.base, enabled: () => casServerMode(), token: () => API.token,
     req: apiReq, applyWallet: casApplyServerWallet, role: () => CS.role,
+    commitWallet: casCommitGameWallet, refresh: casRefreshFromServer, available: casAvailableMoney, pendingStake: casPendingStake,
     syncState: casScheduleStateSync, ping: casApiPing, status: () => ({ base: API.base, online: API.online, lastErr: API.lastErr, lastAt: API.lastAt })
   };
   W.__casino.api = {
-    state: () => ({ user: CS.user, role: CS.role, server: !!API.base, online: !!API.online, lastErr: API.lastErr, base: API.base, money: M.money, peak: M.peak, losses: casRecentLoss(), up: Object.assign({}, M.up), owned: Object.assign({}, M.owned), inCasino: CS.inCasino, inMine: CS.inMine, modal: CS.modal, stationMode: CS.stationMode || null }),
+    state: () => ({ user: CS.user, role: CS.role, server: !!API.base, online: !!API.online, lastErr: API.lastErr, base: API.base, money: M.money, peak: M.peak, available: casAvailableMoney(), pendingStake: casPendingStake(), walletVersion: casWalletVersion(), drugs: casNormDrugs(M.drugs), losses: casRecentLoss(), up: Object.assign({}, M.up), owned: Object.assign({}, M.owned), inCasino: CS.inCasino, inMine: CS.inMine, modal: CS.modal, stationMode: CS.stationMode || null }),
     register: casRegister, login: casLogin, logout: casLogout, openAccount: casOpenAccount, addLoss: casRecordLoss,
     refresh: () => casInitAccount()
   };

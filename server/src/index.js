@@ -10,7 +10,7 @@
      POST /wallet/credit {amount,reason}                (activity coins: hits, XP, rounds, loans, mine refunds)
      POST /casino/slots    {bet}                        -> {reels,mult,pay,wallet}
      POST /casino/roulette {bet,pick}                   -> {n,color,mult,pay,wallet}
-     POST /casino/plinko   {bet}                        -> {dirs,bucket,mult,pay,wallet}
+     POST /casino/plinko   {bet,count?,reqId?}        -> {balls:[{dirs,bucket,mult,pay,delta}],totalBet,totalPay,delta,wallet,dirs,bucket,mult,pay (ball 1 compat)}
      POST /casino/blackjack/start  {bet}                -> {roundId,p,d,status,mult,pay,stake,wallet}
      POST /casino/blackjack/action {roundId,action}     -> {p,d,status,mult,pay,stake,wallet}
      POST /shop/buy {itemId}                            -> {ok,price,wallet}
@@ -42,10 +42,23 @@ const SHOP = {
   easy: { kind: 'up', max: 5, base: 600, growth: 1.7 }
 };
 const DRUGS = { turbo: 220, moon: 340, demon: 280 };
+const DRUG_IDS = ['turbo', 'moon', 'demon'];
+const CONSUMABLE_IDS = ['turbo', 'moon', 'demon', 'redDrink'];
 function normDrugs(o) {
   o = (o && typeof o === 'object') ? o : {};
   const out = {};
-  for (const k of Object.keys(DRUGS)) out[k] = clamp(int(o[k], 0), 0, 999);
+  for (const k of DRUG_IDS) out[k] = clamp(int(o[k], 0), 0, 999);
+  out.redDrink = clamp(int(o.redDrink, 0), 0, 99);
+  // order = owned ids only, in provided acquisition order first, then any missing owned ids in canonical order
+  const ord = [];
+  if (Array.isArray(o.order)) {
+    for (const raw of o.order) {
+      const id = String(raw);
+      if (CONSUMABLE_IDS.includes(id) && !ord.includes(id) && out[id] > 0) ord.push(id);
+    }
+  }
+  for (const id of CONSUMABLE_IDS) if (out[id] > 0 && !ord.includes(id)) ord.push(id);
+  out.order = ord;
   return out;
 }
 function normMeta(o) {
@@ -92,6 +105,8 @@ const SLOT_W = SLOT.reduce((s, x) => s + x.w, 0);
 const ROU_RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
 const PL_MULT = [13, 3, 1.3, 0.7, 0.4, 0.2, 0.2, 0.2, 0.4, 0.7, 1.3, 3, 13];
 const PL_ROWS = 12;
+// plinko idempotency (in-memory per isolate; ephemeral across isolate recycling — best-effort de-dupe by reqId)
+const PLINKO_IDEM = new Map();
 
 /* ---------------- helpers ---------------- */
 const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), {
@@ -290,10 +305,18 @@ function mergeGuestIntoWallet(w, guest) {
     changed = true;
   }
   if (guest.drugs && typeof guest.drugs === 'object') {
-    for (const k of Object.keys(DRUGS)) {
-      const n = clamp(int(guest.drugs[k], 0), 0, 999);
-      if (n > 0) { w.drugs[k] = clamp(int(w.drugs[k], 0) + n, 0, 999); changed = true; }
+    const before = normDrugs(w.drugs);
+    const gd = normDrugs(guest.drugs);
+    const newly = gd.order.filter(id => !(before[id] > 0) && gd[id] > 0);
+    if (gd.order.length) changed = true;
+    for (const k of CONSUMABLE_IDS) {
+      if (gd[k] > 0) {
+        const cap = k === 'redDrink' ? 99 : 999;
+        w.drugs[k] = clamp(int(before[k], 0) + gd[k], 0, cap);
+      } else w.drugs[k] = int(before[k], 0);
     }
+    w.drugs.order = before.order.concat(newly.filter(id => !before.order.includes(id)));
+    w.drugs = normDrugs(w.drugs);
   }
   if (guest.meta && typeof guest.meta === 'object') {
     const gm2 = normMeta(guest.meta), wm = normMeta(w.meta);
@@ -388,6 +411,28 @@ function settleServer(w, bet, mult, game, opts) {
   if (w.money > w.peak) w.peak = w.money;
   pruneLosses(w);
   return pay;
+}
+// delta contract for deferred client commits: walletBefore snapshot -> makeDelta after settle
+function walletSnap(w) {
+  const st = (w && w.stats) || {};
+  return {
+    money: int(w && w.money, 0), debt: Math.max(0, int(w && w.debt, 0)),
+    earned: int(st.earned, 0), lost: int(st.lost, 0), spins: int(st.spins, 0), best: int(st.best, 0),
+    lossesLen: Array.isArray(w && w.losses) ? w.losses.length : 0
+  };
+}
+function makeDelta(w, before, bet, pay) {
+  const st = (w && w.stats) || {};
+  let loss = null;
+  if (Array.isArray(w.losses) && w.losses.length > before.lossesLen) {
+    const l = w.losses[w.losses.length - 1];
+    if (l && typeof l.a === 'number') loss = { t: int(l.t, nowMs()), a: int(l.a, 0) };
+  }
+  return {
+    money: int(w.money, 0) - before.money, bet: int(bet, 0), pay: int(pay, 0),
+    debt: Math.max(0, before.debt - int(w.debt, 0)), loss,
+    stats: { earned: int(st.earned, 0) - before.earned, lost: int(st.lost, 0) - before.lost, spins: int(st.spins, 0) - before.spins, best: int(st.best, 0) }
+  };
 }
 function slotPick() { let r = randFloat() * SLOT_W; for (const s of SLOT) { r -= s.w; if (r <= 0) return s.e; } return SLOT[0].e; }
 function slotMult(reels) {
@@ -504,6 +549,22 @@ async function handleState(req, env, auth, body) {
     w.meta = mergeMetaSticky(wm, bm, (body.meta.classicUI !== undefined) ? !!bm.classicUI : undefined, forceUnplug);
   }
   if (forceUnplug) { const wmF = normMeta(w.meta); wmF.ending = 'unplugged'; w.meta = wmF; }
+  if (body.drugs && typeof body.drugs === 'object') {
+    // client may sync red-drink count + acquisition order only; drug counts stay buy/use-authoritative (never mint drugs via /state)
+    const cd = normDrugs(body.drugs);
+    const cur = normDrugs(w.drugs);
+    cur.redDrink = cd.redDrink;
+    const ord = [];
+    if (Array.isArray(body.drugs.order)) {
+      for (const raw of body.drugs.order) {
+        const id = String(raw);
+        if (CONSUMABLE_IDS.includes(id) && !ord.includes(id) && int(cur[id], 0) > 0) ord.push(id);
+      }
+    }
+    for (const id of CONSUMABLE_IDS) if (int(cur[id], 0) > 0 && !ord.includes(id)) ord.push(id);
+    cur.order = ord;
+    w.drugs = normDrugs(cur);
+  }
   await putWallet(env, uid, w);
   if (body.xp !== undefined) {
     const xp = clamp(int(body.xp, 0), 0, 100000000);
@@ -544,6 +605,7 @@ async function handleDrugBuy(req, env, auth, body) {
   if (w.money < price) return err('Not enough money');
   w.money -= price;
   w.drugs[kind] = clamp(int(w.drugs[kind], 0) + 1, 0, 999);
+  w.drugs = normDrugs(w.drugs); // appends kind at acquisition-order tail on 0 -> positive
   await putWallet(env, auth.user.id, w);
   await logTx(env, auth.user.id, 'drug:buy:' + kind, -price, { kind });
   return json({ ok: true, kind, wallet: w });
@@ -554,6 +616,7 @@ async function handleDrugUse(req, env, auth, body) {
   const w = await getWallet(env, auth.user.id);
   if (int(w.drugs[kind], 0) <= 0) return err('none in stash');
   w.drugs[kind] = clamp(int(w.drugs[kind], 0) - 1, 0, 999);
+  w.drugs = normDrugs(w.drugs); // drops kind from order when it reaches 0
   await putWallet(env, auth.user.id, w);
   await logTx(env, auth.user.id, 'drug:use:' + kind, 0, { kind });
   return json({ ok: true, kind, wallet: w });
@@ -563,13 +626,15 @@ async function handleSlots(req, env, auth, body) {
   if (bet < 1 || bet > 100000000) return err('bad bet');
   const w = await getWallet(env, auth.user.id);
   if (w.money < bet) return err('Not enough money');
+  const before = walletSnap(w);
   w.money -= bet;
   const reels = [slotPick(), slotPick(), slotPick()];
   const mult = slotMult(reels);
   const pay = settleServer(w, bet, mult, 'slots', {});
+  const delta = makeDelta(w, before, bet, pay);
   await putWallet(env, auth.user.id, w);
   await logTx(env, auth.user.id, 'slots', pay - bet, { bet, pay, mult, reels });
-  return json({ ok: true, reels, mult, pay, wallet: w });
+  return json({ ok: true, reels, mult, pay, bet, delta, walletBeforeMoney: before.money, wallet: w });
 }
 async function handleRoulette(req, env, auth, body) {
   const bet = int(body.bet, 0), pick = String(body.pick || '');
@@ -577,35 +642,68 @@ async function handleRoulette(req, env, auth, body) {
   if (!['red', 'black', 'green', 'odd', 'even'].includes(pick)) return err('bad pick');
   const w = await getWallet(env, auth.user.id);
   if (w.money < bet) return err('Not enough money');
+  const before = walletSnap(w);
   w.money -= bet;
   const n = randInt(37), c = rouColor(n);
   let mult = 0;
   if (pick === 'red' && c === 'red') mult = 2; else if (pick === 'black' && c === 'black') mult = 2; else if (pick === 'green' && c === 'green') mult = 14;
   else if (pick === 'odd' && n !== 0 && n % 2 === 1) mult = 2; else if (pick === 'even' && n !== 0 && n % 2 === 0) mult = 2;
   const pay = settleServer(w, bet, mult, 'roulette', {});
+  const delta = makeDelta(w, before, bet, pay);
   await putWallet(env, auth.user.id, w);
   await logTx(env, auth.user.id, 'roulette', pay - bet, { bet, pay, mult, pick, n });
-  return json({ ok: true, n, color: c, mult, pay, wallet: w });
+  return json({ ok: true, n, color: c, mult, pay, bet, delta, walletBeforeMoney: before.money, wallet: w });
 }
 async function handlePlinko(req, env, auth, body) {
   const bet = int(body.bet, 0);
+  const count = body.count === undefined ? 1 : clamp(int(body.count, 1), 1, 20);
   if (bet < 1 || bet > 100000000) return err('bad bet');
+  const reqId = body.reqId != null ? String(body.reqId).slice(0, 64) : '';
+  const idemKey = reqId ? (auth.user.id + ':' + reqId) : '';
+  if (idemKey) {
+    const hit = PLINKO_IDEM.get(idemKey);
+    if (hit && nowMs() - hit.at < 120000) return json(hit.data);
+    if (hit) PLINKO_IDEM.delete(idemKey);
+  }
   const w = await getWallet(env, auth.user.id);
-  if (w.money < bet) return err('Not enough money');
-  w.money -= bet;
-  const dirs = []; let k = 0;
-  for (let i = 0; i < PL_ROWS; i++) { const d = randInt(2); dirs.push(d); k += d; }
-  const mult = PL_MULT[k];
-  const pay = settleServer(w, bet, mult, 'plinko', {});
+  const totalBet = bet * count;
+  if (w.money < totalBet) return err('Not enough money');
+  const beforeAll = walletSnap(w);
+  w.money -= totalBet;
+  const balls = [];
+  let totalPay = 0;
+  for (let i = 0; i < count; i++) {
+    const dirs = []; let k = 0;
+    for (let r = 0; r < PL_ROWS; r++) { const d = randInt(2); dirs.push(d); k += d; }
+    const mult = PL_MULT[k];
+    const bSnap = walletSnap(w);
+    const pay = settleServer(w, bet, mult, 'plinko', {});
+    const skim = Math.max(0, bSnap.debt - int(w.debt, 0));
+    const credited = Math.max(0, pay - skim);
+    const bdelta = makeDelta(w, bSnap, bet, pay);
+    bdelta.money = credited - bet; // per-ball net vs its own stake (total deduction already taken above)
+    balls.push({ dirs, bucket: k, mult, pay, delta: bdelta });
+    totalPay += pay;
+  }
+  const delta = makeDelta(w, beforeAll, totalBet, totalPay);
+  const data = {
+    ok: true, bet, count, totalBet, totalPay, balls, delta, walletBeforeMoney: beforeAll.money, wallet: w,
+    dirs: balls[0].dirs, bucket: balls[0].bucket, mult: balls[0].mult, pay: balls[0].pay
+  };
   await putWallet(env, auth.user.id, w);
-  await logTx(env, auth.user.id, 'plinko', pay - bet, { bet, pay, mult, bucket: k });
-  return json({ ok: true, dirs, bucket: k, mult, pay, wallet: w });
+  if (idemKey) {
+    if (PLINKO_IDEM.size > 500) { const first = PLINKO_IDEM.keys().next(); if (!first.done) PLINKO_IDEM.delete(first.value); }
+    PLINKO_IDEM.set(idemKey, { at: nowMs(), data: JSON.parse(JSON.stringify(data)) });
+  }
+  await logTx(env, auth.user.id, 'plinko', totalPay - totalBet, { bet, count, totalBet, totalPay, bucket: balls[0].bucket });
+  return json(data);
 }
 async function handleBjStart(req, env, auth, body) {
   const bet = int(body.bet, 0);
   if (bet < 1 || bet > 100000000) return err('bad bet');
   const w = await getWallet(env, auth.user.id);
   if (w.money < bet) return err('Not enough money');
+  const before = walletSnap(w);
   w.money -= bet;
   const deck = newDeck();
   const p = [deck.pop(), deck.pop()], d = [deck.pop(), deck.pop()];
@@ -615,11 +713,12 @@ async function handleBjStart(req, env, auth, body) {
   if (pv === 21 || dv === 21) {
     status = 'done'; const o = bjOutcome(p, d); mult = o.mult; label = o.label; pay = settleServer(w, bet, mult, 'blackjack', {});
   }
+  const delta = status === 'done' ? makeDelta(w, before, bet, pay) : { money: -bet, bet, pay: 0, debt: 0, loss: null, stats: { earned: 0, lost: 0, spins: 0, best: int(w.stats.best, 0) } };
   await env.DB.prepare('INSERT INTO blackjack_rounds (id, user_id, bet, stake, deck_json, p_json, d_json, status, created_at) VALUES (?,?,?,?,?,?,?,?,?)')
     .bind(roundId, auth.user.id, bet, bet, JSON.stringify(deck), JSON.stringify(p), JSON.stringify(d), status, nowMs()).run();
   await putWallet(env, auth.user.id, w);
   await logTx(env, auth.user.id, 'bj_start', status === 'done' ? pay - bet : -bet, { bet, pay, status });
-  return json({ ok: true, roundId, p, d, status, mult, pay, stake: bet, label, wallet: w });
+  return json({ ok: true, roundId, p, d, status, mult, pay, stake: bet, label, bet, delta, walletBeforeMoney: before.money, wallet: w });
 }
 async function handleBjAction(req, env, auth, body) {
   const id = String(body.roundId || ''), action = String(body.action || '');
@@ -630,8 +729,11 @@ async function handleBjAction(req, env, auth, body) {
   const deck = parseJson(row.deck_json, []), p = parseJson(row.p_json, []), d = parseJson(row.d_json, []);
   let stake = int(row.stake, row.bet), pay = 0, mult = 0, status = 'play', label = '';
   const w = await getWallet(env, auth.user.id);
+  const before = walletSnap(w);
+  let deltaBet = 0;
   if (action === 'double') {
     if (w.money < stake) return err('Not enough money');
+    deltaBet = stake;
     w.money -= stake; stake *= 2;
     p.push(deck.pop());
     if (bjVal(p) > 21) { status = 'done'; const o = bjOutcome(p, d); mult = o.mult; label = o.label; pay = settleServer(w, stake, mult, 'blackjack', {}); }
@@ -644,11 +746,12 @@ async function handleBjAction(req, env, auth, body) {
   } else { // stand
     dealerPlay(d, deck); status = 'done'; const o = bjOutcome(p, d); mult = o.mult; label = o.label; pay = settleServer(w, stake, mult, 'blackjack', {});
   }
+  const delta = makeDelta(w, before, deltaBet, pay);
   await env.DB.prepare('UPDATE blackjack_rounds SET deck_json=?, p_json=?, d_json=?, status=?, stake=? WHERE id=?')
     .bind(JSON.stringify(deck), JSON.stringify(p), JSON.stringify(d), status, stake, id).run();
   await putWallet(env, auth.user.id, w);
   if (status === 'done') await logTx(env, auth.user.id, 'bj_' + action, pay - (action === 'double' ? row.stake * 1 + row.stake : row.stake), { pay, mult, label });
-  return json({ ok: true, p, d, status, mult, pay, label, stake, wallet: w });
+  return json({ ok: true, p, d, status, mult, pay, label, stake, bet: deltaBet, delta, walletBeforeMoney: before.money, wallet: w });
 }
 async function handleShopBuy(req, env, auth, body) {
   const id = String(body.itemId || '');

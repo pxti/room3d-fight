@@ -36,6 +36,13 @@
        landing; running out of range/arc or roll i-frames make it whiff. Mirrored as
        { t:'boss', a:'kick', ph:'tele'|'hit', x, z, yaw, r, dmg } — every client replays the pose + sound
        and runs the hit test on its OWN player. Cooldown 4.5–6 s.
+     · BEAK SPIKES (ground eruption): pooled curved ostrich-beak spikes erupt from telegraph rings in a
+       formation — phase 1 a 6-point fan/row biased to the cast position (occasional replacement for a
+       boom), phase 2 a 7-spike crown ring around the player with a safe gap, alternating with the sky
+       beam as a shared special (both spend specialLeft). Telegraph 0.95 s (shrinking rings), staggered
+       eruption by order/distance, 16-22 dmg (P1) / 20-26 (P2), one hit per spike, jump-dodge above
+       BEAK_JUMP_Y, roll i-frames respected. Mirrored as {t:'boss', a:'beak', spikes:[{x,z,t}], dmg, dur}
+       — every client replays the visuals and tests its OWN player at each eruption (no double damage).
      · WORLD THEATRE (phase 2, continuous until death/stop): blood-red sky/lighting lerped over 1.2 s (red
        sky glow dome, enlarged crimson blood moon + halo, fog #3a0a08, red hemi/ambient/key/rim, flaring
        braziers), earthquakes every 4–7 s (addQuake + camShake + `quake` rumble + rising dust puffs) and
@@ -133,7 +140,10 @@
   const KICK_FLY_H = 1.6;              // flight arc height (m)
   const KICK_STUN = 0.35;              // landing stun (s) where player velocity is zeroed
   const KICK_LAND_MAX = ARENA - 2.9;   // landing target stays inside the arena rim (16.7 m from centre)
-  const SFX_FB = { roar: 'ko', explosion: 'impact', stomp: 'land', peck: 'swing_heavy', death: 'ko', hit: 'hit', hurt: 'hurt', blade: 'levelup', quake: 'impact', distant: 'explosion', kick: 'hit', kickTele: 'swing_heavy' };
+  /* beak-spike eruption attack: 0.95 s telegraph (shrinking rings), staggered rise, hold, retract */
+  const BEAK_TELE = 0.95, BEAK_RISE = 0.16, BEAK_HOLD = 0.55, BEAK_RETRACT = 0.42;
+  const BEAK_R = 1.05, BEAK_JUMP_Y = 0.55, BEAK_BURY_Y = -2.3;
+  const SFX_FB = { roar: 'ko', explosion: 'impact', stomp: 'land', peck: 'swing_heavy', death: 'ko', hit: 'hit', hurt: 'hurt', blade: 'levelup', quake: 'impact', distant: 'explosion', kick: 'hit', kickTele: 'swing_heavy', beak: 'swing_heavy', spike: 'impact' };
 
   /* ---------- runtime state (single object, no per-frame allocations) ---------- */
   const B = {
@@ -142,7 +152,7 @@
     anim: 'idle', animT: 0, animDur: 1e9, animLock: 0, animLockT: 0, flinchT: 0, hitFlashT: 0,
     x: STAGE_X, z: STAGE_Z - 12, yaw: Math.PI, netX: STAGE_X, netZ: STAGE_Z - 12, walkPhase: 0,
     atkCd: 2.6, lockMove: 0, comboLeft: 0, comboT: 0,
-    specialLeft: 0, specialCd: 0, holySpawned: false, holyHeld: false,
+    specialLeft: 0, specialCd: 0, beakAlt: false, holySpawned: false, holyHeld: false,
     stagT: 0, subCount: 0,
     /* close-range kick state + phase-2 world theatre (redK 0→1 lerp, randomized event timers) */
     closeT: 0, kickCd: 0, kickT: 0, kickYaw: 0,
@@ -158,6 +168,8 @@
     on: false, t: 0, x: STAGE_X, z: STAGE_Z, dmg: 0, r: WAVE_R, dur: WAVE_DUR,
     tested: false, impacted: false, landed: false, jumpY: 0, aimAng: 0, broke: false
   };
+  /* beak-spike cast (one at a time; pool entries in BEAKS, hitAt = last fair-hit boss-time) */
+  const BEAK_CAST = { active: false, t: 0, dur: BEAK_TELE, dmg: 0, auth: false, shook: false, sfx2: false, hitAt: -9, n: 0 };
   /* earthquake rumble tail: remaining time, its total duration and the (capped, additive) amplitude */
   const QUAKE = { t: 0, dur: 0.8, amp: 0 };
   /* kick launch flight (client-side replay of the knockback): from (x0,z0) over dur to (tx,tz) with an arc */
@@ -178,6 +190,8 @@
   let floatIdx = 0;
   let beacon = null;   // golden holy-blade pickup beacon
   let skyFx = null;    // pooled sky beam + ring wave visuals
+  const BEAKS = [];    // pooled ground-erupting beak spikes (own pool: never starves the 20 boom slots)
+  let beakGroup = null;
   const stageAnim = { flames: [], lights: [], embers: [], floorMat: null, pal: null };
 
   /* ---------- tiny helpers ---------- */
@@ -198,7 +212,10 @@
     try { if (typeof audioCtx === 'function') audioCtx(); } catch (e) { }
     const v = vol === undefined ? 1 : vol;
     const ba = W.__bossAudio;
-    if (ba && typeof ba.playSfx === 'function') { try { ba.playSfx(name, v); return; } catch (e) { } }
+    /* Only stop here when part_19 actually played something: playSfx() returns false for unknown keys
+       (no slot, no synth branch, no fallback), and returning unconditionally used to swallow those
+       calls silently instead of reaching the SFX_FB table below. */
+    if (ba && typeof ba.playSfx === 'function') { try { if (ba.playSfx(name, v) !== false) return; } catch (e) { } }
     if (typeof sfx === 'function') { try { sfx(SFX_FB[name] || 'hit', v); } catch (e) { } }
   }
   function bossPlayMusic(track) {
@@ -292,6 +309,9 @@
     B.colRefs.push(c);
     return c;
   }
+  /* materials created after boot normalization must share the boot programs: normalize each new
+     subtree at creation (part_04's __warmNormalizeMats fills neutral tex slots + uv2 on Standard mats) */
+  function bossNorm(root) { try { if (root && W.__warmNormalizeMats) W.__warmNormalizeMats(root); } catch (e) { } }
   function buildStage() {
     if (B.built) return;
     B.built = true;
@@ -382,9 +402,14 @@
     const rockC = new THREE.MeshStandardMaterial({ color: 0x15121a, roughness: 0.98, metalness: 0.0, flatShading: true, envMapIntensity: 0.1 });
     const ironM = new THREE.MeshStandardMaterial({ color: 0x2a2422, roughness: 0.55, metalness: 0.6, envMapIntensity: 0.6 });
 
-    /* --- jagged boulder ring along the square boundary (matches the wall colliders) --- */
+    /* --- jagged boulder ring along the square boundary (matches the wall colliders) ---
+       kerbs/spires/ridge share unit cone geometries by segment bucket (scaled per mesh) instead of
+       allocating ~64 unique ConeGeometries + GPU buffers for the backdrop */
+    const _coneGeos = {};
+    function coneGeo(seg) { let g = _coneGeos[seg]; if (!g) { g = new THREE.ConeGeometry(1, 1, seg, 1); _coneGeos[seg] = g; } return g; }
     function kerbRock(x, z, h, w, mat) {
-      const m = new THREE.Mesh(new THREE.ConeGeometry(w, h, 5 + (Math.floor(sr() * 3)), 1), mat);
+      const m = new THREE.Mesh(coneGeo(5 + (Math.floor(sr() * 3))), mat);
+      m.scale.set(w, h, w);
       m.position.set(x, h * 0.5 - 0.45, z); m.rotation.y = sr() * 6.3; m.rotation.z = (sr() - 0.5) * 0.28;
       m.castShadow = false; m.receiveShadow = false; S.add(m);
     }
@@ -403,14 +428,16 @@
     for (let i = 0; i < 18; i++) {
       const a = (i / 18) * Math.PI * 2 + sr() * 0.2, rad = 26 + sr() * 7;
       const h = 8 + sr() * 11, w = 2.4 + sr() * 2.6;
-      const m = new THREE.Mesh(new THREE.ConeGeometry(w, h, 5 + (i % 3), 1), i % 2 ? rockC : rockA);
+      const m = new THREE.Mesh(coneGeo(5 + (i % 3)), i % 2 ? rockC : rockA);
+      m.scale.set(w, h, w);
       m.position.set(Math.cos(a) * rad, h * 0.5 - 0.6, Math.sin(a) * rad);
       m.rotation.y = sr() * 6.3; m.rotation.z = (sr() - 0.5) * 0.32; m.castShadow = false; m.receiveShadow = false; S.add(m);
     }
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2 + 0.3 + sr() * 0.15, rad = 40 + sr() * 9;
       const h = 15 + sr() * 14, w = 6 + sr() * 5;
-      const m = new THREE.Mesh(new THREE.ConeGeometry(w, h, 4, 1), rockC);
+      const m = new THREE.Mesh(coneGeo(4), rockC);
+      m.scale.set(w, h, w);
       m.position.set(Math.cos(a) * rad, h * 0.5 - 1.5, Math.sin(a) * rad); m.rotation.y = sr() * 6.3; S.add(m);
     }
 
@@ -498,6 +525,7 @@
     addStageCol(-WALL_OUT, WALL_IN, WALL_OUT, WALL_OUT, 6);
     addStageCol(-WALL_OUT, -WALL_OUT, -WALL_IN, WALL_OUT, 6);
     addStageCol(WALL_IN, -WALL_OUT, WALL_OUT, WALL_OUT, 6);
+    bossNorm(S);
   }
 
   /* ================= OSTRICH MODEL (built once into a Group, reused on re-entry) ================= */
@@ -815,6 +843,7 @@
       hipL: legL.hip, kneeL: legL.knee, hipR: legR.hip, kneeR: legR.knee,
       wingL: wingL, wingR: wingR, featMat: featMat, coatMat: coatMat
     };
+    bossNorm(root);
   }
   function resetBossRig() {
     const R = bossRig; if (!R) return;
@@ -833,6 +862,12 @@
   function buildFx() {
     if (SLOTS.length) return;
     fxTextures();
+    /* Material-sharing audit: the pooled SpriteMaterials below CANNOT be shared - updateBooms/updateClouds/
+       updateDust/updateGolds animate opacity (and DUST also colour) per sprite every frame, so each sprite
+       keeps its own material instance. That is not where the first-entry cost lives anyway: three.js compiles
+       one program per define-combination (shared across instances) and uploads each texture once, so the
+       instance count is cheap; program/texture warm-up is handled by __warmCompile at boot. The beak pool
+       (buildBeakPool) DOES share its Standard materials/geometries across all 14 spikes. */
     const planeGeo = new THREE.PlaneGeometry(1, 1);
     // 20 slots: a phase-2 cast is 4 simultaneous telegraphs and barrages overlap the previous cast
     for (let i = 0; i < 20; i++) {
@@ -1001,6 +1036,7 @@
       scene.add(distLight); scene.add(distLight.target);
       distLightT = 0;
     }
+    buildBeakPool();
   }
 
   function spawnTelegraph(x, z, r, dmg, dur, kind, auth) {
@@ -1078,6 +1114,167 @@
     let n = 0;
     for (let i = 0; i < DISTANT.length; i++) if (DISTANT[i].on) n++;
     return n;
+  }
+
+  /* ================= BEAK SPIKES: pooled ground-erupting ostrich beaks =================
+     Shared materials/geometries across the pool (one ivory/horn/plume/soil Standard material and four
+     cone geometries total); only the telegraph ring material is per-spike (its opacity/colour animates
+     independently), exactly like the SLOTS decals. Spike groups sit buried (BEAK_BURY_Y) until eruption. */
+  function buildBeakPool() {
+    if (beakGroup || BEAKS.length) return;
+    fxTextures();
+    const g = new THREE.Group(); g.name = 'prophet-beaks'; scene.add(g); beakGroup = g;
+    const ivoryM = new THREE.MeshStandardMaterial({ color: 0xe9ddc2, roughness: 0.5, metalness: 0.02, envMapIntensity: 0.45 });
+    const hornM = new THREE.MeshStandardMaterial({ color: 0xa08b6d, roughness: 0.58, metalness: 0.02, envMapIntensity: 0.35 });
+    const plumeM = new THREE.MeshStandardMaterial({ color: 0xff7a22, roughness: 0.7, metalness: 0.0, emissive: 0x7a2c00, emissiveIntensity: 0.55, envMapIntensity: 0.2 });
+    const soilM = new THREE.MeshStandardMaterial({ color: 0x2a211c, roughness: 0.95, metalness: 0.02, envMapIntensity: 0.12 });
+    const moundGeo = new THREE.ConeGeometry(0.62, 0.5, 8);
+    const beakGeo = new THREE.ConeGeometry(0.30, 1.85, 9);
+    const tipGeo = new THREE.ConeGeometry(0.15, 0.85, 8);
+    const plumeGeo = new THREE.ConeGeometry(0.09, 0.55, 6);
+    const ringPlane = new THREE.PlaneGeometry(1, 1);
+    for (let i = 0; i < 14; i++) {
+      const grp = new THREE.Group(); grp.visible = false; grp.position.set(STAGE_X, BEAK_BURY_Y - 4, 0); g.add(grp);
+      const mound = new THREE.Mesh(moundGeo, soilM); mound.position.y = 0.22; grp.add(mound);
+      const beak = new THREE.Mesh(beakGeo, ivoryM); beak.position.set(0, 1.08, 0); beak.rotation.z = 0.22; grp.add(beak);
+      const tip = new THREE.Mesh(tipGeo, hornM); tip.position.set(0.28, 1.95, 0); tip.rotation.z = 0.85; grp.add(tip);
+      for (let p = 0; p < 3; p++) {
+        const pl = new THREE.Mesh(plumeGeo, plumeM);
+        const a = (p / 3) * Math.PI * 2 + 0.5;
+        pl.position.set(Math.cos(a) * 0.34, 0.52, Math.sin(a) * 0.34);
+        pl.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5);
+        grp.add(pl);
+      }
+      const ringMat = new THREE.MeshBasicMaterial({ map: teleTex, color: 0xffa040, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
+      const ring = new THREE.Mesh(ringPlane, ringMat); ring.rotation.x = -Math.PI / 2; ring.visible = false; ring.renderOrder = 2; scene.add(ring);
+      BEAKS.push({ on: false, x: 0, z: 0, delay: 0, r: BEAK_R, dmg: 0, hitDone: false, erupted: false, group: grp, ring: ring, ringMat: ringMat });
+    }
+    bossNorm(g);
+  }
+  function spawnBeakFormation(points, dmg, dur, auth) {
+    if (!points || !points.length || BEAK_CAST.active) return false;
+    buildBeakPool();
+    let used = 0;
+    for (let pi = 0; pi < points.length; pi++) {
+      const p = points[pi]; if (!p) continue;
+      let e = null;
+      for (let i = 0; i < BEAKS.length; i++) if (!BEAKS[i].on) { e = BEAKS[i]; break; }
+      if (!e) break;
+      const x = clamp(num(p.x, STAGE_X), STAGE_X - ARENA_CLAMP, STAGE_X + ARENA_CLAMP);
+      const z = clamp(num(p.z, 0), -ARENA_CLAMP, ARENA_CLAMP);
+      e.on = true; e.x = x; e.z = z; e.delay = Math.max(0, num(p.t, 0)); e.r = BEAK_R;
+      e.dmg = Math.max(1, Math.round(num(dmg, 18))); e.hitDone = false; e.erupted = false;
+      e.group.position.set(x, BEAK_BURY_Y, z); e.group.rotation.y = sr() * 6.28; e.group.visible = false;
+      e.ring.position.set(x, 0.06, z); e.ring.visible = true;
+      e.ringMat.color.setHex(0xffa040); e.ringMat.opacity = 0.6;
+      const rs = BEAK_R * 2 * 1.18; e.ring.scale.set(rs, rs, 1);
+      used++;
+    }
+    if (!used) return false;
+    BEAK_CAST.active = true; BEAK_CAST.t = 0; BEAK_CAST.dur = clamp(num(dur, BEAK_TELE), 0.4, 2.0);
+    BEAK_CAST.dmg = Math.max(1, Math.round(num(dmg, 18))); BEAK_CAST.auth = !!auth;
+    BEAK_CAST.shook = false; BEAK_CAST.sfx2 = false; BEAK_CAST.hitAt = -9; BEAK_CAST.n = used;
+    bossSfx('beak', 0.95);
+    if (typeof showToast === 'function') showToast('BEAKS — JUMP!', true);
+    return true;
+  }
+  function clearBeaks() {
+    BEAK_CAST.active = false; BEAK_CAST.t = 0; BEAK_CAST.shook = false; BEAK_CAST.sfx2 = false; BEAK_CAST.n = 0;
+    for (let i = 0; i < BEAKS.length; i++) {
+      const e = BEAKS[i];
+      e.on = false; e.group.visible = false; e.ring.visible = false;
+      e.ringMat.color.setHex(0xffa040); e.ringMat.opacity = 0.6;
+    }
+  }
+  function beakHitTest(e) {
+    if (!B.active || B.dead || B.over) return;
+    if (typeof FIGHT === 'undefined' || FIGHT.dead || FIGHT.downed || B.defeatT > 0) return;
+    if (B.t - BEAK_CAST.hitAt < 0.35) return;                 // one fair hit per cast burst
+    const dx = player.x - e.x, dz = player.z - e.z;
+    if (dx * dx + dz * dz > e.r * e.r) return;
+    if (player.y > BEAK_JUMP_Y) return;                      // feet above the spike base: jump-dodge
+    BEAK_CAST.hitAt = B.t;
+    bossHurtLocal(e.dmg, e.x, e.z, true);                    // knockback from the spike; roll i-frames inside
+  }
+  function updateBeaks(dt) {
+    if (!BEAK_CAST.active) return;
+    if (!B.active || B.dead || B.over) { clearBeaks(); return; }
+    BEAK_CAST.t += dt;
+    const ct = BEAK_CAST.t, tele = BEAK_CAST.dur;
+    let anyOn = false;
+    for (let i = 0; i < BEAKS.length; i++) {
+      const e = BEAKS[i]; if (!e.on) continue;
+      anyOn = true;
+      const eruptAt = tele + e.delay;
+      if (ct < eruptAt) {
+        const k = clamp(ct / Math.max(0.2, tele), 0, 1);
+        const pulse = 0.5 + 0.5 * Math.sin(ct * (10 + k * 20) + e.delay * 13);
+        const rs = e.r * 2 * (1.18 - 0.18 * k + 0.04 * pulse);
+        e.ring.scale.set(rs, rs, 1);
+        e.ringMat.opacity = clamp(0.45 + 0.35 * k + 0.2 * pulse, 0, 1);
+        if (k > 0.82) e.ringMat.color.setHex(0xff5420);
+        continue;
+      }
+      if (!e.erupted) {
+        e.erupted = true; e.group.visible = true;
+        e.ringMat.color.setHex(0xffd070); e.ringMat.opacity = 0.85;
+        triggerDust(e.x, e.z, 1.15, 0.85, false);
+        if (!BEAK_CAST.shook) {
+          BEAK_CAST.shook = true;
+          camShake = Math.min(SHAKE_CAP, Math.max(camShake, 1.5));
+          addQuake(1.15, 0.5);
+          if (explLight) { explLight.position.set(e.x, 2.2, e.z); explLight.intensity = Math.max(explLight.intensity, 10); explLightT = 0.4; }
+        }
+        if (!BEAK_CAST.sfx2) { BEAK_CAST.sfx2 = true; bossSfx('spike', 0.85); }
+      }
+      const er = ct - eruptAt;
+      if (er < BEAK_RISE) {
+        const k = er / BEAK_RISE, e2 = 1 - (1 - k) * (1 - k);
+        e.group.position.y = BEAK_BURY_Y * (1 - e2);
+        if (k >= 0.55 && !e.hitDone) { e.hitDone = true; beakHitTest(e); }
+      } else if (er < BEAK_RISE + BEAK_HOLD) {
+        e.group.position.y = 0;
+        if (!e.hitDone) { e.hitDone = true; beakHitTest(e); }
+      } else if (er < BEAK_RISE + BEAK_HOLD + BEAK_RETRACT) {
+        const k = (er - BEAK_RISE - BEAK_HOLD) / BEAK_RETRACT;
+        e.group.position.y = BEAK_BURY_Y * k * k;
+        e.ringMat.opacity = 0.85 * (1 - k);
+      } else {
+        e.on = false; e.group.visible = false; e.ring.visible = false;
+        continue;
+      }
+    }
+    if (!anyOn) BEAK_CAST.active = false;
+  }
+  function beakFormationPoints(tx, tz, p2) {
+    const pts = [];
+    tx = clamp(tx, STAGE_X - 15, STAGE_X + 15); tz = clamp(tz, -15, 15);
+    if (p2) {
+      /* crown ring around the cast position with one safe gap (the missing spike reads as the escape) */
+      const R = 3.3, gapA = Math.random() * Math.PI * 2;
+      for (let i = 1; i < 8; i++) {
+        const a = gapA + (i / 8) * Math.PI * 2;
+        pts.push({
+          x: +clamp(tx + Math.cos(a) * R, STAGE_X - ARENA_CLAMP, STAGE_X + ARENA_CLAMP).toFixed(2),
+          z: +clamp(tz + Math.sin(a) * R, -ARENA_CLAMP, ARENA_CLAMP).toFixed(2),
+          t: +((i - 1) * 0.09).toFixed(2)
+        });
+      }
+    } else {
+      /* phase-1 fan: a 6-point row perpendicular to boss->target, biased onto the cast position,
+         erupting nearest-boss first */
+      let dx = tx - B.x, dz = tz - B.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+      const px = -dz, pz = dx, n = 6, spacing = 1.55, raw = [];
+      for (let i = 0; i < n; i++) {
+        const off = (i - (n - 1) / 2) * spacing + (Math.random() - 0.5) * 0.5;
+        const x = clamp(tx + px * off, STAGE_X - ARENA_CLAMP, STAGE_X + ARENA_CLAMP);
+        const z = clamp(tz + pz * off, -ARENA_CLAMP, ARENA_CLAMP);
+        raw.push({ x: +x.toFixed(2), z: +z.toFixed(2), _d: Math.hypot(x - B.x, z - B.z) });
+      }
+      raw.sort(function (a, b) { return a._d - b._d; });
+      for (let i = 0; i < raw.length; i++) pts.push({ x: raw[i].x, z: raw[i].z, t: +(i * 0.085).toFixed(2) });
+    }
+    return pts;
   }
 
   /* ---------- earthquake: instant kick + rolling rumble tail (additive into camShake, hard-capped) ---------- */
@@ -1776,7 +1973,7 @@
     B.comboLeft = 0; B.lockMove = 9; B.specialCd = 0;
     SPEC.on = false; hideSkyFx();
     setBossAnim('dead', 3.2, 9);
-    clearSlots();
+    clearSlots(); clearBeaks();
     // a player who was downed by the last blast is simply revived in place (no stage respawn/exposure):
     // the victory beat plays out and stop() returns everyone to the main-room start with victory intact
     B.defeatT = 0; B.respawnT = 0; KFLY.on = false; KFLY.stun = 0;
@@ -1855,6 +2052,26 @@
     bossBroadcast({ t: 'boss', a: 'tele', i: MP.myId, k: 'stomp', x: +px.toFixed(2), z: +pz.toFixed(2), r: r, dur: dur, bx: +B.x.toFixed(2), bz: +B.z.toFixed(2) });
     setBossAnim('stomp', dur, B.phase === 2 ? P2_STOMP_CD : dur + 0.1);
     bossSfx('stomp', 0.8);
+  }
+  /* BEAK SPIKES attack (authority): computes the formation, spawns locally, broadcasts one cast packet.
+     Peers replay spawnBeakFormation from the packet and hit-test their OWN player at each eruption -
+     the authority never broadcasts per-spike hits, so damage cannot double-apply. As a special it
+     shares the sky-beam budget (specialLeft) like beginWave. */
+  function aiStartBeaks(tx, tz, isSpecial) {
+    if (!B.active || B.dead || B.over || BEAK_CAST.active || SPEC.on) return false;
+    const p2 = B.phase === 2;
+    const pts = beakFormationPoints(tx, tz, p2);
+    const dmg = p2 ? Math.round(20 + Math.random() * 6) : Math.round(16 + Math.random() * 6);
+    if (!spawnBeakFormation(pts, dmg, BEAK_TELE, true)) return false;
+    const mid = (typeof MP !== 'undefined' && MP && MP.myId) || 'me';
+    bossBroadcast({ t: 'boss', a: 'beak', i: mid, spikes: pts, dmg: dmg, dur: BEAK_TELE, sp: isSpecial ? 1 : 0, bx: +B.x.toFixed(2), bz: +B.z.toFixed(2) });
+    setBossAnim('beak', BEAK_TELE + BEAK_RISE + BEAK_HOLD + 0.5, p2 ? 1.7 : BEAK_TELE + 0.7);
+    if (isSpecial) {
+      B.specialLeft = Math.max(0, B.specialLeft - 1);       // shared with the sky beam (peers mirror via `sp`)
+      B.specialCd = 8 + Math.random() * 3;
+      B.lockMove = Math.max(B.lockMove, 1.6);
+    }
+    return true;
   }
   /* ================= CLOSE-RANGE KICK PUNISH (both phases; authority AI + MP sync) =================
      AI: hugging inside KICK_RANGE for KICK_BUILD s → startKick (wind-up KICK_TELE s, lockMove, kick pose,
@@ -2011,7 +2228,7 @@
       }
     }
     // base locomotion animation (attack/scream/death clips own the anim until they finish)
-    if (B.animLock <= 0 && B.anim !== 'dead' && B.anim !== 'scream' && B.anim !== 'cast' && B.anim !== 'stomp' && B.anim !== 'kick') {
+    if (B.animLock <= 0 && B.anim !== 'dead' && B.anim !== 'scream' && B.anim !== 'cast' && B.anim !== 'stomp' && B.anim !== 'kick' && B.anim !== 'beak') {
       const want = moved ? 'walk' : 'idle';
       if (B.anim !== want) { B.anim = want; B.animT = 0; B.animDur = 1e9; }
     }
@@ -2040,9 +2257,16 @@
     if (B.atkCd > 0 || B.lockMove > 0 || B.animLock > 0 || !TGT.has) return;
     const p2 = B.phase === 2;
     if (p2 && B.specialLeft > 0 && B.specialCd <= 0) {
-      // phase-2 special: SKY BEAM (unlocked at phase 2, max 3 uses, cooldown-gated so it is never spammed)
-      startSkyBeam();
-      return;
+      /* phase-2 specials alternate SKY BEAM <-> BEAK SPIKES (both spend the shared specialLeft budget,
+         beakAlt flips per use so neither special is ever spammed back-to-back) */
+      if (B.beakAlt) {
+        B.beakAlt = false;
+        if (aiStartBeaks(TGT.x, TGT.z, true)) return;
+      } else {
+        B.beakAlt = true;
+        startSkyBeam();
+        return;
+      }
     }
     if (d < 5.8 && Math.random() < 0.62) {
       aiStartStomp(TGT.x, TGT.z);
@@ -2051,8 +2275,12 @@
       aiStartBoom(TGT.x, TGT.z);                        // main + 3 subs (triple explosion)
       B.comboLeft = Math.random() < P2_COMBO2_CHANCE ? 2 : 1; B.comboT = P2_COMBO_GAP; B.atkCd = P2_BOOM_CD; B.lockMove = P2_BOOM_LOCK;
     } else {
-      aiStartBoom(TGT.x, TGT.z);
-      B.comboLeft = Math.random() < 0.3 ? 1 : 0; B.comboT = 0.75; B.atkCd = 3.1; B.lockMove = 0.9;
+      if (Math.random() < 0.28 && aiStartBeaks(TGT.x, TGT.z, false)) {
+        B.atkCd = 3.4; B.lockMove = 0.9;                   // occasional phase-1 beak fan instead of a boom
+      } else {
+        aiStartBoom(TGT.x, TGT.z);
+        B.comboLeft = Math.random() < 0.3 ? 1 : 0; B.comboT = 0.75; B.atkCd = 3.1; B.lockMove = 0.9;
+      }
     }
   }
   function explodeSlot(s) {
@@ -2395,6 +2623,16 @@
       beak = 0.08 + 0.45 * wind + 0.35 * strike;
       wingOut = 0.55 * wind + 0.35 * strike;
       yawShake = (wind + strike) * 0.02 * Math.sin(t * 38);
+    } else if (an === 'beak') {
+      // BEAK SPIKES: rear up during the ring telegraph, then thrust head/beak hard down at eruption, recover
+      const wind = sm(clamp(at / (BEAK_TELE * 0.8), 0, 1)) * (1 - sm(clamp((at - BEAK_TELE * 0.8) / 0.3, 0, 1)));
+      const thrust = sm(clamp((at - BEAK_TELE * 0.85) / 0.3, 0, 1)) * (1 - sm(clamp((at - BEAK_TELE - BEAK_RISE - BEAK_HOLD) / 0.4, 0, 1)));
+      neckLift = 0.45 * wind - 0.85 * thrust; headPitch = 0.3 * wind - 0.55 * thrust;
+      tiltX = 0.18 * wind - 0.3 * thrust; tiltZ = 0.1 * thrust;
+      beak = 0.08 + 0.7 * wind + 0.45 * thrust;
+      wingOut = 0.6 * wind + 0.4 * thrust;
+      bob = 0.05 * wind - 0.12 * thrust;
+      yawShake = (wind + thrust) * 0.02 * Math.sin(t * 40);
     } else if (an === 'dead') {
       const k = sm(clamp(at / 1.25, 0, 1));
       topple = 1.32 * k; dropRoot = -0.95 * k;
@@ -2753,6 +2991,7 @@
     }
 
     updateSlots(dt);
+    updateBeaks(dt);
     if (B.over) updateFinale(dt);
     poseBoss(dt);
     updateSky(dt);
@@ -2797,6 +3036,7 @@
     buildStage();
     buildBoss();
     buildFx();
+    bossBuildPhase = 4;   // built (start() is the synchronous fallback; cutscene chunks no longer needed)
     if (!stageG || !bossRig) return false;
 
     // remember where the player was in the room so stop() can put them back
@@ -2815,7 +3055,7 @@
     KFLY.on = false; KFLY.t = 0; KFLY.stun = 0;
     SPEC.on = false; SPEC.t = 0; SPEC.jumpY = 0; SPEC.tested = false; SPEC.broke = false;
     QUAKE.t = 0; QUAKE.dur = 0; QUAKE.amp = 0;
-    clearSlots(); clearBooms(); clearFloats(); hideSkyFx();
+    clearSlots(); clearBooms(); clearFloats(); clearBeaks(); hideSkyFx();
     setBeaconVisible(false);
     resetBossRig();
 
@@ -2988,7 +3228,8 @@
   if (W && typeof camera !== 'undefined' && typeof scene !== 'undefined') {
     const PW = { snapped: false, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 0 };
     (W.__prewarm = W.__prewarm || []).push({
-      lazy: true, lazyPrio: 5,
+      // NOTE: non-lazy on purpose — the Prophet arena must be built+compiled during the loader so the
+      // TV cutscene -> arena swap never pays the ~1.4s synchronous build/compile hitch.
       run: async function () {
         try { buildHud(); } catch (e) { }
         try { buildStage(); } catch (e) { }
@@ -3034,6 +3275,7 @@
             for (let p = 0; p < g2.parts.length; p++) g2.parts[p].sp.visible = true;
           }
           for (let i = 0; i < FLOATS.length; i++) FLOATS[i].sp.visible = true;
+          try { buildBeakPool(); for (let i = 0; i < BEAKS.length; i++) { const bk = BEAKS[i]; bk.group.visible = true; bk.group.position.set(STAGE_X + (i % 5 - 2) * 2.2, 0, STAGE_Z - 6 - ((i / 5) | 0) * 2.2); bk.ring.visible = true; bk.ring.position.set(bk.group.position.x, 0.06, bk.group.position.z); } } catch (e) { }
           if (skyFx) {
             skyFx.beam.visible = true; skyFx.beam2.visible = true; skyFx.imp.visible = true; skyFx.scorch.visible = true;
             skyFx.wave.visible = true; skyFx.curtain.visible = true;
@@ -3056,7 +3298,7 @@
         PW.snapped = false;
         if (stageG) stageG.visible = false;
         if (bossRig) bossRig.root.visible = false;
-        try { clearSlots(); clearBooms(); clearClouds(); clearDust(); clearFloats(); clearDistant(); hideSkyFx(); setBeaconVisible(false); } catch (e) { }
+        try { clearSlots(); clearBooms(); clearClouds(); clearDust(); clearFloats(); clearDistant(); hideSkyFx(); setBeaconVisible(false); clearBeaks(); } catch (e) { }
         applyRed(0);
         applyStageEnv(false);
         camera.position.copy(PW.pos); camera.quaternion.copy(PW.quat); camera.fov = PW.fov;

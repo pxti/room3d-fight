@@ -68,10 +68,10 @@
   // phase 3 starts at 20 % (1230) and drains to the 10 % sword floor (615) over KITE_TIME
   const BOSS_HP_MAX = 6150, HP_P2 = 5000, HP_P3 = 1230, HP_FLOOR = 615;
   const KITE_TIME = 28;                        // seconds to drain the last phase HP down to the sword floor while kiting
-  const DMG = { laser: 90, swatter: 240, ctrl: 84, guest: 6, soldier: 7, slam: 75, track: 30, arm: 10 };
+  const DMG = { laser: 68, swatter: 180, ctrl: 63, guest: 5, soldier: 5, slam: 56, track: 23, arm: 8 };   // ~25% easier: damage only (timers/mechanics unchanged); applyArmPunch reads DMG.arm directly
   const GUEST_N = 12, GUEST_HP = 60, GUEST_SPD = 0.96;   // phase-1 summons (Guests + Tung Tung Tung Sahur) chase ~20% faster than 0.8
   const SOLDIER_N = 12, SOLDIER_HP = 40, SOLDIER_SPD = 3.15, SOLDIER_CAP = 12, PRINT_EVERY = 0.9, P2_TIME = 30;
-  const TRACK_DUR = 8, TRACK_SPD = 1.35, TRACK_R = 1.25;  // phase-1 tracking laser: 8 s, faster than sprint with lead → real threat
+  const TRACK_DUR = 8, TRACK_SPD = 2.05, TRACK_R = 1.25;  // phase-1 tracking laser: 8 s, absolute 2.05 m/s (just above walk 2.015, well below sprint 3.315 → sprint/juke outruns it)
   const LASER_WSCHED = [{ tele: 0.65, fire: 0.5, move: 0.3 }, { tele: 0.28, fire: 0.45, move: 0.28 }, { tele: 0.24, fire: 0.48, move: 0 }];
   const ARM_PUNCH_TELE = 0.95, ARM_PUNCH_KNOCK = 0.42;
   const PRINTER_HP = 400;
@@ -144,8 +144,23 @@
     buf: {}, loading: {}, bad: {},
     el: null, elUrl: '', elKey: '', kind: '',
     synth: { on: false, key: '', timer: 0, gain: null, next: 0, step: 0 },
-    els: [], bufs: []
+    els: [], bufs: [],
+    sfxLast: {}, sfxActive: {}   // per-key rate limiter + tracked-voice counts (see d4SfxAllow)
   };
+  /* Per-key SFX rate/concurrency limiter: central gate in d4PlaySfx (covers d4Sfx) plus a gate in
+     d4SynthSfx for direct calls. Laser gets a 60 ms floor; tracked buf/el/synth voices cap at 4/key. */
+  const D4_SFX_MIN = { laser: 60, explosion: 60, swatter: 50, controllers: 45, voice: 45 };
+  const D4_SFX_DUR = { laser: 900, explosion: 1300, swatter: 1600 };
+  function d4SfxAllow(key) {
+    if (!key) return true;
+    const now = nowMs(), min = D4_SFX_MIN[key] != null ? D4_SFX_MIN[key] : 35;
+    if (now - (D4A.sfxLast[key] || -1e9) < min) return false;
+    if ((D4A.sfxActive[key] || 0) >= 4) return false;
+    D4A.sfxLast[key] = now;
+    return true;
+  }
+  function d4SfxTrackStart(key) { if (key) D4A.sfxActive[key] = (D4A.sfxActive[key] || 0) + 1; }
+  function d4SfxTrackEnd(key) { if (key) D4A.sfxActive[key] = Math.max(0, (D4A.sfxActive[key] || 1) - 1); }
   const D4_BPM = { music: 128, phase2: 112, phase3: 150 };
 
   function d4SynthStep(key, step, t) {
@@ -184,9 +199,17 @@
     const S = D4A.synth, c = AUDIO.ctx;
     if (!S.on || !c) return;
     const len = 60 / (D4_BPM[S.key] || 128) / 4;
-    if (S.next < c.currentTime - 0.06) S.next = c.currentTime + 0.06;
+    const now = c.currentTime;
+    // Late wake (tab throttling): carry S.next forward by whole steps on its grid (advancing step in sync)
+    // instead of resetting it and dropping the beat position; never schedule in the past. The 2 s lookahead
+    // absorbs hidden-tab interval throttling (~1 s) — the synth is deliberately NOT stopped on document.hidden.
+    if (S.next < now) {
+      const missed = Math.floor((now - S.next) / len) + 1;
+      S.next += missed * len; S.step += missed;
+      if (S.next < now) S.next = now + 0.05;
+    }
     let guard = 0;
-    while (S.next < c.currentTime + 0.26 && guard++ < 10) {
+    while (S.next < now + 2.0 && guard++ < 64) {
       try { d4SynthStep(S.key, S.step, S.next); } catch (e) { }
       S.next += len; S.step++;
     }
@@ -217,11 +240,12 @@
     return true;
   }
 
-  function d4SynthSfx(key, vol) {
+  function d4SynthSfx(key, vol, skipGate) {
     const c = audioCtx(); if (!c || !AUDIO.ready || !AUDIO.sfxBus) return false;
     audioWake();
     const t = c.currentTime + 0.012, d = AUDIO.sfxBus, v = Math.max(0, Math.min(2, (+d4ACfg.sfxVol || 0) * (vol == null ? 1 : vol)));
     if (v <= 0) return true;
+    if (!skipGate && !d4SfxAllow(key)) return false;
     try {
       if (key === 'voice') {
         burst(d, t, 0.5, 0.32 * v, 'bandpass', 2600, 500, 5);
@@ -231,13 +255,14 @@
         blip(d, t + 0.04, 'sawtooth', 118, 62, 0.95, 0.2 * v, 0.02, 300);
         burst(d, t + 0.42, 0.5, 0.18 * v, 'bandpass', 900, 260, 2.4);
       } else if (key === 'laser') {
-        blip(d, t, 'sawtooth', 180, 920, 0.26, 0.2 * v, 0.01, 2400);
-        blip(d, t, 'sine', 240, 1400, 0.26, 0.14 * v, 0.02);
-        blip(d, t + 0.26, 'sawtooth', 1900, 160, 0.42, 0.3 * v, 0.004, 3200);
-        blip(d, t + 0.26, 'sine', 1100, 70, 0.45, 0.32 * v, 0.004);
-        blip(d, t + 0.26, 'square', 2400, 300, 0.3, 0.1 * v, 0.004, 4000);
-        burst(d, t + 0.26, 0.55, 0.3 * v, 'highpass', 4200, 1200, 0.8);
-        burst(d, t + 0.26, 0.6, 0.2 * v, 'bandpass', 2800, 900, 2.2);
+        // gains clamped (~60% of former) so one volley is strong but not clipping now it plays exactly once
+        blip(d, t, 'sawtooth', 180, 920, 0.26, 0.12 * v, 0.01, 2400);
+        blip(d, t, 'sine', 240, 1400, 0.26, 0.08 * v, 0.02);
+        blip(d, t + 0.26, 'sawtooth', 1900, 160, 0.42, 0.18 * v, 0.004, 3200);
+        blip(d, t + 0.26, 'sine', 1100, 70, 0.45, 0.19 * v, 0.004);
+        blip(d, t + 0.26, 'square', 2400, 300, 0.3, 0.06 * v, 0.004, 4000);
+        burst(d, t + 0.26, 0.55, 0.18 * v, 'highpass', 4200, 1200, 0.8);
+        burst(d, t + 0.26, 0.6, 0.12 * v, 'bandpass', 2800, 900, 2.2);
       } else if (key === 'swatter') {
         // low electric hum + crackle buzz (wind-up), layered zap when smashed
         blip(d, t, 'sawtooth', 104, 92, 1.1, 0.16 * v, 0.05, 480);
@@ -298,6 +323,8 @@
         for (let i = 0; i < 6; i++) burst(d, t + i * 0.16, 0.1, 0.12 * v, 'highpass', 3000, 6000, 1.2);
       } else return false;
     } catch (e) { return false; }
+    d4SfxTrackStart(key);
+    setTimeout(() => { d4SfxTrackEnd(key); }, D4_SFX_DUR[key] || 800);
     return true;
   }
 
@@ -333,18 +360,18 @@
       const src = c.createBufferSource(); src.buffer = buf;
       const g = c.createGain(); g.gain.value = Math.max(0, Math.min(2, (+d4ACfg.sfxVol || 0) * (vol == null ? 1 : vol)));
       src.connect(g); g.connect(AUDIO.sfxBus);
-      src.onended = () => { try { src.disconnect(); g.disconnect(); } catch (e) { } const i = D4A.bufs.indexOf(src); if (i >= 0) D4A.bufs.splice(i, 1); };
-      D4A.bufs.push(src); src.start(0); return true;
+      src.onended = () => { try { src.disconnect(); g.disconnect(); } catch (e) { } const i = D4A.bufs.indexOf(src); if (i >= 0) D4A.bufs.splice(i, 1); d4SfxTrackEnd(key); };
+      D4A.bufs.push(src); src.start(0); d4SfxTrackStart(key); return true;
     } catch (e) { return false; }
   }
   function d4PlayEl(key, url, vol) {
     let el; try { el = new Audio(); } catch (e) { return false; }
     el.preload = 'auto'; el.src = url; el.volume = Math.max(0, Math.min(1, (+d4ACfg.sfxVol || 0) * (vol == null ? 1 : vol)));
-    const rec = { el: el, key: key }; D4A.els.push(rec);
-    if (D4A.els.length > 8) { const old = D4A.els.shift(); try { old.el.pause(); } catch (e) { } }
-    const drop = () => { const i = D4A.els.indexOf(rec); if (i >= 0) D4A.els.splice(i, 1); };
+    const rec = { el: el, key: key }; D4A.els.push(rec); d4SfxTrackStart(key);
+    if (D4A.els.length > 8) { const old = D4A.els.shift(); if (old && !old._d4rel) { old._d4rel = true; d4SfxTrackEnd(old.key); } try { old.el.pause(); } catch (e) { } }
+    const drop = () => { const i = D4A.els.indexOf(rec); if (i >= 0) D4A.els.splice(i, 1); if (!rec._d4rel) { rec._d4rel = true; d4SfxTrackEnd(rec.key); } };
     let fell = false;
-    const fb = () => { if (fell) return; fell = true; drop(); if (A4_SYNTH[key] === 1) d4SynthSfx(key, vol); };
+    const fb = () => { if (fell) return; fell = true; drop(); if (A4_SYNTH[key] === 1) d4SynthSfx(key, vol, true); };
     el.addEventListener('ended', drop); el.addEventListener('error', fb);
     try { const p = el.play(); if (p && p.catch) p.catch(() => { if (el.error) fb(); }); } catch (e) { fb(); }
     return true;
@@ -399,11 +426,12 @@
   function d4PlaySfx(key, vol) {
     if (!key || typeof key !== 'string') return false;
     if (key === 'music' || key === 'phase2' || key === 'phase3') return d4PlayMusic(key);
+    if (!d4SfxAllow(key)) return false;   // central per-key limiter (also covers the d4Sfx wrapper)
     const g = (typeof vol === 'number' && isFinite(vol) && vol >= 0) ? Math.min(2, vol) : 1;
     const known = A4_SYNTH[key] === 1;
     const url = (typeof d4ACfg[key] === 'string') ? d4ACfg[key].trim() : '';
     if (!url) {
-      if (known) return d4SynthSfx(key, g);
+      if (known) return d4SynthSfx(key, g, true);
       const fb = A4_FB[key];
       if (fb && typeof sfx === 'function') { try { sfx(fb, g); return true; } catch (e) { } }
       return false;
@@ -411,7 +439,7 @@
     const b = d4BufGet(key, url);
     if (b && d4PlayBuf(key, b, g)) return true;
     if (d4PlayEl(key, url, g)) return true;
-    return known ? d4SynthSfx(key, g) : false;
+    return known ? d4SynthSfx(key, g, true) : false;
   }
   function d4StopAll() {
     d4StopMusic(0.05);
@@ -419,6 +447,7 @@
     D4A.els.length = 0;
     for (let i = D4A.bufs.length - 1; i >= 0; i--) { try { D4A.bufs[i].stop(); } catch (e) { } }
     D4A.bufs.length = 0;
+    D4A.sfxActive = {};
     return true;
   }
   function d4AudioSet(cfg) {
@@ -1735,18 +1764,27 @@
     return HIT;
   }
   const _rO = new THREE.Vector3(), _rD = new THREE.Vector3();
-  function raySphere(cx, cy, cz, r, maxD) {
-    _rO.set(player.x, player.y + eyeH, player.z);
-    camera.getWorldDirection(_rD);
+  /* Optional shot origin/dir (from fireGun's returned shot, plain {x,y,z} or Vector3) overrides the
+     live camera ray so D4 tests use the exact ray that was fired; meleeArc is untouched. */
+  function raySetOriginDir(origin, dir) {
+    if (origin && isFinite(origin.x) && isFinite(origin.y) && isFinite(origin.z)) _rO.set(origin.x, origin.y, origin.z);
+    else _rO.set(player.x, player.y + eyeH, player.z);
+    if (dir && isFinite(dir.x) && isFinite(dir.y) && isFinite(dir.z)) {
+      _rD.set(dir.x, dir.y, dir.z);
+      const L = Math.hypot(_rD.x, _rD.y, _rD.z);
+      if (L > 1e-6) _rD.multiplyScalar(1 / L); else camera.getWorldDirection(_rD);
+    } else camera.getWorldDirection(_rD);
+  }
+  function raySphere(cx, cy, cz, r, maxD, origin, dir) {
+    raySetOriginDir(origin, dir);
     const ox = cx - _rO.x, oy = cy - _rO.y, oz = cz - _rO.z;
     const tca = ox * _rD.x + oy * _rD.y + oz * _rD.z;
     if (tca < 0.5 || tca > maxD) return false;
     const d2 = ox * ox + oy * oy + oz * oz - tca * tca;
     return d2 <= r * r;
   }
-  function rayPoint(px, py, pz, r, maxD) {
-    _rO.set(player.x, player.y + eyeH, player.z);
-    camera.getWorldDirection(_rD);
+  function rayPoint(px, py, pz, r, maxD, origin, dir) {
+    raySetOriginDir(origin, dir);
     const ox = px - _rO.x, oy = py - _rO.y, oz = pz - _rO.z;
     const tca = ox * _rD.x + oy * _rD.y + oz * _rD.z;
     if (tca < 0.6 || tca > maxD) return false;
@@ -1976,7 +2014,7 @@
   /* ================================================================================================
      7. BOSS ATTACKS — phase 1 (authority schedules; every client replays from the same params)
      ================================================================================================ */
-  const ATK = { on: false, k: 0, t: 0, tele: 0, laneAx: [0, 0, 0, 0], laneOff: [0, 0, 0, 0], laneAng: [0, 0, 0, 0], hit: false, fired: false, endT: 0, tx: 0, tz: 0, sx: 0, sz: 0, dmgT: 0, waves: null, wave: 0, hitMask: 0, gx: [0, 0, 0, 0], gz: [0, 0, 0, 0], gry: [0, 0, 0, 0] };
+  const ATK = { on: false, k: 0, t: 0, tele: 0, laneAx: [0, 0, 0, 0], laneOff: [0, 0, 0, 0], laneAng: [0, 0, 0, 0], hit: false, fired: false, volleyFired: false, endT: 0, tx: 0, tz: 0, sx: 0, sz: 0, dmgT: 0, waves: null, wave: 0, hitMask: 0, gx: [0, 0, 0, 0], gz: [0, 0, 0, 0], gry: [0, 0, 0, 0] };
   function laserGunPose(ax, off, ang, side) {
     const edge = side * 18.6 / Math.cos(ang || 0);
     if (ax === 0) return { x: off + Math.sin(ang) * edge, z: side * 18.6, ry: (side > 0 ? Math.PI : 0) + ang };
@@ -2001,7 +2039,7 @@
     }
   }
   function clearAtk() {
-    ATK.on = false; ATK.k = 0; ATK.hit = false;
+    ATK.on = false; ATK.k = 0; ATK.hit = false; ATK.fired = false; ATK.volleyFired = false;
     if (trackRefs) {
       trackRefs.dotM.color.setHex(0x2a0505); trackRefs.dotGlow.material.opacity = 0;
       trackRefs.core.visible = false; trackRefs.glow.visible = false; trackRefs.core.material.opacity = 0; trackRefs.glow.material.opacity = 0;
@@ -2080,7 +2118,7 @@
   }
   function beginAtk(k, msg, auth) {
     clearAtk();
-    ATK.on = true; ATK.k = k; ATK.t = 0; ATK.hit = false; ATK.fired = false;
+    ATK.on = true; ATK.k = k; ATK.t = 0; ATK.hit = false; ATK.fired = false; ATK.volleyFired = false;
     ATK.tele = k === 1 ? rnd(1.15, 1.35) : (k === 2 ? 1.35 : (k === 4 ? 1.15 : 1.15));
     if (k === 1) {
       ATK.waves = (msg.w && msg.w.length ? msg.w : [msg.l || []]);
@@ -2131,15 +2169,15 @@
       let w = 0, lt = t;
       while (w < SCH.length && lt >= SCH[w].tele + SCH[w].fire + SCH[w].move) { lt -= SCH[w].tele + SCH[w].fire + SCH[w].move; w++; }
       if (w >= SCH.length) {
-        ATK.on = false;
+        ATK.on = false; ATK.volleyFired = false; ATK.fired = false;
         for (let i = 0; i < LASER_N; i++) { if (turrets[i]) turrets[i].g.visible = false; if (beams[i]) { beams[i].core.visible = false; beams[i].glow.visible = false; } if (laneTele[i]) laneTele[i].m.visible = false; }
         if (isAuth()) D.atkCd = D.sub === 'p2' ? rnd(9, 14) : rnd(0.45, 0.85);
         return;
       }
       if (w !== A.wave) {
         A.wave = w; setLaserWave(w);
+        A.volleyFired = false; A.fired = false;   // new volley: re-arm the one-shot latch (wave-change laser cue removed as a duplicate)
         for (let i = 0; i < LASER_N; i++) { const tm = turrets[i]; if (tm) tm.g.scale.set(0.72, 0.72, 0.72); }
-        d4Sfx('laser', 0.5);
       }
       const s = SCH[w], tele = s.tele, fireT = tele, fireDur = s.fire;
       const tk = Math.min(1, lt / tele);
@@ -2176,16 +2214,17 @@
           tp.mat.opacity = 0.25 * on;
           const bw = (0.85 + 0.25 * Math.abs(Math.sin(t * 48 + i))) * on;
           if (A.laneAx[i] === 0) { bm.core.scale.set(bw, 2.6, 46); bm.glow.scale.set(bw * 2.4, 3.4, 47); } else { bm.core.scale.set(46, 2.6, bw); bm.glow.scale.set(47, 3.4, bw * 2.4); }
-          if (!A.fired) {
+          if (!A.volleyFired) {
+            A.volleyFired = true; A.fired = true;   // latch first: exactly one laser voice/glow/fxLight pulse per volley (beams stay per-blaster)
             d4Sfx('laser', 1.0); D.shake = Math.max(D.shake, 0.8); D.kick = Math.max(D.kick, 0.45);
-            if (i === 0) { fxLight.position.set(A.laneAx[0] === 0 ? A.laneOff[0] : 0, 3, A.laneAx[0] === 0 ? 0 : A.laneOff[0]); D.flashT = Math.max(D.flashT, 0.5); }
+            fxLight.position.set(A.laneAx[0] === 0 ? A.laneOff[0] : 0, 3, A.laneAx[0] === 0 ? 0 : A.laneOff[0]); D.flashT = Math.max(D.flashT, 0.5);
             glow(X + (A.laneAx[i] === 0 ? A.laneOff[i] : 0), 1.6, Z + (A.laneAx[i] === 0 ? 0 : A.laneOff[i]), 0xbfe8ff, 0.7, 4.0, 0.32, 0.6, 0, 0, 0);
           }
         } else {
           bm.core.visible = false; bm.glow.visible = false; tp.m.visible = false;
         }
       }
-      if (lt < fireT - 0.02) A.fired = false;
+      if (lt < fireT - 0.02) { A.fired = false; A.volleyFired = false; }
       if (!(A.hitMask & (1 << w)) && lt >= tele + 0.04) {
         A.hitMask |= (1 << w);
         const px = player.x - X, pz = player.z - Z;
@@ -2298,9 +2337,9 @@
         }
         if (isAuth()) { ATK.tx = clamp(D.hx - X, -18, 18); ATK.tz = clamp(D.hz - Z, -18, 18); }
       } else if (t < fireEnd) {
-        // beam tip homes hard: faster than the player's sprint and leads the player's velocity so it catches up
-        const spd = TRACK_SPD * ((typeof player !== 'undefined' && player.sprint) ? player.sprint : 2.55);
-        const leadX = clamp(px + (player.vx || 0) * 0.38, -19, 19), leadZ = clamp(pz + (player.vz || 0) * 0.38, -19, 19);
+        // beam tip homes at absolute TRACK_SPD (2.05 m/s, below sprint 3.315) with a small velocity lead, so sprinting/juking outruns it
+        const spd = TRACK_SPD;
+        const leadX = clamp(px + (player.vx || 0) * 0.15, -19, 19), leadZ = clamp(pz + (player.vz || 0) * 0.15, -19, 19);
         const dx = leadX - ATK.tx, dz = leadZ - ATK.tz, d = Math.hypot(dx, dz) || 1e-3;
         const step = spd * dt;
         if (d > step) { ATK.tx += dx / d * step; ATK.tz += dz / d * step; } else { ATK.tx = leadX; ATK.tz = leadZ; }
@@ -3422,13 +3461,31 @@
   /* ================================================================================================
      11. PLAYER STRIKE ROUTING (doHit wrap → guests / soldiers / printer / boss / sword-kill)
      ================================================================================================ */
-  function playerStrike(def) {
+  function playerStrike(def, shot) {
     if (!D.active || !def) return;
     if (typeof FIGHT === 'undefined' || FIGHT.dead || FIGHT.downed) return;
     const key = def.key || 'punch';
     const ranged = !!def.ranged || key === 'gun';
     const hv = !!def.heavy;
     const isHoly = key === 'holy' || (FIGHT.wpn === 'holy');
+    /* exact fired ray (fireGun shot) when available; falls back to the live camera inside rayPoint/raySphere */
+    const fired = shot || def._shot || null;
+    const shotO = (fired && fired.origin) || null, shotD = (fired && fired.dir) || null;
+    let gunCrit = false;
+    if (ranged) {
+      if (fired && fired.target && typeof fired.crit === 'boolean') gunCrit = fired.crit;
+      else if (typeof rollCrit === 'function') { try { gunCrit = rollCrit(3, false, hv); } catch (e) { console.warn('[d4] gun crit roll', e); } }
+    }
+    const gunDmg = (mul, min, max) => Math.round(clamp((+def.dmg || 30) * mul * (hv ? 1.35 : 1) * (gunCrit ? 1.5 : 1), min, max));
+    function strikeHitFx(x, y, z, mark, sfxKey, vol) {
+      FIGHT.hitMark = (ranged && gunCrit) ? 0.34 : (mark || 0.28);
+      camShake = Math.max(camShake, (ranged && gunCrit) ? 0.5 : 0.24);
+      if (ranged && gunCrit) {
+        if (typeof playCritSfx === 'function') { try { playCritSfx(); } catch (e) { console.warn('[d4] crit sfx', e); } }
+        else if (typeof sfx === 'function') sfx('impact', 1.1);
+      } else if (typeof sfx === 'function') sfx(sfxKey || 'hit', vol == null ? 0.95 : vol);
+      if (ranged) glow(x, y, z, gunCrit ? 0xffe27a : 0xffd27a, 0.4, gunCrit ? 3.2 : 2.2, 0.3, 1, 0, 0.8, 0, 3);
+    }
 
     /* --- guests (phase 1) --- */
     if ((D.sub === 'p1' || D.sub === 'reveal') && minionCount() > 0) {
@@ -3436,16 +3493,16 @@
       for (let i = 0; i < D.minions.length; i++) {
         const m = D.minions[i]; if (!m.on) continue;
         if (ranged) {
-          if (!rayPoint(m.x, 1.1, m.z, 0.78, 30)) continue;
-          if (rayPoint(m.x, 1.1, m.z, 0.78, 30)) { const dd = Math.hypot(m.x - player.x, m.z - player.z); if (dd < bestD) { bestD = dd; best = i; } }
+          if (!rayPoint(m.x, 1.1, m.z, 0.78, 30, shotO, shotD)) continue;
+          const dd = Math.hypot(m.x - player.x, m.z - player.z); if (dd < bestD) { bestD = dd; best = i; }
         } else {
           if (meleeArc(m.x, m.z, (def.range || 0.86) + 0.85, 0.2)) { const dd = Math.hypot(m.x - player.x, m.z - player.z); if (dd < bestD) { bestD = dd; best = i; } }
         }
       }
       if (best >= 0) {
-        const dmg = ranged ? 34 : (hv ? 26 : 15);
-        FIGHT.hitMark = 0.26; camShake = Math.max(camShake, 0.2);
-        if (typeof sfx === 'function') sfx('hit', 0.9);
+        const dmg = ranged ? gunDmg(1.0, 20, 64) : (hv ? 26 : 15);
+        const m = D.minions[best];
+        strikeHitFx(m.x, 1.1, m.z, 0.26, 'hit', 0.9);
         if (isAuth()) damageGuest(best, dmg); else toHost({ t: 'd4', a: 'hitm', i: best, n: dmg });
       }
     }
@@ -3455,14 +3512,14 @@
       for (let i = 0; i < D.soldiers.length; i++) {
         const s = D.soldiers[i]; if (!s.on) continue;
         const sx = X + s.x, sz = Z + s.z;
-        if (ranged) { if (!rayPoint(sx, 1.1, sz, 0.78, 30)) continue; }
+        if (ranged) { if (!rayPoint(sx, 1.1, sz, 0.78, 30, shotO, shotD)) continue; }
         else if (!meleeArc(sx, sz, (def.range || 0.86) + 0.85, 0.2)) continue;
         const dd = Math.hypot(sx - player.x, sz - player.z); if (dd < bestD) { bestD = dd; best = i; }
       }
       if (best >= 0) {
-        const dmg = ranged ? 34 : (isHoly ? 60 : (hv ? 26 : 15));
-        FIGHT.hitMark = 0.26; camShake = Math.max(camShake, 0.2);
-        if (typeof sfx === 'function') sfx('hit', 0.9);
+        const dmg = ranged ? gunDmg(1.0, 20, 64) : (isHoly ? 60 : (hv ? 26 : 15));
+        const s = D.soldiers[best];
+        strikeHitFx(X + s.x, 1.1, Z + s.z, 0.26, 'hit', 0.9);
         damageSoldier(best, dmg, isAuth());
       }
     }
@@ -3470,12 +3527,11 @@
     if (D.sub === 'repair') {
       const px = X + PRX, pz = Z + PRZ;
       let hit = false;
-      if (ranged) hit = raySphere(px, 4.6, pz, 6.2, 40);
+      if (ranged) hit = raySphere(px, 4.6, pz, 6.2, 40, shotO, shotD);
       else hit = meleeArc(px, pz, (def.range || 0.86) + 6.0, 0.05);
       if (hit) {
-        const dmg = isHoly ? 120 : (ranged ? Math.round(clamp((def.dmg || 30) * 1.6, 28, 80)) : (hv ? 26 : 14));
-        FIGHT.hitMark = 0.28; camShake = Math.max(camShake, 0.24);
-        if (typeof sfx === 'function') sfx(hv || ranged ? 'impact' : 'hit', 0.95);
+        const dmg = isHoly ? 120 : (ranged ? gunDmg(1.6, 28, 120) : (hv ? 26 : 14));
+        strikeHitFx(px, 4.6, pz, 0.28, (hv || ranged) ? 'impact' : 'hit', 0.95);
         glow(px + rnd(-3.0, 3.0), rnd(2.4, 7.0), pz + rnd(-3.0, 3.0), 0xffe27a, 0.34, 1.8, 0.28, 1, 0, 1.2, 0, 3);
         if (isAuth()) applyPrinterDamage(dmg); else { toHost({ t: 'd4', a: 'pdm', n: dmg }); D.prt.hp = Math.max(0, D.prt.hp - dmg); hudDirty(); }
       }
@@ -3484,7 +3540,7 @@
     if (D.sub === 'p1' || D.sub === 'rage' || D.sub === 'sword' || D.sub === 'duel') {
       const S = bossSphere();
       let hit = false;
-      if (ranged) hit = raySphere(S.x, S.y, S.z, S.r, 40);
+      if (ranged) hit = raySphere(S.x, S.y, S.z, S.r, 40, shotO, shotD);
       else hit = meleeArc(S.x, S.z, (def.range || 0.86) + S.r + 1.2, -0.25);
       if (hit) {
         if (D.sub === 'duel' && isHoly) { // ONE SWING = DEATH
@@ -3495,14 +3551,13 @@
           return;
         }
         let n = 0;
-        if (ranged) n = Math.round(clamp((def.dmg || 30) * 1.6, 28, 80));
+        if (ranged) n = gunDmg(1.6, 28, 120);
         else if (isHoly) n = hv ? 120 : 95;
         else if (key === 'punch') n = hv ? 20 : 12;
         else if (key === 'kick') n = hv ? 26 : 16;
         else n = Math.round(clamp((def.dmg || 20) * 1.6, 28, hv ? 110 : 72));
         n = Math.max(1, Math.min(200, n));
-        FIGHT.hitMark = 0.28; camShake = Math.max(camShake, 0.28);
-        if (typeof sfx === 'function') sfx(hv ? 'impact' : 'hit', 0.95);
+        strikeHitFx(S.x, S.y, S.z, 0.28, hv ? 'impact' : 'hit', 0.95);
         glow(S.x + rnd(-2.5, 2.5), S.y + rnd(-2, 2), S.z + 1.2, 0xffe27a, 0.5, 2.2, 0.3, 1, 0, 1.2, 0, 3);
         if (isAuth()) applyBossDamage(n); else { toHost({ t: 'd4', a: 'hitb', n: n }); }
       }
@@ -3745,8 +3800,12 @@
   const _d4OrigDoHit = (typeof doHit === 'function') ? doHit : null;
   if (_d4OrigDoHit) {
     doHit = function (def) {
-      const r = _d4OrigDoHit(def);
-      if (D.state === 'arena' && D.active) { try { playerStrike(def); } catch (e) { } }
+      let r;
+      try { r = _d4OrigDoHit(def); } catch (e) { console.warn('[d4] doHit', e); }
+      if (D.state === 'arena' && D.active) {
+        try { playerStrike(def, (typeof FIGHT !== 'undefined' && FIGHT) ? FIGHT._lastShot : null); }
+        catch (e) { console.warn('[d4] playerStrike', e); }
+      }
       return r;
     };
   }

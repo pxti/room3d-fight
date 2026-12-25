@@ -16,7 +16,7 @@
     cableUnlocked: false, plugK: 0, spaceOn: false,
     camFromX: 0, camFromY: 1.62, camFromZ: 11.2, cutCamK: 0,
     // cable memory minigame state
-    mgActive: false, mgRound: 0, mgSize: 5, mgPhase: 'idle', mgPattern: [], mgInput: [], mgTimer: 0, mgWrong: -1,
+    mgActive: false, mgRound: 0, mgSize: 5, mgPhase: 'idle', mgPattern: [], mgInput: [], mgTimer: 0, mgWrong: -1, mgLives: 3,
     mgCursorHeld: false, mgSbxPrev: false, mgModalPrev: false
   };
   // fixed cinematic view for the alien cutscene + prewarm (two colossal greys framed in the open starfield)
@@ -573,6 +573,43 @@
     (document.head || document.body).appendChild(stCS);
   } catch (e) { }
   function simUiFlash(v) { S.flash = v; if (FLASH) FLASH.style.opacity = String(v); }
+  /* confused-player dialogue over the alien cutscene (shared subtitle styling in style.css) */
+  let simCapEl = null, simCapLine = -1;
+  function simEnsureCap() {
+    if (simCapEl) return simCapEl;
+    try {
+      const el = document.createElement('div');
+      el.id = 'sim-cap';
+      el.innerHTML = '<div class="sc-who">YOU</div><div class="sc-txt"></div>';
+      document.body.appendChild(el);
+      simCapEl = el;
+    } catch (e) { simCapEl = null; }
+    return simCapEl;
+  }
+  const SIM_YOU_LINES = [
+    [0.25, '\u2026what?'],
+    [1.2, 'Okay. Okay, breathe. That is NOT my ceiling.'],
+    [2.6, 'Hello?? \u2026Hello?'],
+    [3.8, 'I don\u2019t understand them. I don\u2019t think I\u2019m supposed to.'],
+    [5.0, 'They\u2019re\u2026 observing me? Like I\u2019m an exhibit?'],
+    [5.9, 'They don\u2019t know either. Great. We\u2019re both confused.'],
+    [7.0, 'The cable. I need that cable\u2014']
+  ];
+  function simCapTick(t) {
+    const el = simEnsureCap(); if (!el) return;
+    let idx = -1;
+    for (let i = 0; i < SIM_YOU_LINES.length; i++) { if (t >= SIM_YOU_LINES[i][0]) idx = i; }
+    if (idx === simCapLine) return;
+    simCapLine = idx;
+    if (idx < 0 || t >= 8.4) { el.classList.remove('on'); return; }
+    const tx = el.querySelector('.sc-txt');
+    if (tx) tx.textContent = '"' + SIM_YOU_LINES[idx][1] + '"';
+    el.classList.add('on');
+  }
+  function simCapClear() {
+    simCapLine = -1;
+    try { if (simCapEl) simCapEl.classList.remove('on'); } catch (e) { }
+  }
   function simPromptEl() { return document.getElementById('prompt'); }
   let simPromptShown = '';
   function simSetPrompt(txt) {
@@ -636,7 +673,7 @@
         '<div class="sim-mg-top"><span class="sim-mg-round" id="sim-mg-round">ROUND 1 / 5 \u00b7 5\u00d75</span><span class="sim-mg-phase" id="sim-mg-phase">MEMORISE</span></div>' +
         '<div class="sim-mg-grid" id="sim-mg-grid" data-phase="idle"></div>' +
         '<div class="sim-mg-msg" id="sim-mg-msg"></div>' +
-        '<div class="sim-mg-foot">5 ROUNDS \u00b7 5\u00d75 \u2192 5\u00d75 \u2192 6\u00d76 \u2192 6\u00d76 \u2192 7\u00d77 \u00b7 A MISTAKE RESTARTS ALL 5 ROUNDS</div>' +
+        '<div class="sim-mg-foot">5 ROUNDS \u00b7 3 LIVES \u00b7 A MISTAKE COSTS A LIFE AND RETRIES THIS ROUND \u00b7 OUT OF LIVES RESTARTS ALL 5 ROUNDS</div>' +
         '</div>';
       document.body.appendChild(mgEl);
       mgGrid = mgEl.querySelector('#sim-mg-grid');
@@ -674,8 +711,10 @@
       mgGrid.style.gridTemplateColumns = 'repeat(' + n + ',1fr)';
       mgGrid.style.gridTemplateRows = 'repeat(' + n + ',1fr)';
     } catch (e) { }
-    if (mgRoundEl) mgRoundEl.textContent = 'ROUND ' + Math.max(1, Math.min(SIM_MG_TOTAL, S.mgRound + 1)) + ' / ' + SIM_MG_TOTAL + ' \u00b7 ' + n + '\u00d7' + n;
-    if (mgPhaseEl) mgPhaseEl.textContent = S.mgPhase === 'show' ? 'MEMORISE' : S.mgPhase === 'input' ? 'RECALL' : S.mgPhase === 'fail' ? 'RETRY ALL' : S.mgPhase === 'win' ? 'COMPLETE' : S.mgPhase === 'clear' ? 'NEXT' : 'STANDBY';
+    const lives = Math.max(0, Math.min(3, S.mgLives == null ? 3 : S.mgLives));
+    const hearts = '\u2665'.repeat(lives) + '\u2661'.repeat(Math.max(0, 3 - lives));
+    if (mgRoundEl) mgRoundEl.textContent = 'ROUND ' + Math.max(1, Math.min(SIM_MG_TOTAL, S.mgRound + 1)) + ' / ' + SIM_MG_TOTAL + ' \u00b7 ' + n + '\u00d7' + n + ' \u00b7 ' + hearts;
+    if (mgPhaseEl) mgPhaseEl.textContent = S.mgPhase === 'show' ? 'MEMORISE' : S.mgPhase === 'input' ? 'RECALL' : S.mgPhase === 'fail' ? (lives > 0 ? 'RETRY ROUND' : 'RETRY ALL') : S.mgPhase === 'win' ? 'COMPLETE' : S.mgPhase === 'clear' ? 'NEXT' : 'STANDBY';
     for (let i = 0; i < mgCells.length; i++) {
       const cell = mgCells[i]; cell.className = 'sim-mg-cell';
       const active = i < total;
@@ -742,12 +781,19 @@
       }
       return true;
     }
-    /* wrong tile: restart the whole 3-round sequence from round 1 */
+    /* wrong tile: lose one of 3 lives and retry this round; only the third fail restarts all rounds */
     S.mgWrong = i; S.mgPhase = 'fail'; S.mgTimer = 0;
+    S.mgLives = Math.max(0, (S.mgLives == null ? 3 : S.mgLives) - 1);
     simMgPaint();
-    simMgSetMsg('WRONG \u2014 RESTARTING FROM ROUND 1 (5 ROUNDS)', 'fail');
+    if (S.mgLives > 0) simMgSetMsg('WRONG \u2014 ' + S.mgLives + (S.mgLives === 1 ? ' LIFE' : ' LIVES') + ' LEFT \u00b7 RETRY ROUND ' + (S.mgRound + 1), 'fail');
+    else simMgSetMsg('OUT OF LIVES \u2014 RESTARTING FROM ROUND 1 (5 ROUNDS)', 'fail');
     try { if (typeof haptic === 'function') haptic('light'); } catch (e) { }
     return true;
+  }
+  function simMgFailRestart() {
+    if (S.mgLives == null) S.mgLives = 3;
+    if (S.mgLives > 0) { simMgBeginRound(); return; }
+    S.mgRound = 0; S.mgLives = 3; simMgBeginRound();
   }
   function simMgTick(dt) {
     S.mgTimer += dt * 1000;
@@ -761,7 +807,7 @@
     } else if (S.mgPhase === 'clear') {
       if (S.mgTimer >= SIM_MG_CLEAR_MS) { S.mgRound++; simMgBeginRound(); }
     } else if (S.mgPhase === 'fail') {
-      if (S.mgTimer >= SIM_MG_FAIL_MS) { S.mgRound = 0; simMgBeginRound(); }
+      if (S.mgTimer >= SIM_MG_FAIL_MS) simMgFailRestart();
     } else if (S.mgPhase === 'win') {
       if (S.mgTimer >= SIM_MG_WIN_MS) {
         simMgCancel();
@@ -803,7 +849,7 @@
       return false;
     }
     simMgEnsureDom();
-    S.mgActive = true; S.mgRound = 0; S.mgSize = 5; S.mgPhase = 'show'; S.mgPattern = []; S.mgInput = []; S.mgTimer = 0; S.mgWrong = -1;
+    S.mgActive = true; S.mgRound = 0; S.mgSize = 5; S.mgPhase = 'show'; S.mgPattern = []; S.mgInput = []; S.mgTimer = 0; S.mgWrong = -1; S.mgLives = 3;
     S.locked = true;
     simClearPrompt();
     simMgReleaseCursor();
@@ -1020,6 +1066,7 @@
     if (window.__antivirusMode && window.__antivirusMode()) return false;
     if (S.cutActive || S.cutDone || S.mgActive) return false;
     S.cutActive = true; S.cutT = 0; S.lidLift = 0; S.cutShrug = 0; S.cutSpace = false;
+    simEnsureCap(); simCapClear();
     try { document.body.classList.add('sim-cutscene'); } catch (e) { }
     S.cableUnlocked = false; S.cutCamK = 0;
     S.locked = true;
@@ -1041,6 +1088,7 @@
     return true;
   }
   function simEndCutscene() {
+    simCapClear();
     S.cutActive = false; S.cutDone = true; S.cableUnlocked = true; S.lidLift = 0; S.cutShrug = 0;
     try { document.body.classList.remove('sim-cutscene'); } catch (e) { }
     applyLidPose(0);
@@ -1138,6 +1186,7 @@
         simSet('humG', 0.035, 0.25);
       }
     } catch (e) { }
+    try { simCapTick(t); } catch (e) { }
     if (t >= 8.95) simEndCutscene();
   }
 
@@ -1440,7 +1489,7 @@
     start: simStartMinigame,
     state: () => ({
       active: S.mgActive, round: S.mgRound + 1, rounds: SIM_MG_TOTAL, counts: SIM_MG_COUNTS.slice(), grid: S.mgSize, gridSizes: SIM_MG_ROUNDS.map(r => r.n),
-      phase: S.mgPhase, pattern: S.mgPattern.slice(), input: S.mgInput.slice(), timer: S.mgTimer, wrong: S.mgWrong
+      phase: S.mgPhase, pattern: S.mgPattern.slice(), input: S.mgInput.slice(), timer: S.mgTimer, wrong: S.mgWrong, lives: S.mgLives == null ? 3 : S.mgLives
     }),
     pattern: () => S.mgPattern.slice(),
     click: (i) => simMgClickCell(i),
@@ -1468,7 +1517,7 @@
         if (S.mgPhase === 'show') { S.mgPhase = 'input'; S.mgTimer = 0; simMgPaint(); simMgSetMsg('RECALL THE PATTERN · 0/' + S.mgPattern.length, 'input'); }
         else if (S.mgPhase === 'input') { const pat = S.mgPattern.slice(); for (let i = 0; i < pat.length && S.mgPhase === 'input'; i++) simMgClickCell(pat[i]); }
         else if (S.mgPhase === 'clear') { S.mgRound++; simMgBeginRound(); }
-        else if (S.mgPhase === 'fail') { S.mgRound = 0; simMgBeginRound(); }
+        else if (S.mgPhase === 'fail') { simMgFailRestart(); }
       }
       return S.mgPhase === 'win';
     },
@@ -1484,7 +1533,7 @@
     lidLift: S.lidLift, hits: S.hits, spaceOn: !!(R.spaceG && R.spaceG.visible), alienCount: R.aliens.length,
     alienScale: R.aliens.length ? R.aliens[0].scale.x : 0, dogFloatingY: R.simDogG ? R.simDogG.position.y : 0,
     dogNPC: !!R.simDogNPC, camFar: camera.far, shadows: !!(renderer && renderer.shadowMap && renderer.shadowMap.enabled),
-    mgActive: S.mgActive, mgRound: S.mgRound + 1, mgRounds: SIM_MG_TOTAL, mgGrid: S.mgSize + 'x' + S.mgSize, mgPattern: S.mgPattern.slice(), mgPhase: S.mgPhase, mgTimer: Math.round(S.mgTimer),
+    mgActive: S.mgActive, mgRound: S.mgRound + 1, mgRounds: SIM_MG_TOTAL, mgGrid: S.mgSize + 'x' + S.mgSize, mgPattern: S.mgPattern.slice(), mgPhase: S.mgPhase, mgTimer: Math.round(S.mgTimer), mgLives: S.mgLives == null ? 3 : S.mgLives,
     simPrereqMet: simPrereqMet(),
     player: { x: +player.x.toFixed(2), y: +player.y.toFixed(2), z: +player.z.toFixed(2), pitch: +player.pitch.toFixed(2) },
     room: { w: S.bx2 - S.bx1, d: S.bz2 - S.bz1, h: S.bh }, plugs: S.plugK

@@ -2385,3 +2385,25 @@ html body.glad-card-on #glad-php{
 html body.glad-card-on #glad-banner{
   opacity:0 !important;
 }
+
+/* ---------- SIM alien cutscene: confused player dialogue caption ---------- */
+#sim-cap{
+  position:fixed;left:50%;bottom:9.5%;transform:translateX(-50%);width:min(90vw,1000px);
+  text-align:center;z-index:112;pointer-events:none;opacity:0;transition:opacity .25s ease;
+  font-family:var(--ui-display,"Segoe UI",system-ui,sans-serif);
+}
+#sim-cap.on{opacity:1}
+#sim-cap .sc-who{
+  font-weight:900;font-size:clamp(10px,1.1vw,14px);letter-spacing:.36em;color:#ffe7b0;
+  -webkit-text-stroke:1.2px #000;text-shadow:0 2px 0 #000,0 0 8px rgba(0,0,0,.9);margin-bottom:7px;
+}
+#sim-cap .sc-txt{
+  display:inline-block;font-weight:800;font-style:normal;letter-spacing:.015em;
+  font-size:clamp(16px,2.05vw,28px);line-height:1.38;color:#fff8ea;
+  -webkit-text-stroke:1.6px #000;paint-order:stroke fill;
+  text-shadow:0 2px 0 #000,0 0 5px #000,0 3px 10px rgba(0,0,0,.95);
+  background:linear-gradient(90deg,rgba(0,0,0,0),rgba(0,0,0,.56) 10%,rgba(0,0,0,.56) 90%,rgba(0,0,0,0));
+  padding:5px 20px;border-radius:6px;-webkit-box-decoration-break:clone;box-decoration-break:clone;
+}
+body.re-theme #sim-cap .sc-who{color:#fff}
+body.re-theme #sim-cap .sc-txt{background:rgba(0,0,0,.58);-webkit-text-stroke:1.6px #000}

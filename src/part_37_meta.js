@@ -454,7 +454,7 @@ body.re-theme ::selection{background:#fff;color:#000}`;
     if (M) {
       M.meta = fresh;
       M.money = 0; M.peak = 0; M.losses = []; M.owned = {}; M.up = {}; M.stats = { earned: 0, lost: 0, won: 0, spins: 0, best: 0 };
-      M.debt = 0; M.loanDue = 0; M.defaulted = false; M.penalty = ''; M.drugs = { turbo: 0, moon: 0, demon: 0 };
+      M.debt = 0; M.loanDue = 0; M.defaulted = false; M.penalty = ''; M.drugs = { turbo: 0, moon: 0, demon: 0, redDrink: 0, order: [] }; try { if (W.__consumables && W.__consumables.setRedDrinkCount) W.__consumables.setRedDrinkCount(0); } catch (e) { }
     }
     // reset level/XP but keep room3d-look (customization) and room3d-settings (settings)
     try { if (typeof PROG !== 'undefined' && PROG) { PROG.xp = 0; PROG.level = xpInfo(0).level; saveProg(); } } catch (e) { }

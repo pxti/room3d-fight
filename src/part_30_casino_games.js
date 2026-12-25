@@ -12,9 +12,66 @@
     try { if (CS.casHud) CS.casHud(); } catch (e) { }
     if (hudBalEl) hudBalEl.textContent = fmt(M.money);
   }
+  /* Deferred-commit helpers: M.money stays at the last committed balance during animations.
+     Bets reserve stake (CS._pendingStake via part_28); affordability uses available = money - pending.
+     Server wallets/deltas commit only at reveal via commitPending -> CS.casCommitGameWallet. */
+  function availMoney() { try { return CS.casAvailableMoney ? CS.casAvailableMoney() : M.money; } catch (e) { return M.money; } }
+  function walletVersionNow() { try { return CS.casWalletVersion ? CS.casWalletVersion() : (M.walletVersion | 0); } catch (e) { return M.walletVersion | 0; } }
+  function reserveStake(n) { try { if (CS.casReserveStake) CS.casReserveStake(n); } catch (e) { } }
+  function releaseStake(n) { try { if (CS.casReleaseStake) CS.casReleaseStake(n); } catch (e) { } }
+  function newPending(bet, guest) {
+    return { bet: Math.max(0, Math.round(+bet || 0)), reservedAmount: Math.max(0, Math.round(+bet || 0)), version: walletVersionNow(), wallet: null, delta: null, pay: null, mult: null, committed: false, released: false, guest: !!guest, forceDelta: false };
+  }
+  function releasePending(p) {
+    if (!p || p.released) return;
+    p.released = true;
+    if (p.reservedAmount > 0) releaseStake(p.reservedAmount);
+    p.reservedAmount = 0;
+  }
+  function fillPending(p, data) {
+    if (!p || !data) return p;
+    p.wallet = data.wallet || null;
+    p.delta = data.delta || null;
+    p.pay = data.pay != null ? data.pay : null;
+    p.mult = data.mult != null ? data.mult : null;
+    return p;
+  }
+  function commitPending(p) {
+    if (!p || p.committed) return false;
+    p.committed = true;
+    releasePending(p);
+    if ((p.wallet || p.delta) && CS.casCommitGameWallet) CS.casCommitGameWallet(p.wallet, p.delta, p.version, { forceDelta: !!p.forceDelta });
+    else if (p.wallet && CS.api && CS.api.applyWallet) CS.api.applyWallet(p.wallet);
+    try { updBal(); } catch (e) { }
+    return true;
+  }
+  function abandonGuestPending(p) {
+    // forced close of a guest round: reserved stake is lost silently (matches old spend-at-launch money)
+    if (!p || p.committed) return;
+    p.committed = true;
+    const amt = Math.max(0, Math.round(+p.reservedAmount || 0));
+    releasePending(p);
+    if (amt > 0) {
+      M.money = Math.max(0, M.money - amt);
+      try { if (CS.casWalletBump) CS.casWalletBump(); } catch (e) { }
+      try { if (CS.casPersist) CS.casPersist(); } catch (e) { }
+    }
+    try { updBal(); } catch (e) { }
+  }
+  async function refreshWalletAfterFailure() {
+    try {
+      if (CS.casRefreshFromServer) await CS.casRefreshFromServer();
+      else if (apiOn() && CS.api && CS.api.req) {
+        const rr = await CS.api.req('GET', '/me');
+        if (rr && rr.ok && rr.data && rr.data.wallet && CS.api.applyWallet) CS.api.applyWallet(rr.data.wallet);
+      }
+    } catch (e) { }
+    try { updBal(); } catch (e) { }
+  }
 
   /* ================= minimal HUD ================= */
-  let hudEl = null, hudBetEl = null, hudBalEl = null, hudResEl = null, hudBtns = {}, hudResLast = '';
+  let hudEl = null, hudBetEl = null, hudBalEl = null, hudResEl = null, hudFeedEl = null, hudBtns = {}, hudResLast = '';
+  let plHoldTimer = 0, plHoldSuppressClickUntil = 0;
   function ensureHud() {
     if (hudEl) return hudEl;
     hudEl = document.createElement('div'); hudEl.id = 'cas-station-hud'; document.body.appendChild(hudEl);
@@ -25,6 +82,22 @@
       if (b.disabled) return;
       hudAct(b.getAttribute('data-act'));
     });
+    // plinko hold-to-drop: pointerdown drops once, then repeats every ~180ms while held (click is suppressed)
+    hudEl.addEventListener('pointerdown', (e) => {
+      const b = e.target && e.target.closest ? e.target.closest('[data-act="plinko-drop"]') : null;
+      if (!b || b.disabled) return;
+      plinkoDrop();
+      plHoldSuppressClickUntil = Date.now() + 400;
+      if (plHoldTimer) clearInterval(plHoldTimer);
+      plHoldTimer = setInterval(() => { if (CS.stationMode === 'plinko') plinkoDrop(); }, 180);
+    });
+    const plHoldStop = () => {
+      if (plHoldTimer) { clearInterval(plHoldTimer); plHoldTimer = 0; }
+      if (CS.stationMode === 'plinko') plHoldSuppressClickUntil = Date.now() + 400;
+    };
+    hudEl.addEventListener('pointerup', plHoldStop);
+    hudEl.addEventListener('pointerleave', plHoldStop);
+    hudEl.addEventListener('pointercancel', plHoldStop);
     return hudEl;
   }
   function setHudResult(txt, cls) {
@@ -48,26 +121,28 @@
       acts = '<button class="csh-btn primary" data-act="bj-deal">DEAL</button><button class="csh-btn" data-act="bj-hit">HIT</button><button class="csh-btn" data-act="bj-stand">STAND</button><button class="csh-btn ghost" data-act="bj-double">DOUBLE</button>';
       hint = 'CLICK THE 3D CARDS / TABLE PADS OR HUD · H = HIT · S = STAND · D = DOUBLE';
     } else if (id === 'plinko') {
-      acts = '<button class="csh-btn primary" data-act="plinko-drop">DROP BALL</button>';
-      hint = 'CLICK THE 3D PLINKO BOARD / DROP BUTTON OR PRESS SPACE';
+      acts = '<button class="csh-btn primary" data-act="plinko-drop">DROP BALL (0/' + PL_MAX + ')</button>';
+      hint = 'CLICK / HOLD THE DROP BUTTON OR HOLD SPACE TO DROP BALLS (UP TO ' + PL_MAX + ' AT ONCE)';
     }
     const bet = getBet(id);
     hudEl.innerHTML = '<div class="csh">' +
       '<div class="csh-top"><span class="csh-name">' + titles[id] + '</span><span class="csh-bal">' + fmt(M.money) + '</span><button class="csh-x" data-act="exit" title="Step away">✕</button></div>' +
       '<div class="csh-row"><button class="csh-btn ghost" data-act="bet-">−</button><span class="csh-betv">' + fmt(bet) + '</span><button class="csh-btn ghost" data-act="bet+">+</button><button class="csh-btn ghost" data-act="betmax">MAX</button></div>' +
       '<div class="csh-row">' + acts + '</div>' +
-      '<div class="csh-res"></div><div class="csh-hint">' + hint + '</div></div>';
+      '<div class="csh-res"></div>' + (id === 'plinko' ? '<div class="csh-feed" style="text-align:center;font-size:10px;opacity:.75;min-height:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>' : '') + '<div class="csh-hint">' + hint + '</div></div>';
     hudBetEl = hudEl.querySelector('.csh-betv');
     hudBalEl = hudEl.querySelector('.csh-bal');
     hudResEl = hudEl.querySelector('.csh-res');
+    hudFeedEl = hudEl.querySelector('.csh-feed');
     hudBtns = {};
     hudEl.querySelectorAll('[data-act]').forEach(b => { hudBtns[b.getAttribute('data-act')] = b; });
     hudResLast = '';
     syncHudButtons();
   }
   function hudClose() {
+    if (plHoldTimer) { clearInterval(plHoldTimer); plHoldTimer = 0; }
     if (!hudEl) return;
-    hudEl.innerHTML = ''; hudBtns = {}; hudBetEl = hudBalEl = hudResEl = null; hudResLast = '';
+    hudEl.innerHTML = ''; hudBtns = {}; hudBetEl = hudBalEl = hudResEl = hudFeedEl = null; hudResLast = '';
   }
 
   const STEPS = [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
@@ -80,14 +155,14 @@
     const id = CS.stationMode; if (!id) return;
     if (id === 'slots' && SL.busy) return;
     if (id === 'roulette' && RO.busy) return;
-    if (id === 'plinko' && PL.busy) return;
+    // plinko: bet stays adjustable between launches; each ball captures its own bet at drop time
     if (id === 'blackjack' && !(BJ.phase === 'bet' || BJ.phase === 'done')) return;
     let v = getBet(id);
-    if (dir === 'max') v = Math.max(10, M.money);
+    if (dir === 'max') v = Math.max(10, availMoney());
     else if (dir === 1) {
       let i = STEPS.findIndex(s => s > v);
       v = i < 0 ? STEPS[STEPS.length - 1] : STEPS[i];
-      if (M.money >= 10 && v > M.money) v = Math.max(10, M.money);
+      if (availMoney() >= 10 && v > availMoney()) v = Math.max(10, availMoney());
     } else {
       let i = -1; for (let j = STEPS.length - 1; j >= 0; j--) if (STEPS[j] < v) { i = j; break; }
       v = i < 0 ? STEPS[0] : STEPS[i];
@@ -101,10 +176,11 @@
   function syncHudButtons() {
     if (!hudEl || !CS.stationMode) return;
     const id = CS.stationMode;
-    const busy = id === 'slots' ? SL.busy : id === 'roulette' ? RO.busy : id === 'plinko' ? PL.busy : (id === 'blackjack' ? !(BJ.phase === 'bet' || BJ.phase === 'done') : false);
+    const busy = id === 'slots' ? SL.busy : id === 'roulette' ? RO.busy : id === 'plinko' ? plActiveCount() > 0 : (id === 'blackjack' ? !(BJ.phase === 'bet' || BJ.phase === 'done') : false);
     if (hudBtns.exit) hudBtns.exit.disabled = busy;
     const bm = hudBtns['bet-'], bp = hudBtns['bet+'], bx = hudBtns['betmax'];
-    if (bm) bm.disabled = busy; if (bp) bp.disabled = busy; if (bx) bx.disabled = busy;
+    const betBusy = id === 'plinko' ? false : busy; // plinko bet adjusts between launches
+    if (bm) bm.disabled = betBusy; if (bp) bp.disabled = betBusy; if (bx) bx.disabled = betBusy;
     if (id === 'slots') {
       const b = hudBtns['slots-spin']; if (b) { b.disabled = SL.busy; b.textContent = SL.busy ? 'SPINNING...' : 'SPIN'; }
       if (hudBetEl) hudBetEl.textContent = fmt(SL.bet);
@@ -112,14 +188,15 @@
       for (const t of ['red', 'black', 'green', 'odd', 'even']) { const b = hudBtns['rou-' + t]; if (b) b.disabled = RO.busy; }
       if (hudBetEl) hudBetEl.textContent = fmt(RO.bet);
     } else if (id === 'plinko') {
-      const b = hudBtns['plinko-drop']; if (b) { b.disabled = PL.busy; b.textContent = PL.busy ? 'DROPPING...' : 'DROP BALL'; }
+      const n = plActiveCount();
+      const b = hudBtns['plinko-drop']; if (b) { b.disabled = n >= PL_MAX; b.textContent = 'DROP BALL (' + n + '/' + PL_MAX + ')'; }
       if (hudBetEl) hudBetEl.textContent = fmt(PL.bet);
     } else if (id === 'blackjack') {
       const ph = BJ.phase;
       if (hudBtns['bj-deal']) { hudBtns['bj-deal'].disabled = !(ph === 'bet' || ph === 'done'); hudBtns['bj-deal'].textContent = ph === 'done' ? 'PLAY AGAIN' : 'DEAL'; }
       if (hudBtns['bj-hit']) hudBtns['bj-hit'].disabled = ph !== 'play';
       if (hudBtns['bj-stand']) hudBtns['bj-stand'].disabled = ph !== 'play';
-      if (hudBtns['bj-double']) hudBtns['bj-double'].disabled = !(ph === 'play' && BJ.p.length === 2 && M.money >= BJ.stake);
+      if (hudBtns['bj-double']) hudBtns['bj-double'].disabled = !(ph === 'play' && BJ.p.length === 2 && availMoney() >= BJ.stake);
       if (hudBetEl) hudBetEl.textContent = fmt(BJ.bet);
       updateBjPadsState();
       updateBjChips();
@@ -131,7 +208,7 @@
     if (act === 'bet+') { adjustBet(1); return; }
     if (act === 'betmax') { adjustBet('max'); return; }
     if (act === 'slots-spin') { slotsSpin(); return; }
-    if (act === 'plinko-drop') { plinkoDrop(); return; }
+    if (act === 'plinko-drop') { if (Date.now() < plHoldSuppressClickUntil) return; plinkoDrop(); return; }
     if (act === 'bj-deal') { bjDeal(); return; }
     if (act === 'bj-hit') { bjAction('hit'); return; }
     if (act === 'bj-stand') { bjAction('stand'); return; }
@@ -139,17 +216,31 @@
     if (act.indexOf('rou-') === 0) { rouSpin(act.slice(4)); return; }
   }
 
-  function settle(bet, mult, prefix, serverPay) {
+  function settle(bet, mult, prefix, serverPay, pending) {
+    bet = Math.max(0, Math.round(+bet || 0));
     let pay;
-    if (serverPay !== undefined && serverPay !== null) {
+    if (pending && (pending.wallet || pending.delta)) {
+      // server-authoritative outcome: commit wallet/delta NOW (at reveal), never on response
+      pay = Math.max(0, Math.floor(+(pending.pay != null ? pending.pay : serverPay) || 0));
+      commitPending(pending);
+    } else if (serverPay !== undefined && serverPay !== null) {
       pay = Math.max(0, Math.floor(+serverPay || 0));
+      if (pending) commitPending(pending);
     } else {
+      // guest/local: stake was only reserved at launch; deduct it now, then credit pay (same skim/stats as before)
+      const amt = pending ? Math.max(0, Math.round(+(pending.reservedAmount != null ? pending.reservedAmount : bet) || 0)) : bet;
+      if (pending) { pending.committed = true; releasePending(pending); }
+      if (amt > 0) {
+        M.money = Math.max(0, M.money - amt);
+        try { if (CS.casWalletBump) CS.casWalletBump(); } catch (e) { }
+      }
       const wm = (Math.abs(mult - 1) < 1e-9) ? 1 : CS.casWinMul();
       pay = Math.max(0, Math.floor(bet * mult * wm));
       if (pay > 0) CS.casAddMoney(pay);
       const net = pay - bet;
       if (net < 0) CS.casRecordLoss(-net);
       M.stats.spins = (M.stats.spins || 0) + 1; if (pay > (M.stats.best || 0)) M.stats.best = pay;
+      try { if (CS.casPersist) CS.casPersist(); } catch (e) { }
     }
     const ratio = pay / Math.max(1, bet);
     try {
@@ -183,7 +274,7 @@
     const id = CS.stationMode; if (!id) return false;
     if (id === 'slots') return SL.busy;
     if (id === 'roulette') return RO.busy;
-    if (id === 'plinko') return PL.busy;
+    if (id === 'plinko') return plActiveCount() > 0;
     if (id === 'blackjack') return !(BJ.phase === 'bet' || BJ.phase === 'done');
     return false;
   }
@@ -219,6 +310,8 @@
     try {
       if (id === 'blackjack') bjStop();
       else if (id === 'slots') slotsStop();
+      else if (id === 'roulette') rouStop();
+      else if (id === 'plinko') plinkoStop();
     } catch (e) { }
     CS.stationMode = null; CS.stationId = null;
     hudClose();
@@ -284,22 +377,31 @@
   const SLOT_IDX = {}; SLOT.forEach((s, i) => { SLOT_IDX[s.e] = i; });
   function slotPick() { let r = Math.random() * SLOT_W; for (const s of SLOT) { r -= s.w; if (r <= 0) return s.e; } return SLOT[0].e; }
   CS.slotSpinResult = null; // test override: array of 3 symbols
-  const SL = { bet: 50, busy: false, phase: 'idle', t0: 0, result: null, resultReady: false, stopAt: [0, 0, 0], stopped: [false, false, false], srvPay: null, winCols: [false, false, false], winT: 0, lastMsg: '' };
+  const SL = { bet: 50, busy: false, phase: 'idle', t0: 0, result: null, resultReady: false, stopAt: [0, 0, 0], stopped: [false, false, false], srvPay: null, winCols: [false, false, false], winT: 0, lastMsg: '', pending: null, gen: 0, roundBet: 0 };
   function slotSetReelOffset(col, idx) { const t = CS.slotReelTex && CS.slotReelTex[col]; if (t) t.offset.y = (5 - Math.max(0, Math.min(5, idx))) / 6; }
   function initSlotsVisuals() {
     for (let col = 0; col < 3; col++) slotSetReelOffset(col, 0);
     for (const m of CS.slotMachines || []) { if (m.leverG) m.leverG.rotation.z = -0.24; m.reelPulse[0] = m.reelPulse[1] = m.reelPulse[2] = 0; for (const r of m.reels) r.scale.set(1, 1, 1); }
   }
   function slotsStop() {
-    SL.busy = false; SL.phase = 'idle'; SL.resultReady = false; SL.winCols = [false, false, false]; SL.winT = 0;
+    SL.gen++;
+    if (SL.pending && !SL.pending.committed) {
+      if (SL.pending.wallet || SL.pending.delta) commitPending(SL.pending);
+      else if (SL.pending.guest) abandonGuestPending(SL.pending);
+      // server request still in flight: its closure handler commits/releases on response
+    }
+    SL.pending = null;
+    SL.busy = false; SL.phase = 'idle'; SL.resultReady = false; SL.winCols = [false, false, false]; SL.winT = 0; SL.srvPay = null;
   }
   function slotsSpin() {
     if (CS.stationMode !== 'slots' || SL.busy) return;
     const bet = SL.bet;
-    if (M.money < bet) { setHudResult('NOT ENOUGH MONEY!', 'lose'); try { CS.casSfx('err'); } catch (e) { } return; }
+    if (availMoney() < bet) { setHudResult('NOT ENOUGH MONEY!', 'lose'); try { CS.casSfx('err'); } catch (e) { } return; }
     const useSrv = apiOn();
-    if (!useSrv && !CS.casSpend(bet)) { setHudResult('NOT ENOUGH MONEY!', 'lose'); return; }
-    updBal();
+    reserveStake(bet);
+    const pending = newPending(bet, !useSrv);
+    const gen = SL.gen;
+    SL.pending = pending; SL.roundBet = bet;
     SL.busy = true; SL.phase = 'spin'; SL.t0 = performance.now(); SL.result = null; SL.resultReady = false; SL.stopped = [false, false, false]; SL.winCols = [false, false, false]; SL.srvPay = null; SL.stopAt = [0, 0, 0]; SL.winT = 0;
     for (const m of CS.slotMachines || []) { m.reelPulse[0] = m.reelPulse[1] = m.reelPulse[2] = 0; for (const r of m.reels) r.scale.set(1, 1, 1); }
     try { CS.casSfx('spin'); } catch (e) { }
@@ -312,18 +414,28 @@
     };
     if (useSrv) {
       CS.api.req('POST', '/casino/slots', { bet: bet }).then(rr => {
-        if (SL.phase !== 'spin') return;
         if (!rr.ok) {
-          SL.busy = false; SL.phase = 'idle'; syncHudButtons();
-          SL.lastMsg = (rr.err || 'SERVER ERROR').toUpperCase(); setHudResult(SL.lastMsg, 'lose'); try { CS.casSfx('err'); } catch (e) { }
+          releasePending(pending); pending.committed = true;
+          if (SL.pending === pending) SL.pending = null;
+          if (gen === SL.gen && SL.phase === 'spin') {
+            SL.busy = false; SL.phase = 'idle'; syncHudButtons();
+            SL.lastMsg = (rr.err || 'SERVER ERROR').toUpperCase(); setHudResult(SL.lastMsg, 'lose'); try { CS.casSfx('err'); } catch (e) { }
+          }
+          refreshWalletAfterFailure();
           return;
         }
-        CS.api.applyWallet(rr.data.wallet); updBal();
+        fillPending(pending, rr.data);
+        if (gen !== SL.gen || SL.phase !== 'spin') { commitPending(pending); if (SL.pending === pending) SL.pending = null; return; }
+        SL.pending = pending;
         finishStart(rr.data.reels || [slotPick(), slotPick(), slotPick()], rr.data.pay);
       }).catch(() => {
-        if (SL.phase !== 'spin') return;
-        SL.busy = false; SL.phase = 'idle'; syncHudButtons();
-        SL.lastMsg = 'SERVER UNREACHABLE'; setHudResult(SL.lastMsg, 'lose');
+        releasePending(pending); pending.committed = true;
+        if (SL.pending === pending) SL.pending = null;
+        if (gen === SL.gen && SL.phase === 'spin') {
+          SL.busy = false; SL.phase = 'idle'; syncHudButtons();
+          SL.lastMsg = 'SERVER UNREACHABLE'; setHudResult(SL.lastMsg, 'lose');
+        }
+        refreshWalletAfterFailure();
       });
     } else {
       const res = (CS.slotSpinResult && CS.slotSpinResult.length === 3) ? CS.slotSpinResult.slice() : [slotPick(), slotPick(), slotPick()];
@@ -331,7 +443,7 @@
     }
   }
   function slotsResolve() {
-    const res = SL.result, bet = SL.bet;
+    const res = SL.result, bet = SL.roundBet || SL.bet;
     let mult = 0, label = '';
     const winCols = [false, false, false];
     if (res && res[0] === res[1] && res[1] === res[2]) {
@@ -344,7 +456,8 @@
     }
     SL.winCols = winCols; SL.winT = performance.now(); SL.busy = false; SL.phase = mult > 0 ? 'win' : 'idle'; SL.resultReady = false;
     for (const m of CS.slotMachines || []) for (let col = 0; col < 3; col++) m.reelPulse[col] = winCols[col] ? 1 : 0;
-    const pay = settle(bet, mult, label || 'NO MATCH', SL.srvPay);
+    const pay = settle(bet, mult, label || 'NO MATCH', null, SL.pending);
+    SL.pending = null;
     SL.lastMsg = hudResLast;
     SL.srvPay = null;
     syncHudButtons(); updBal();
@@ -402,7 +515,7 @@
   function rouColor(n) { return n === 0 ? 'green' : (ROU_RED.has(n) ? 'red' : 'black'); }
   CS.rouNext = null; // test override number
   const REST_ANGLE = Math.PI / 2;         // ball settles at the south side of the wheel (facing the player)
-  const RO = { bet: 50, busy: false, phase: 'idle', t0: 0, dur: 2600, n: 0, lastN: null, type: null, srvPay: null, srvMult: null, phi0: 0, phiEnd: 0, aN: 0, lastMsg: '', tickAcc: 0 };
+  const RO = { bet: 50, busy: false, phase: 'idle', t0: 0, dur: 2600, n: 0, lastN: null, type: null, srvPay: null, srvMult: null, phi0: 0, phiEnd: 0, aN: 0, lastMsg: '', tickAcc: 0, pending: null, gen: 0, roundBet: 0 };
   function rouPocketLocal(n) { const idx = ROU_ORDER.indexOf(n); return -Math.PI / 2 + ((idx < 0 ? 0 : idx) + 0.5) * (ONE / 37); }
   function rouPlaceBall(angle, radius, y) {
     if (!CS.rball) return;
@@ -525,88 +638,189 @@
   const PL_MULT = [13, 3, 1.3, 0.7, 0.4, 0.2, 0.2, 0.2, 0.4, 0.7, 1.3, 3, 13];
   const PL_COL = ['#ff2fd0', '#ff6b6b', '#ffc93a', '#ffc93a', '#8a5cff', '#2fe6ff', '#7dffb0', '#2fe6ff', '#8a5cff', '#ffc93a', '#ffc93a', '#ff6b6b', '#ff2fd0'];
   const PL_ROWS = 12;
+  const PL_MAX = 16;
   CS.plForcedBucket = null;
-  const PL = { bet: 50, busy: false, phase: 'idle', t0: 0, dur: 1050, dirs: [], k: 0, srvPay: null, landed: -1, landT: 0, lastRow: -1, lastMsg: '' };
+  const PL = { bet: 50, busy: false, phase: 'idle', t0: 0, dur: 1050, dirs: [], k: 0, srvPay: null, landed: -1, landT: 0, lastRow: -1, lastMsg: '', balls: [], reqQueue: [], flightBatch: null, flight: false, gen: 0, feed: [], landedMap: {}, lastDropT: 0, tickSfxT: 0 };
   const PL_PTS = []; for (let i = 0; i < 14; i++) PL_PTS.push({ x: 0, y: 0 });
-  function clearPlinkoHighlight() { for (const b of CS.plinkoBuckets || []) { if (b.mesh) b.mesh.scale.set(1, 1, 1); if (b.mat) b.mat.emissiveIntensity = 0.42; } }
-  function plinkoDrop() {
-    if (CS.stationMode !== 'plinko' || PL.busy) return;
-    const bet = PL.bet;
-    if (M.money < bet) { setHudResult('NOT ENOUGH MONEY!', 'lose'); try { CS.casSfx('err'); } catch (e) { } return; }
-    const useSrv = apiOn();
-    if (!useSrv && !CS.casSpend(bet)) { setHudResult('NOT ENOUGH MONEY!', 'lose'); return; }
-    updBal();
-    PL.busy = true; PL.phase = 'wait'; PL.t0 = performance.now(); PL.landed = -1; PL.lastRow = -1; PL.srvPay = null; clearPlinkoHighlight();
+  function plActiveCount() {
+    let n = PL.reqQueue.length + (PL.flightBatch ? PL.flightBatch.length : 0);
+    for (const b of PL.balls) { if (!b.done) n++; }
+    return n;
+  }
+  function plPushFeed(txt) {
+    try {
+      PL.feed.push(txt);
+      while (PL.feed.length > 5) PL.feed.shift();
+      if (hudFeedEl) hudFeedEl.textContent = PL.feed.join('  ·  ');
+    } catch (e) { }
+  }
+  function plAcquireMesh() {
+    const pool = CS.plinkoBalls || [];
+    for (const m of pool) { if (!m.visible) return m; }
+    return pool.length ? pool[0] : null;
+  }
+  function plLocalDirs() {
+    let dirs = [], k = 0;
+    if (typeof CS.plForcedBucket === 'number') {
+      k = Math.max(0, Math.min(12, CS.plForcedBucket | 0));
+      for (let i = 0; i < PL_ROWS; i++) dirs.push(i < k ? 1 : 0);
+      for (let i = dirs.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = dirs[i]; dirs[i] = dirs[j]; dirs[j] = t; }
+    } else {
+      for (let i = 0; i < PL_ROWS; i++) { const dd = Math.random() < 0.5 ? 0 : 1; dirs.push(dd); k += dd; }
+    }
+    return { dirs: dirs, k: k };
+  }
+  function plLaunchBall(dirs, k, bet, pending) {
+    const mesh = plAcquireMesh();
+    const pts = [];
+    let cum = 0; const sp = 2.3 / 11;
+    pts.push({ x: 0, y: 4.04 });
+    for (let i = 0; i < PL_ROWS; i++) { cum += (dirs[i] ? 1 : 0); pts.push({ x: (cum - (i + 1) / 2) * sp, y: 3.62 - i * 0.235 }); }
+    pts.push({ x: ((((k | 0) % 13) + 13) % 13 - 6) * 0.2, y: 0.9 });
+    const ball = { mesh: mesh, dirs: dirs || [], k: (((k | 0) % 13) + 13) % 13, pts: pts, bet: bet, pending: pending || null, t0: performance.now(), dur: 1050, lastRow: -1, done: false, landedAt: 0 };
+    PL.balls.push(ball);
+    if (mesh) { mesh.visible = true; mesh.position.set(pts[0].x, pts[0].y, 0.25); }
+    PL.busy = true; PL.phase = 'bounce';
     PL.lastMsg = 'DROPPING...'; setHudResult('DROPPING...', '');
     syncHudButtons();
-    try { CS.casSfx('spin'); } catch (e) { }
-    const start = (dirs, k, srvPay) => {
-      PL.dirs = dirs || []; PL.k = ((k | 0) % 13 + 13) % 13; PL.srvPay = srvPay;
-      let cum = 0; const sp = 2.3 / 11;
-      PL_PTS[0].x = 0; PL_PTS[0].y = 4.04;
-      for (let i = 0; i < PL_ROWS; i++) { cum += (PL.dirs[i] ? 1 : 0); PL_PTS[i + 1].x = (cum - (i + 1) / 2) * sp; PL_PTS[i + 1].y = 3.62 - i * 0.235; }
-      PL_PTS[13].x = (PL.k - 6) * 0.2; PL_PTS[13].y = 0.9;
-      PL.t0 = performance.now(); PL.dur = 1050; PL.lastRow = -1; PL.busy = true; PL.phase = 'bounce';
-      if (CS.plinkoBall) { CS.plinkoBall.visible = true; CS.plinkoBall.position.set(PL_PTS[0].x, PL_PTS[0].y, 0.25); }
-    };
-    if (useSrv) {
-      CS.api.req('POST', '/casino/plinko', { bet: bet }).then(rr => {
-        if (PL.phase !== 'wait') return;
-        if (!rr.ok) {
-          PL.busy = false; PL.phase = 'idle'; syncHudButtons();
-          PL.lastMsg = (rr.err || 'SERVER ERROR').toUpperCase(); setHudResult(PL.lastMsg, 'lose'); try { CS.casSfx('err'); } catch (e) { }
-          return;
+    return ball;
+  }
+  function pumpPlinkoRequests() {
+    if (PL.flight || !PL.reqQueue.length || CS.stationMode !== 'plinko') return;
+    const first = PL.reqQueue[0];
+    const batch = [];
+    while (PL.reqQueue.length && batch.length < PL_MAX && PL.reqQueue[0].bet === first.bet) batch.push(PL.reqQueue.shift());
+    PL.flight = true; PL.flightBatch = batch;
+    const gen = PL.gen;
+    const doneFlight = () => { PL.flight = false; PL.flightBatch = null; syncHudButtons(); pumpPlinkoRequests(); };
+    CS.api.req('POST', '/casino/plinko', { bet: first.bet, count: batch.length }).then(rr => {
+      if (!rr.ok || !rr.data) {
+        for (const it of batch) { releasePending(it.pending); it.pending.committed = true; }
+        if (gen === PL.gen) {
+          PL.lastMsg = ((rr && rr.err) || 'SERVER ERROR').toUpperCase(); setHudResult(PL.lastMsg, 'lose'); try { CS.casSfx('err'); } catch (e) { }
+          syncHudButtons();
         }
-        CS.api.applyWallet(rr.data.wallet); updBal();
-        start(rr.data.dirs, rr.data.bucket, rr.data.pay);
-      }).catch(() => {
-        if (PL.phase !== 'wait') return;
-        PL.busy = false; PL.phase = 'idle'; syncHudButtons();
-        PL.lastMsg = 'SERVER UNREACHABLE'; setHudResult(PL.lastMsg, 'lose');
-      });
-    } else {
-      let dirs = [], k = 0;
-      if (typeof CS.plForcedBucket === 'number') {
-        k = Math.max(0, Math.min(12, CS.plForcedBucket | 0));
-        for (let i = 0; i < PL_ROWS; i++) dirs.push(i < k ? 1 : 0);
-        for (let i = dirs.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = dirs[i]; dirs[i] = dirs[j]; dirs[j] = t; }
-      } else {
-        for (let i = 0; i < PL_ROWS; i++) { const dd = Math.random() < 0.5 ? 0 : 1; dirs.push(dd); k += dd; }
+        if (gen === PL.gen) refreshWalletAfterFailure();
+        doneFlight(); return;
       }
-      start(dirs, k, null);
+      const balls = rr.data.balls || [{ dirs: rr.data.dirs, bucket: rr.data.bucket, mult: rr.data.mult, pay: rr.data.pay, delta: rr.data.delta }];
+      for (let i = 0; i < batch.length; i++) {
+        const it = batch[i], bd = balls[i] || balls[0] || {};
+        const p = it.pending;
+        p.pay = bd.pay != null ? bd.pay : null; p.mult = bd.mult != null ? bd.mult : null;
+        p.delta = bd.delta || rr.data.delta || null;
+        p.forceDelta = true; // per-ball reveal commits; never snapshot-apply mid-batch (would spoil later balls)
+        if (gen !== PL.gen || CS.stationMode !== 'plinko') { commitPending(p); continue; }
+        plLaunchBall(bd.dirs || [], bd.bucket != null ? bd.bucket : 0, it.bet, p);
+      }
+      if (gen !== PL.gen) { for (const it of batch) { if (!it.pending.committed) commitPending(it.pending); } }
+      doneFlight();
+    }).catch(() => {
+      for (const it of batch) { if (!it.pending.committed) { releasePending(it.pending); it.pending.committed = true; } }
+      if (gen === PL.gen) { PL.lastMsg = 'SERVER UNREACHABLE'; setHudResult(PL.lastMsg, 'lose'); syncHudButtons(); refreshWalletAfterFailure(); }
+      doneFlight();
+    });
+  }
+  function plinkoStop() {
+    PL.gen++;
+    if (plHoldTimer) { clearInterval(plHoldTimer); plHoldTimer = 0; }
+    // commit received server outcomes silently; abandon guest stakes; in-flight responses commit via gen mismatch
+    for (const it of PL.reqQueue) {
+      if (it.pending && !it.pending.committed) { if (it.pending.wallet || it.pending.delta) commitPending(it.pending); else if (it.pending.guest) abandonGuestPending(it.pending); else releasePending(it.pending); }
+    }
+    PL.reqQueue = [];
+    if (PL.flightBatch) {
+      for (const it of PL.flightBatch) {
+        if (it.pending && !it.pending.committed) {
+          if (it.pending.wallet || it.pending.delta) commitPending(it.pending);
+          else if (it.pending.guest) abandonGuestPending(it.pending);
+          else releasePending(it.pending);
+        }
+      }
+      PL.flightBatch = null; PL.flight = false;
+    }
+    for (const b of PL.balls) {
+      if (b.pending && !b.pending.committed) {
+        if (b.pending.wallet || b.pending.delta) commitPending(b.pending);
+        else if (b.pending.guest) abandonGuestPending(b.pending);
+        else releasePending(b.pending);
+      }
+      if (b.mesh) b.mesh.visible = false;
+    }
+    PL.balls = []; PL.busy = false; PL.phase = 'idle'; PL.landed = -1; PL.landedMap = {};
+    clearPlinkoHighlight();
+  }
+  function clearPlinkoHighlight() { for (const b of CS.plinkoBuckets || []) { if (b.mesh) b.mesh.scale.set(1, 1, 1); if (b.mat) b.mat.emissiveIntensity = 0.42; } }
+  function plinkoDrop() {
+    if (CS.stationMode !== 'plinko') return;
+    const nowMs = performance.now();
+    if (nowMs - PL.lastDropT < 130) return;
+    if (plActiveCount() >= PL_MAX) return;
+    const bet = PL.bet;
+    if (availMoney() < bet) { setHudResult('NOT ENOUGH MONEY!', 'lose'); try { CS.casSfx('err'); } catch (e) { } return; }
+    PL.lastDropT = nowMs;
+    const useSrv = apiOn();
+    reserveStake(bet);
+    const pending = newPending(bet, !useSrv);
+    try { CS.casSfx('spin'); } catch (e) { }
+    if (useSrv) {
+      PL.reqQueue.push({ bet: bet, pending: pending });
+      syncHudButtons();
+      pumpPlinkoRequests();
+    } else {
+      const ld = plLocalDirs();
+      plLaunchBall(ld.dirs, ld.k, bet, pending);
     }
   }
-  function plinkoLand() {
-    PL.busy = false; PL.phase = 'idle'; PL.landed = PL.k; PL.landT = performance.now(); PL.lastRow = -1;
-    const bx = (PL.k - 6) * 0.2;
-    if (CS.plinkoBall) CS.plinkoBall.position.set(bx, 0.9, 0.25);
-    const mult = PL_MULT[PL.k];
-    const pay = settle(PL.bet, mult, mult + 'x BUCKET!', PL.srvPay);
-    PL.lastMsg = hudResLast; PL.srvPay = null;
+  function plinkoLand(ball) {
+    if (!ball || ball.done) return;
+    ball.done = true; ball.landedAt = performance.now();
+    PL.landed = ball.k; PL.landT = ball.landedAt; PL.k = ball.k; PL.dirs = ball.dirs;
+    PL.landedMap[ball.k] = { until: ball.landedAt + 1500, t0: ball.landedAt };
+    const bx = (ball.k - 6) * 0.2;
+    if (ball.mesh) ball.mesh.position.set(bx, 0.9, 0.25);
+    const mult = PL_MULT[ball.k];
+    const pay = settle(ball.bet, mult, mult + 'x BUCKET!', ball.pending ? ball.pending.pay : null, ball.pending);
+    PL.lastMsg = hudResLast;
+    plPushFeed(mult + 'x · ' + fmt(pay));
+    if (!PL.balls.some(b => !b.done) && !PL.reqQueue.length && !PL.flight) { PL.busy = false; PL.phase = 'idle'; }
     syncHudButtons(); updBal();
   }
   function plinkoTick(dt, now) {
-    if (PL.busy && PL.phase === 'bounce') {
-      const t = Math.min(1, Math.max(0, (now - PL.t0) / PL.dur));
-      const fi = t * 13, i0 = Math.min(12, Math.floor(fi)), f = fi - i0;
-      const a = PL_PTS[i0], b = PL_PTS[i0 + 1];
-      const bx = a.x + (b.x - a.x) * f;
-      const by = a.y + (b.y - a.y) * f + Math.sin(f * Math.PI) * 0.045;
-      if (CS.plinkoBall) { CS.plinkoBall.visible = true; CS.plinkoBall.position.set(bx, by, 0.25); }
-      if (i0 !== PL.lastRow) { PL.lastRow = i0; if (i0 > 0) { try { CS.casSfx('tick', 0.45); } catch (e) { } } }
-      if (t >= 1) plinkoLand();
-    }
-    if (PL.landed >= 0) {
-      const age = now - PL.landT;
-      if (age > 1500) { clearPlinkoHighlight(); PL.landed = -1; if (CS.plinkoBall) CS.plinkoBall.visible = false; }
-      else {
-        const pulse = 1 + 0.14 * Math.abs(Math.sin(age * 0.012));
-        for (const b of CS.plinkoBuckets || []) {
-          if (b.k === PL.landed) { if (b.mesh) b.mesh.scale.set(pulse, pulse, pulse); if (b.mat) b.mat.emissiveIntensity = 0.42 + 1.1 * (1 - age / 1500); }
-          else { if (b.mesh) b.mesh.scale.set(1, 1, 1); if (b.mat) b.mat.emissiveIntensity = 0.42; }
+    for (let i = PL.balls.length - 1; i >= 0; i--) {
+      const ball = PL.balls[i];
+      if (!ball.done) {
+        const t = Math.min(1, Math.max(0, (now - ball.t0) / ball.dur));
+        const fi = t * 13, i0 = Math.min(12, Math.floor(fi)), f = fi - i0;
+        const a = ball.pts[i0], b2 = ball.pts[i0 + 1];
+        const bx = a.x + (b2.x - a.x) * f;
+        const by = a.y + (b2.y - a.y) * f + Math.sin(f * Math.PI) * 0.045;
+        if (ball.mesh) { ball.mesh.visible = true; ball.mesh.position.set(bx, by, 0.25); }
+        if (i0 !== ball.lastRow) {
+          ball.lastRow = i0;
+          if (i0 > 0 && now - PL.tickSfxT > 55) { PL.tickSfxT = now; try { CS.casSfx('tick', 0.45); } catch (e) { } }
         }
+        if (t >= 1) plinkoLand(ball);
+      } else if (now - ball.landedAt > 1500) {
+        if (ball.mesh) ball.mesh.visible = false;
+        PL.balls.splice(i, 1);
       }
     }
+    // bucket highlights: pulse every bucket with a fresh landing, reset the rest
+    let anyLand = false;
+    for (const bk in PL.landedMap) { if (PL.landedMap[bk].until >= now) anyLand = true; else delete PL.landedMap[bk]; }
+    if (anyLand) {
+      for (const b of CS.plinkoBuckets || []) {
+        const lm = PL.landedMap[b.k];
+        if (lm) {
+          const age = now - lm.t0;
+          const pulse = 1 + 0.14 * Math.abs(Math.sin(age * 0.012));
+          if (b.mesh) b.mesh.scale.set(pulse, pulse, pulse);
+          if (b.mat) b.mat.emissiveIntensity = 0.42 + 1.1 * Math.max(0, 1 - age / 1500);
+        } else { if (b.mesh) b.mesh.scale.set(1, 1, 1); if (b.mat) b.mat.emissiveIntensity = 0.42; }
+      }
+    } else if (PL.landed >= 0) { clearPlinkoHighlight(); }
+    if (!PL.balls.some(b => !b.done) && !PL.reqQueue.length && !PL.flight) PL.busy = false;
     if (CS.plinkoDropBtn) { const k = 1 + 0.03 * Math.sin(now * 0.005); CS.plinkoDropBtn.scale.set(k, k, 1); }
     if (CS.plinkoChute) CS.plinkoChute.rotation.z = now * 0.002;
   }
@@ -1020,8 +1234,13 @@
   function buildPlinko3D() {
     if (!CS.plinkoG) return;
     const ballM = new THREE.MeshStandardMaterial({ color: 0xffe27a, emissive: 0xffae00, emissiveIntensity: 1.2, roughness: 0.25, metalness: 0.35, envMapIntensity: 0.8 });
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), ballM);
-    ball.position.set(0, 4.04, 0.25); ball.visible = false; CS.plinkoG.add(ball); CS.plinkoBall = ball;
+    const ballGeo = new THREE.SphereGeometry(0.075, 16, 12);
+    CS.plinkoBalls = [];
+    for (let i = 0; i < PL_MAX; i++) {
+      const bmesh = new THREE.Mesh(ballGeo, ballM);
+      bmesh.position.set(0, 4.04, 0.25); bmesh.visible = false; CS.plinkoG.add(bmesh); CS.plinkoBalls.push(bmesh);
+    }
+    CS.plinkoBall = CS.plinkoBalls[0] || null;
     const chute = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.025, 8, 22), new THREE.MeshBasicMaterial({ color: 0x7dffb0, toneMapped: false }));
     chute.position.set(0, 4.13, 0.25); CS.plinkoG.add(chute); CS.plinkoChute = chute;
     const btnTex = makeCanvasTex(512, 96, (c, w, h) => {
@@ -1191,7 +1410,7 @@
     }
     e.stopImmediatePropagation();
     if (e.code === 'KeyU') { e.preventDefault(); return; }
-    if (e.repeat) { e.preventDefault(); return; }
+    if (e.repeat && !(CS.stationMode === 'plinko' && (e.code === 'Space' || e.code === 'Enter'))) { e.preventDefault(); return; }
     const id = CS.stationMode;
     if (id === 'slots') {
       if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); slotsSpin(); }
@@ -1252,7 +1471,7 @@
       station: CS.stationMode || null,
       slots: { bet: SL.bet, busy: SL.busy, phase: SL.phase, result: SL.result, stopped: SL.stopped.slice(), winCols: SL.winCols.slice() },
       roulette: { bet: RO.bet, busy: RO.busy, phase: RO.phase, n: RO.n, lastN: RO.lastN },
-      plinko: { bet: PL.bet, busy: PL.busy, landed: PL.landed, k: PL.k },
+      plinko: { bet: PL.bet, busy: plActiveCount() > 0, active: plActiveCount(), max: PL_MAX, balls: PL.balls.filter(b => !b.done).length, landed: PL.landed, k: PL.k, feed: PL.feed.slice() },
       blackjack: { bet: BJ.bet, phase: BJ.phase, stake: BJ.stake, p: BJ.p.slice(), d: BJ.d.slice(), holeHidden: BJ.holeHidden }
     })
   };

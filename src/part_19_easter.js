@@ -42,6 +42,8 @@
     distant: '',     // one-shot: phase-2 far-off horizon mushroom-cloud boom (deep, lowpassed)
     kick: '',        // one-shot: close-range heavy kick impact
     kickTele: '',    // one-shot: kick wind-up warning cue (~0.55 s)
+    beak: '',        // one-shot: ostrich-beak spike cast warning
+    spike: '',       // one-shot: beak spikes erupting from the ground
     musicVol: 0.55,  // 0..1  (also applies live to running music)
     sfxVol: 0.9      // 0..1
   };
@@ -315,7 +317,7 @@
   /* ================================================================================================
      4. BOSS AUDIO MANAGER — window.__bossAudio  (custom url slots + WebAudio synth fallback)
      ================================================================================================ */
-  const BOSS_SFX_KEYS = { explosion: 1, roar: 1, intro: 1, victory: 1, defeat: 1, blade: 1, quake: 1, distant: 1, kick: 1, kickTele: 1 };
+  const BOSS_SFX_KEYS = { explosion: 1, roar: 1, intro: 1, victory: 1, defeat: 1, blade: 1, quake: 1, distant: 1, kick: 1, kickTele: 1, beak: 1, spike: 1 };
   // extra names the boss stage plays through window.__bossAudio.playSfx() that have no slot of their own:
   // forwarded to part_09's built-in sfx() table (a custom file can still be attached via set({ stomp: 'audio/…' }))
   const BOSS_EXTRA_SFX = { stomp: 'land', peck: 'swing_heavy', death: 'ko', hit: 'hit', hurt: 'hurt' };
@@ -512,6 +514,19 @@
         blip(d, t + 0.02, 'sine', 130, 30, 0.4, 0.95 * v, 0.002);
         burst(d, t + 0.02, 0.3, 0.6 * v, 'lowpass', 1500, 120, 0.8);
         blip(d, t + 0.05, 'sawtooth', 78, 26, 0.35, 0.3 * v, 0.004, 220);
+      } else if (key === 'beak') {
+        // beak-spike cast warning: rising screech + scrape as the ground begins to split
+        burst(d, t, 0.5, 0.30 * v, 'bandpass', 700, 2600, 2.6);
+        blip(d, t, 'sawtooth', 420, 1150, 0.5, 0.16 * v, 0.02, 2400);
+        blip(d, t + 0.08, 'square', 840, 1800, 0.34, 0.07 * v, 0.01, 3000);
+        burst(d, t + 0.12, 0.55, 0.20 * v, 'lowpass', 900, 180, 0.9);
+      } else if (key === 'spike') {
+        // beaks erupt: deep ground crack + ivory snap + dirt burst
+        blip(d, t, 'sine', 95, 30, 0.4, 0.65 * v, 0.002);
+        burst(d, t, 0.14, 0.55 * v, 'lowpass', 1800, 220, 0.8);
+        burst(d, t + 0.02, 0.3, 0.34 * v, 'bandpass', 2400, 700, 1.4);
+        blip(d, t + 0.03, 'triangle', 210, 70, 0.22, 0.30 * v, 0.003);
+        burst(d, t + 0.06, 0.45, 0.22 * v, 'lowpass', 700, 140, 0.9);
       } else if (key === 'kickTele') {
         // kick wind-up warning (~0.55 s): rising growl + boot scrape
         blip(d, t, 'sawtooth', 62, 148, 0.5, 0.28 * v, 0.03, 520);
@@ -1194,7 +1209,18 @@
      ================================================================================================ */
   try {
     (window.__prewarm = window.__prewarm || []).push({
-      run: function () { try { b19FxBuild(); } catch (e) { } },
+      run: function () {
+        try { b19FxBuild(); } catch (e) { }
+        // preload boss audio so cut-end music/roar start instantly (no first-fetch/decode hitch)
+        try {
+          if (bossAudioCfg.roar) { try { bossBufGet('roar', bossAudioCfg.roar); } catch (e) { } }
+          if (bossAudioCfg.music && typeof fetch === 'function') {
+            const u = bossAudioCfg.music;
+            fetch(u).then(r => { if (r.ok) return r.arrayBuffer(); }).catch(() => { });
+            try { const el = new Audio(); el.preload = 'auto'; el.src = u; el.load(); } catch (e) { }
+          }
+        } catch (e) { }
+      },
       show: function () {
         if (!FX.built || B19.phase !== 'idle') return;
         for (let i = 0; i < FX.lights.length; i++) { FX.lights[i].intensity = 0; FX.lights[i].visible = true; }   // light count is constant now

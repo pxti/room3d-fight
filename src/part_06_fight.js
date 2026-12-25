@@ -1432,12 +1432,19 @@ function fpHandsLoad() {
   if (FP_HERO.gltf) return Promise.resolve(FP_HERO.gltf);
   if (FP_HERO.loading) return FP_HERO.loading;
   FP_HERO.loading = new Promise((resolve, reject) => {
-    try {
-      const b64 = (typeof window !== 'undefined' && window.__FP_HANDS_GLB_B64) || '';
-      if (!b64 || !b64.length) { reject(new Error('fp hands GLB missing')); return; }
+    const parseBuf = (buf) => {
       const loader = new THREE.GLTFLoader();
-      loader.parse(fpHandsB64ToBuffer(b64), '', (gltf) => { FP_HERO.gltf = gltf; resolve(gltf); }, (err) => reject(err || new Error('fp hands GLB parse failed')));
-    } catch (e) { reject(e); }
+      loader.parse(buf, '', (gltf) => { FP_HERO.gltf = gltf; resolve(gltf); }, (err) => reject(err || new Error('fp hands GLB parse failed')));
+    };
+    const b64 = (typeof window !== 'undefined' && window.__FP_HANDS_GLB_B64) || '';
+    const extUrl = (typeof window !== 'undefined' && window.__GLB_ASSETS && window.__GLB_ASSETS.fpHands) || '';
+    if (!b64 && !extUrl) { reject(new Error('fp hands GLB missing')); return; }
+    if (extUrl && typeof fetch === 'function') {
+      fetch(extUrl).then(r => { if (!r.ok) throw new Error('fp hands GLB fetch ' + r.status); return r.arrayBuffer(); }).then(parseBuf)
+        .catch(e => { if (b64) { try { parseBuf(fpHandsB64ToBuffer(b64)); } catch (e2) { reject(e2); } } else reject(e); });
+      return;
+    }
+    try { parseBuf(fpHandsB64ToBuffer(b64)); } catch (e) { reject(e); }
   });
   return FP_HERO.loading;
 }
@@ -2547,15 +2554,30 @@ function getMuzzleStarTex() {
   return muzzleStarTex;
 }
 function gunSolidDistance(origin, dir, maxDist) {
-  gunRay.set(origin, dir); gunRay.near = 0.06; gunRay.far = maxDist;
-  const hits = gunRay.intersectObjects(worldRoot.children, true);
-  for (const hit of hits) {
-    const o = hit.object; if (!o.isMesh) continue;
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
-    let solid = false;
-    for (const m of mats) { const op = m && m.opacity !== undefined ? m.opacity : 1; if (m && (!m.transparent || op >= 0.8)) { solid = true; break; } }
-    if (solid) return hit.distance;
-  }
+  // Meshes only: vendored three Sprite/Line raycast dereferences raycaster.camera and throws with a null
+  // camera, so never hand the raycaster a recursive worldRoot walk (runtime sprites may live under it).
+  try {
+    if (typeof camera !== 'undefined' && camera) gunRay.camera = camera;
+    gunRay.set(origin, dir); gunRay.near = 0.06; gunRay.far = maxDist;
+    if (typeof worldRoot === 'undefined' || !worldRoot || !worldRoot.children) return maxDist;
+    const meshes = [];
+    const stack = worldRoot.children.slice();
+    while (stack.length) {
+      const o = stack.pop();
+      if (!o) continue;
+      if (o.isMesh) meshes.push(o);
+      const ch = o.children;
+      if (ch && ch.length) for (let i = 0; i < ch.length; i++) stack.push(ch[i]);
+    }
+    const hits = gunRay.intersectObjects(meshes, false);
+    for (const hit of hits) {
+      const o = hit.object; if (!o.isMesh) continue;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      let solid = false;
+      for (const m of mats) { const op = m && m.opacity !== undefined ? m.opacity : 1; if (m && (!m.transparent || op >= 0.8)) { solid = true; break; } }
+      if (solid) return hit.distance;
+    }
+  } catch (e) { console.warn('[gun] gunSolidDistance', e); }
   return maxDist;
 }
 function gunFindTarget(origin, dir, maxDist) {
@@ -2619,15 +2641,20 @@ function updateGunFx(dt) {
   if (muzzleT > 0) { muzzleT -= dt; if (muzzleT <= 0) muzzleLight.intensity = 0; }
 }
 function fireGun(def) {
+  // Clear any stale shot first so a later failure can never resurrect the previous ray (D4 wrapper falls back to camera).
+  let shot = null;
+  try { if (typeof FIGHT !== 'undefined' && FIGHT) { FIGHT._lastShot = null; def._shot = null; } } catch (e) { }
+  // Solid/target probes are defensive: a throw there must never abort tracer/FX/sfx/__gunFire22 (recoil already played).
   const origin = gunOrigin.set(player.x, player.y + eyeH, player.z);
   camera.getWorldDirection(gunDir); gunDir.normalize();
   const maxDist = Math.max(1, def.range || 20);
-  const solid = gunSolidDistance(origin, gunDir, maxDist);
-  const target = gunFindTarget(origin, gunDir, Math.min(solid, maxDist));
+  let solid = maxDist, target = null, crit = false;
+  try { solid = gunSolidDistance(origin, gunDir, maxDist); } catch (e) { console.warn('[gun] solid', e); solid = maxDist; }
+  try { target = gunFindTarget(origin, gunDir, Math.min(solid, maxDist)); } catch (e) { console.warn('[gun] target', e); target = null; }
   gunPoint.copy(origin).addScaledVector(gunDir, Math.min(solid, maxDist));
-  if (target) {
+  if (target) { try {
     gunPoint.copy(target.point);
-    const crit = rollCrit(3, false, !!def.heavy);
+    crit = rollCrit(3, false, !!def.heavy);
     const rdmg = Math.max(1, Math.round(def.dmg * (crit ? COMBOS.critMul : 1)));
     sendFight({ t: 'hit', i: MP.myId, to: target.id, d: rdmg, w: def.key, a: def.action, kb: def.knock * (crit ? COMBOS.critKnock : 1), g: 1, crit: crit ? 1 : 0 });
     FIGHT.hitMark = crit ? 0.34 : 0.24;
@@ -2642,30 +2669,43 @@ function fireGun(def) {
     FIGHT.hitLog[target.id] = totalT;
     if (typeof spawnHitFx === 'function') spawnHitFx({ x: target.point.x, y: target.point.y, z: target.point.z }, { x: gunDir.x, z: gunDir.z }, { heavy: def.heavy, blocked: false, weapon: 'gun' });
     if (typeof onDealtDamage === 'function') onDealtDamage(def);
-  }
-  if (thirdPerson && selfBodyReady) {
-    selfBody.userData.parts.handR.getWorldPosition(gunMuzzle);
-    gunMuzzle.addScaledVector(gunDir, 0.24);
-  } else {
-    // high-detail revolver GLB (part_22) carries a 'MuzzleTip' marker at the barrel crown -> spawn FX at the real muzzle
-    const mzObj = (viewWeaponMesh && viewWeaponMesh.getObjectByName) ? viewWeaponMesh.getObjectByName('MuzzleTip') : null;
-    if (mzObj) {
-      mzObj.getWorldPosition(gunMuzzle);
+  } catch (e) { console.warn('[gun] targetHit', e); } }
+  try {
+    if (thirdPerson && selfBodyReady) {
+      selfBody.userData.parts.handR.getWorldPosition(gunMuzzle);
+      gunMuzzle.addScaledVector(gunDir, 0.24);
     } else {
-      gunMuzzle.copy(camera.position);
-      const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
-      gunMuzzle.x += rx * 0.14 + gunDir.x * 0.28;
-      gunMuzzle.z += rz * 0.14 + gunDir.z * 0.28;
-      gunMuzzle.y += -0.10 + gunDir.y * 0.28;
+      // high-detail revolver GLB (part_22) carries a 'MuzzleTip' marker at the barrel crown -> spawn FX at the real muzzle
+      const mzObj = (viewWeaponMesh && viewWeaponMesh.getObjectByName) ? viewWeaponMesh.getObjectByName('MuzzleTip') : null;
+      if (mzObj) {
+        mzObj.getWorldPosition(gunMuzzle);
+      } else {
+        gunMuzzle.copy(camera.position);
+        const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+        gunMuzzle.x += rx * 0.14 + gunDir.x * 0.28;
+        gunMuzzle.z += rz * 0.14 + gunDir.z * 0.28;
+        gunMuzzle.y += -0.10 + gunDir.y * 0.28;
+      }
     }
-  }
-  spawnTracer(gunMuzzle, gunPoint, def.color, def.heavy ? 0.007 : 0.0055);
-  spawnMuzzleFlash(gunMuzzle, 0xffc46a);
-  if (typeof window.__gunFire22 === 'function') window.__gunFire22(viewWeaponMesh);   // hammer/trigger/cylinder Fire_Cycle clip
+  } catch (e) { console.warn('[gun] muzzle', e); gunMuzzle.copy(origin).addScaledVector(gunDir, 0.3); }
+  try { spawnTracer(gunMuzzle, gunPoint, def.color, def.heavy ? 0.007 : 0.0055); } catch (e) { console.warn('[gun] tracer', e); }
+  try { spawnMuzzleFlash(gunMuzzle, 0xffc46a); } catch (e) { console.warn('[gun] muzzleFx', e); }
+  try { if (typeof window.__gunFire22 === 'function') window.__gunFire22(viewWeaponMesh); } catch (e) { console.warn('[gun] __gunFire22', e); }   // hammer/trigger/cylinder Fire_Cycle clip
   camShake = Math.max(camShake, def.heavy ? 0.46 : 0.30);
   FIGHT.atk.stopT = Math.max(FIGHT.atk.stopT || 0, VM_HITSTOP_GUN);
   if (typeof sfx === 'function') sfx('shot');
   player.pitch = clamp(player.pitch + (def.heavy ? 0.024 : 0.015), pitchLo(), pitchHi());
+  // Shot result for wrapper consumers (D4 playerStrike): plain cloned vectors, never sent over the network.
+  shot = {
+    origin: { x: origin.x, y: origin.y, z: origin.z },
+    dir: { x: gunDir.x, y: gunDir.y, z: gunDir.z },
+    point: { x: gunPoint.x, y: gunPoint.y, z: gunPoint.z },
+    solidDist: solid,
+    target: target ? { id: target.id, point: { x: target.point.x, y: target.point.y, z: target.point.z }, dist: target.dist } : null,
+    crit: !!crit
+  };
+  try { def._shot = shot; if (typeof FIGHT !== 'undefined' && FIGHT) FIGHT._lastShot = shot; } catch (e) { console.warn('[gun] shot stash', e); }
+  return shot;
 }
 function remoteGunShot(r, tgt, spec) {
   const pt = tgt.pt || 0, cp = Math.cos(pt);
@@ -2680,7 +2720,7 @@ function remoteGunShot(r, tgt, spec) {
 }
 function doHit(def) {
   if (FIGHT.dead || FIGHT.downed || !roundAllowsFight()) return;
-  if (def.key === 'gun') { fireGun(def); return; }
+  if (def.key === 'gun') { return fireGun(def); }
   // prop strike hook (part_14_props implements strikeSweep): knock props around the swing arc, even on a whiff
   if (typeof window.__props !== 'undefined' && window.__props && typeof window.__props.strikeSweep === 'function') window.__props.strikeSweep(player.x, player.y + 0.9, player.z, player.yaw, def.range, def.heavy ? 1.6 : 1.0);
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);

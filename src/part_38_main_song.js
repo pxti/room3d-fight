@@ -13,8 +13,9 @@
        Prophet (__bossStage.active), D4 (__d4Stage.active or its cutscene), Jazzy (__jazzyBoss.state().active), PETA
        (__peta.state().active), SIM (__sim.S.phase !== 'off'), active cutscene (__cutscene.active), final boss
        (body.theone-active), colosseum arena, gladiator story, casino / coal mine (__casino.CS.inCasino || inMine),
-       endings (body.ending-cine / one-letbe-space / unplugged), paused/menu (playing === false), hidden tab.
-     · fades in/out smoothly on context changes, resumes the AudioContext on user gestures, stops when hidden/paused,
+       endings (body.ending-cine / one-letbe-space / unplugged), paused/menu (playing === false).
+     · fades in/out smoothly on context changes, resumes the AudioContext on user gestures, and KEEPS the looped
+       source running across hidden tabs / mode flaps (gains crossfade only; source stops only on explicit stopNow/hardStop/silence),
        and stays silent (no throws) when WebAudio / the asset is unavailable.
      · API: window.__mainSong { refresh, setVolume, state, resume, stopNow } */
 (function () {
@@ -60,7 +61,7 @@
   function inNormalWorld() {
     try {
       if (S.hardOff) return false;
-      if (document && document.hidden) return false;
+      // NOTE: document.hidden intentionally NOT checked here — a hidden tab must not stop/restart the loop.
       if (!isGamePlaying()) return false;
       if (bodyHas('ending-cine') || bodyHas('unplugged') || bodyHas('theone-active') || bodyHas('one-letbe-space')) return false;
       try { const m = W.__casino && W.__casino.M && W.__casino.M.meta; if (m && m.ending === 'unplugged') return false; } catch (e) { }
@@ -94,7 +95,6 @@
     } catch (e) { return false; }
   }
   function computeMode() {
-    if (document && document.hidden) return 'off';
     if (!inNormalWorld()) return 'off';
     return isSimDone() ? 'hum' : 'song';
   }
@@ -104,11 +104,15 @@
     const c = ctx || S.ctx;
     if (!param || !c) return;
     try {
-      const t = c.currentTime, cur = param.value;
-      param.cancelScheduledValues(t);
-      param.setValueAtTime(cur, t);
+      const t = c.currentTime;
+      // click-free interruption: hold the current value at t instead of snapping to param.value
+      if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(t);
+      else { param.cancelScheduledValues(t); param.setValueAtTime(param.value, t); }
       param.setTargetAtTime(Math.max(0, target), t, Math.max(0.04, tc));
-    } catch (e) { try { param.value = Math.max(0, target); } catch (e2) { } }
+    } catch (e) {
+      try { param.cancelScheduledValues(c.currentTime); param.setValueAtTime(param.value, c.currentTime); param.setTargetAtTime(Math.max(0, target), c.currentTime, Math.max(0.04, tc)); }
+      catch (e2) { try { param.value = Math.max(0, target); } catch (e3) { } }
+    }
   }
   function cancelSongStop() {
     if (S.songStopTimer) { clearTimeout(S.songStopTimer); S.songStopTimer = 0; }
@@ -164,13 +168,13 @@
       ramp(S.songGain.gain, CFG.songVol, CFG.fadeInTc);
       ramp(S.humGain.gain, 0, CFG.humTc);
     } else if (mode === 'hum') {
+      // crossfade gains only: keep the looped song source running (silent) so returning to 'song'
+      // is seamless — no restart from offset 0. Source stops only via silenceNow/stopNow/hardStop.
       ramp(S.songGain.gain, 0, CFG.songOutTc);
       ramp(S.humGain.gain, CFG.humVol, CFG.humTc);
-      scheduleSongStop();
     } else {
       ramp(S.songGain.gain, 0, CFG.songOutTc);
       ramp(S.humGain.gain, 0, CFG.humTc);
-      scheduleSongStop();
     }
     updateHumPost();
   }
@@ -320,10 +324,8 @@
     S.simDone = sd;
     const hidden = !!(document && document.hidden);
     if (hidden !== S.hidden) S.hidden = hidden;
-    if (hidden) {
-      if (S.mode !== 'off') { S.desired = 'off'; S.pendingMode = 'off'; S.pendingSince = nowMs(); S.mode = 'off'; applyGains('off'); }
-      return;
-    }
+    // hidden tab: do NOT force 'off' / stop the source. Mode stays whatever computeMode() says
+    // (hidden is ignored there), gains keep their values, and the loop keeps playing in the background.
     const want = computeMode();
     S.desired = want;
     if (S.ctx) {
@@ -340,7 +342,6 @@
     if (want === S.mode) {
       S.pendingMode = want; S.pendingSince = now;
       if (want === 'song') { cancelSongStop(); startSongSourceIfNeeded(); }
-      else if (want === 'hum') { if (S.songSrc && !S.songStopTimer) scheduleSongStop(); }
       return;
     }
     if (want !== S.pendingMode) { S.pendingMode = want; S.pendingSince = now; }
@@ -362,8 +363,20 @@
     document.addEventListener('visibilitychange', function () {
       const hidden = !!document.hidden;
       S.hidden = hidden;
-      if (hidden) { S.desired = 'off'; S.pendingMode = 'off'; S.pendingSince = nowMs(); if (S.mode !== 'off') { S.mode = 'off'; applyGains('off'); } }
-      else updateMode(true);
+      if (hidden) {
+        // background tab: keep mode + gains + looped source untouched (no stop, no fade-down/up stutter);
+        // only refresh the hum post-gain so a volume/mute change made elsewhere still tracks.
+        updateHumPost();
+      } else {
+        if (S.ctx && S.ctx.state === 'suspended') { try { const p = S.ctx.resume(); if (p && p.catch) p.catch(function () { }); } catch (e) { } }
+        updateHumPost();
+        updateMode(false);
+      }
+    });
+    W.addEventListener('pageshow', function () {
+      if (S.ctx && S.ctx.state === 'suspended') { try { const p = S.ctx.resume(); if (p && p.catch) p.catch(function () { }); } catch (e) { } }
+      updateHumPost();
+      try { updateMode(false); } catch (e) { }
     });
     W.addEventListener('pagehide', function () { silenceNow(true); });
     W.addEventListener('beforeunload', function () { silenceNow(true); });
