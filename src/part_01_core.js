@@ -17,9 +17,13 @@ window.__uiTyping = function (e) {
     return false;
   } catch (err) { return false; }
 };
-/* Shared cutscene dialogue gate: dialogue beats hold until the player left-clicks/taps.
+/* Shared cutscene dialogue gate — use ONLY for genuine spoken dialogue (a named speaker's line
+   the player must read: void conversation, SIM monologue, P4 alien dialogue, bed/letbe lines).
+   Action beats, banner/name cards, narration and one-word barks must auto-advance on their
+   authored timers instead (PETA/D4/Jazzy-boss/P2-end implosion were gated once, wrongly).
    Usage per cutscene tick: if (window.__dlg && window.__dlg.hold('sys-line-3', window.__dlgMin(text))) { freeze clock; }
-   ready() also enforces a minimum read time so the click that triggered the cutscene can't skip lines. */
+   ready() enforces a minimum read time so the triggering click can't skip lines, and auto-releases
+   after 20s so a gated line can never stall a cutscene forever. */
 window.__dlg = (() => {
   // per-system gates (namespace = id prefix before the first '-'): two cutscenes can never
   // re-arm each other into a deadlock; one click releases every gate at once.
@@ -59,7 +63,7 @@ window.__dlg = (() => {
     const g = gate(id);
     const min = Math.max(0, +minMs || 0);
     const elapsed = performance.now() - g.armedAt;
-    const ok = g.released && elapsed >= min;
+    const ok = (g.released && elapsed >= min) || elapsed >= 20000;   // 20s anti-stall auto-release
     setHint(!ok && elapsed >= min);
     return ok;
   }

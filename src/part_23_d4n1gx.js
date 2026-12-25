@@ -3750,26 +3750,16 @@
       if (k >= 1 || D.respawnT > 0) D.knock = null;
     }
     ambientTick(dt);
-    // dialogue pacing: freeze cutscene clocks while a caption is up until click/tap
-    let ddt = dt;
-    try {
-      if ((D.sub === 'reveal' || D.sub === 'p2cut' || D.sub === 'p3cut' || D.sub === 'final') && window.__dlg) {
-        const el = document.getElementById('d4-cap');
-        const tx = el ? el.textContent : '';
-        if (tx && tx.trim()) {
-          if (window.__dlg.hold('d4-' + D.sub + '-' + (D.cf || 0), window.__dlgMin(tx))) ddt = 0;
-        } else window.__dlg.reset();
-      }
-    } catch (e) { }
+    // no click gate here: D4 captions are timed system/narration beats synced to camera/action
     switch (D.sub) {
-      case 'reveal': revealTick(ddt); break;
+      case 'reveal': revealTick(dt); break;
       case 'p1': p1Tick(dt, auth); break;
-      case 'p2cut': p2CutTick(ddt); break;
+      case 'p2cut': p2CutTick(dt); break;
       case 'p2': p2Tick(dt, auth); break;
       case 'repair': repairTick(dt, auth); break;
-      case 'p3cut': p3CutTick(ddt); break;
+      case 'p3cut': p3CutTick(dt); break;
       case 'rage': case 'sword': case 'duel': rageTick(dt, auth); break;
-      case 'final': finalTick(ddt, auth); break;
+      case 'final': finalTick(dt, auth); break;
     }
     if (auth && D.active && (D.sub === 'rage' || D.sub === 'sword' || D.sub === 'duel')) {
       netT -= dt;

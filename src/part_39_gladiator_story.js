@@ -6933,17 +6933,19 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       return;
     }
     const m = GS.mode;
-    // dialogue pacing: freeze the cutscene clock while a caption is up until the player clicks/taps on
+    // dialogue pacing: freeze the cutscene clock only on SPOKEN lines (named speaker); narration
+    // captions (who = '') are timed beats and auto-advance so action/camera choreography stays intact
     let mdt = dt;
     try {
       if (GS._dlgMode !== m) { GS._dlgMode = m; if (window.__dlg) window.__dlg.reset(); }
       if ((m === 'intro' || m === 'miniIntro' || m === 'bossIntro' || m === 'bossCut' || m === 'victory' || m === 'ambush') && window.__dlg) {
         const capEl = document.querySelector('#glad-cap .gc-txt');
         const capTxt = capEl ? capEl.textContent : '';
-        if (capTxt && capTxt.trim()) {
-          const whoEl = document.querySelector('#glad-cap .gc-who');
+        const whoEl = document.querySelector('#glad-cap .gc-who');
+        const whoTxt = whoEl ? whoEl.textContent.trim() : '';
+        if (capTxt && capTxt.trim() && whoTxt) {
           const gid = 'glad-' + m + '-' + (GS.cf || 0);
-          if (window.__dlg.hold(gid, window.__dlgMin((whoEl ? whoEl.textContent + ' ' : '') + capTxt))) mdt = 0;
+          if (window.__dlg.hold(gid, window.__dlgMin(whoTxt + ' ' + capTxt))) mdt = 0;
         } else window.__dlg.reset();
       }
     } catch (e) { }

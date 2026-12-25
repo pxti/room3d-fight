@@ -3028,11 +3028,7 @@
     }
     if (O.mode === 'p2end') {
       try { player.vx = 0; player.vz = 0; } catch (e) { }
-      // dialogue pacing: hold on each caption beat until click/tap (undo this frame's clock advance)
-      try {
-        const gid = O._p2cap1 && !O._p2cap2 ? 'p2end1' : (O._p2cap2 && !O._p2fade ? 'p2end2' : null);
-        if (gid && window.__dlg && window.__dlg.hold(gid, window.__dlgMin(gid === 'p2end1' ? "This can't be happening...!" : "It's time."))) O.phaseT -= dt;
-      } catch (e) { }
+      // no click gate: the two captions are barks inside a timed implosion/explosion/setpiece — auto-advance
       const T = O.phaseT; tickAttackFx(dt);
       if (T >= 0.4 && !O._p2cap1) { O._p2cap1 = true; setCap('JAZZY', '"This can\'t be happening...!"'); flash('#fff', 0.8, 400); }
       // implosion: boss shrinks into a blinding point of light, then bursts

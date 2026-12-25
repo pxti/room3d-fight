@@ -8888,9 +8888,13 @@ window.__uiTyping = function (e) {
     return false;
   } catch (err) { return false; }
 };
-/* Shared cutscene dialogue gate: dialogue beats hold until the player left-clicks/taps.
+/* Shared cutscene dialogue gate — use ONLY for genuine spoken dialogue (a named speaker's line
+   the player must read: void conversation, SIM monologue, P4 alien dialogue, bed/letbe lines).
+   Action beats, banner/name cards, narration and one-word barks must auto-advance on their
+   authored timers instead (PETA/D4/Jazzy-boss/P2-end implosion were gated once, wrongly).
    Usage per cutscene tick: if (window.__dlg && window.__dlg.hold('sys-line-3', window.__dlgMin(text))) { freeze clock; }
-   ready() also enforces a minimum read time so the click that triggered the cutscene can't skip lines. */
+   ready() enforces a minimum read time so the triggering click can't skip lines, and auto-releases
+   after 20s so a gated line can never stall a cutscene forever. */
 window.__dlg = (() => {
   // per-system gates (namespace = id prefix before the first '-'): two cutscenes can never
   // re-arm each other into a deadlock; one click releases every gate at once.
@@ -8930,7 +8934,7 @@ window.__dlg = (() => {
     const g = gate(id);
     const min = Math.max(0, +minMs || 0);
     const elapsed = performance.now() - g.armedAt;
-    const ok = g.released && elapsed >= min;
+    const ok = (g.released && elapsed >= min) || elapsed >= 20000;   // 20s anti-stall auto-release
     setHint(!ok && elapsed >= min);
     return ok;
   }
@@ -44810,26 +44814,16 @@ window.__models22Apply = applyModels22;
       if (k >= 1 || D.respawnT > 0) D.knock = null;
     }
     ambientTick(dt);
-    // dialogue pacing: freeze cutscene clocks while a caption is up until click/tap
-    let ddt = dt;
-    try {
-      if ((D.sub === 'reveal' || D.sub === 'p2cut' || D.sub === 'p3cut' || D.sub === 'final') && window.__dlg) {
-        const el = document.getElementById('d4-cap');
-        const tx = el ? el.textContent : '';
-        if (tx && tx.trim()) {
-          if (window.__dlg.hold('d4-' + D.sub + '-' + (D.cf || 0), window.__dlgMin(tx))) ddt = 0;
-        } else window.__dlg.reset();
-      }
-    } catch (e) { }
+    // no click gate here: D4 captions are timed system/narration beats synced to camera/action
     switch (D.sub) {
-      case 'reveal': revealTick(ddt); break;
+      case 'reveal': revealTick(dt); break;
       case 'p1': p1Tick(dt, auth); break;
-      case 'p2cut': p2CutTick(ddt); break;
+      case 'p2cut': p2CutTick(dt); break;
       case 'p2': p2Tick(dt, auth); break;
       case 'repair': repairTick(dt, auth); break;
-      case 'p3cut': p3CutTick(ddt); break;
+      case 'p3cut': p3CutTick(dt); break;
       case 'rage': case 'sword': case 'duel': rageTick(dt, auth); break;
-      case 'final': finalTick(ddt, auth); break;
+      case 'final': finalTick(dt, auth); break;
     }
     if (auth && D.active && (D.sub === 'rage' || D.sub === 'sword' || D.sub === 'duel')) {
       netT -= dt;
@@ -46873,21 +46867,11 @@ window.__models22Apply = applyModels22;
   frameHooks.push(function jzFrame(dt) {
     if (!(dt > 0)) dt = 0.016; if (dt > 0.05) dt = 0.05;
     if (J.active) {
-      // dialogue pacing: freeze intro/death/win clocks while a caption is up until click/tap
-      let jdt = dt;
-      try {
-        if ((J.sub === 'intro' || J.sub === 'lose' || J.sub === 'laserdeath' || J.sub === 'win') && window.__dlg) {
-          const el = document.getElementById('jz-cap');
-          const tx = el ? el.textContent : '';
-          if (tx && tx.trim()) {
-            if (window.__dlg.hold('jz-' + J.sub + '-' + (J.cf || 0), window.__dlgMin(tx))) jdt = 0;
-          } else window.__dlg.reset();
-        }
-      } catch (e) { }
-      if (J.sub === 'intro') introTick(jdt);
+      // no click gate: intro/death/win captions are timed barks and name/stats cards synced to poses
+      if (J.sub === 'intro') introTick(dt);
       else if (J.sub === 'fight') fightTick(dt);
-      else if (J.sub === 'lose' || J.sub === 'laserdeath') deathTick(jdt);
-      else if (J.sub === 'win') winTick(jdt);
+      else if (J.sub === 'lose' || J.sub === 'laserdeath') deathTick(dt);
+      else if (J.sub === 'win') winTick(dt);
       // shared timers / fx
       if (J.flashT > 0) J.flashT = Math.max(0, J.flashT - dt * 3.5);
       if (J.shake > 0.004) {
@@ -64611,17 +64595,19 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       return;
     }
     const m = GS.mode;
-    // dialogue pacing: freeze the cutscene clock while a caption is up until the player clicks/taps on
+    // dialogue pacing: freeze the cutscene clock only on SPOKEN lines (named speaker); narration
+    // captions (who = '') are timed beats and auto-advance so action/camera choreography stays intact
     let mdt = dt;
     try {
       if (GS._dlgMode !== m) { GS._dlgMode = m; if (window.__dlg) window.__dlg.reset(); }
       if ((m === 'intro' || m === 'miniIntro' || m === 'bossIntro' || m === 'bossCut' || m === 'victory' || m === 'ambush') && window.__dlg) {
         const capEl = document.querySelector('#glad-cap .gc-txt');
         const capTxt = capEl ? capEl.textContent : '';
-        if (capTxt && capTxt.trim()) {
-          const whoEl = document.querySelector('#glad-cap .gc-who');
+        const whoEl = document.querySelector('#glad-cap .gc-who');
+        const whoTxt = whoEl ? whoEl.textContent.trim() : '';
+        if (capTxt && capTxt.trim() && whoTxt) {
           const gid = 'glad-' + m + '-' + (GS.cf || 0);
-          if (window.__dlg.hold(gid, window.__dlgMin((whoEl ? whoEl.textContent + ' ' : '') + capTxt))) mdt = 0;
+          if (window.__dlg.hold(gid, window.__dlgMin(whoTxt + ' ' + capTxt))) mdt = 0;
         } else window.__dlg.reset();
       }
     } catch (e) { }
@@ -69260,11 +69246,7 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
     }
     if (O.mode === 'p2end') {
       try { player.vx = 0; player.vz = 0; } catch (e) { }
-      // dialogue pacing: hold on each caption beat until click/tap (undo this frame's clock advance)
-      try {
-        const gid = O._p2cap1 && !O._p2cap2 ? 'p2end1' : (O._p2cap2 && !O._p2fade ? 'p2end2' : null);
-        if (gid && window.__dlg && window.__dlg.hold(gid, window.__dlgMin(gid === 'p2end1' ? "This can't be happening...!" : "It's time."))) O.phaseT -= dt;
-      } catch (e) { }
+      // no click gate: the two captions are barks inside a timed implosion/explosion/setpiece — auto-advance
       const T = O.phaseT; tickAttackFx(dt);
       if (T >= 0.4 && !O._p2cap1) { O._p2cap1 = true; setCap('JAZZY', '"This can\'t be happening...!"'); flash('#fff', 0.8, 400); }
       // implosion: boss shrinks into a blinding point of light, then bursts
