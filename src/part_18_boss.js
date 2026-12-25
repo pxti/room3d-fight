@@ -3228,8 +3228,9 @@
   if (W && typeof camera !== 'undefined' && typeof scene !== 'undefined') {
     const PW = { snapped: false, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 0 };
     (W.__prewarm = W.__prewarm || []).push({
-      // NOTE: non-lazy on purpose — the Prophet arena must be built+compiled during the loader so the
-      // TV cutscene -> arena swap never pays the ~1.4s synchronous build/compile hitch.
+      // Lazy (highest prio): built by the idle queue right after boot so the loader stays short;
+      // normally finished long before the TV trigger. start() still builds on demand if rushed.
+      lazy: true, lazyPrio: 11,
       run: async function () {
         try { buildHud(); } catch (e) { }
         try { buildStage(); } catch (e) { }

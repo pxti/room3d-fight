@@ -276,9 +276,9 @@ def step_js(label, pct, force=False):
 #   run()  : build the hidden assets (may await __bootPause() to stay cooperative)
 #   show() : temporarily put them in the exact render state gameplay will use
 #   hide() : restore the hidden state
-# The warm-up render frame runs once in the base state, then once per task with task.show() applied, so every material /
-# program variant (incl. light-count variants) is compiled and every texture/buffer uploaded during the loader instead
-# of on first use mid-game.
+# The warm-up render frame runs once in the base state plus one compile pass, so the room's material/
+# program variants are compiled and textures uploaded during the loader. Heavy tasks are marked lazy:
+# they build in the idle queue after boot (their show()+compile runs there), keeping the loader short.
 COMPILE_JS = ""
 step_code = []
 cum = 0
@@ -333,32 +333,19 @@ PREWARM = "".join([
     } catch (e) { console.warn('[boot] warm render', e); }
     try { if (window.__boot && window.__boot.warm) { await window.__boot.warm(1, (window.__prewarm || []).length + 1); } } catch (e) { }""",
     """;try {
-      var __pl2 = window.__prewarm || [];
-      for (var __pj = 0; __pj < __pl2.length; __pj++) {
-        var __ps = __pl2[__pj];
-        if (__ps && __ps.lazy) continue;
-        if (!__ps || typeof __ps.show !== 'function') { if (window.__boot && window.__boot.warm) { try { await window.__boot.warm(__pj + 2, __pl2.length + 1); } catch (eW) { } } continue; }
-        try { if (typeof window.__bootPause === 'function') await window.__bootPause(); } catch (eY2) { }
-        var __shT0 = performance.now();
-        try { __ps.show(); } catch (e) { console.warn('[boot] prewarm show', e); continue; }
-        try { if (window.__warmNormalizeMats) window.__warmNormalizeMats(); } catch (eN3) { }
-        try {
-          // Targeted compile/upload pass instead of a full render per task: renderer.compile() in the linear
-          // post context compiles every program for the shown context (incl. hidden pooled objects, which
-          // __warmCompile forces visible for the compile and restores after), and uploads all textures.
-          // show() is still needed for the few tasks with a distinct light-count/env context (boss arena):
-          // compile() derives its light state from the visible graph, so at most that one extra show matters.
-          if (window.__warmCompile) window.__warmCompile();
-          else if (typeof window.__warmLite === 'function') window.__warmLite();
-        } catch (e2) { console.warn('[boot] prewarm compile', e2); }
-        try { window.__bootPerf.renders.push({ label: (__ps && __ps.label) || ('task' + __pj), ms: Math.round(performance.now() - __shT0) }); } catch (eR2) { }
-        try { if (typeof __ps.hide === 'function') __ps.hide(); } catch (e3) { console.warn('[boot] prewarm hide', e3); }
-        if (window.__boot && window.__boot.warm) { try { await window.__boot.warm(__pj + 2, __pl2.length + 1); } catch (eW) { } }
-      }
-      // one deduped texture-upload sweep after every variant show (compile() already uploads; this catches
-      // any texture a show() wired up after its own compile pass)
+      // ONE compile pass for the whole boot (previously this loop re-ran show()+compile()+upload
+      // per prewarm task, which dominated loader time for near-zero extra coverage: programs are
+      // cached after the first compile, and the distinct-light-context stages (Prophet arena etc.)
+      // are lazy tasks whose show()+compile runs in the idle queue after boot instead).
+      var __wcT0 = performance.now();
+      try { if (window.__warmNormalizeMats) window.__warmNormalizeMats(); } catch (eN3) { }
+      try {
+        if (window.__warmCompile) window.__warmCompile();
+        else if (typeof window.__warmLite === 'function') window.__warmLite();
+      } catch (e2) { console.warn('[boot] warm compile', e2); }
+      try { window.__bootPerf.renders.push({ label: 'compile-once', ms: Math.round(performance.now() - __wcT0) }); } catch (eR2) { }
       try { if (window.__warmUploadTextures) window.__warmUploadTextures(); } catch (eU0) { }
-    } catch (e) { console.warn('[boot] prewarm variants', e); }""",
+    } catch (e) { console.warn('[boot] warm compile pass', e); }""",
     step_js("READY", 100),
     """;try {
       window.__lazyChip = null;
@@ -374,7 +361,7 @@ PREWARM = "".join([
         } catch (e) { }
       };
       /* Budgeted, resumable idle queue for lazy prewarm tasks (sorted by lazyPrio desc at build time;
-         the Prophet boss is NO LONGER lazy - it builds during the loader - D4 prio 10 runs first here).
+         Prophet prio 11 runs first, then D4/SIM at 10 - heavy builds stay out of the loader).
          One task per idle slice (requestIdleCallback, setTimeout fallback); long run()s yield internally
          via __bootPause. The queue pauses while the tab is hidden, during cutscenes/boss fights, and
          during play when fps is unhealthy (FPS guard ema worse than ~42fps), then resumes by itself -

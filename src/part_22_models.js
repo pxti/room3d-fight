@@ -319,6 +319,7 @@ window.__models22Apply = applyModels22;
   if (typeof window === 'undefined') return;
   const tmp = { g: null };
   (window.__prewarm = window.__prewarm || []).push({
+    lazy: true, lazyPrio: 8,
     run: async function () {
       await MODELS22.loadAll();
       applyModels22();

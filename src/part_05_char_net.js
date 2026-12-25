@@ -4021,6 +4021,7 @@ window.__mp = {
     try { lateSelfFix(); } catch (e) { }
   };
   (window.__prewarm = window.__prewarm || []).push({
+    lazy: true, lazyPrio: 7,
     run: async function () {
       const ok = await chHeroLoad();
       if (ok) chHeroApplyAll();
