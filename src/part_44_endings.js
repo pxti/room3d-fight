@@ -301,6 +301,7 @@
   }
   function finishLetBeIntro() {
     if (E._letBeIntroDone) return;
+    try { if (window.__dlg) window.__dlg.reset(); } catch (e) { }
     E._letBeIntroDone = true;
     try { if (E.lbEl) E.lbEl.classList.remove('on'); } catch (e) { }
     try { document.body.classList.remove('ending-cine'); } catch (e) { }
@@ -360,7 +361,14 @@
   function tick(dt) {
     if (!E.active) return;
     if (!(dt > 0)) dt = 0.016; if (dt > 0.08) dt = 0.08;
-    E.t += dt;
+    // dialogue pacing: hold the Let Things Be intro line until click/tap
+    let holdE = false;
+    try {
+      if (E.kind === 'letbe' && !E._letBeIntroDone && window.__dlg) {
+        holdE = window.__dlg.hold('letbe-intro', window.__dlgMin('...Thank you. I won\'t forget this. I promise.'));
+      }
+    } catch (e) { }
+    if (!holdE) E.t += dt;
     if (E.kind === 'antivirus') {
       if (E.t >= 6.4 && E.busy) finishAntivirus();
       return;

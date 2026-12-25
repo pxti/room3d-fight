@@ -6933,6 +6933,20 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       return;
     }
     const m = GS.mode;
+    // dialogue pacing: freeze the cutscene clock while a caption is up until the player clicks/taps on
+    let mdt = dt;
+    try {
+      if (GS._dlgMode !== m) { GS._dlgMode = m; if (window.__dlg) window.__dlg.reset(); }
+      if ((m === 'intro' || m === 'miniIntro' || m === 'bossIntro' || m === 'bossCut' || m === 'victory' || m === 'ambush') && window.__dlg) {
+        const capEl = document.querySelector('#glad-cap .gc-txt');
+        const capTxt = capEl ? capEl.textContent : '';
+        if (capTxt && capTxt.trim()) {
+          const whoEl = document.querySelector('#glad-cap .gc-who');
+          const gid = 'glad-' + m + '-' + (GS.cf || 0);
+          if (window.__dlg.hold(gid, window.__dlgMin((whoEl ? whoEl.textContent + ' ' : '') + capTxt))) mdt = 0;
+        } else window.__dlg.reset();
+      }
+    } catch (e) { }
     // visibility guard: the arena group must stay visible for every in-arena mode (prevents fighters vanishing for a frame)
     if (GS.arenaOn && AR.group && !AR.group.visible) AR.group.visible = true;
     // the story owns the HP pool while active: undo any passive heal the base game's regen/pet hooks applied this
@@ -6943,18 +6957,18 @@ body.re-theme #glad-dmg .gdn.hurt{color:#fff !important}
       GS._hpKey = hk;
     }
     try { teleArrowSet(false); teleRingSet(false); } catch (e) { }
-    if (m === 'ambush') { try { ambushTick(dt); } catch (e) { console.warn('[glad] ambush', e); } }
-    else if (m === 'intro') { try { introTick(dt); } catch (e) { console.warn('[glad] intro', e); } }
+    if (m === 'ambush') { try { ambushTick(mdt); } catch (e) { console.warn('[glad] ambush', e); } }
+    else if (m === 'intro') { try { introTick(mdt); } catch (e) { console.warn('[glad] intro', e); } }
     else if (m === 'roundIntro') { GS.t += dt; try { roundIntroTick(dt); } catch (e) { console.warn('[glad] roundIntro', e); } }
     else if (m === 'fight') { GS.t += dt; try { fightTick(dt); } catch (e) { console.warn('[glad] fight', e); } }
-    else if (m === 'miniIntro') { try { miniIntroTick(dt); } catch (e) { console.warn('[glad] miniIntro', e); } }
+    else if (m === 'miniIntro') { try { miniIntroTick(mdt); } catch (e) { console.warn('[glad] miniIntro', e); } }
     else if (m === 'miniFight') { GS.t += dt; try { miniFightTick(dt); } catch (e) { console.warn('[glad] miniFight', e); } }
     else if (m === 'roundWin') { GS.t += dt; try { roundWinTick(dt); } catch (e) { console.warn('[glad] roundWin', e); } }
     else if (m === 'defeat') { GS.t += dt; try { defeatTick(dt); } catch (e) { console.warn('[glad] defeat', e); } }
-    else if (m === 'bossIntro') { try { bossIntroTick(dt); } catch (e) { console.warn('[glad] bossIntro', e); } }
-    else if (m === 'bossCut') { try { bossCutTick(dt); } catch (e) { console.warn('[glad] bossCut', e); } }
+    else if (m === 'bossIntro') { try { bossIntroTick(mdt); } catch (e) { console.warn('[glad] bossIntro', e); } }
+    else if (m === 'bossCut') { try { bossCutTick(mdt); } catch (e) { console.warn('[glad] bossCut', e); } }
     else if (m === 'bossFight') { GS.t += dt; try { bossFightTick(dt); } catch (e) { console.warn('[glad] bossFight', e); } }
-    else if (m === 'victory') { try { victoryTick(dt); } catch (e) { console.warn('[glad] victory', e); } }
+    else if (m === 'victory') { try { victoryTick(mdt); } catch (e) { console.warn('[glad] victory', e); } }
     if (!GS.active) return;      // the tick above may have ended the story
     if (GS.photo) { try { setCineCam(GS.photo.lx, GS.photo.ly, GS.photo.lz, GS.photo.tx, GS.photo.ty, GS.photo.tz, 0, GS.photo.fov); } catch (e) { } }
     // ---- shared per-frame visuals ----

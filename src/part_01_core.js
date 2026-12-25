@@ -17,6 +17,77 @@ window.__uiTyping = function (e) {
     return false;
   } catch (err) { return false; }
 };
+/* Shared cutscene dialogue gate: dialogue beats hold until the player left-clicks/taps.
+   Usage per cutscene tick: if (window.__dlg && window.__dlg.hold('sys-line-3', window.__dlgMin(text))) { freeze clock; }
+   ready() also enforces a minimum read time so the click that triggered the cutscene can't skip lines. */
+window.__dlg = (() => {
+  // per-system gates (namespace = id prefix before the first '-'): two cutscenes can never
+  // re-arm each other into a deadlock; one click releases every gate at once.
+  const gates = new Map();
+  let hintEl = null, vigEl = null, lastGate = null;
+  function ensureEls() {
+    try {
+      if (!hintEl) {
+        hintEl = document.createElement('div');
+        hintEl.id = 'dlg-hint';
+        hintEl.textContent = 'CLICK TO CONTINUE \u25B8';
+        document.body.appendChild(hintEl);
+      }
+      if (!vigEl) {
+        vigEl = document.createElement('div');
+        vigEl.id = 'cine-vig';
+        vigEl.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(vigEl);
+      }
+    } catch (e) { }
+  }
+  function setHint(on) { try { ensureEls(); if (hintEl) hintEl.classList.toggle('on', !!on); } catch (e) { } }
+  function nsOf(id) { const s = String(id || ''); const i = s.indexOf('-'); return i > 0 ? s.slice(0, i) : s; }
+  function gate(id) {
+    const ns = nsOf(id);
+    let g = gates.get(ns);
+    if (!g) { g = { id: null, released: true, armedAt: 0 }; gates.set(ns, g); }
+    return g;
+  }
+  function arm(id) {
+    const g = gate(id);
+    if (g.id !== id) { g.id = id; g.released = false; g.armedAt = performance.now(); }
+    lastGate = g;
+  }
+  function ready(id, minMs) {
+    arm(id);
+    const g = gate(id);
+    const min = Math.max(0, +minMs || 0);
+    const elapsed = performance.now() - g.armedAt;
+    const ok = g.released && elapsed >= min;
+    setHint(!ok && elapsed >= min);
+    return ok;
+  }
+  function hold(id, minMs) { return !ready(id, minMs); }
+  function reset(ns) {
+    try {
+      if (ns) { const g = gates.get(nsOf(ns)); if (g) { g.id = null; g.released = true; } }
+      else { for (const g of gates.values()) { g.id = null; g.released = true; } }
+      setHint(false);
+    } catch (e) { }
+  }
+  try {
+    window.addEventListener('pointerdown', (e) => {
+      try {
+        if (!(e && e.button === 0 || (e && e.pointerType === 'touch'))) return;
+        for (const g of gates.values()) { if (g.id && !g.released) g.released = true; }
+      } catch (err) { }
+    }, true);
+  } catch (err) { }
+  return {
+    arm: arm, ready: ready, hold: hold, reset: reset,
+    state: () => lastGate && lastGate.id ? { id: lastGate.id, released: lastGate.released, heldMs: Math.round(performance.now() - lastGate.armedAt) } : { id: null, released: true, heldMs: 0 }
+  };
+})();
+window.__dlgMin = function (txt) {
+  const len = txt ? String(txt).length : 0;
+  return Math.min(3400, Math.max(900, 750 + len * 30));
+};
 const $ = s => document.querySelector(s);
 const ui = $('#ui');
 ui.innerHTML = `

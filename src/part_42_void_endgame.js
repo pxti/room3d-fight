@@ -514,8 +514,10 @@
     const d = DLG[i];
     setCap(d[0], d[1]);
     voiceBlip(d[0], d[2]);
+    try { if (window.__dlg) window.__dlg.arm('void-' + i); } catch (e) { }
   }
   function endDialogue() {
+    try { if (window.__dlg) window.__dlg.reset(); } catch (e) { }
     V.dlgDone = true; V.mode = 'turnback'; V.turnback = true; V.phaseT = 0;
     setCap('', '');
     try { if (V.hintEl) V.hintEl.classList.add('on'); } catch (e) { }
@@ -589,7 +591,7 @@
         V.dlgT += dt;
         // gentle camera lean toward Jazzy during dialogue
         faceJazzy(dt, 3.2);
-        if (V.dlgT >= DLG[V.dlgIdx][2]) {
+        if (V.dlgT >= DLG[V.dlgIdx][2] && (!window.__dlg || window.__dlg.ready('void-' + V.dlgIdx, Math.max(DLG[V.dlgIdx][2] * 1000, window.__dlgMin(DLG[V.dlgIdx][1]))))) {
           if (V.dlgIdx >= DLG.length - 1) endDialogue();
           else showLine(V.dlgIdx + 1);
         }

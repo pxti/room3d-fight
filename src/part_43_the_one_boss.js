@@ -2564,7 +2564,15 @@
   }
   function tickP4(dt) {
     const p = O.p4; if (!p || !p.on) return;
-    p.t += dt;
+    // dialogue pacing: freeze the sequence clock on each spoken line until the player clicks/taps on
+    let holdP4 = false;
+    try {
+      const sq = p.seq || [];
+      let ci = -1;
+      for (let i = 0; i < sq.length; i++) { if (p.t >= sq[i][0]) ci = i; }
+      if (ci >= 0 && sq[ci] && sq[ci][1] && window.__dlg) holdP4 = window.__dlg.hold('p4-' + ci, window.__dlgMin(sq[ci][2]));
+    } catch (e) { }
+    if (!holdP4) p.t += dt;
     try {
       const camPos = new THREE.Vector3(SX + O.flight.x, O.flight.y, SZ + O.flight.z);
       camera.position.copy(camPos); camera.rotation.set(player.pitch || 0, player.yaw || 0, 0, 'YXZ'); if (camera.fov !== 72) { camera.fov = 72; camera.updateProjectionMatrix(); }
@@ -2588,6 +2596,7 @@
   }
   function makeChoice(choice) {
     if (O.choiceMade) return;
+    try { if (window.__dlg) window.__dlg.reset(); } catch (e) { }
     O.choiceMade = true; O.choice = choice;
     try { if (O.p4 && O.p4.choices) O.p4.choices.classList.remove('on'); } catch (e) { }
     if (typeof W.__theOneChoice === 'function') { try { W.__theOneChoice(choice); } catch (e) { console.warn('[choice]', e); } }
@@ -3019,6 +3028,11 @@
     }
     if (O.mode === 'p2end') {
       try { player.vx = 0; player.vz = 0; } catch (e) { }
+      // dialogue pacing: hold on each caption beat until click/tap (undo this frame's clock advance)
+      try {
+        const gid = O._p2cap1 && !O._p2cap2 ? 'p2end1' : (O._p2cap2 && !O._p2fade ? 'p2end2' : null);
+        if (gid && window.__dlg && window.__dlg.hold(gid, window.__dlgMin(gid === 'p2end1' ? "This can't be happening...!" : "It's time."))) O.phaseT -= dt;
+      } catch (e) { }
       const T = O.phaseT; tickAttackFx(dt);
       if (T >= 0.4 && !O._p2cap1) { O._p2cap1 = true; setCap('JAZZY', '"This can\'t be happening...!"'); flash('#fff', 0.8, 400); }
       // implosion: boss shrinks into a blinding point of light, then bursts
@@ -3033,7 +3047,7 @@
       if (T >= 2.7 && !O._p2boom) { O._p2boom = true; sfx2('boom'); sfx2('hugeBoom'); flash('#fff', 1, 1100); if (O.boss) { O.boss.visible = false; } addPillarFx(O.bossPos.x, O.bossPos.z, 0xffffff, 1.1, 1.9); addRingFx(O.bossPos.x, O.bossPos.z, 0.4, 10, 0.9, 0xe8f2ff); addRingFx(O.bossPos.x, O.bossPos.z, 0.2, 6, 0.6, 0xfff0c0); try { camShake = Math.max(camShake || 0, 0.85); } catch (e) { } }
       if (T >= 3.9 && !O._p2cap2) { O._p2cap2 = true; setCap('YOU', '"It\'s time."'); }
       if (T >= 5.2 && !O._p2fade) { O._p2fade = true; if (O.blackEl) { O.blackEl.style.transition = 'opacity 1.3s ease'; O.blackEl.classList.add('on'); } }
-      if (T >= 6.7 && !O._p2cred) { O._p2cred = true; startCredits(); }
+      if (T >= 6.7 && !O._p2cred) { O._p2cred = true; try { if (window.__dlg) window.__dlg.reset(); } catch (e) { } startCredits(); }
       return;
     }
     if (O.mode === 'credits') {

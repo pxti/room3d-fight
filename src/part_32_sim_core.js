@@ -1088,6 +1088,7 @@
     return true;
   }
   function simEndCutscene() {
+    try { if (window.__dlg) window.__dlg.reset(); } catch (e) { }
     simCapClear();
     S.cutActive = false; S.cutDone = true; S.cableUnlocked = true; S.lidLift = 0; S.cutShrug = 0;
     try { document.body.classList.remove('sim-cutscene'); } catch (e) { }
@@ -1106,8 +1107,20 @@
     try { if (typeof showToast === 'function') showToast('THE ALIENS PUT THE LID BACK — REALITY.CABLE UNLOCKED', true); } catch (e) { }
     try { if (typeof haptic === 'function') haptic('light'); } catch (e) { }
   }
+  function simYouLineAt(tt) {
+    if (!(tt < 8.4)) return -1;
+    let idx = -1;
+    for (let i = 0; i < SIM_YOU_LINES.length; i++) { if (tt >= SIM_YOU_LINES[i][0]) idx = i; }
+    return idx;
+  }
   function simCutTick(dt) {
-    const t = (S.cutT += dt);
+    // dialogue pacing: hold the cutscene clock on each YOU line until click/tap
+    let holdSim = false;
+    try {
+      const li = simYouLineAt(S.cutT);
+      if (li >= 0 && window.__dlg) holdSim = window.__dlg.hold('simyou-' + li, window.__dlgMin(SIM_YOU_LINES[li][1]));
+    } catch (e) { }
+    const t = (S.cutT += holdSim ? 0 : dt);
     /* cinematic upward camera (eases from the player's last eye position to the fixed council framing) */
     S.cutCamK = Math.min(1, S.cutCamK + dt / 0.8);
     const ck = SMOOTH(S.cutCamK);

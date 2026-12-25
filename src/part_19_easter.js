@@ -50,9 +50,9 @@
 
   const B19_SEQ = [1, 1, 2, 1, 3];     // LIGHT, LIGHT, HEAVY, LIGHT, JUMP
   const B19_WINDOW_MS = 6000;          // full combo must be entered within 6 s
-  const B19_CUT_DUR = 3.0;             // explosion cutscene length (s)
-  const B19_BLAST_T = 0.10;            // cutscene time of the main blast
-  const B19_FADE_T = 2.46;             // cutscene time the screen starts fading to black
+  const B19_CUT_DUR = 3.8;             // explosion cutscene length (s)
+  const B19_BLAST_T = 0.22;            // cutscene time of the main blast (beat of disbelief first)
+  const B19_FADE_T = 3.15;             // cutscene time the screen starts fading to black
 
   const B19 = {
     phase: 'idle',      // 'idle' | 'cut' | 'arena'

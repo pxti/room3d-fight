@@ -1675,10 +1675,21 @@
   frameHooks.push(function jzFrame(dt) {
     if (!(dt > 0)) dt = 0.016; if (dt > 0.05) dt = 0.05;
     if (J.active) {
-      if (J.sub === 'intro') introTick(dt);
+      // dialogue pacing: freeze intro/death/win clocks while a caption is up until click/tap
+      let jdt = dt;
+      try {
+        if ((J.sub === 'intro' || J.sub === 'lose' || J.sub === 'laserdeath' || J.sub === 'win') && window.__dlg) {
+          const el = document.getElementById('jz-cap');
+          const tx = el ? el.textContent : '';
+          if (tx && tx.trim()) {
+            if (window.__dlg.hold('jz-' + J.sub + '-' + (J.cf || 0), window.__dlgMin(tx))) jdt = 0;
+          } else window.__dlg.reset();
+        }
+      } catch (e) { }
+      if (J.sub === 'intro') introTick(jdt);
       else if (J.sub === 'fight') fightTick(dt);
-      else if (J.sub === 'lose' || J.sub === 'laserdeath') deathTick(dt);
-      else if (J.sub === 'win') winTick(dt);
+      else if (J.sub === 'lose' || J.sub === 'laserdeath') deathTick(jdt);
+      else if (J.sub === 'win') winTick(jdt);
       // shared timers / fx
       if (J.flashT > 0) J.flashT = Math.max(0, J.flashT - dt * 3.5);
       if (J.shake > 0.004) {

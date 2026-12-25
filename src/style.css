@@ -2407,3 +2407,26 @@ html body.glad-card-on #glad-banner{
 }
 body.re-theme #sim-cap .sc-who{color:#fff}
 body.re-theme #sim-cap .sc-txt{background:rgba(0,0,0,.58);-webkit-text-stroke:1.6px #000}
+
+/* ---------- click-to-advance dialogue hint + cinematic vignette/letterbox ---------- */
+#dlg-hint{
+  position:fixed;left:50%;bottom:calc(4.2% + env(safe-area-inset-bottom,0px));transform:translateX(-50%);
+  z-index:118;pointer-events:none;opacity:0;transition:opacity .25s ease;
+  font:800 11px/1 var(--ui-display,"Segoe UI",system-ui,sans-serif);letter-spacing:.28em;color:#ffe7b0;
+  padding:8px 16px 8px 19px;border-radius:999px;border:1px solid rgba(255,231,176,.4);
+  background:rgba(0,0,0,.62);text-shadow:0 1px 0 #000;animation:dlgHintPulse 1.6s ease-in-out infinite;
+}
+#dlg-hint.on{opacity:1}
+@keyframes dlgHintPulse{0%,100%{transform:translateX(-50%) translateY(0)}50%{transform:translateX(-50%) translateY(-2px)}}
+body.re-theme #dlg-hint{color:#fff;border-color:#fff;border-radius:0;animation:none}
+#cine-vig{
+  position:fixed;inset:0;z-index:58;pointer-events:none;opacity:0;transition:opacity .6s ease;
+  background:radial-gradient(ellipse at 50% 46%,rgba(0,0,0,0) 52%,rgba(0,0,0,.38) 82%,rgba(0,0,0,.62) 100%);
+}
+body.sim-cutscene #cine-vig,body.bed-night #cine-vig,body.void-active #cine-vig,
+body.glad-cine-on #cine-vig,body.ending-cine #cine-vig{opacity:1}
+body.sim-cutscene::before,body.sim-cutscene::after{
+  content:"";position:fixed;left:0;right:0;height:7vh;background:#000;z-index:96;pointer-events:none;
+}
+body.sim-cutscene::before{top:0}
+body.sim-cutscene::after{bottom:0}

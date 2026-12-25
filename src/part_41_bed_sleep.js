@@ -405,6 +405,7 @@
     try { if (typeof yVis !== 'undefined') yVis = py; } catch (e) { }
   }
   function wakeMorning() {
+    try { if (window.__dlg) window.__dlg.reset(); } catch (e) { }
     // called by part_44 endings (and normal sleep): restore day room + put player back beside the bed
     ensureDom();
     SLEEP.busy = false; SLEEP.mode = 'awake'; SLEEP.midnightActive = false; SLEEP.special = false; SLEEP._woke = false; SLEEP._woke2 = false; SLEEP._fade1 = false; SLEEP._toMid = false;
@@ -479,8 +480,14 @@
     if (SLEEP.midnightActive && SLEEP.discG && !SLEEP.discTaken && SLEEP.discG.visible) {
       try { SLEEP.discG.rotation.y += dt * 0.35; } catch (e) { }
     }
+    // dialogue pacing: hold the bedside monologue until click/tap (special midnight line only)
+    let dtB = dt;
+    try {
+      if ((SLEEP.mode === 'normal' || SLEEP.mode === 'lying') && SLEEP.special && window.__dlg &&
+        window.__dlg.hold('bed-mistake', window.__dlgMin('I made a mistake. Something is not right here, and I feel like that cable is the key..'))) dtB = 0;
+    } catch (e) { }
     if (SLEEP.mode === 'normal') {
-      SLEEP.t += dt;
+      SLEEP.t += dtB;
       try { for (const k in keys) keys[k] = false; player.vx = 0; player.vz = 0; } catch (e) { }
       applyLyingBody(); applyCutsceneCam(SLEEP.t / 0.8);
       if (SLEEP.t > 1.15 && SLEEP.t < 2.15) { try { setLine(''); } catch (e) { } }
@@ -495,7 +502,7 @@
       return;
     }
     if (SLEEP.mode === 'lying') {
-      SLEEP.t += dt;
+      SLEEP.t += dtB;
       try { for (const k in keys) keys[k] = false; player.vx = 0; player.vz = 0; } catch (e) { }
       // lying/angled body on the mattress + camera framing toward the pillow side
       if (!SLEEP.restPos) beginSleepSetup();
@@ -504,6 +511,7 @@
       if (SLEEP.t >= 3.0 && !SLEEP._fade1) { SLEEP._fade1 = true; try { setFade(1, 850); } catch (e) { } }
       if (SLEEP.t >= 4.0 && !SLEEP._toMid) {
         SLEEP._toMid = true;
+        try { if (window.__dlg) window.__dlg.reset(); } catch (e) { }
         SLEEP.mode = 'midnight'; SLEEP.busy = false; SLEEP.t = 0; SLEEP.midnightActive = true; SLEEP._fade1 = false; SLEEP._toMid = false; SLEEP.discTaken = false;
         SLEEP.midIntro = 1.7; SLEEP._midFading = false;
         try { setLine(''); } catch (e) { }

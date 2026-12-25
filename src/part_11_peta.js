@@ -866,7 +866,18 @@
     if (P.cooldownUntil < 0 && typeof totalT === 'number') P.cooldownUntil = -99;
 
     if (P.active) {
-      P.t += dt;
+      // dialogue pacing: hold each banner beat until click/tap
+      let pdt = dt;
+      try {
+        if (window.__dlg) {
+          const gid = !P.b2 ? 'peta-b1' : (!P.killDone ? 'peta-b2' : null);
+          if (gid) {
+            const txt = gid === 'peta-b1' ? 'YOU HURT JAZZY' : 'PETA HAS ARRIVED';
+            if (window.__dlg.hold(gid, window.__dlgMin(txt))) pdt = 0;
+          } else window.__dlg.reset();
+        }
+      } catch (e) { }
+      P.t += pdt;
       const t = P.t;
       petaLockInput();
 
