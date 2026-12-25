@@ -217,7 +217,7 @@ function chTex(size, draw, repeat) {
   draw(g, size, size);
   const t = new THREE.CanvasTexture(c);
   t.encoding = THREE.LinearEncoding; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
-  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  t.anisotropy = MAX_ANISO;
   t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
   return t;
 }
@@ -297,7 +297,7 @@ const chSkinMap = (() => {
   }
   const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3);
-  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  t.anisotropy = MAX_ANISO;
   t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
 })();
 /* ---------- outfit pattern maps (multiplicative greyscale canvas textures, cached per pattern) ---------- */
@@ -336,7 +336,7 @@ function chPatternMap(pattern) {
   }
   const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 1);
-  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  t.anisotropy = MAX_ANISO;
   t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
   CH_PAT_MAPS[pattern] = t;
   return t;
@@ -2787,6 +2787,26 @@ function poseCharacter(g, s) {
       res.armLz = 0.32; res.armRz = -0.32; res.headX = -0.10 * w;
     }
   }
+  /* ---- secondary motion: idle breathing/head drift + arm lag behind the walk cycle ---- */
+  try {
+    const posed = !!act || !!clip || (s.hit > 0);   // never fight attacks, rolls, hit-reacts, or weapon coupling
+    const idleK = posed ? 0 : (1 - amp) * (seatedW < 0.5 ? 1 : 0.4) * (air ? 0 : 1);
+    if (idleK > 0.01) {
+      const sd = s.seed || 0;
+      const br2 = Math.sin(t * 1.9 + sd);
+      res.torsoX += br2 * 0.016 * idleK;
+      res.headX += -br2 * 0.010 * idleK + Math.sin(t * 0.53 + sd * 1.7) * 0.018 * idleK;
+      res.headY += Math.sin(t * 0.37 + sd + 7) * 0.028 * idleK;
+      res.armL += br2 * 0.012 * idleK; res.armR += br2 * 0.012 * idleK;
+      res.dy += br2 * 0.004 * idleK;
+    }
+    if (!posed && moving && amp > 0.05) {
+      const lag = Math.sin(ph - 0.9);
+      res.armL += lag * 0.03 * amp; res.armR -= lag * 0.03 * amp;
+      res.foreL += Math.max(0, -lag) * 0.05 * amp; res.foreR += Math.max(0, lag) * 0.05 * amp;
+      res.headZ += lag * 0.012 * amp;
+    }
+  } catch (e) { }
   /* ---- apply to rig ---- */
   P.legL.rotation.x = res.legL; P.legR.rotation.x = res.legR;
   P.legL.rotation.z = res.legLz; P.legR.rotation.z = res.legRz;

@@ -260,6 +260,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = TONE_EXPOSURE;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const MAX_ANISO = Math.max(1, Math.min(16, renderer.capabilities.getMaxAnisotropy() || 1));
 document.body.insertBefore(renderer.domElement, document.body.firstChild);
 
 const scene = new THREE.Scene();
@@ -283,7 +284,7 @@ function canvasTex(w, h, draw, opts = {}) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const g = c.getContext('2d'); draw(g, w, h);
   const t = new THREE.CanvasTexture(c);
-  t.encoding = THREE.sRGBEncoding; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  t.encoding = THREE.sRGBEncoding; t.anisotropy = MAX_ANISO;
   t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
   if (opts.repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(opts.repeat[0], opts.repeat[1]); }
   return t;
@@ -291,7 +292,7 @@ function canvasTex(w, h, draw, opts = {}) {
 function linearTex(t) { const c = t.clone(); c.encoding = THREE.LinearEncoding; c.needsUpdate = true; return c; }
 function imgTex(name) {
   const t = new THREE.TextureLoader().load(window.TEX[name]);
-  t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t;
+  t.encoding = THREE.sRGBEncoding; t.anisotropy = MAX_ANISO; return t;
 }
 // bundled image texture with explicit tiling (imgTex leaves wrap/repeat at defaults): rx,ry tiles; o.linear for data maps
 function imgTexR(name, rx, ry, o = {}) {
@@ -444,7 +445,7 @@ const fabricBump = (() => {
   g.putImageData(img, 0, 0);
   g.strokeStyle = 'rgba(40,40,40,.35)'; g.lineWidth = 1;
   for (let k = 0; k < 24; k++) { g.beginPath(); const x = rr(0, 128), y = rr(0, 128); g.moveTo(x, y); g.lineTo(x + rr(-30, 30), y + rr(-6, 6)); g.stroke(); }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); t.anisotropy = MAX_ANISO; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
 })();
 
 // woven twill fabric texture (colour-neutral, used as map + bump on sofas, armchairs, rugs, curtains)
@@ -481,7 +482,7 @@ const weaveTex = (() => {
     g.fillStyle = rng() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a})`;
     if (rng() > 0.5) g.fillRect(vx, 0, T, S); else g.fillRect(0, vx, S, T);
   }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5, 5); t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.encoding = THREE.sRGBEncoding; return t;
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5, 5); t.anisotropy = MAX_ANISO; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.encoding = THREE.sRGBEncoding; return t;
 })();
 const weaveBump = linearTex(weaveTex);
 // neutral wood-grain map (tinted by material colour) for tables, wardrobes, cabinets
@@ -502,7 +503,7 @@ function makeORM(size, draw, repeat) {
   draw(g, size, size);
   const t = new THREE.CanvasTexture(c); t.encoding = THREE.LinearEncoding;
   t.wrapS = t.wrapT = THREE.RepeatWrapping; if (repeat) t.repeat.set(repeat[0], repeat[1]);
-  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.anisotropy = MAX_ANISO; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
   return t;
 }
 const floorORM = imgTexR('fl_oak_orm', 2.2, 2.2, { linear: true });   // R=AO, G=roughness (satin boards + matte gaps), B=0

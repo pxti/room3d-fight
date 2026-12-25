@@ -752,7 +752,7 @@ function qlevelSamples(level) {
   if (!POST.available || MSAA.max <= 0) return 0;
   const on = level >= (IS_MOBILE ? 6 : 5);
   if (!on) return 0;
-  const want = IS_MOBILE ? 2 : (level >= 8 ? 4 : 2);
+  const want = IS_MOBILE ? 2 : (level >= 7 ? 4 : 2);
   return Math.min(want, MSAA.max);
 }
 /* selective bloom tiers: the bright-pass is upgraded (installSelectiveBloom) to extract HDR highlights (luma > threshold),
@@ -837,11 +837,11 @@ function applyPostPlan(level, on, forceNoSSAO) {
 
 /* ================= 10-STEP QUALITY LEVELS (1..10): hardware-estimated default, user-overridable via the Settings slider ================= */
 const QLEVEL = { level: 6, auto: 6, cap: 1.1 };
-const QLEVEL_CAP_D = [0.6, 0.7, 0.8, 0.9, 1.0, 1.05, 1.15, 1.3, 1.5, 1.75];
-const QLEVEL_CAP_M = [0.55, 0.62, 0.7, 0.8, 0.9, 0.95, 1.0, 1.1, 1.2, 1.25];
+const QLEVEL_CAP_D = [0.6, 0.72, 0.85, 0.95, 1.08, 1.2, 1.35, 1.5, 1.65, 1.85];
+const QLEVEL_CAP_M = [0.55, 0.65, 0.75, 0.85, 0.95, 1.05, 1.15, 1.25, 1.35, 1.4];
 function qlevelCaps() { return IS_MOBILE ? QLEVEL_CAP_M : QLEVEL_CAP_D; }
 function qlevelEstimate() {
-  // conservative smooth-first auto default: strong desktop 7 (half-res SSAO + 2x MSAA + 1.15x DPR),
+  // conservative smooth-first auto default: strong desktop 7 (half-res SSAO + 4x MSAA + 1.35x DPR),
   // mid 6, older 5, integrated 3-4, mobile <= 5. Higher levels + ULTRA+ remain opt-in in Settings.
   let score = 5, gpu = '';
   try {
@@ -880,7 +880,7 @@ function applyQualityLevel(level, quiet) {
   renderer.toneMapping = finalOn ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = TONE_EXPOSURE;
   // 2 shadow maps max: sun key (size by level) + desk lamp spot on mid/high desktop levels
-  const sunSize = IS_MOBILE ? (level >= 4 ? 1024 : 512) : (level >= 9 ? 2048 : level >= 4 ? 1024 : 512);
+  const sunSize = IS_MOBILE ? (level >= 4 ? 1024 : 512) : (level >= 7 ? 2048 : level >= 4 ? 1024 : 512);
   setShadowCaster(sun, true, sunSize);
   setShadowCaster(typeof lampSpot !== 'undefined' ? lampSpot : null, level >= 8 && !IS_MOBILE, 1024);
   const fx = level >= (IS_MOBILE ? 8 : 7);

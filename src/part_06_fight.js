@@ -1881,14 +1881,14 @@ function vmTick(dt, atk) {
   const dyaw = player.yaw - (VM.lastYaw == null ? player.yaw : VM.lastYaw);
   const dpit = player.pitch - (VM.lastPitch == null ? player.pitch : VM.lastPitch);
   VM.lastYaw = player.yaw; VM.lastPitch = player.pitch;
-  const ty = dyaw > 0.10 ? 0.10 : (dyaw < -0.10 ? -0.10 : dyaw);
-  const tp = dpit > 0.10 ? 0.10 : (dpit < -0.10 ? -0.10 : dpit);
+  const ty = dyaw > 0.16 ? 0.16 : (dyaw < -0.16 ? -0.16 : dyaw);
+  const tp = dpit > 0.16 ? 0.16 : (dpit < -0.16 ? -0.16 : dpit);
   const kLag = 1 - Math.exp(-dt * 10);
   VM.lagY = (VM.lagY || 0) + (ty - (VM.lagY || 0)) * kLag;
   VM.lagP = (VM.lagP || 0) + (tp - (VM.lagP || 0)) * kLag;
   const lagY = VM.lagY || 0, lagP = VM.lagP || 0;
-  viewG.position.set(swayX + o[0] - lagY * 0.55 + Math.sin(totalT * 0.81 + 0.7) * 0.0016 * br, swayY + o[1] + lagP * 0.50 + Math.sin(totalT * 1.45) * 0.0032 * br + Math.sin(totalT * 0.62) * 0.0012 * br, o[2]);
-  viewG.rotation.set(o[3] + lagP * 0.85, o[4] + lagY * 1.15, o[5] + Math.sin(totalT * 1.45) * 0.0025 * br);
+  viewG.position.set(swayX + o[0] - lagY * 0.75 + Math.sin(totalT * 0.81 + 0.7) * 0.0016 * br, swayY + o[1] + lagP * 0.68 + Math.sin(totalT * 1.45) * 0.0032 * br + Math.sin(totalT * 0.62) * 0.0012 * br, o[2]);
+  viewG.rotation.set(o[3] + lagP * 1.05, o[4] + lagY * 1.5, o[5] + Math.sin(totalT * 1.45) * 0.0025 * br);
   // while leftShow fades the hand also drops below the view edge, so it never sits at rest and then pops off
   fistL.position.set(R.lP.x + o[6], R.lP.y + o[7] - (1 - VM.leftShow) * 0.24, R.lP.z + o[8]);
   fistL.rotation.set(R.lR.x + o[9], R.lR.y + o[10], R.lR.z + o[11]);

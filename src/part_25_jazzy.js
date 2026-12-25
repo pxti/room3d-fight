@@ -466,7 +466,7 @@
         g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 1.3 + Math.random() * 1.6, 0, 6.283); g.fill();
       }
     });
-    grassTex.wrapS = grassTex.wrapT = THREE.RepeatWrapping; grassTex.repeat.set(14, 14); grassTex.anisotropy = 8;
+    grassTex.wrapS = grassTex.wrapT = THREE.RepeatWrapping; grassTex.repeat.set(14, 14); grassTex.anisotropy = MAX_ANISO;
     return grassTex;
   }
 

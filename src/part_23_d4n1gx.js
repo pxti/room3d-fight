@@ -1021,7 +1021,7 @@
       g.shadowBlur = 0;
     });
     wireTex.wrapS = wireTex.wrapT = THREE.ClampToEdgeWrapping;
-    wireTex.anisotropy = 8;
+    wireTex.anisotropy = MAX_ANISO;
     const wireMat = new THREE.MeshBasicMaterial({ map: wireTex, transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false, color: 0x9db4d8 });
     const plastic = md4(0xd23a32, { roughness: 0.32, metalness: 0.12 });
     const plasticDk = md4(0x9c231e, { roughness: 0.42, metalness: 0.1 });
@@ -1065,7 +1065,7 @@
         const im = new Image();
         im.onload = () => {
           try {
-            const t = new THREE.Texture(im); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true;
+            const t = new THREE.Texture(im); t.encoding = THREE.sRGBEncoding; t.anisotropy = MAX_ANISO; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true;
             fin(t);
           } catch (e) { faceFallback = true; fin(makeFaceTexFallback()); }
         };

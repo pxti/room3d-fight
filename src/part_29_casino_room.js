@@ -85,7 +85,7 @@
   function bx(g, w, h, d, m, x, y, z, ry) { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y, z); if (ry) me.rotation.y = ry; g.add(me); return me; }
   function cy(g, rt, rb, h, m, x, y, z, seg) { const me = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg || 20), m); me.position.set(x, y, z); g.add(me); return me; }
   function sp(g, r, m, x, y, z, sx, sy, sz) { const me = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), m); me.position.set(x, y, z); if (sx) me.scale.set(sx, sy == null ? sx : sy, sz == null ? sx : sz); g.add(me); return me; }
-  function signTex(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); draw(x, w, h); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; try { t.encoding = THREE.sRGBEncoding; } catch (e) { } t.needsUpdate = true; return t; }
+  function signTex(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); draw(x, w, h); const t = new THREE.CanvasTexture(c); t.anisotropy = MAX_ANISO; try { t.encoding = THREE.sRGBEncoding; } catch (e) { } t.needsUpdate = true; return t; }
   function casShadowTex() {
     const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
     const g = x.createRadialGradient(64, 64, 6, 64, 64, 62); g.addColorStop(0, 'rgba(0,0,0,.78)'); g.addColorStop(0.55, 'rgba(0,0,0,.38)'); g.addColorStop(1, 'rgba(0,0,0,0)');
